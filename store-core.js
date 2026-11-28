@@ -36584,10 +36584,13 @@ async function sarvRcLoad_(){
 function sarvRcErpState_(e){
   if((e.missing||[]).length)return '<span class="rc-bad">Missing: '+escText(e.missing.join(', '))+'</span>';
   if(e.parentState==='MISSING')return '<span class="rc-bad">Its header is lost too and not recovered</span>';
+  // its Item Master item was made on the lost day (RECOVERY_ADMIN_ITEMS_FIX.sql): re-created first on restore, if a copy names it
+  if(e.itemLost&&!e.itemName)return '<span class="rc-bad">Its Item Master item is lost and its name is in no copy</span>';
+  if(e.itemLost)return '<span class="rc-warn">Item '+escText(e.itemName)+' is re-created on restore</span>';
   if(e.light)return '<span class="rc-warn">Light copy: signatures to sign again</span>';
   return '<span class="rc-ok">Complete</span>';
 }
-const sarvRcErpOk_=e=>!(e.missing||[]).length&&e.parentState!=='MISSING';
+const sarvRcErpOk_=e=>!(e.missing||[]).length&&e.parentState!=='MISSING'&&!(e.itemLost&&!e.itemName);
 /* SELECT ALL: what can be ticked, per list. G = Gate entries (number not used by another entry), H = ERP records
    (complete headers), L = lines whose record is in the database (lines of a recovered header go with it, no tick). */
 function sarvRcIdsOf_(k){
@@ -36663,6 +36666,14 @@ function sarvRcRender_(){
         +'<td>'+ln.length+(ln.some(l=>(l.missing||[]).length)?' <span class="rc-bad">(some incomplete)</span>':'')+'</td>'
         +'<td>'+sarvRcErpState_(e)+'</td><td class="rc-sub">'+escText(e.from||'')+'</td></tr>';}).join('')
       :'<tr><td colspan="10" class="rc-sub">Nothing to restore from the ERP lists the devices sent.</td></tr>')+'</tbody></table></div>';
+  // Item Master items made on the lost day that recovered lines point at
+  const its=d.items||[];
+  if(its.length)h+='<div class="rc-sec">Item Master items lost with the day <small>'+its.length+' · re-created under their own id when a line that needs them is restored (category to be set in the Item Master afterwards)</small></div>'
+    +'<div class="rc-wrap"><table><thead><tr><th>Item</th><th>UOM</th><th>Lines</th><th>On restore</th></tr></thead><tbody>'
+    +its.map(i=>'<tr><td><b>'+escText(i.name||'(name not in any copy)')+'</b><div class="rc-sub">'+escText(i.id)+'</div></td><td>'+escText(i.uom||'')+'</td><td>'+escText(i.lines)+'</td>'
+      +'<td>'+(!i.name?'<span class="rc-bad">Cannot be re-created: add it by hand, then restore its lines</span>'
+        :i.same?'<span class="rc-warn">An item of this name exists now: the lines are pointed at it</span>':'<span class="rc-ok">Re-created</span>')+'</td></tr>').join('')
+    +'</tbody></table></div>';
   if(looseLines.length){
     h+='<div class="rc-sec">Lines whose record is already in the database (or lost) <small>'+looseLines.length+'</small></div>'
       +'<div class="rc-wrap"><table><thead><tr><th>'+sarvRcHeadBox_('L')+'</th><th>Line of</th><th>Item</th><th>Qty</th><th>Record id</th><th>State</th><th>From</th></tr></thead><tbody>'
@@ -36697,7 +36708,7 @@ async function sarvRcRestore_(kind){
   const what=[g.length?g.length+' Gate entr'+(g.length===1?'y':'ies'):'',e.length?e.length+' ERP record(s) (their recovered lines go along)':''].filter(Boolean).join(' + ');
   const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:'Restore '+what,recordInfo:'They go back into their own tables; nothing that exists is overwritten',label:'Admin PIN',confirmText:'Restore'});
   if(pin==null)return;
-  let ok=0,failed=0;const bad=[];
+  let ok=0,failed=0,items=0;const bad=[];
   try{
     for(const [k,ids] of [['GATE',g],['ERP',e]]){
       for(let i=0;i<ids.length;i+=500){   // the server takes 500 per call
@@ -36705,11 +36716,11 @@ async function sarvRcRestore_(kind){
         if(r.error)throw r.error;
         const d=r.data||{};
         if(d.success===false){showToast(escText({PIN_INVALID:'Incorrect Admin PIN',NOT_ADMIN:'Only an Admin can restore',BAD_INPUT:'Choose 1 to 500 records'}[d.error]||d.error),'error');return sarvRcLoad_();}
-        ok+=d.ok||0;failed+=d.failed||0;(d.results||[]).filter(x=>!x.ok).forEach(x=>bad.push(x));
+        ok+=d.ok||0;failed+=d.failed||0;items+=d.items||0;(d.results||[]).filter(x=>!x.ok).forEach(x=>bad.push(x));
       }
       if(k==='GATE')RC.selG.clear();else RC.selE.clear();
     }
-    showToast('Restored '+ok+(failed?' · <b>'+failed+' not restored</b>: '+bad.slice(0,3).map(x=>escText((x.no||x.id)+': '+(x.error||''))).join('; ')+(bad.length>3?' … (Restore log)':''):''),failed?'warn':undefined);
+    showToast('Restored '+ok+(items?' · '+items+' Item Master item(s) re-created (set their category)':'')+(failed?' · <b>'+failed+' not restored</b>: '+bad.slice(0,3).map(x=>escText((x.no||x.id)+': '+(x.error||''))).join('; ')+(bad.length>3?' … (Restore log)':''):''),failed?'warn':undefined);
   }catch(err){showToast('Not restored: '+escText(err.message||err)+(ok?' ('+ok+' restored before it stopped)':''),'error');}
   if(typeof sarvListCacheClear==='function'){try{sarvListCacheClear();}catch(x){}}   // the ERP lists of this browser read again
   sarvRcLoad_();
