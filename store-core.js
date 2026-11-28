@@ -36588,6 +36588,22 @@ function sarvRcErpState_(e){
   return '<span class="rc-ok">Complete</span>';
 }
 const sarvRcErpOk_=e=>!(e.missing||[]).length&&e.parentState!=='MISSING';
+/* SELECT ALL: what can be ticked, per list. G = Gate entries (number not used by another entry), H = ERP records
+   (complete headers), L = lines whose record is in the database (lines of a recovered header go with it, no tick). */
+function sarvRcIdsOf_(k){
+  const d=RC.data||{},erp=d.erp||[];
+  if(k==='G')return (d.gate||[]).filter(g=>!g.taken).map(g=>g.uid);
+  if(k==='H')return erp.filter(e=>RC_HEADS.includes(e.tbl)&&sarvRcErpOk_(e)).map(e=>e.tbl+':'+e.id);
+  if(k==='L')return erp.filter(e=>RC_LINE_OF[e.tbl]&&e.parentState!=='RECOVERED'&&sarvRcErpOk_(e)).map(e=>e.tbl+':'+e.id);
+  return [];
+}
+function sarvRcAllIds_(){return {g:sarvRcIdsOf_('G'),e:sarvRcIdsOf_('H').concat(sarvRcIdsOf_('L'))};}
+// the tick box in a table's header: all of that list on / off (dash = some)
+function sarvRcHeadBox_(k){
+  const ids=sarvRcIdsOf_(k);if(!ids.length)return '';
+  const set=k==='G'?RC.selG:RC.selE,n=ids.filter(x=>set.has(x)).length;
+  return '<input type="checkbox" data-rc-headbox="'+k+'" title="Select all in this list" aria-label="Select all in this list"'+(n&&n===ids.length?' checked':'')+(n&&n<ids.length?' data-some="1"':'')+'>';
+}
 function sarvRcRender_(){
   const box=byId('ap_rcPane'),d=RC.data;if(!box||!d)return;
   const dev=d.devices||[],gate=d.gate||[],erp=d.erp||[],other=d.other||[],log=d.log||[];
@@ -36602,7 +36618,12 @@ function sarvRcRender_(){
     +'<div class="rc-tile"><b>'+escText(hlBytes_(bytes))+'</b><span>Data received</span></div>'
     +'<div class="rc-tile"><b>'+gate.length+'</b><span>Gate entries to restore</span></div>'
     +'<div class="rc-tile"><b>'+heads.length+'</b><span>ERP records to restore</span></div>'
-    +'<span style="flex:1;"></span><button type="button" class="btn btn-neutral" id="rc_reload" style="height:30px;font-size:11px;">↻ Refresh</button></div>';
+    +'<span style="flex:1;"></span>'
+    // SELECT ALL over every section (Gate + ERP records + loose lines), and one Restore for all of it with one PIN
+    +((()=>{const all=sarvRcAllIds_(),n=RC.selG.size+RC.selE.size,on=n&&n===all.g.length+all.e.length;
+      return (all.g.length+all.e.length?'<button type="button" class="btn btn-neutral" id="rc_selAll" style="height:30px;font-size:11px;">'+(on?'Clear all':'Select all ('+(all.g.length+all.e.length)+')')+'</button> '
+        +'<button type="button" class="btn btn-success" data-rc-restore="ALL" style="height:30px;font-size:11px;"'+(n?'':' disabled')+'>Restore all selected ('+n+')</button> ':'');})())
+    +'<button type="button" class="btn btn-neutral" id="rc_reload" style="height:30px;font-size:11px;">↻ Refresh</button></div>';
   // devices
   h+='<div class="rc-sec">Who sent <small>one row per device; a device can send again any time</small></div>'
     +'<div class="rc-wrap"><table><thead><tr><th>Device / person</th><th>Login</th><th>What</th><th>Size</th><th>First sent</th><th>Last sent</th></tr></thead><tbody>'
@@ -36617,7 +36638,7 @@ function sarvRcRender_(){
     +'<span style="flex:1;"></span>'
     +(gOk.length?'<button type="button" class="btn btn-neutral" data-rc-all="G" style="height:28px;font-size:11px;">'+(RC.selG.size===gOk.length?'Clear':'Select all')+'</button> '
       +'<button type="button" class="btn btn-success" data-rc-restore="GATE" style="height:28px;font-size:11px;"'+(RC.selG.size?'':' disabled')+'>Restore selected ('+RC.selG.size+')</button>':'')+'</div>'
-    +'<div class="rc-wrap"><table><thead><tr><th></th><th>Gate</th><th>No.</th><th>Type</th><th>Status</th><th>Party / vehicle</th><th>In</th><th>Out</th><th>Photos</th><th>Approval</th><th>Unloader</th><th>From</th></tr></thead><tbody>'
+    +'<div class="rc-wrap"><table><thead><tr><th>'+sarvRcHeadBox_('G')+'</th><th>Gate</th><th>No.</th><th>Type</th><th>Status</th><th>Party / vehicle</th><th>In</th><th>Out</th><th>Photos</th><th>Approval</th><th>Unloader</th><th>From</th></tr></thead><tbody>'
     +(gate.length?gate.map(g=>'<tr><td>'+(g.taken?'':'<input type="checkbox" data-rc-g="'+escText(g.uid)+'"'+(RC.selG.has(g.uid)?' checked':'')+'>')+'</td>'
       +'<td>'+escText(g.gate==='G1'?'Gate-1':'Gate-2')+'</td><td><b>'+escText(g.no)+'</b>'+(g.taken?'<div class="rc-bad">number used by another entry</div>':'')+'</td>'
       +'<td>'+escText(g.cat)+'</td><td>'+escText(g.status||'')+'</td>'
@@ -36634,7 +36655,7 @@ function sarvRcRender_(){
     +'<span style="flex:1;"></span>'
     +(hOk.length||looseLines.length?'<button type="button" class="btn btn-neutral" data-rc-all="E" style="height:28px;font-size:11px;">'+(selN?'Clear':'Select all complete')+'</button> '
       +'<button type="button" class="btn btn-success" data-rc-restore="ERP" style="height:28px;font-size:11px;"'+(selN?'':' disabled')+'>Restore selected ('+selN+')</button>':'')+'</div>'
-    +'<div class="rc-wrap"><table><thead><tr><th></th><th>Record</th><th>No.</th><th>Type / status</th><th>Party</th><th>Store</th><th>Date</th><th>Lines</th><th>State</th><th>From</th></tr></thead><tbody>'
+    +'<div class="rc-wrap"><table><thead><tr><th>'+sarvRcHeadBox_('H')+'</th><th>Record</th><th>No.</th><th>Type / status</th><th>Party</th><th>Store</th><th>Date</th><th>Lines</th><th>State</th><th>From</th></tr></thead><tbody>'
     +(heads.length?heads.map(e=>{const k=e.tbl+':'+e.id,ok=sarvRcErpOk_(e),ln=linesOf(e.id);
       return '<tr><td>'+(ok?'<input type="checkbox" data-rc-e="'+escText(k)+'"'+(RC.selE.has(k)?' checked':'')+'>':'')+'</td>'
         +'<td>'+escText(RC_TBL[e.tbl]||e.tbl)+'</td><td><b>'+escText(e.no||'-')+'</b><div class="rc-sub">'+escText(e.cols)+' columns recovered</div></td>'
@@ -36644,7 +36665,7 @@ function sarvRcRender_(){
       :'<tr><td colspan="10" class="rc-sub">Nothing to restore from the ERP lists the devices sent.</td></tr>')+'</tbody></table></div>';
   if(looseLines.length){
     h+='<div class="rc-sec">Lines whose record is already in the database (or lost) <small>'+looseLines.length+'</small></div>'
-      +'<div class="rc-wrap"><table><thead><tr><th></th><th>Line of</th><th>Item</th><th>Qty</th><th>Record id</th><th>State</th><th>From</th></tr></thead><tbody>'
+      +'<div class="rc-wrap"><table><thead><tr><th>'+sarvRcHeadBox_('L')+'</th><th>Line of</th><th>Item</th><th>Qty</th><th>Record id</th><th>State</th><th>From</th></tr></thead><tbody>'
       +looseLines.map(e=>{const k=e.tbl+':'+e.id,ok=sarvRcErpOk_(e);
         return '<tr><td>'+(ok?'<input type="checkbox" data-rc-e="'+escText(k)+'"'+(RC.selE.has(k)?' checked':'')+'>':'')+'</td>'
           +'<td>'+escText(RC_TBL[e.tbl]||e.tbl)+'</td><td>'+escText(e.item||'-')+'</td><td>'+escText(e.qty||'')+'</td>'
@@ -36667,24 +36688,31 @@ function sarvRcRender_(){
       +'<td>'+(l.ok?'<span class="rc-ok">Restored</span>':'<span class="rc-bad">Not restored</span>')+(l.note?'<div class="rc-sub">'+escText(l.note)+'</div>':'')+'</td></tr>').join('')
     +'</tbody></table></div></details>';
   box.innerHTML=h;
+  box.querySelectorAll('[data-rc-headbox][data-some]').forEach(x=>{x.indeterminate=true;});   // some of the list ticked
 }
+// kind GATE / ERP = that list's ticks; ALL = Gate ticks then ERP ticks, one Admin PIN for both
 async function sarvRcRestore_(kind){
-  const ids=kind==='GATE'?[...RC.selG]:[...RC.selE];
-  if(!ids.length)return showToast('Tick the records to restore first','warn');
-  const what=kind==='GATE'?ids.length+' Gate entr'+(ids.length===1?'y':'ies'):ids.length+' ERP record(s) (their recovered lines go along)';
+  const g=kind==='ERP'?[]:[...RC.selG],e=kind==='GATE'?[]:[...RC.selE];
+  if(!g.length&&!e.length)return showToast('Tick the records to restore first','warn');
+  const what=[g.length?g.length+' Gate entr'+(g.length===1?'y':'ies'):'',e.length?e.length+' ERP record(s) (their recovered lines go along)':''].filter(Boolean).join(' + ');
   const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:'Restore '+what,recordInfo:'They go back into their own tables; nothing that exists is overwritten',label:'Admin PIN',confirmText:'Restore'});
   if(pin==null)return;
+  let ok=0,failed=0;const bad=[];
   try{
-    const r=await SB.rpc('recovery_admin_restore',{p_token:srsToken_(),p_admin_pin:pin.trim(),p_kind:kind,p_ids:ids});
-    if(r.error)throw r.error;
-    const d=r.data||{};
-    if(d.success===false)return showToast(escText({PIN_INVALID:'Incorrect Admin PIN',NOT_ADMIN:'Only an Admin can restore',BAD_INPUT:'Choose 1 to 500 records'}[d.error]||d.error),'error');
-    const bad=(d.results||[]).filter(x=>!x.ok);
-    showToast('Restored '+d.ok+(d.failed?' · <b>'+d.failed+' not restored</b>: '+bad.slice(0,3).map(x=>escText((x.no||x.id)+': '+(x.error||''))).join('; '):''),d.failed?'warn':undefined);
-    if(kind==='GATE')RC.selG.clear();else RC.selE.clear();
-    if(typeof sarvListCacheClear==='function'){try{sarvListCacheClear();}catch(e){}}   // the ERP lists of this browser read again
-    sarvRcLoad_();
-  }catch(e){showToast('Not restored: '+escText(e.message||e),'error');}
+    for(const [k,ids] of [['GATE',g],['ERP',e]]){
+      for(let i=0;i<ids.length;i+=500){   // the server takes 500 per call
+        const r=await SB.rpc('recovery_admin_restore',{p_token:srsToken_(),p_admin_pin:pin.trim(),p_kind:k,p_ids:ids.slice(i,i+500)});
+        if(r.error)throw r.error;
+        const d=r.data||{};
+        if(d.success===false){showToast(escText({PIN_INVALID:'Incorrect Admin PIN',NOT_ADMIN:'Only an Admin can restore',BAD_INPUT:'Choose 1 to 500 records'}[d.error]||d.error),'error');return sarvRcLoad_();}
+        ok+=d.ok||0;failed+=d.failed||0;(d.results||[]).filter(x=>!x.ok).forEach(x=>bad.push(x));
+      }
+      if(k==='GATE')RC.selG.clear();else RC.selE.clear();
+    }
+    showToast('Restored '+ok+(failed?' · <b>'+failed+' not restored</b>: '+bad.slice(0,3).map(x=>escText((x.no||x.id)+': '+(x.error||''))).join('; ')+(bad.length>3?' … (Restore log)':''):''),failed?'warn':undefined);
+  }catch(err){showToast('Not restored: '+escText(err.message||err)+(ok?' ('+ok+' restored before it stopped)':''),'error');}
+  if(typeof sarvListCacheClear==='function'){try{sarvListCacheClear();}catch(x){}}   // the ERP lists of this browser read again
+  sarvRcLoad_();
 }
 async function sarvRcValue_(i,download){
   const o=((RC.data&&RC.data.other)||[])[i];if(!o)return;
@@ -36703,6 +36731,11 @@ async function sarvRcValue_(i,download){
 document.addEventListener('click',e=>{
   if(!e.target.closest||!e.target.closest('#ap_rcPane'))return;
   if(e.target.closest('#rc_reload')){RC.view=null;return sarvRcLoad_();}
+  if(e.target.closest('#rc_selAll')&&RC.data){
+    const all=sarvRcAllIds_(),on=RC.selG.size+RC.selE.size===all.g.length+all.e.length&&all.g.length+all.e.length>0;
+    RC.selG=on?new Set():new Set(all.g);RC.selE=on?new Set():new Set(all.e);
+    return sarvRcRender_();
+  }
   const rs=e.target.closest('[data-rc-restore]');if(rs)return sarvRcRestore_(rs.dataset.rcRestore);
   const al=e.target.closest('[data-rc-all]');
   if(al&&RC.data){
@@ -36716,6 +36749,11 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
   const t=e.target;if(!t||!t.closest||!t.closest('#ap_rcPane'))return;
+  if(t.dataset.rcHeadbox){
+    const k=t.dataset.rcHeadbox,ids=sarvRcIdsOf_(k),set=k==='G'?RC.selG:RC.selE;
+    ids.forEach(x=>t.checked?set.add(x):set.delete(x));
+    return sarvRcRender_();
+  }
   if(t.dataset.rcG){t.checked?RC.selG.add(t.dataset.rcG):RC.selG.delete(t.dataset.rcG);sarvRcRender_();}
   else if(t.dataset.rcE){t.checked?RC.selE.add(t.dataset.rcE):RC.selE.delete(t.dataset.rcE);sarvRcRender_();}
 });
