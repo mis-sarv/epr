@@ -80,7 +80,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const KNOWN = ['sarv_list_cache', 'gate2_idb', 'gate1_idb', 'sarv_offline', 'sarvPdfOutbox', 'sarv_notepad', 'sarv_notepad_local'];
 const SKIP_DB = /^sarv_cmp_cache$/;                                  // compiled code of complaint.html, no data
-const SECRET_KEY = /token|pin|passw|secret|session/i;
+// never in the file: tokens / PINs / passwords, Supabase Auth sessions (…-auth keys) and the apps' login caches (= launcher-recovery.js)
+const SECRET_KEY = /token|pin|passw|secret|session|auth|login|sso|credential|^sarv_active_user$|^sarv_erp_user$/i;
 const WHAT = { sarv_list_cache: 'ERP lists (Inward, Outward, PO, PR, lines, masters)', gate2_idb: 'Gate-2 register', gate1_idb: 'Gate-1 register',
   sarv_offline: 'APK copy of the data it read', sarvPdfOutbox: 'ERP PDFs not uploaded yet', sarv_notepad: 'My Notepad', sarv_notepad_local: 'Notepad (standalone)' };
 let OUT = null, FILE = null;

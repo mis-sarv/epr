@@ -33,7 +33,8 @@
 
   const URL = 'https://jdlzgjgxxjkjejkhvdij.supabase.co';
   const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
-  const SECRET = /token|pin|passw|secret|session/i;
+  // never sent: tokens / PINs / passwords, Supabase Auth sessions (…-auth keys) and the apps' login caches (= launcher-recovery.js)
+  const SECRET = /token|pin|passw|secret|session|auth|login|sso|credential|^sarv_active_user$|^sarv_erp_user$/i;
   const PART = 900000, BATCH_CHARS = 1500000, BATCH_ROWS = 150;
   const LC_TXN = ['inward_entries', 'inward_lines', 'outward_entries', 'outward_lines', 'purchase_orders', 'purchase_order_lines',
                   'purchase_requirements', 'purchase_requirement_lines', 'stock_counts'];

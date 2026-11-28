@@ -1817,6 +1817,7 @@
                                 <button type="button" class="ap-tab" data-ap="uploads">Uploads</button>
                                 <button type="button" class="ap-tab" data-ap="health">System Health</button>
                                 <button type="button" class="ap-tab" data-ap="apps">App Switch</button>
+                                <button type="button" class="ap-tab" data-ap="recovery">Data Recovery</button>
                                 <button type="button" class="ap-fs-btn" id="ap_fullScreenBtn" title="Open the Admin Panel full screen (Esc to exit)">Full Screen</button>
                             </div>
                         </div>
@@ -1893,6 +1894,12 @@
                              its scheduled jobs are paused (APP SWITCH section of store-core.js, offline-sync.js, sql/APP_SWITCH_MIGRATION.sql) -->
                         <div class="ap-pane" data-ap-pane="apps" style="display:none;">
                             <div id="ap_asPane"><div class="ap-empty">Loading…</div></div>
+                        </div>
+
+                        <!-- Data Recovery: what every device sent with the launcher's Data Recovery button and the records the
+                             database lost, put back with a click (DATA RECOVERY section of store-core.js, sql/RECOVERY_ADMIN_MIGRATION.sql) -->
+                        <div class="ap-pane" data-ap-pane="recovery" style="display:none;">
+                            <div id="ap_rcPane"><div class="ap-empty">Loading…</div></div>
                         </div>
                     </div>
 
@@ -4267,7 +4274,7 @@
      </section>
 
 
-<script src="store-core.js?v=20261128b"></script>
+<script src="store-core.js?v=20261128c"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase

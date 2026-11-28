@@ -8443,6 +8443,7 @@ function sarvShowApPane_(p){
   if(p==='uploads')sarvUpLoad_();          // Uploads: the list is read fresh on every opening
   if(p==='health')sarvHlLoad_();           // System Health: fresh on every opening, then every minute while open
   if(p==='apps')sarvAsLoad_();             // App Switch: fresh on every opening
+  if(p==='recovery')sarvRcLoad_();         // Data Recovery: fresh on every opening
 }
 function sarvRoleLabelOf_(code){const r=SARV_PERM_ROLES.find(x=>x.code===code);return r?r.label:(SARV_ROLE_LABEL[code]||code);}
 function sarvRenderUsers_(){
@@ -36514,4 +36515,207 @@ document.addEventListener('input',e=>{
   if(!e.target||e.target.id!=='as_q')return;
   AS.q=e.target.value;const p=e.target.selectionStart;sarvAsRender_();
   const q=byId('as_q');if(q){q.focus();try{q.setSelectionRange(p,p);}catch(x){}}
+});
+
+/* ═══════════════════════════════════════════════════════════════════════
+   DATA RECOVERY   (2026-11-28; sql/RECOVERY_ADMIN_MIGRATION.sql, after sql/RECOVERY_UPLOAD_MIGRATION.sql)
+   Admin Panel › Data Recovery, Admin only. After the accidental restore of 28-11 (database back to the backup of
+   27-11 10:54 PM) every device can send what it kept with the launcher's Data Recovery button (launcher-recovery.js).
+   This pane shows, from public.recovery_uploads (recovery_admin_summary):
+     - who sent: device / person, login or recovery code, when, how much;
+     - GATE entries the database does not have (Gate-1 / Gate-2 registers, best copy per entry): tick + Restore
+       = recovery_admin_restore('GATE') puts back the entry, its photos, approval and Unloader record exactly as the
+       gate would have saved them (no new Dispatch approval request goes out);
+     - ERP records the database does not have (Inward / Outward / Issue / PO / PR + lines, stock counts) from the ERP
+       list cache, every device's copies merged: Complete / Missing <column> / Light copy (signatures to sign again);
+       a header takes its recovered lines along; lines of a record that is already in the database are listed apart;
+     - other saved data (PR drafts, Waste Sale waiting bills, Yarn Unloading reports, drafts, PDF outbox, Notepad):
+       View / Download (each app's own shape, entered by hand);
+     - the restore log.
+   Every restore asks the Admin PIN; the server checks again, skips what exists and logs every row.
+   ═══════════════════════════════════════════════════════════════════════ */
+let RC={data:null,busy:false,selG:new Set(),selE:new Set(),noMig:false,view:null};
+const RC_TBL={inward_entries:'Inward',outward_entries:'Outward / Issue',purchase_orders:'PO',purchase_requirements:'PR',stock_counts:'Stock count',
+  inward_lines:'Inward line',outward_lines:'Outward line',purchase_order_lines:'PO line',purchase_requirement_lines:'PR line'};
+const RC_HEADS=['purchase_requirements','purchase_orders','inward_entries','outward_entries','stock_counts'];
+const RC_LINE_OF={inward_lines:'inward_entries',outward_lines:'outward_entries',purchase_order_lines:'purchase_orders',purchase_requirement_lines:'purchase_requirements'};
+const rcWhen_=t=>{if(!t)return '';const d=new Date(t);return isNaN(d)?String(t):d.toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});};
+function sarvRcCss_(){
+  if(byId('rcCss'))return;
+  const s=document.createElement('style');s.id='rcCss';
+  s.textContent='#ap_rcPane .rc-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px;}'
+   +'#ap_rcPane .rc-tile{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;min-width:120px;}'
+   +'#ap_rcPane .rc-tile b{display:block;font-size:20px;color:#0f172a;}#ap_rcPane .rc-tile span{font-size:11px;color:#64748b;font-weight:700;text-transform:uppercase;}'
+   +'#ap_rcPane .rc-sec{font-size:13px;font-weight:800;color:#0f172a;margin:16px 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}'
+   +'#ap_rcPane .rc-sec small{font-weight:600;color:#64748b;font-size:11px;}'
+   +'#ap_rcPane table{width:100%;border-collapse:collapse;font-size:12px;background:#fff;}'
+   +'#ap_rcPane th{background:#f1f5f9;text-align:left;padding:6px 8px;font-size:11px;color:#334155;position:sticky;top:0;z-index:1;}'
+   +'#ap_rcPane td{padding:6px 8px;border-top:1px solid #f1f5f9;vertical-align:top;}'
+   +'#ap_rcPane .rc-ok{color:#15803d;font-weight:800;}#ap_rcPane .rc-bad{color:#b91c1c;font-weight:800;}#ap_rcPane .rc-warn{color:#b45309;font-weight:800;}'
+   +'#ap_rcPane .rc-sub{font-size:10.5px;color:#64748b;}'
+   +'#ap_rcPane .rc-wrap{max-height:46vh;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;}'
+   +'#ap_rcPane .rc-note{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:10px;}'
+   +'#ap_rcPane pre{max-height:40vh;overflow:auto;background:#0f172a;color:#e2e8f0;border-radius:8px;padding:10px;font-size:11px;white-space:pre-wrap;word-break:break-word;}';
+  document.head.appendChild(s);
+}
+async function sarvRcLoad_(){
+  const box=byId('ap_rcPane');if(!box)return;
+  sarvRcCss_();
+  if(RC.busy)return;RC.busy=true;
+  if(!RC.data)box.innerHTML='<div class="ap-empty">Reading what the devices sent…</div>';
+  try{
+    const r=await SB.rpc('recovery_admin_summary',{p_token:srsToken_()});
+    if(r.error){
+      if(r.error.code==='PGRST202'||r.error.code==='42883'||/recovery_admin_summary|schema cache/i.test(r.error.message||'')){
+        box.innerHTML='<div class="ap-warn" style="display:block;">The Data Recovery tab needs <code>sql/RECOVERY_ADMIN_MIGRATION.sql</code> (after <code>sql/RECOVERY_UPLOAD_MIGRATION.sql</code>). Run it in the Supabase SQL Editor.</div>';return;
+      }
+      throw r.error;
+    }
+    const d=r.data||{};
+    if(d.success===false){box.innerHTML='<div class="ap-warn" style="display:block;">'+escText(d.error==='NOT_ADMIN'?'Only an Admin login can use Data Recovery.':'Not read: '+(d.error||''))+'</div>';return;}
+    RC.data=d;
+    // a tick for a row that has been restored meanwhile is dropped
+    const gIds=new Set((d.gate||[]).map(g=>g.uid)),eIds=new Set((d.erp||[]).map(e=>e.tbl+':'+e.id));
+    RC.selG=new Set([...RC.selG].filter(x=>gIds.has(x)));RC.selE=new Set([...RC.selE].filter(x=>eIds.has(x)));
+    sarvRcRender_();
+  }catch(e){box.innerHTML='<div class="ap-warn" style="display:block;">Could not read Data Recovery: '+escText(e.message||e)+'</div>';}
+  finally{RC.busy=false;}
+}
+function sarvRcErpState_(e){
+  if((e.missing||[]).length)return '<span class="rc-bad">Missing: '+escText(e.missing.join(', '))+'</span>';
+  if(e.parentState==='MISSING')return '<span class="rc-bad">Its header is lost too and not recovered</span>';
+  if(e.light)return '<span class="rc-warn">Light copy: signatures to sign again</span>';
+  return '<span class="rc-ok">Complete</span>';
+}
+const sarvRcErpOk_=e=>!(e.missing||[]).length&&e.parentState!=='MISSING';
+function sarvRcRender_(){
+  const box=byId('ap_rcPane'),d=RC.data;if(!box||!d)return;
+  const dev=d.devices||[],gate=d.gate||[],erp=d.erp||[],other=d.other||[],log=d.log||[];
+  const heads=erp.filter(e=>RC_HEADS.includes(e.tbl));
+  const linesOf=id=>erp.filter(e=>RC_LINE_OF[e.tbl]&&e.parent===id);
+  const looseLines=erp.filter(e=>RC_LINE_OF[e.tbl]&&e.parentState!=='RECOVERED');
+  const bytes=dev.reduce((s,x)=>s+(+x.bytes||0),0);
+  let h='<div class="rc-note">Each device sends its saved data with the <b>Data Recovery</b> button on the launcher (bottom right). '
+    +'Below is everything the database does not have any more. Tick the records and press <b>Restore</b> (Admin PIN): they go back into their own tables, '
+    +'exactly as the app would have saved them. Nothing that exists is overwritten.</div>'
+    +'<div class="rc-top"><div class="rc-tile"><b>'+dev.length+'</b><span>Devices sent</span></div>'
+    +'<div class="rc-tile"><b>'+escText(hlBytes_(bytes))+'</b><span>Data received</span></div>'
+    +'<div class="rc-tile"><b>'+gate.length+'</b><span>Gate entries to restore</span></div>'
+    +'<div class="rc-tile"><b>'+heads.length+'</b><span>ERP records to restore</span></div>'
+    +'<span style="flex:1;"></span><button type="button" class="btn btn-neutral" id="rc_reload" style="height:30px;font-size:11px;">↻ Refresh</button></div>';
+  // devices
+  h+='<div class="rc-sec">Who sent <small>one row per device; a device can send again any time</small></div>'
+    +'<div class="rc-wrap"><table><thead><tr><th>Device / person</th><th>Login</th><th>What</th><th>Size</th><th>First sent</th><th>Last sent</th></tr></thead><tbody>'
+    +(dev.length?dev.map(x=>'<tr><td><b>'+escText(x.device||'-')+'</b>'+(x.user&&x.user!==x.device?'<div class="rc-sub">'+escText(x.user)+'</div>':'')+'</td>'
+      +'<td>'+(x.via==='CODE'?'<span class="rc-warn">Recovery code</span>':'<span class="rc-ok">ERP login</span>')+'</td>'
+      +'<td class="rc-sub">'+escText((x.stores||[]).join(', '))+' · '+escText(x.pieces)+' pieces</td>'
+      +'<td>'+escText(hlBytes_(x.bytes))+'</td><td>'+escText(rcWhen_(x.first))+'</td><td>'+escText(rcWhen_(x.last))+'</td></tr>').join('')
+      :'<tr><td colspan="6" class="rc-sub">No device has sent anything yet.</td></tr>')+'</tbody></table></div>';
+  // gate
+  const gOk=gate.filter(g=>!g.taken);
+  h+='<div class="rc-sec">Gate entries the database does not have <small>'+gate.length+' · best copy of each entry across the devices</small>'
+    +'<span style="flex:1;"></span>'
+    +(gOk.length?'<button type="button" class="btn btn-neutral" data-rc-all="G" style="height:28px;font-size:11px;">'+(RC.selG.size===gOk.length?'Clear':'Select all')+'</button> '
+      +'<button type="button" class="btn btn-success" data-rc-restore="GATE" style="height:28px;font-size:11px;"'+(RC.selG.size?'':' disabled')+'>Restore selected ('+RC.selG.size+')</button>':'')+'</div>'
+    +'<div class="rc-wrap"><table><thead><tr><th></th><th>Gate</th><th>No.</th><th>Type</th><th>Status</th><th>Party / vehicle</th><th>In</th><th>Out</th><th>Photos</th><th>Approval</th><th>Unloader</th><th>From</th></tr></thead><tbody>'
+    +(gate.length?gate.map(g=>'<tr><td>'+(g.taken?'':'<input type="checkbox" data-rc-g="'+escText(g.uid)+'"'+(RC.selG.has(g.uid)?' checked':'')+'>')+'</td>'
+      +'<td>'+escText(g.gate==='G1'?'Gate-1':'Gate-2')+'</td><td><b>'+escText(g.no)+'</b>'+(g.taken?'<div class="rc-bad">number used by another entry</div>':'')+'</td>'
+      +'<td>'+escText(g.cat)+'</td><td>'+escText(g.status||'')+'</td>'
+      +'<td>'+escText(g.party||'-')+(g.vehicle&&g.vehicle!=='N/A'&&g.vehicle!==g.party?'<div class="rc-sub">'+escText(g.vehicle)+'</div>':'')+'</td>'
+      +'<td>'+escText(rcWhen_(g.in))+'</td><td>'+escText(rcWhen_(g.out))+'</td>'
+      +'<td class="rc-sub">'+escText((g.photos||[]).length?(g.photos||[]).map(p=>p.replace(/Photo$/,'')).join(', '):'none')+'</td>'
+      +'<td>'+(g.approval?'<span class="'+(g.approval==='APPROVED'?'rc-ok':g.approval==='REJECTED'?'rc-bad':'rc-warn')+'">'+escText(g.approval)+'</span>':'')+'</td>'
+      +'<td>'+escText(g.unloader||'')+'</td><td class="rc-sub">'+escText(g.from||'')+'</td></tr>').join('')
+      :'<tr><td colspan="12" class="rc-sub">Nothing to restore: every Gate entry the devices sent is in the database.</td></tr>')+'</tbody></table></div>';
+  // erp headers
+  const hOk=heads.filter(sarvRcErpOk_);
+  const selN=[...RC.selE].length;
+  h+='<div class="rc-sec">ERP records the database does not have <small>'+heads.length+' records · from the ERP list cache of the devices, their copies merged</small>'
+    +'<span style="flex:1;"></span>'
+    +(hOk.length||looseLines.length?'<button type="button" class="btn btn-neutral" data-rc-all="E" style="height:28px;font-size:11px;">'+(selN?'Clear':'Select all complete')+'</button> '
+      +'<button type="button" class="btn btn-success" data-rc-restore="ERP" style="height:28px;font-size:11px;"'+(selN?'':' disabled')+'>Restore selected ('+selN+')</button>':'')+'</div>'
+    +'<div class="rc-wrap"><table><thead><tr><th></th><th>Record</th><th>No.</th><th>Type / status</th><th>Party</th><th>Store</th><th>Date</th><th>Lines</th><th>State</th><th>From</th></tr></thead><tbody>'
+    +(heads.length?heads.map(e=>{const k=e.tbl+':'+e.id,ok=sarvRcErpOk_(e),ln=linesOf(e.id);
+      return '<tr><td>'+(ok?'<input type="checkbox" data-rc-e="'+escText(k)+'"'+(RC.selE.has(k)?' checked':'')+'>':'')+'</td>'
+        +'<td>'+escText(RC_TBL[e.tbl]||e.tbl)+'</td><td><b>'+escText(e.no||'-')+'</b><div class="rc-sub">'+escText(e.cols)+' columns recovered</div></td>'
+        +'<td>'+escText(e.type||'')+'</td><td>'+escText(e.party||'')+'</td><td>'+escText(e.store||'')+'</td><td>'+escText(rcWhen_(e.at))+'</td>'
+        +'<td>'+ln.length+(ln.some(l=>(l.missing||[]).length)?' <span class="rc-bad">(some incomplete)</span>':'')+'</td>'
+        +'<td>'+sarvRcErpState_(e)+'</td><td class="rc-sub">'+escText(e.from||'')+'</td></tr>';}).join('')
+      :'<tr><td colspan="10" class="rc-sub">Nothing to restore from the ERP lists the devices sent.</td></tr>')+'</tbody></table></div>';
+  if(looseLines.length){
+    h+='<div class="rc-sec">Lines whose record is already in the database (or lost) <small>'+looseLines.length+'</small></div>'
+      +'<div class="rc-wrap"><table><thead><tr><th></th><th>Line of</th><th>Item</th><th>Qty</th><th>Record id</th><th>State</th><th>From</th></tr></thead><tbody>'
+      +looseLines.map(e=>{const k=e.tbl+':'+e.id,ok=sarvRcErpOk_(e);
+        return '<tr><td>'+(ok?'<input type="checkbox" data-rc-e="'+escText(k)+'"'+(RC.selE.has(k)?' checked':'')+'>':'')+'</td>'
+          +'<td>'+escText(RC_TBL[e.tbl]||e.tbl)+'</td><td>'+escText(e.item||'-')+'</td><td>'+escText(e.qty||'')+'</td>'
+          +'<td class="rc-sub">'+escText(e.parent||'')+'</td><td>'+sarvRcErpState_(e)+'</td><td class="rc-sub">'+escText(e.from||'')+'</td></tr>';}).join('')
+      +'</tbody></table></div>';
+  }
+  // other saved data
+  h+='<div class="rc-sec">Other saved data on the devices <small>drafts, waiting bills, reports: open it and enter it in its app</small></div>'
+    +'<div class="rc-wrap"><table><thead><tr><th>Device</th><th>What</th><th>Size</th><th>Sent</th><th></th></tr></thead><tbody>'
+    +(other.length?other.map((o,i)=>'<tr><td>'+escText(o.device||'-')+'</td><td><b>'+escText(o.key)+'</b><div class="rc-sub">'+escText(o.store)+'</div></td>'
+      +'<td>'+escText(hlBytes_(o.bytes))+'</td><td>'+escText(rcWhen_(o.at))+'</td>'
+      +'<td style="white-space:nowrap;"><button type="button" class="btn btn-neutral" data-rc-view="'+i+'" style="height:26px;font-size:11px;">View</button> '
+      +'<button type="button" class="btn btn-neutral" data-rc-dl="'+i+'" style="height:26px;font-size:11px;">Download</button></td></tr>').join('')
+      :'<tr><td colspan="5" class="rc-sub">None.</td></tr>')+'</tbody></table></div>'
+    +(RC.view?'<div class="rc-sec">'+escText(RC.view.title)+' <span style="flex:1;"></span><button type="button" class="btn btn-neutral" data-rc-viewclose="1" style="height:26px;font-size:11px;">Close</button></div><pre>'+escText(RC.view.text)+'</pre>':'');
+  // log
+  if(log.length)h+='<details style="margin-top:14px;"><summary style="cursor:pointer;font-weight:800;font-size:12px;">Restore log ('+log.length+')</summary>'
+    +'<div class="rc-wrap" style="margin-top:6px;"><table><thead><tr><th>When</th><th>By</th><th>What</th><th>Result</th></tr></thead><tbody>'
+    +log.map(l=>'<tr><td>'+escText(rcWhen_(l.at))+'</td><td>'+escText(l.by||'')+'</td><td>'+escText((RC_TBL[l.tbl]||l.tbl||l.kind)+' '+(l.rid||''))+'</td>'
+      +'<td>'+(l.ok?'<span class="rc-ok">Restored</span>':'<span class="rc-bad">Not restored</span>')+(l.note?'<div class="rc-sub">'+escText(l.note)+'</div>':'')+'</td></tr>').join('')
+    +'</tbody></table></div></details>';
+  box.innerHTML=h;
+}
+async function sarvRcRestore_(kind){
+  const ids=kind==='GATE'?[...RC.selG]:[...RC.selE];
+  if(!ids.length)return showToast('Tick the records to restore first','warn');
+  const what=kind==='GATE'?ids.length+' Gate entr'+(ids.length===1?'y':'ies'):ids.length+' ERP record(s) (their recovered lines go along)';
+  const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:'Restore '+what,recordInfo:'They go back into their own tables; nothing that exists is overwritten',label:'Admin PIN',confirmText:'Restore'});
+  if(pin==null)return;
+  try{
+    const r=await SB.rpc('recovery_admin_restore',{p_token:srsToken_(),p_admin_pin:pin.trim(),p_kind:kind,p_ids:ids});
+    if(r.error)throw r.error;
+    const d=r.data||{};
+    if(d.success===false)return showToast(escText({PIN_INVALID:'Incorrect Admin PIN',NOT_ADMIN:'Only an Admin can restore',BAD_INPUT:'Choose 1 to 500 records'}[d.error]||d.error),'error');
+    const bad=(d.results||[]).filter(x=>!x.ok);
+    showToast('Restored '+d.ok+(d.failed?' · <b>'+d.failed+' not restored</b>: '+bad.slice(0,3).map(x=>escText((x.no||x.id)+': '+(x.error||''))).join('; '):''),d.failed?'warn':undefined);
+    if(kind==='GATE')RC.selG.clear();else RC.selE.clear();
+    if(typeof sarvListCacheClear==='function'){try{sarvListCacheClear();}catch(e){}}   // the ERP lists of this browser read again
+    sarvRcLoad_();
+  }catch(e){showToast('Not restored: '+escText(e.message||e),'error');}
+}
+async function sarvRcValue_(i,download){
+  const o=((RC.data&&RC.data.other)||[])[i];if(!o)return;
+  try{
+    const r=await SB.rpc('recovery_admin_value',{p_token:srsToken_(),p_upload:o.upload,p_store:o.store,p_key:o.key});
+    if(r.error)throw r.error;
+    const d=r.data||{};if(d.success===false)return showToast(escText(d.error||'Not read'),'error');
+    const text=typeof d.value==='string'?d.value:JSON.stringify(d.value,null,2);
+    if(download){
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+      a.download=('recovery_'+(o.device||'device')+'_'+o.key).replace(/[^A-Za-z0-9_.-]+/g,'_').slice(0,120)+'.json';
+      document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},4000);
+    }else{RC.view={title:(o.device||'')+' · '+o.key,text:text.length>400000?text.slice(0,400000)+'\n… (cut here: Download for all of it)':text};sarvRcRender_();}
+  }catch(e){showToast('Not read: '+escText(e.message||e),'error');}
+}
+document.addEventListener('click',e=>{
+  if(!e.target.closest||!e.target.closest('#ap_rcPane'))return;
+  if(e.target.closest('#rc_reload')){RC.view=null;return sarvRcLoad_();}
+  const rs=e.target.closest('[data-rc-restore]');if(rs)return sarvRcRestore_(rs.dataset.rcRestore);
+  const al=e.target.closest('[data-rc-all]');
+  if(al&&RC.data){
+    if(al.dataset.rcAll==='G'){const ok=(RC.data.gate||[]).filter(g=>!g.taken).map(g=>g.uid);RC.selG=RC.selG.size===ok.length?new Set():new Set(ok);}
+    else{const ok=(RC.data.erp||[]).filter(x=>sarvRcErpOk_(x)&&(RC_HEADS.includes(x.tbl)||x.parentState!=='RECOVERED')).map(x=>x.tbl+':'+x.id);RC.selE=RC.selE.size?new Set():new Set(ok);}
+    return sarvRcRender_();
+  }
+  const vw=e.target.closest('[data-rc-view]');if(vw)return sarvRcValue_(+vw.dataset.rcView,false);
+  const dl=e.target.closest('[data-rc-dl]');if(dl)return sarvRcValue_(+dl.dataset.rcDl,true);
+  if(e.target.closest('[data-rc-viewclose]')){RC.view=null;return sarvRcRender_();}
+});
+document.addEventListener('change',e=>{
+  const t=e.target;if(!t||!t.closest||!t.closest('#ap_rcPane'))return;
+  if(t.dataset.rcG){t.checked?RC.selG.add(t.dataset.rcG):RC.selG.delete(t.dataset.rcG);sarvRcRender_();}
+  else if(t.dataset.rcE){t.checked?RC.selE.add(t.dataset.rcE):RC.selE.delete(t.dataset.rcE);sarvRcRender_();}
 });

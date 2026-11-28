@@ -32,7 +32,9 @@
   var URL = 'https://jdlzgjgxxjkjejkhvdij.supabase.co';
   var ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
   var K_ID = 'sarv_recovery_upload_id', K_DEV = 'sarv_recovery_device', K_LAST = 'sarv_recovery_last';
-  var SECRET = /token|pin|passw|secret|session/i;
+  // never sent: tokens / PINs / passwords, the Supabase Auth sessions (sihf-packing-auth, sarv-store-cmp-auth, sarv-mis-auth …)
+  // and the apps' login caches (ws_login_v1, yarn_sso_cache, sarv_mobile_login, sarv_active_user, sarv_erp_user)
+  var SECRET = /token|pin|passw|secret|session|auth|login|sso|credential|^sarv_active_user$|^sarv_erp_user$/i;
   var PART = 900000, BATCH_CHARS = 1500000, BATCH_ROWS = 150;
   var LC_TXN = ['inward_entries', 'inward_lines', 'outward_entries', 'outward_lines', 'purchase_orders', 'purchase_order_lines',
                 'purchase_requirements', 'purchase_requirement_lines', 'stock_counts'];
