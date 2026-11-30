@@ -423,11 +423,12 @@ async function nextNo(kind,store){
   if(!SB_READY||!cfg) return kind+'-'+new Date().getFullYear()+'-'+String(Date.now()).slice(-5);
   const prefix=cfg.prefix(store);
   if((kind==='INWARD'||kind==='NB')&&!sarvInpNextNoMissing){
-    try{
-      const r=await SB.rpc('inp_next_no',{p_token:localStorage.getItem(SARV_SSO_TOKEN_KEY)||'',p_prefix:prefix});
-      if(!r.error&&r.data&&r.data.success&&r.data.no)return r.data.no;
-      if(r.error&&(r.error.code==='PGRST202'||r.error.code==='42883'))sarvInpNextNoMissing=true;
-    }catch(e){}
+    const r=await SB.rpc('inp_next_no',{p_token:localStorage.getItem(SARV_SSO_TOKEN_KEY)||'',p_prefix:prefix});
+    if(r.error){
+      if(r.error.code==='PGRST202'||r.error.code==='42883')sarvInpNextNoMissing=true;
+      else throw new Error('The next Inward number could not be checked: '+(r.error.message||'server error'));
+    }else if(r.data&&r.data.success&&r.data.no)return r.data.no;
+    else throw new Error('The next Inward number could not be checked: '+String((r.data&&r.data.error)||'no number returned'));
   }
   try{
     const {data,error}=await SB.from(cfg.table).select(cfg.col).ilike(cfg.col,prefix+'%').limit(5000);
@@ -439,8 +440,22 @@ async function nextNo(kind,store){
       const m=val.slice(prefix.length).match(/^(\d+)/);
       if(m){const n=parseInt(m[1],10);if(n>maxSeq)maxSeq=n;}
     });
+    if(kind==='INWARD'||kind==='NB'){
+      const reserved=(typeof sarvInwGate!=='undefined'&&sarvInwGate&&Array.isArray(sarvInwGate.inp))
+        ?sarvInwGate.inp.slice():[];
+      if(sarvInwPendActive&&sarvInwPendActive.row)reserved.push(sarvInwPendActive.row);
+      reserved.forEach(row=>{
+        const val=String((row&&row.no)||'');
+        if(!val.startsWith(prefix))return;
+        const m=val.slice(prefix.length).match(/^(\d+)/);
+        if(m){const n=parseInt(m[1],10);if(n>maxSeq)maxSeq=n;}
+      });
+    }
     return prefix+String(maxSeq+1).padStart(3,'0');
   }catch(e){
+    if(kind==='INWARD'||kind==='NB'){
+      throw new Error('The next Inward number could not be verified. Nothing was saved: '+(e.message||e));
+    }
     console.warn('[SARV] nextNo lookup failed, falling back to 001:',e.message||e);
     return prefix+'001';
   }
@@ -2076,7 +2091,19 @@ async function prSyncStatusForNos_(prNos){
    What it DOES share with the PO loader is the per-row status strip: Required /
    Pending / Received / Excess against the requirement line. */
 async function loadPrsIntoInward(){
-  const prs=getSelectedPrNos().map(n=>lookupPr_(n)).filter(Boolean);
+  const selectedNos=getSelectedPrNos();
+  let prs=[];
+  if(selectedNos.length){
+    const live=await SB.from('purchase_requirements')
+      .select('id,req_no,purchaser_name,pdf_snapshot').in('req_no',selectedNos);
+    if(live.error){showToast('Selected PR status could not be refreshed: '+escText(live.error.message||live.error),'error');return}
+    const byNo=new Map((live.data||[]).map(pr=>[String(pr.req_no||'').trim().toUpperCase(),pr]));
+    prs=selectedNos.map(no=>byNo.get(String(no||'').trim().toUpperCase())).filter(Boolean);
+    if(prs.length!==selectedNos.length){
+      showToast('One or more selected PRs could not be found. Refresh the PR list and select them again.','error');
+      return;
+    }
+  }
   const tb=byId('itemTableBody');
   // Everything unticked — put the form back to a blank single row, the same way
   // loadPoIntoInward does when the last PO comes off.
@@ -2179,17 +2206,53 @@ async function fbInwardBlock_(){
   if(q.error)throw q.error;
   await sarvLoadFieldBoys_();
   const prs=(q.data||[]).filter(prIsFieldBoy_);if(!prs.length)return '';
-  const byNo=new Map(prs.map(p=>[String(p.req_no),p]));
+  const byNo=new Map(prs.map(p=>[String(p.req_no||'').trim().toUpperCase(),p]));
+  const lq=await SB.from('purchase_requirement_lines')
+    .select('id,requirement_id,item_id,items(name)').in('requirement_id',prs.map(p=>p.id)).order('id');
+  if(lq.error)throw lq.error;
+  const linesByReq=new Map(prs.map(p=>[String(p.id),[]]));
+  (lq.data||[]).forEach(line=>{
+    const list=linesByReq.get(String(line.requirement_id));
+    if(list)list.push(line);
+  });
+  const rowMatchesLine=(tr,line)=>{
+    const itemId=String(tr.dataset.itemId||'');
+    const name=String(tr.querySelector('.item-name')?.value||'').trim().toUpperCase();
+    return (!itemId||!line.item_id||String(line.item_id)===itemId)
+      &&String((line.items&&line.items.name)||'').trim().toUpperCase()===name;
+  };
+  const claimed=new Set(), claimKey=(pr,line)=>String(pr.id)+'|'+String(line.id);
   const bad=[];
   pRows('#itemTableBody tr:not(.po-info-row)').forEach(tr=>{
     const name=(tr.querySelector('.item-name')?.value||'').trim();
     if(!name||!(pNum(tr.querySelector('.qty-field')?.value)>0))return;
-    const pr=byNo.get(String(tr.dataset.reqNo||''));
-    if(!pr){ if(byNo.size)bad.push(name+' (not an item of the selected PR)'); return; }
-    if(!tr.dataset.prLineId||!fbLineApproved_(pr,tr.dataset.prLineId))bad.push(name+' (not approved by the requester)');
+    let pr=byNo.get(String(tr.dataset.reqNo||'').trim().toUpperCase());
+    let matches=pr?(linesByReq.get(String(pr.id))||[]).filter(line=>rowMatchesLine(tr,line))
+      :[...linesByReq.entries()].flatMap(([id,lines])=>lines.filter(line=>rowMatchesLine(tr,line))
+        .map(line=>({line,pr:prs.find(x=>String(x.id)===id)})));
+    if(!pr&&matches.length===1){pr=matches[0].pr;matches=[matches[0].line];}
+    if(!pr){bad.push(name+' (not an item of the selected PR)');return;}
+    const lineId=String(tr.dataset.prLineId||'');
+    let line=null;
+    if(lineId){
+      line=matches.find(x=>String(x.id)===lineId)||null;
+      if(!line){bad.push(name+' (saved PR line link no longer matches; reload the PR)');return;}
+      if(claimed.has(claimKey(pr,line))){bad.push(name+' (the same PR line is linked more than once)');return;}
+    }else{
+      const available=matches.filter(x=>!claimed.has(claimKey(pr,x)));
+      line=available.find(x=>fbLineApproved_(pr,x.id))||available[0]||null;
+    }
+    if(!line)bad.push(name+' (PR line link is missing or ambiguous; reload the PR)');
+    else{
+      claimed.add(claimKey(pr,line));
+      if(fbLineApproved_(pr,line.id))return;
+      const fc=((pr&&pr.pdf_snapshot)||{}).fieldChecklist||{};
+      const status=String((((fc.lines||{})[String(line.id)]||{}).status)||'not submitted').toUpperCase();
+      bad.push(name+' (requester status: '+status+')');
+    }
   });
   return bad.length
-    ?'Only items approved by the requester can be received against a Field Boy PR. Remove these rows: '+bad.slice(0,4).join(', ')+(bad.length>4?' …':'')
+    ?'Only items approved by the requester can be received against a Field Boy PR. Check these rows: '+bad.slice(0,4).map(escText).join(', ')+(bad.length>4?' …':'')
     :'';
 }
 function setSelectedPoNos(list){
@@ -3776,6 +3839,7 @@ function inwardApprovalPayload_(rows,overrides,poNos,prNos){
         poLineId:String(r.poLineId||''),
         poNo:String(r.poNo||''),
         prNo:String(r.prNo||''),
+        prLineId:String(r.prLineId||''),
         listPrice:pNum(r.listPrice),discountPct:pNum(r.discountPct),
         gst:pNum(r.tax),billBasis:r.billBasis||'QTY',
         wunit:r.wunit||'KGS',make:r.make||'',
@@ -5202,7 +5266,7 @@ function inwDraftBindPanel_(panel){
    receipt. The PO is looked up by number, whatever state it is now in. */
 async function inwDraftRowContext_(poNos,prNos){
   const ctx={poLineById:{},poLinesByName:{},poNoById:{},recWt:{},itemOf:()=>({}),
-             prByKey:{},prAlready:{},prOne:prNos.length===1?prNos[0]:''};
+             prByKey:{},prLineByKey:{},prAlready:{},prOne:prNos.length===1?prNos[0]:''};
   try{
     if(poNos.length){
       const pq=await SB.from('purchase_orders').select('id,po_no').in('po_no',poNos);
@@ -5237,11 +5301,19 @@ async function inwDraftRowContext_(poNos,prNos){
       const ids=Object.keys(noById);
       if(ids.length){
         const lq=await SB.from('purchase_requirement_lines')
-          .select('requirement_id,item_id,item_name,requested_qty,gross_weight').in('requirement_id',ids);
+          .select('id,requirement_id,item_id,requested_qty,gross_weight,items(name)').in('requirement_id',ids);
         if(lq.error)throw lq.error;
         (lq.data||[]).forEach(l=>{
           const idKey=String(l.item_id||'');
-          const nameKey='N:'+String(l.item_name||'').trim().toUpperCase();
+          const nameKey='N:'+String((l.items&&l.items.name)||'').trim().toUpperCase();
+          const reqNo=String(noById[String(l.requirement_id)]||'').trim().toUpperCase();
+          const addLine=(key)=>{
+            if(!reqNo||!l.id)return;
+            const k=reqNo+'|'+key, matches=ctx.prLineByKey[k]||(ctx.prLineByKey[k]=[]);
+            if(!matches.includes(String(l.id)))matches.push(String(l.id));
+          };
+          if(idKey)addLine('I:'+idKey);
+          if(nameKey!=='N:')addLine(nameKey);
           const cur=(idKey&&ctx.prByKey[idKey])||ctx.prByKey[nameKey]
             ||{prNo:noById[String(l.requirement_id)]||'',required:0,reqWt:0,itemId:idKey};
           cur.required+=pNum(l.requested_qty);cur.reqWt+=pNum(l.gross_weight);
@@ -5300,6 +5372,12 @@ function inwDraftAddRow_(it,ctx,poNos,prNos){
     const prNo=String(it.prNo||prInfo.prNo||ctx.prOne||'');
     if(prNo){
       tr.dataset.reqNo=prNo;
+      const prKey=prNo.trim().toUpperCase();
+      const byId=keyId&&ctx.prLineByKey[prKey+'|I:'+keyId];
+      const byName=ctx.prLineByKey[prKey+'|N:'+nameKey];
+      const matches=byId&&byId.length?byId:byName;
+      const prLineId=String(it.prLineId||((matches&&matches.length===1)?matches[0]:''));
+      if(prLineId)tr.dataset.prLineId=prLineId;
       tr.dataset.prRequiredQty=prInfo.required;
       tr.dataset.prRequiredWeight=prInfo.reqWt;
       const a=ctx.prAlready[prNo.toUpperCase()+'|'+(keyId||prInfo.itemId||'')]||{qty:0,weight:0};
@@ -5310,6 +5388,7 @@ function inwDraftAddRow_(it,ctx,poNos,prNos){
     // The link is part of the signature, so it is restored even when the
     // requirement's own figures could not be read back.
     tr.dataset.reqNo=String(it.prNo);
+    if(it.prLineId)tr.dataset.prLineId=String(it.prLineId);
   }
   // Keep the row bound to the exact Item Master row the approval was given for,
   // so the save posts to that item rather than re-resolving it by name.
@@ -24013,7 +24092,7 @@ let PR_TEAL=[13,92,83];
    flushPdfLinkQueue_().catch(e=>console.warn('[SARV PDF] link queue flush skipped:',e.message||e));
    return artifact;
  }
- function rowDataInward(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:r.querySelector('.item-desc')?.value||'',make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY',poLineId:r.dataset.poLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||''})).filter(x=>x.name&&x.qty>0).map(x=>{
+ function rowDataInward(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:r.querySelector('.item-desc')?.value||'',make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY', poLineId:r.dataset.poLineId||'',prLineId:r.dataset.prLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||''})).filter(x=>x.name&&x.qty>0).map(x=>{
     /* The saved record and the PDF must match the entry form's Final Amount to
        the paisa, so nothing is pre-rounded here. `.rate-field` only ever holds
        the net rate rounded to 2dp for display, and pRound() clipped each line
@@ -24278,6 +24357,23 @@ let PR_TEAL=[13,92,83];
    if(!await inwGateGate_())return;
    // FIELD BOY PR: approved items only (fbInwardBlock_), before any approval request goes out.
    {const why=await fbInwardBlock_();if(why)return showToast(why,'warn');}
+   /* A Store Inward No. is reserved before approvals and must still be free when
+      Final Submit reaches the database. Another entry can take the number in
+      the meantime; the unique constraint would otherwise fail only after PIN. */
+   if(!sarvEditingInwardId){
+     const pending=inpForSave_(rows);
+     if(pending&&pending.no){
+       const q=await SB.from('inward_entries')
+         .select('id,document_no,entry_type,supplier_name,invoice_no,invoice_date,notes')
+         .eq('document_no',pending.no).maybeSingle();
+       if(q.error)return showToast('Could not verify Store Inward No. '+escText(pending.no)+': '+escText(q.error.message||q.error)+'. Nothing was saved.','error');
+       if(q.data){
+         const owner=[q.data.entry_type,q.data.supplier_name,q.data.invoice_no?'Bill '+q.data.invoice_no:''].filter(Boolean).join(' · ');
+         return showToast('Store Inward No. <b>'+escText(pending.no)+'</b> is already used by another saved entry'
+           +(owner?' ('+escText(owner)+')':'')+'. It may be hidden from Print History, but it cannot be used again. Do not retry or cancel this approved request; ask Admin to reconcile the pending number.','error');
+       }
+     }
+   }
    /* Before anything is written, and before the user is asked for a PIN: is this
       bill already in the system under another Record No.? A re-submit after a
       PDF step failed is the usual way that happens, and the second run has no
