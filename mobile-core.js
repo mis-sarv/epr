@@ -9137,6 +9137,45 @@
             ? '<button type="button" class="mpv-go" onclick="mpvCloseViewer(true)">✔ All pages checked · back to Approve</button>'
             : '<div class="mpv-row"><div class="mpv-wait">Scroll through every page (' + (s.t - s.n) + ' left)</div><button type="button" class="mpv-x" onclick="mpvCloseViewer()">&#10005; Close</button></div>';
     }
+    /* SIDE SCROLL BAR of the preview (2026-12-01). Phone browsers hide their own scroll bar, and the pages used to
+       be impossible to scroll with a finger on a page (mobile.css: the canvas rule touch-action:none). #mpvBar is
+       always drawn on the right edge: the thumb shows where you are in the document(s), dragging it (or tapping
+       the track) scrolls #mpvScroll. Synced on scroll, while pages are drawn (the content grows) and on zoom. */
+    function mpvBarSync_(){
+        const sc = document.getElementById('mpvScroll'), bar = document.getElementById('mpvBar'), th = document.getElementById('mpvThumb');
+        if(!sc || !bar || !th) return;
+        const sh = sc.scrollHeight, ch = sc.clientHeight;
+        if(sh <= ch + 2){ bar.style.display = 'none'; return; }
+        bar.style.display = '';
+        const tr = bar.clientHeight, tl = Math.max(44, Math.min(tr, tr * ch / sh));
+        th.style.height = tl + 'px';
+        th.style.transform = 'translateY(' + Math.max(0, (tr - tl) * (sc.scrollTop / (sh - ch))) + 'px)';
+    }
+    function mpvBarInit_(){
+        const sc = document.getElementById('mpvScroll'), bar = document.getElementById('mpvBar'), th = document.getElementById('mpvThumb'), box = document.getElementById('mpvPages');
+        if(!sc || !bar || !th || bar.dataset.init) return;
+        bar.dataset.init = '1';
+        sc.addEventListener('scroll', mpvBarSync_, { passive: true });
+        window.addEventListener('resize', mpvBarSync_);
+        if(window.ResizeObserver && box){ try{ new ResizeObserver(mpvBarSync_).observe(box); }catch(e){} }
+        let grab = 0;   // where inside the thumb the finger / mouse took hold
+        const toScroll = y => {
+            const r = bar.getBoundingClientRect(), tl = th.offsetHeight, span = Math.max(1, r.height - tl);
+            const p = Math.max(0, Math.min(1, (y - r.top - grab) / span));
+            sc.scrollTop = p * (sc.scrollHeight - sc.clientHeight);
+        };
+        bar.addEventListener('pointerdown', e => {
+            e.preventDefault();
+            const t = th.getBoundingClientRect();
+            grab = (e.clientY >= t.top && e.clientY <= t.bottom) ? e.clientY - t.top : th.offsetHeight / 2;   // a tap on the track puts the thumb under the finger
+            bar.classList.add('drag');
+            try{ bar.setPointerCapture(e.pointerId); }catch(x){}
+            toScroll(e.clientY);
+        });
+        bar.addEventListener('pointermove', e => { if(bar.classList.contains('drag')) toScroll(e.clientY); });
+        const end = () => bar.classList.remove('drag');
+        bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+    }
     async function mpvOpenViewer(){
         if(!MPV.ready) return;
         const v = document.getElementById('mpvViewer'), box = document.getElementById('mpvPages'), sc = document.getElementById('mpvScroll');
@@ -9145,6 +9184,7 @@
         document.getElementById('mpvTitle').textContent = MPV.docs.map(d => d.label).join(' + ');
         box.innerHTML = ''; box.style.width = (MPV.zoom * 100) + '%';
         v.style.display = 'flex'; sc.scrollTop = 0;
+        mpvBarInit_(); mpvBarSync_();
         mpvSeenTxt_();
         if(MPV.obs) MPV.obs.disconnect();
         // a page counts once most of it (or most of the screen, for a page taller than the screen) has been shown
@@ -9183,6 +9223,7 @@
                     await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
                 }catch(e){ const n = document.createElement('div'); n.className = 'mpv-note'; n.textContent = 'Page ' + p + ' could not be drawn'; pg.appendChild(n); }
                 MPV.obs.observe(pg);   // observed once it has its real height
+                mpvBarSync_();
             }
         }
     }
@@ -9201,6 +9242,7 @@
     function mpvZoom(dir){
         MPV.zoom = Math.max(1, Math.min(2.5, Math.round((MPV.zoom + dir * 0.25) * 100) / 100));
         const box = document.getElementById('mpvPages'); if(box) box.style.width = (MPV.zoom * 100) + '%';
+        mpvBarSync_();
     }
 
     async function approveEntry() {

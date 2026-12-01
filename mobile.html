@@ -27,7 +27,7 @@
          screen, or at once when a PDF is first needed (window.mobLoadPdfLibs, awaited before every PDF is built in mobile-core.js). -->
 
     <!-- Build stamp: see the note on mobile-core.js at the end of the page. -->
-    <link rel="stylesheet" href="mobile.css?v=20261123b">
+    <link rel="stylesheet" href="mobile.css?v=20261201a">
     <!-- iOS look, motion and phone / tablet / desktop fit. Loaded after mobile.css; only overrides it. -->
     <link rel="stylesheet" href="mobile-ios.css?v=20261118b">
     <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
@@ -960,7 +960,11 @@
         <!-- Close: always shown, labelled (also the bottom bar's Close and the Esc key) -->
         <button type="button" class="mpv-close" onclick="mpvCloseViewer()" aria-label="Close the preview">&#10005; Close</button>
     </div>
-    <div id="mpvScroll" class="mpv-scroll"><div id="mpvPages" class="mpv-pages"></div></div>
+    <div class="mpv-main">
+        <div id="mpvScroll" class="mpv-scroll"><div id="mpvPages" class="mpv-pages"></div></div>
+        <!-- Side scroll bar: always visible, drag the thumb to scroll the pages (mpvBarSync_ in mobile-core.js) -->
+        <div id="mpvBar" class="mpv-bar" role="scrollbar" aria-label="Scroll the pages" style="display:none;"><div id="mpvThumb" class="mpv-thumb"></div></div>
+    </div>
     <div id="mpvBottom" class="mpv-bottom"></div>
 </div>
 
@@ -969,7 +973,7 @@
      running the OLD calculation code and show a different PO amount from the
      next. Change the stamp (here and on mobile.css above) whenever
      mobile-core.js or mobile.css changes. -->
-<script src="mobile-core.js?v=20261127a"></script>
+<script src="mobile-core.js?v=20261201a"></script>
 <!-- Sliding tabs, sheet animations, swipe to close, pull to refresh, lazy PDF libraries. Optional: the app works without it. -->
 <script src="mobile-ios.js?v=20261118b"></script>
 <!-- Every <select> / datalist list opens as an iOS-style popover (sheet on a phone). See ios-dropdown.js. -->

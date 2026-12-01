@@ -2762,7 +2762,7 @@
         function gateEntryData(e) {
             const o = {};
             // visApproval is server-owned (GATE2_VISITOR_APPROVAL_MIGRATION.sql drops it anyway): never sent back
-            Object.keys(e).forEach(k => { if (GATE_PHOTO_FIELDS.indexOf(k) < 0 && ['uid', '_dirty', '_rev', '_photoDirty', '_syncedAt', '_err', 'photoKeys', 'visApproval'].indexOf(k) < 0) o[k] = e[k]; });
+            Object.keys(e).forEach(k => { if (GATE_PHOTO_FIELDS.indexOf(k) < 0 && ['uid', '_dirty', '_rev', '_photoDirty', '_syncedAt', '_err', '_pr', 'photoKeys', 'visApproval'].indexOf(k) < 0) o[k] = e[k]; });
             return o;
         }
 
@@ -2833,6 +2833,8 @@
             gateRegBusy = true; gateRegState_ = Object.assign({}, gateRegState_, { state: 'syncing' }); gateRegUi();
             let fatal = '', changed = false;
             try {
+                // 0. a photo the server dropped for its size (see gateFitPhoto) but this phone still has: fit it and send it again
+                await gateRepairPhotos();
                 // 1. entries / photos the server does not have yet
                 for (const e of gateEntries.filter(x => x._dirty)) {
                     const rev = e._rev || 0, photos = {};
@@ -2845,6 +2847,9 @@
                     if (r.data.deleted) { gateEntries = gateEntries.filter(x => x.uid !== e.uid); changed = true; continue; }
                     if ((e._rev || 0) === rev) { e._dirty = false; e._photoDirty = false; }   // changed again meanwhile: stays dirty
                     e._syncedAt = new Date().toISOString(); e.photoKeys = r.data.photoKeys || e.photoKeys || []; delete e._err;
+                    // the server answers success even when it skips a photo: say so, never let it pass unseen
+                    const lostPh = Object.keys(photos).filter(f => e.photoKeys.indexOf(f) < 0);
+                    if (lostPh.length) showIosBanner(`${e.id}: the server did not keep the ${lostPh.join(', ')} (too large / bad format). Open the entry and take it again if it stays missing.`, 'error');
                     if (r.data.visApproval) e.visApproval = r.data.visApproval;
                     // a Hydra that asked for approval and got none back: the server's gate_entry_save is older than the Hydra approval
                     if ((isHydra(e) || isSample(e) || isInward(e)) && e.needApproval) HYD_NOSRV = !r.data.visApproval && !e.visApproval;
@@ -2889,6 +2894,26 @@
             if (manual) showIosBanner(gateRegState_.state === 'ok' ? 'Register synced' : gateRegState_.state === 'offline' ? 'No internet: will sync later' : gateRegState_.state === 'nomig' ? 'Server needs GATE2_REGISTER_MIGRATION.sql' : 'Sync problem: ' + gateRegState_.err, gateRegState_.state === 'ok' ? 'success' : 'error');
         }
 
+        // Entries this phone already sent whose photo is NOT on the server (it was over the server's size limit and was
+        // skipped): fit it (gateFitPhoto) and send it again. At most twice per photo, so a photo the server refuses for
+        // another reason cannot loop. Photos trimmed from the phone after GATE_TRIM_DAYS cannot be repaired.
+        async function gateRepairPhotos() {
+            let n = 0;
+            for (const e of gateEntries) {
+                if (!e._syncedAt || e._dirty || !Array.isArray(e.photoKeys)) continue;
+                for (const f of GATE_PHOTO_FIELDS) {
+                    const v = e[f];
+                    if (!v || e.photoKeys.indexOf(f) >= 0) continue;
+                    e._pr = e._pr || {};
+                    if ((e._pr[f] || 0) >= 2) continue;
+                    e._pr[f] = (e._pr[f] || 0) + 1;
+                    try { if (v.length > GATE_PHOTO_MAX) e[f] = await gateFitPhoto(v); } catch (x) { continue; }
+                    if (e[f].length <= GATE_PHOTO_MAX) { e._photoDirty = true; markDirty(e, true); n++; }
+                }
+            }
+            if (n) saveEntries();
+        }
+
         // Remote rows into the phone's copy. A row this phone changed and has not sent yet is never overwritten.
         function gateMergeRemote(rows) {
             let changed = false;
@@ -2921,7 +2946,8 @@
             gateEntries.forEach(e => {
                 if (e._dirty || !(e.photoKeys || []).length || !hasPhotoLocal(e)) return;
                 if (new Date(e.inTime).getTime() > cut) return;
-                GATE_PHOTO_FIELDS.forEach(f => { delete e[f]; });
+                // only a photo the server really has: one it skipped stays on the phone until gateRepairPhotos sends it again
+                GATE_PHOTO_FIELDS.forEach(f => { if (e.photoKeys.indexOf(f) >= 0) delete e[f]; });
             });
         }
 
@@ -3522,13 +3548,39 @@
             });
         }
 
+        /* PHOTO SIZE vs THE SERVER (2026-12-01). gate_entry_save silently SKIPS any photo whose data URL is longer than
+           900,000 characters (it answers success without it). Since the Admin set Photo quality 100 % for the Bill photos
+           (Admin Panel › Uploads: upload_quality gate_x.html#inBillPhoto / #gate-sample-bill), upload-guard.js draws those on
+           a canvas up to 4096 px at JPEG 1.0, i.e. 2-5 MB: every Inward / Sample Bill Photo since 28-11 was dropped (the
+           launcher approval preview said "No bill", the pass showed it only on the phone that took it). So every photo is
+           now fitted under GATE_PHOTO_MAX: as sharp as it can be (quality first, then size), never over what the server keeps.
+           The canvas is marked __upq so upload-guard.js does not enlarge it again. */
+        const GATE_PHOTO_MAX = 880000;
+        async function gateFitPhoto(url, max) {
+            max = max || GATE_PHOTO_MAX;
+            if (!url || url.length <= max) return url;
+            const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Image load error')); i.src = url; });
+            let scale = Math.min(1, Math.sqrt(max / url.length) * 1.25), q = 0.88, out = url;
+            for (let n = 0; n < 10; n++) {
+                const cv = document.createElement('canvas');
+                cv.__upq = true;
+                cv.width = Math.max(240, Math.round(img.width * scale)); cv.height = Math.max(240, Math.round(img.height * scale));
+                cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+                out = cv.toDataURL('image/jpeg', q);
+                if (out.length <= max) return out;
+                if (q > 0.7) q -= 0.06; else scale *= 0.85;
+            }
+            return out;
+        }
+
         async function handleCompressedUpload(input, labelId, previewImgId, bufferKey, previewContainerId = null) {
             const labelEl = document.getElementById(labelId);
             if (!input.files || !input.files[0]) return;
 
             if (labelEl) labelEl.textContent = 'Compressing...';
             try {
-                const compressed = await compressImageFile(input.files[0]);
+                // gateFitPhoto: a photo the server would silently refuse (over GATE_PHOTO_MAX) is shrunk to fit first
+                const compressed = await gateFitPhoto(await compressImageFile(input.files[0]));
                 tempPhotos[bufferKey] = compressed;
                 if (labelEl) labelEl.textContent = '✓ ' + input.files[0].name;
 
