@@ -500,7 +500,7 @@ button.go:hover{background:#1d4ed8; filter:none; box-shadow:none;}</style>
 <!-- Login helpers (launcher-login.js): cursor flow, auto login, wrong-PIN wait, Help popup -->
 <link rel="stylesheet" href="launcher-login.css?v=20261118a">
 <!-- Visitor Approvals (launcher-visitor.js): the Gate-2 visitors waiting for this user's PIN. Uses launcher-lock.css's sheet styles, so after it -->
-<link rel="stylesheet" href="launcher-visitor.css?v=20261126a">
+<link rel="stylesheet" href="launcher-visitor.css?v=20261201a">
 <style>
 /* iOS touch: a tile gives a little under the finger */
 a.app{transition:transform .22s cubic-bezier(.32,.72,0,1),box-shadow .2s,background .2s;}
@@ -1839,6 +1839,8 @@ function renderHome(user){
   if (!appOff('APP_MY_SOPS')) sopTile(); else { const o = $('sopTile'); if (o) o.remove(); }
   // Visitor Approvals (launcher-visitor.js): visitors at Gate-2 waiting for this user's PIN; kept first in the grid
   if (window.visApprovalTile && !(appOff('HOME_GATE1') && appOff('HOME_GATE2'))) visApprovalTile();
+  // Item Requests (launcher-itemreq.js): new Item Master items waiting for this user (an approver of the Dropdown Master list) or this user's own requests
+  if (window.itemReqTile) itemReqTile();
   appSwitchTiles();   // APP SWITCH: the tiles of switched-off apps out (keys of the session list too)
 }
 
@@ -2240,6 +2242,8 @@ async function fillEmpDatalist(){
 <script src="launcher-lock.js?v=20261118a"></script>
 <script src="launcher-login.js?v=20261118a"></script>
 <script src="launcher-visitor.js?v=20261128b"></script>
+<!-- Item Requests (launcher-itemreq.js, sql/ITEM_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new Item Master item -->
+<script src="launcher-itemreq.js?v=20261201a"></script>
 <!-- Data Recovery (launcher-recovery.js, 2026-11-28): sends this device's saved ERP / app data to public.recovery_uploads after the accidental restore; gone after 05-12-2026 -->
 <script src="launcher-recovery.js?v=20261128b"></script>
 <!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->

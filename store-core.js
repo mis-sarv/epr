@@ -12307,6 +12307,89 @@ async function saveItemRow_(payload,editingId){
   }
   return {error:r.error,dropped:r.error?[]:dropped,droppedGst:!r.error&&dropped.includes('gst_pct')};
 }
+/* ── ITEM ADD APPROVAL (sql/ITEM_ADD_APPROVAL_MIGRATION.sql, launcher-itemreq.js, 2026-12-01) ───────
+   A NEW item is no longer written to the Item Master by whoever types it. Item Master › Add Item and the "+ Add New
+   Item" popup send a REQUEST (item_req_create) to the approvers of Dropdown Master › "Item Master › New Item
+   Approvers" (erp_itemAddApprover; empty = the Admin). They decide it on the LAUNCHER only (tile Item Requests):
+   edit any field, approve with their own PIN = the SERVER adds the item, or reject with a reason. Editing an
+   existing item is unchanged. A server without the migration (function missing) falls back to the old direct
+   insert, so nothing breaks before the SQL is run. Anything else that creates items (ensureItem's last-resort
+   insert for a name that is not in the master, imports) is deliberately not part of this flow. */
+const SARV_ITEMREQ_ERR={
+  ALREADY_IN_MASTER:'is already in the Item Master. Select it from the list.',
+  ALREADY_REQUESTED:'already has a request waiting for approval.',
+  NAME_REQUIRED:'Item Name required.',NAME_TOO_LONG:'The Item Name is too long (200 characters at most).',
+  BAD_RATE:'Rate must be a number (0 or more).',BAD_GST:'GST % must be a number.',BAD_PERCENT:'GST % and PO Excess Allowed % must be 0 to 100.',
+  BAD_TOLERANCE:'PO Excess Allowed % must be a number.',BAD_STD_ORDER_QTY:'Standard Order Qty must be a number.',BAD_AVG_VALUE:'Avg Value per UOM must be a number.',
+  NO_SESSION:'Your session ended. Log in again.'
+};
+/* → {mode:'sent', approvers} | {mode:'direct'} (the migration is not run: add it directly, as before) | {mode:'error', msg} */
+async function sarvItemReqSend_(payload){
+  try{
+    const r=await SB.rpc('item_req_create',{p_token:srsToken_(),p_item:payload,p_note:null});
+    if(r.error){
+      const m=r.error.message||String(r.error),c=r.error.code||'';
+      if(c==='PGRST202'||c==='42883'||(/item_req_create/i.test(m)&&/schema cache|does not exist|could not find/i.test(m)))return {mode:'direct'};
+      return {mode:'error',msg:m};
+    }
+    const d=r.data||{};
+    if(d.success===false)return {mode:'error',code:d.error,msg:'"'+(payload.name||'')+'" '+(SARV_ITEMREQ_ERR[d.error]||d.error)};
+    return {mode:'sent',approvers:d.approvers||''};
+  }catch(e){return {mode:'error',msg:e.message||String(e)};}
+}
+function sarvItemReqSentToast_(name,approvers){
+  showToast('"'+escText(name)+'" was sent for approval'+(approvers?' to <b>'+escText(approvers)+'</b>':' (to the Admin: no approver is set in Dropdown Master)')
+    +'.<br>It is added to the Item Master as soon as an approver approves it on the launcher (Item Requests).','success');
+}
+/* "My Item Requests": the user's own requests of the last 30 days with their state; a waiting one can be withdrawn */
+async function sarvItemReqMine_(){
+  let ov=byId('sarvItemReqModal');
+  if(!ov){
+    ov=document.createElement('div');
+    ov.id='sarvItemReqModal';
+    ov.className='secure-modal-overlay';
+    ov.style.cssText='display:none;align-items:center;justify-content:center;z-index:31000;';
+    ov.innerHTML='<div class="secure-modal-box" style="max-width:680px;width:94vw;max-height:86vh;overflow:auto;">'
+      +'<h3 style="margin:0 0 2px;font-size:15px;color:#0f172a;">My Item Requests</h3>'
+      +'<p style="margin:0 0 10px;font-size:11px;color:#64748b;">New items you asked for, last 30 days. An approver adds an item to the Item Master from the launcher (Item Requests).</p>'
+      +'<div id="ireq_body" style="font-size:12px;">Loading…</div>'
+      +'<div style="display:flex;justify-content:flex-end;margin-top:12px;"><button type="button" id="ireq_close" class="btn" style="background:#e2e8f0;color:#0f172a;">Close</button></div></div>';
+    document.body.appendChild(ov);
+    byId('ireq_close').onclick=()=>{ov.style.display='none';};
+    ov.addEventListener('click',e=>{if(e.target===ov)ov.style.display='none';});
+  }
+  ov.style.display='flex';
+  const body=byId('ireq_body');body.textContent='Loading…';
+  const r=await SB.rpc('item_req_inbox',{p_token:srsToken_()});
+  if(r.error||!r.data||r.data.success===false){
+    body.innerHTML='<span style="color:#b91c1c;">'+escText(r.error?(/item_req_inbox/i.test(r.error.message||'')?'The server needs sql/ITEM_ADD_APPROVAL_MIGRATION.sql (Admin).':r.error.message):(r.data&&r.data.error)||'FAILED')+'</span>';
+    return;
+  }
+  const rows=r.data.mine||[];
+  if(!rows.length){body.innerHTML='<span style="color:#64748b;">You have not asked for a new item in the last 30 days.</span>';return;}
+  const col={PENDING:'#b45309',APPROVED:'#15803d',REJECTED:'#b91c1c',CANCELLED:'#64748b'},lab={PENDING:'Waiting for approval',APPROVED:'Approved',REJECTED:'Rejected',CANCELLED:'Withdrawn'};
+  const when=iso=>{try{return new Date(iso).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}};
+  body.innerHTML='<table style="width:100%;border-collapse:collapse;"><thead><tr style="text-align:left;color:#475569;font-size:10px;text-transform:uppercase;">'
+    +'<th style="padding:4px 6px;">Item</th><th style="padding:4px 6px;">Asked</th><th style="padding:4px 6px;">Status</th><th style="padding:4px 6px;"></th></tr></thead><tbody>'
+    +rows.map(x=>{
+      const it=x.finalItem||x.item||{};
+      const more=x.status==='REJECTED'?(x.remarks?'Reason: '+x.remarks:''):x.status==='APPROVED'?('Added'+(x.itemCode?' as '+x.itemCode:'')+(x.edited?' (the approver corrected it)':'')):'';
+      return '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:6px;"><b>'+escText(it.name||'')+'</b><div style="color:#64748b;font-size:10px;">'+escText([it.category,it.uom,it.make].filter(Boolean).join(' · '))+'</div></td>'
+        +'<td style="padding:6px;white-space:nowrap;">'+escText(when(x.requestedAt))+'</td>'
+        +'<td style="padding:6px;"><b style="color:'+(col[x.status]||'#334155')+';">'+escText(lab[x.status]||x.status)+'</b>'
+          +(x.decidedBy&&x.status!=='CANCELLED'?'<div style="color:#64748b;font-size:10px;">by '+escText(x.decidedBy)+' · '+escText(when(x.decidedAt))+'</div>':'')
+          +(more?'<div style="color:#475569;font-size:10px;">'+escText(more)+'</div>':'')+'</td>'
+        +'<td style="padding:6px;">'+(x.status==='PENDING'?'<button type="button" class="btn" style="height:24px;font-size:10px;padding:0 8px;background:#fee2e2;color:#991b1b;" onclick="sarvItemReqWithdraw_(\''+escText(x.id)+'\')">Withdraw</button>':'')+'</td></tr>';
+    }).join('')+'</tbody></table>';
+}
+window.sarvItemReqMine_=sarvItemReqMine_;
+window.sarvItemReqWithdraw_=async function(id){
+  if(!confirm('Withdraw this item request?'))return;
+  const r=await SB.rpc('item_req_cancel',{p_token:srsToken_(),p_id:id});
+  if(r.error||(r.data&&r.data.success===false)){showToast(r.error?r.error.message:(r.data.error==='ALREADY_DONE'?'It was already decided.':r.data.error),'warn');}
+  else showToast('Request withdrawn');
+  sarvItemReqMine_();
+};
 /* ── "Add New Item" popup (Item Configurations) ───────────────────
    The Item Name column only offers what the Item Master already holds, so a
    part that wasn't there yet meant leaving the half-typed entry, opening Item
@@ -12494,6 +12577,15 @@ async function saveNewItemFromModal_(){
       excess_tol_pct:excessTolFromBox_('ni_excessTol'),
       avg_value_uom:avgValueFromBox_('ni_avgValue')
     };
+    // ITEM ADD APPROVAL: the item is only REQUESTED here; an approver adds it from the launcher (see sarvItemReqSend_)
+    const req=await sarvItemReqSend_(payload);
+    if(req.mode==='error'){showToast(req.msg,'warn');return;}
+    if(req.mode==='sent'){
+      closeNewItemMasterModal();   // the item does not exist yet: nothing goes into the entry row, the Trims hand-back is not called
+      sarvItemReqSentToast_(name,req.approvers);
+      return;
+    }
+    // req.mode==='direct': the migration is not run on this server: add it at once, as before
     const code=(name.replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,28)||'ITEM')+'-'+String(Date.now()).slice(-4);
     const {error,dropped}=await saveItemRow_({item_code:code,...payload},null);
     if(error)throw error;
@@ -14363,6 +14455,15 @@ window.addMasterItem=async function(){
       }
       cancelItemEdit();
     }else{
+      // ITEM ADD APPROVAL: a NEW item is only REQUESTED here; an approver adds it from the launcher (Item Requests)
+      const req=await sarvItemReqSend_(payload);
+      if(req.mode==='error'){showToast(req.msg,'warn');return;}
+      if(req.mode==='sent'){
+        sarvItemReqSentToast_(name,req.approvers);
+        cancelItemEdit();   // the form is cleared like after an add; the Item Master list has nothing new yet
+        return;
+      }
+      // req.mode==='direct': the migration is not run on this server: add it at once, as before
       const newCode=(name.replace(/[^A-Z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,28)||'ITEM')+'-'+String(Date.now()).slice(-4);
       const {error,dropped}=await saveItemRow_({item_code:newCode,...payload},null);
       if(error)throw error;
@@ -15493,6 +15594,17 @@ const SARV_DROPDOWNS=[
   {key:'erp_gate2InwApprover',label:'Gate-2 (Unit-2) › Inward › Whom to Approve',empPick:true,
    hint:'Gate-2 › Inward › New Inward Entry › Whom to Approve (Unit-2 only; Gate-1 has its own list): only the people in this list can be chosen. Add them from the Employee Master below; the person approves on the launcher (Gate Approvals) with their own PIN, so they need an ERP login with the same Emp Code (without one, the Admin approves). While this list is empty the gate offers every ERP user.',
    where:'gate_2.html › Inward › New Inward Entry',
+   def:[]},
+
+  /* ITEM ADD APPROVAL (sql/ITEM_ADD_APPROVAL_MIGRATION.sql, launcher-itemreq.js). A NEW item is not written to the Item
+     Master by whoever types it: it goes to these people as a request. They see it on the launcher (Item Requests),
+     can edit any field, and approve with their own PIN (the server adds the item) or reject it. Values "NAME (EMP CODE)"
+     from the Employee Master (empPick); the SERVER reads the Emp Code (item_req_approver_emps_) and matches the ERP login.
+     Empty = only the Admin approves. */
+  {group:'Item Master (Master Data)'},
+  {key:'erp_itemAddApprover',label:'Item Master › New Item › Approvers',empPick:true,
+   hint:'Item Master › Add Item and every "+ Add New Item" popup (Inward / Outward / PR) send a REQUEST to the people in this list instead of adding the item. Add them from the Employee Master below; each one sees the request on the launcher (Item Requests), may correct any field, and approves with their own PIN (the item is then added to the Item Master by itself) or rejects it with a reason. They need an ERP login with the same Emp Code. While this list is empty only the Admin can approve.',
+   where:'ERP › Master Data › Item Master, launcher › Item Requests',
    def:[]},
 
   {group:'Sales › Order Form (order-form.html)'},
