@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="offline-sync.js?v=20261201c"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<meta charset="UTF-8">
+<script src="date-dmy.js"></script><script src="caps-input.js"></script><script src="hover-tip.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#1e293b">
+<title>By-Pass System</title>
+<script src="sso-preboot.js"></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<!--
+  BY-PASS SYSTEM (2026-12-01). Plan: docs/BYPASS_SYSTEM_PLAN.md. Server: sql/BYPASS_SYSTEM_MIGRATION.sql.
+
+  Inward / Outward tabs list every Store entry with its FULL pipeline (gate entry, approvals, unloader, store entry,
+  bill check ...). Whoever the Admin allows (per step: Rules tab) completes a step with a reason and their OWN PIN:
+    "Complete" = REAL: the server writes the state the step itself would have written, marked [BYPASS].
+    "Waive"    = GRANT: a waiver the ERP gates read (MD qty, Unloader Supervisor, Field Boy / Requester approval,
+                 PR before PO, Gate Entry No., Yarn Unloading, direct Issue). One entry, or one user for some hours.
+  Everything lands in the append-only Log. Nothing here can be done without the server's own checks (session, right,
+  PIN, reason); the page only hides what the server would refuse. Physical gate movements are never bypassed.
+-->
+<style>
+  :root{
+    --ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#f4f5f8;--card:#fff;
+    --hd:#1e293b;--hd2:#334155;--acc:#f59e0b;--accd:#b45309;--accbg:#fffbeb;
+    --ok:#15803d;--okbg:#f0fdf4;--okln:#86efac;--wait:#b45309;--waitbg:#fffbeb;--waitln:#fcd34d;
+    --bad:#b91c1c;--badbg:#fef2f2;--badln:#fca5a5;--off:#64748b;--offbg:#f1f5f9;--offln:#cbd5e1;--hold:#c2410c;--holdbg:#fff7ed;--holdln:#fdba74;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  button,input,select,textarea{font:inherit}
+  .app{max-width:1100px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+  header{position:sticky;top:0;z-index:30;background:var(--hd);color:#fff;padding:10px 14px 0}
+  .hrow{display:flex;align-items:center;gap:10px}
+  .logo{width:34px;height:34px;border-radius:9px;background:var(--acc);color:#1e293b;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+  .htitle{flex:1;min-width:0}
+  .htitle b{display:block;font-size:16px}
+  .htitle span{display:block;font-size:11px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hbtn{border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:700;cursor:pointer}
+  .tabs{display:flex;gap:2px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{flex:0 0 auto;border:0;background:transparent;color:#cbd5e1;padding:10px 14px;font-weight:800;font-size:13px;cursor:pointer;border-bottom:3px solid transparent}
+  .tabs button.on{color:#fff;border-bottom-color:var(--acc)}
+  .tabs button .c{background:var(--acc);color:#1e293b;border-radius:20px;padding:0 7px;margin-left:5px;font-size:11px}
+  .bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px 4px;align-items:center}
+  .bar select,.bar input{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 10px;font-size:13px;outline:none}
+  .bar input.q{flex:1 1 220px;min-width:160px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;padding:2px 12px 6px}
+  .chips button{border:1px solid var(--line);background:#fff;border-radius:20px;padding:5px 12px;font-size:12px;font-weight:700;color:var(--mut);cursor:pointer}
+  .chips button.on{background:var(--hd);border-color:var(--hd);color:#fff}
+  .note{margin:6px 12px 0;padding:9px 12px;border-radius:10px;font-size:12.5px;font-weight:600}
+  .note.warn{background:var(--waitbg);border:1px solid var(--waitln);color:#92400e}
+  .note.bad{background:var(--badbg);border:1px solid var(--badln);color:#991b1b}
+  .note.info{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af}
+  .list{padding:8px 12px 80px;display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+  .empty{grid-column:1/-1;text-align:center;padding:50px 18px;color:var(--mut);font-size:13.5px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:11px 12px;cursor:pointer;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  .card:hover{border-color:#94a3b8}
+  .card.act{border-left:4px solid var(--acc)}
+  .ctop{display:flex;gap:8px;align-items:flex-start}
+  .ctitle{flex:1;min-width:0;font-weight:800;font-size:14px;word-break:break-word}
+  .csub{font-size:12px;color:var(--mut);margin-top:2px;word-break:break-word}
+  .tag{flex:0 0 auto;font-size:10.5px;font-weight:800;border-radius:6px;padding:2px 7px;background:#e0e7ff;color:#3730a3;white-space:nowrap}
+  .cat{font-size:11px;color:var(--mut);margin-top:6px}
+  .pipe{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+  .sp{font-size:11px;font-weight:700;border:1px solid;border-radius:6px;padding:2px 6px;white-space:nowrap}
+  .sp.done{color:var(--ok);background:var(--okbg);border-color:var(--okln)}
+  .sp.wait{color:var(--wait);background:var(--waitbg);border-color:var(--waitln)}
+  .sp.hold{color:var(--hold);background:var(--holdbg);border-color:var(--holdln)}
+  .sp.rej{color:var(--bad);background:var(--badbg);border-color:var(--badln)}
+  .sp.na{color:var(--off);background:var(--offbg);border-color:var(--offln)}
+  .sp.can{outline:2px solid var(--acc);outline-offset:0}
+  .bp{font-size:9.5px;font-weight:900;letter-spacing:.04em;background:var(--acc);color:#1e293b;border-radius:4px;padding:1px 4px;margin-left:4px;vertical-align:middle}
+  /* sheet */
+  .ov{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:60;display:none;align-items:flex-end;justify-content:center}
+  .ov.on{display:flex}
+  .sheet{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 14px 22px}
+  @media(min-width:700px){.ov{align-items:center}.sheet{border-radius:16px}}
+  .sh-h{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px}
+  .sh-h b{flex:1;font-size:16px;word-break:break-word}
+  .x{border:0;background:#f1f5f9;border-radius:50%;width:30px;height:30px;font-size:16px;cursor:pointer;flex:0 0 auto}
+  .step{display:flex;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+  .step:first-of-type{border-top:0}
+  .dot{flex:0 0 22px;height:22px;border-radius:50%;color:#fff;font-size:12px;line-height:22px;text-align:center;font-weight:800}
+  .dot.done{background:var(--ok)}.dot.wait{background:var(--acc)}.dot.hold{background:var(--hold)}.dot.rej{background:var(--bad)}.dot.na{background:#94a3b8}
+  .sb{flex:1;min-width:0}
+  .sb b{font-size:13.5px}
+  .sb .m{font-size:12px;color:var(--mut);margin-top:2px;word-break:break-word}
+  .sb .r{font-size:12px;color:#334155;margin-top:2px;word-break:break-word}
+  .btn{border:0;border-radius:9px;padding:8px 13px;font-weight:800;font-size:12.5px;cursor:pointer;background:var(--hd);color:#fff}
+  .btn.acc{background:var(--acc);color:#1e293b}
+  .btn.ghost{background:#f1f5f9;color:#334155}
+  .btn.red{background:var(--bad)}
+  .btn[disabled]{opacity:.5;cursor:not-allowed}
+  .fld{display:block;margin-top:10px}
+  .fld>span{display:block;font-size:11.5px;font-weight:800;color:#334155;margin-bottom:4px}
+  .fld input,.fld textarea,.fld select{width:100%;border:1px solid #cbd5e1;border-radius:9px;padding:9px 10px;font-size:14px;outline:none;background:#fff}
+  .fld textarea{min-height:70px;resize:vertical}
+  .fld input:focus,.fld textarea:focus,.fld select:focus{border-color:var(--acc)}
+  .hint{font-size:11.5px;color:var(--mut);margin-top:3px}
+  .err{margin-top:10px;background:var(--badbg);border:1px solid var(--badln);color:#991b1b;border-radius:9px;padding:8px 10px;font-size:12.5px;font-weight:600;display:none}
+  .err.on{display:block}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em;position:sticky;top:0;background:var(--bg)}
+  .tw{margin:0 12px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px;max-height:calc(100vh - 230px)}
+  .rule{background:#fff;border:1px solid var(--line);border-radius:13px;padding:12px;display:grid;gap:8px}
+  .rule h4{margin:0;font-size:14px}
+  .rule .code{font-size:11px;color:var(--mut)}
+  .mode{font-size:10.5px;font-weight:800;border-radius:6px;padding:2px 7px;background:#f1f5f9;color:#334155}
+  .sw{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
+  #busy{position:fixed;inset:0;background:rgba(255,255,255,.65);z-index:90;display:none;align-items:center;justify-content:center;font-weight:800}
+  #busy.on{display:flex}
+  #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0f172a;color:#fff;border-radius:11px;padding:10px 16px;font-size:13px;font-weight:700;z-index:95;display:none;max-width:92vw}
+  #toast.on{display:block}
+  #toast.bad{background:#991b1b}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="hrow">
+      <div class="logo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h9M11 7l5 5-5 5"/><path d="M19 5v14"/></svg></div>
+      <div class="htitle"><b>By-Pass System</b><span id="who">Store workflow: complete or waive a step</span></div>
+      <button class="hbtn" id="refBtn" onclick="load(true)">Refresh</button>
+    </div>
+    <div class="tabs" id="tabs"></div>
+  </header>
+  <div id="notes"></div>
+  <div class="bar" id="bar"></div>
+  <div class="chips" id="chips"></div>
+  <div id="main"></div>
+</div>
+
+<div class="ov" id="ov"><div class="sheet" id="sheet"></div></div>
+<div id="busy">Working…</div>
+<div id="toast"></div>
+
+<script>
+const SUPABASE_URL  = "https://jdlzgjgxxjkjejkhvdij.supabase.co";
+const SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk";
+const APP_KEY = 'HOME_BYPASS';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function stamp(v){
+  if (!v) return '';
+  const d = new Date(v); if (isNaN(d)) return String(v);
+  const z = n => String(n).padStart(2, '0');
+  return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes());
+}
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+
+let TAB = lsGet('bp_tab', 'IN'), STORE = lsGet('bp_store', 'STORE 2'), DAYS = Number(lsGet('bp_days', '7')) || 7, Q = '', CHIP = 'ALL';
+let ROWS = [], STEPS = [], ME = {}, GRANTS = [], LOG = [], LOADING = false, LOADED = {}, OPENKEY = null, ACT = null;
+if (!['IN', 'OUT', 'GRANTS', 'RULES', 'LOG'].includes(TAB)) TAB = 'IN';
+
+const ERR = {
+  PIN_INVALID: 'Wrong PIN. Please try again.',
+  TOO_MANY_ATTEMPTS: 'Too many wrong PINs. Wait 15 minutes and try again.',
+  PIN_CHECK_UNAVAILABLE: 'The PIN could not be checked right now. Try again later.',
+  NOT_ALLOWED: 'You are not allowed to do this step. The Admin gives the right in the Rules tab.',
+  ADMIN_ONLY: 'Only the Admin can change the rules.',
+  REASON_REQUIRED: 'Write the reason (see the minimum length shown).',
+  STEP_DISABLED: 'This step is switched off in the Rules tab.',
+  BAD_STEP: 'This step does not apply to this entry.',
+  NOT_A_REAL_STEP: 'This step is a waiver, not a completion. Use Waive.',
+  NOT_A_GRANT_STEP: 'This step is completed directly, not waived.',
+  NOT_FOUND: 'The entry was not found. Refresh the list.',
+  ALREADY_DONE: 'This step is already done. Refresh the list.',
+  ALREADY_BOOKED: 'The Store entry is already booked on this gate entry.',
+  APPROVE_FIRST: 'The gate approval must be done first (complete "Gate approval").',
+  NO_REQUEST: 'No request is waiting for this step. Use Waive instead, so the Store can go ahead.',
+  NOT_INWARD: 'This is not an Inward gate entry.',
+  CANCELLED: 'This record is cancelled.',
+  DEBIT_PENDING: 'A Debit Note waits for the Party Consent. The Accountant must finish that first.',
+  STOCK_SHORT: 'Not enough stock for this Issue, so it was not posted.',
+  ALREADY_GRANTED: 'A waiver for this already exists.',
+  REF_REQUIRED: 'Choose or type the entry number the waiver is for.',
+  USER_NOT_FOUND: 'No active user has that Emp Code.',
+  SKIP_NOT_POSSIBLE: 'This step is completed directly, so it cannot be skipped for everyone.',
+  BAD_DATA: 'Something in the form is not valid.',
+  ALREADY_USED: 'This waiver was already used.', ALREADY_REVOKED: 'This waiver is already revoked.'
+};
+const SESSION_ERR = { NO_TOKEN: 1, NO_SESSION: 1, SESSION_REVOKED: 1, SESSION_EXPIRED: 1, USER_INACTIVE: 1 };
+async function rpc(fn, args){
+  let r;
+  try {
+    r = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: 'Bearer ' + SUPABASE_ANON },
+      body: JSON.stringify(Object.assign({ p_token: SARV_GATE.token }, args || {})) });
+  } catch (e) { throw new Error('Could not reach the server. Check the internet connection.'); }
+  const d = await r.json().catch(() => null);
+  if (!r.ok) {
+    const code = d && d.code;
+    if (code === 'PGRST202' || code === '42883' || code === '42P01') throw new Error('The By-Pass system is not set up on the server yet. Admin: run sql/BYPASS_SYSTEM_MIGRATION.sql in the Supabase SQL Editor.');
+    throw new Error((d && (d.message || d.hint)) || ('HTTP ' + r.status));
+  }
+  if (d && d.success === false) {
+    const err = String(d.error || '');
+    if (SESSION_ERR[err]) { location.replace('launcher.html?why=' + err); return new Promise(() => {}); }
+    if (err === 'NO_APP_ACCESS') { SARV_GATE.halt('By-Pass System', 'The By-Pass System is turned off for your login. Ask the Admin to switch it <b>ON</b> under <i>Admin Panel › Users › Apps</i>, then log in again.', err); return new Promise(() => {}); }
+    let msg = ERR[err] || err;
+    if (err === 'REASON_REQUIRED' && d.detail) msg = 'Write the reason, at least ' + d.detail + ' characters.';
+    if (err === 'NOT_ALLOWED' && d.detail) msg = 'You are not allowed to do "' + d.detail + '". The Admin gives the right in the Rules tab.';
+    if (err === 'APPROVE_FIRST' && d.detail) msg += ' (now ' + d.detail + ')';
+    if (err === 'STOCK_SHORT' && Array.isArray(d.short)) msg += ' ' + d.short.map(s => (s.name || s.item || '') + (s.stock != null ? ' stock ' + s.stock : '') + (s.want != null ? ' < ' + s.want : '')).join('; ');
+    const e = new Error(msg); e.code = err; e.data = d; throw e;
+  }
+  return d;
+}
+function toast(m, bad){ const t = $('toast'); t.textContent = m; t.className = 'on' + (bad ? ' bad' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => t.className = '', bad ? 6000 : 3200); }
+function busy(on){ $('busy').classList.toggle('on', !!on); }
+
+/* ── tabs / bars ─────────────────────────────────────────────────────── */
+const TABS = [['IN', 'Inward'], ['OUT', 'Outward'], ['GRANTS', 'Waivers'], ['RULES', 'Rules'], ['LOG', 'Log']];
+function paintTabs(){
+  const needs = r => (r.steps || []).some(s => s.canDo);
+  const cnt = k => (k === TAB && (k === 'IN' || k === 'OUT')) ? ROWS.filter(needs).length : 0;
+  $('tabs').innerHTML = TABS.map(([k, n]) => '<button class="' + (k === TAB ? 'on' : '') + '" onclick="setTab(\'' + k + '\')">' + n + (cnt(k) ? '<span class="c">' + cnt(k) + '</span>' : '') + '</button>').join('');
+}
+function setTab(k){ TAB = k; lsSet('bp_tab', k); CHIP = 'ALL'; ROWS = []; paintAll(); load(); }
+const CHIPS = {
+  IN: [['ALL', 'All'], ['NEED', 'Needs action'], ['GATE', 'Gate entries'], ['INP', 'Store Inward No.'], ['DOC', 'Store bills'], ['PR', 'PRs']],
+  OUT: [['ALL', 'All'], ['NEED', 'Needs action'], ['ISS', 'Issue approvals'], ['DOC', 'Saved records']]
+};
+function paintBar(){
+  if (TAB === 'IN' || TAB === 'OUT') {
+    $('bar').innerHTML = '<select onchange="STORE=this.value;lsSet(\'bp_store\',STORE);load()"><option' + (STORE === 'STORE 1' ? ' selected' : '') + '>STORE 1</option><option' + (STORE === 'STORE 2' ? ' selected' : '') + '>STORE 2</option></select>'
+      + '<select onchange="DAYS=Number(this.value);lsSet(\'bp_days\',DAYS);load()">' + [3, 7, 15, 30, 60].map(d => '<option value="' + d + '"' + (d === DAYS ? ' selected' : '') + '>Last ' + d + ' days</option>').join('') + '</select>'
+      + '<input class="q" id="q" placeholder="Search number, party, vehicle, PO, PR, step, person" value="' + esc(Q) + '" oninput="Q=this.value;paintList()">';
+    $('chips').innerHTML = (CHIPS[TAB] || []).map(([k, n]) => '<button class="' + (k === CHIP ? 'on' : '') + '" onclick="CHIP=\'' + k + '\';paintBar();paintList()">' + n + '</button>').join('');
+  } else if (TAB === 'LOG') {
+    $('bar').innerHTML = '<input class="q" id="q" placeholder="Search step, number, person, reason" value="' + esc(Q) + '" onkeydown="if(event.key===\'Enter\'){Q=this.value;load()}"><button class="btn ghost" onclick="Q=$(\'q\').value;load()">Search</button><button class="btn ghost" onclick="logCsv()">CSV</button>';
+    $('chips').innerHTML = '';
+  } else if (TAB === 'GRANTS') {
+    $('bar').innerHTML = '<button class="btn acc" onclick="newGrant()">New waiver</button><label class="sw"><input type="checkbox" id="gall" onchange="load()"' + (LOADED.gall ? ' checked' : '') + '> Show used / revoked / expired too</label>';
+    $('chips').innerHTML = '';
+  } else { $('bar').innerHTML = ''; $('chips').innerHTML = ''; }
+}
+function paintNotes(msg){
+  let h = '';
+  if (msg) h += '<div class="note bad">' + esc(msg) + '</div>';
+  else if (STEPS.length && !STEPS.some(s => s.can)) h += '<div class="note warn">You can look at every pipeline here, but no step is allowed for your login yet. The Admin gives the right per step in the Rules tab.</div>';
+  $('notes').innerHTML = h;
+}
+function paintAll(){ paintTabs(); paintBar(); paintMain(); }
+
+/* ── loading ─────────────────────────────────────────────────────────── */
+async function load(manual){
+  if (LOADING) return;
+  LOADING = true;
+  try {
+    if (!STEPS.length || manual) { const d = await rpc('bp_steps_me'); STEPS = d.steps || []; ME = d.me || {}; $('who').textContent = (ME.name || '') + (ME.isAdmin ? ' · Admin' : ''); }
+    if (TAB === 'IN' || TAB === 'OUT') { const d = await rpc('bp_list', { p_kind: TAB, p_store: STORE, p_days: DAYS }); ROWS = d.rows || []; }
+    else if (TAB === 'GRANTS') { LOADED.gall = !!($('gall') && $('gall').checked); const d = await rpc('bp_grants_list', { p_scope: LOADED.gall ? 'ALL' : 'ACTIVE' }); GRANTS = d.rows || []; }
+    else if (TAB === 'LOG') { const d = await rpc('bp_log_list', { p_limit: 300, p_q: Q || null }); LOG = d.rows || []; }
+    paintNotes(''); paintAll();
+    if (OPENKEY && $('ov').classList.contains('on') && !ACT) paintSheet();
+  } catch (e) { paintNotes(e.message); if (manual) toast(e.message, true); }
+  finally { LOADING = false; }
+}
+
+/* ── lists ───────────────────────────────────────────────────────────── */
+const needs = r => (r.steps || []).some(s => s.canDo);
+function hay(r){
+  return [r.title, r.sub, r.tag, JSON.stringify(r.refs || {}), (r.steps || []).map(s => [s.label, s.by, s.note, s.remarks, s.code].join(' ')).join(' ')].join(' ').toLowerCase();
+}
+function paintMain(){
+  if (TAB === 'IN' || TAB === 'OUT') return paintList();
+  if (TAB === 'GRANTS') return paintGrants();
+  if (TAB === 'RULES') return paintRules();
+  if (TAB === 'LOG') return paintLog();
+}
+function pill(s){
+  const mark = { done: ' ✓', wait: ' …', hold: ' !', rej: ' ✕', na: '' }[s.state] || '';
+  return '<span class="sp ' + esc(s.state) + (s.canDo ? ' can' : '') + '">' + esc(s.label) + mark + (s.bypassed ? '<span class="bp">BYPASS</span>' : '') + '</span>';
+}
+function paintList(){
+  const words = Q.toLowerCase().split(/\s+/).filter(Boolean);
+  let rows = ROWS.filter(r => {
+    if (CHIP === 'NEED' && !needs(r)) return false;
+    if (CHIP === 'GATE' && r.type !== 'GATE') return false;
+    if (CHIP === 'INP' && r.type !== 'INP') return false;
+    if (CHIP === 'DOC' && r.type !== 'DOC') return false;
+    if (CHIP === 'PR' && r.type !== 'PR') return false;
+    if (CHIP === 'ISS' && r.type !== 'ISS') return false;
+    if (words.length) { const h = hay(r); if (!words.every(w => h.includes(w))) return false; }
+    return true;
+  });
+  const h = rows.map(r => {
+    const cur = (r.steps || []).filter(s => s.state === 'wait')[0];
+    return '<div class="card' + (needs(r) ? ' act' : '') + '" onclick="openCard(\'' + esc(r.key) + '\')">'
+      + '<div class="ctop"><div class="ctitle">' + esc(r.title) + '</div><span class="tag">' + esc(r.tag || '') + '</span></div>'
+      + '<div class="csub">' + esc(r.sub || '') + '</div>'
+      + '<div class="pipe">' + (r.steps || []).map(pill).join('') + '</div>'
+      + '<div class="cat">' + esc(stamp(r.at)) + (cur ? ' · waiting at: ' + esc(cur.label) : '') + '</div></div>';
+  }).join('');
+  $('main').innerHTML = '<div class="list">' + (h || '<div class="empty"><b>Nothing here</b>No entry in the last ' + DAYS + ' days matches.</div>') + '</div>';
+  paintTabs();
+}
+
+/* ── card sheet ──────────────────────────────────────────────────────── */
+function cardOf(key){ return ROWS.find(r => r.key === key); }
+function openCard(key){ OPENKEY = key; ACT = null; $('ov').classList.add('on'); paintSheet(); }
+function closeSheet(){ $('ov').classList.remove('on'); OPENKEY = null; ACT = null; }
+$('ov').addEventListener('mousedown', e => { if (e.target === $('ov')) closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('ov').classList.contains('on')) closeSheet(); });
+function paintSheet(){
+  const r = cardOf(OPENKEY);
+  if (!r) { $('sheet').innerHTML = '<div class="sh-h"><b>Entry not in the list any more</b><button class="x" onclick="closeSheet()">✕</button></div>'; return; }
+  const rf = r.refs || {};
+  const meta = [rf.gateNo && 'Gate ' + rf.gateNo, rf.inpNo && 'Store Inward No. ' + rf.inpNo, rf.docNo && 'Bill ' + rf.docNo, rf.po && 'PO ' + rf.po, rf.pr && 'PR ' + rf.pr, rf.requestNo && 'Request ' + rf.requestNo].filter(Boolean);
+  $('sheet').innerHTML = '<div class="sh-h"><div style="flex:1;min-width:0"><b>' + esc(r.title) + '</b><div class="csub">' + esc(r.sub || '') + '</div><div class="csub">' + esc(meta.join(' · ')) + '</div></div><button class="x" onclick="closeSheet()">✕</button></div>'
+    + (r.steps || []).map((s, i) => {
+      const mark = { done: '✓', wait: '…', hold: '!', rej: '✕', na: '–' }[s.state] || '';
+      const btn = s.canDo ? '<div style="margin-top:6px"><button class="btn acc" onclick="doStep(' + i + ')">' + (s.act === 'GRANT' ? 'Waive this step' : 'Complete this step') + '</button></div>' : '';
+      return '<div class="step"><div class="dot ' + esc(s.state) + '">' + mark + '</div><div class="sb"><b>' + esc(s.label) + '</b>' + (s.bypassed ? '<span class="bp">BYPASSED</span>' : '')
+        + (s.by || s.at ? '<div class="m">' + esc([s.by, stamp(s.at)].filter(Boolean).join(' · ')) + '</div>' : '')
+        + (s.note ? '<div class="m">' + esc(s.note) + '</div>' : '')
+        + (s.remarks ? '<div class="r">' + esc(s.remarks) + '</div>' : '') + btn + '</div></div>';
+    }).join('');
+}
+
+/* ── the one confirmation sheet: reason + own PIN (+ extra fields) ───── */
+function askSheet(o){
+  ACT = o;
+  const min = o.minReason || 5;
+  $('sheet').innerHTML = '<div class="sh-h"><div style="flex:1;min-width:0"><b>' + esc(o.title) + '</b>' + (o.sub ? '<div class="csub">' + esc(o.sub) + '</div>' : '') + '</div><button class="x" onclick="actCancel()">✕</button></div>'
+    + (o.intro ? '<div class="note info" style="margin:6px 0 0">' + o.intro + '</div>' : '')
+    + (o.extra || '')
+    + (o.noReason ? '' : '<label class="fld"><span>Reason (compulsory, at least ' + min + ' characters)</span><textarea id="aReason" maxlength="400" placeholder="Why is this step being by-passed?"></textarea></label>')
+    + '<label class="fld"><span>Your own PIN</span><input id="aPin" type="password" inputmode="numeric" autocomplete="new-password" data-pin="1" maxlength="8" placeholder="PIN"></label>'
+    + '<div class="err" id="aErr"></div>'
+    + '<div class="btns"><button class="btn ghost" onclick="actCancel()">Cancel</button><button class="btn acc" id="aGo" onclick="actGo()">' + esc(o.confirm || 'Confirm') + '</button></div>';
+  setTimeout(() => { const f = $('aReason') || $('aPin'); if (f) f.focus(); }, 60);
+  const pin = $('aPin'); if (pin) pin.addEventListener('keydown', e => { if (e.key === 'Enter') actGo(); });
+}
+function actCancel(){ const back = ACT && ACT.back; ACT = null; if (back === 'card' && OPENKEY) paintSheet(); else closeSheet(); }
+async function actGo(){
+  const o = ACT; if (!o) return;
+  const reason = o.noReason ? '' : ($('aReason').value || '').trim(), pin = ($('aPin').value || '').trim(), err = $('aErr');
+  const fail = m => { err.textContent = m; err.classList.add('on'); };
+  err.classList.remove('on');
+  if (!o.noReason && reason.length < (o.minReason || 5)) return fail('Write the reason, at least ' + (o.minReason || 5) + ' characters.');
+  if (!/^[0-9]{4,8}$/.test(pin)) return fail('Enter your own PIN (4 to 8 digits).');
+  const go = $('aGo'); go.disabled = true; go.textContent = 'Working…';
+  try { await o.run({ reason, pin }); ACT = null; toast(o.done || 'Done'); await load(true); if (o.back === 'card' && OPENKEY && cardOf(OPENKEY)) paintSheet(); else closeSheet(); }
+  catch (e) { fail(e.message || String(e)); go.disabled = false; go.textContent = o.confirm || 'Confirm'; }
+}
+
+/* ── doing a step ────────────────────────────────────────────────────── */
+const HELP = {
+  IN_GATE_APPROVAL: 'The gate entry is marked APPROVED on behalf of its approver. The Unloader step comes next.',
+  IN_UNLOADER: 'The Unloader step is marked DONE with no photos. The Store can then submit the Inward.',
+  IN_UL_SUPERVISOR: 'The waiting Unloader Supervisor request is approved with no photos, so Final Submit is allowed.',
+  IN_MD_QTY: 'The waiting MD request is approved, so the Store can save the excess qty / rate / extra item.',
+  IN_EARLY_OUT: 'The vehicle may go out before the Store entry is booked.',
+  OUT_ISS_APPROVAL: 'The Issue is posted now (stock is checked again) and its PDF is made by the ERP.',
+  IN_FB_APPROVAL: 'The Store may receive EVERY item of this PR, approved by the requester or not.',
+  IN_PR_NO_PO: 'This PR is offered in the Store Inward PR list although its PO is not generated yet.'
+};
+function refCandidates(r){
+  const out = new Set(), rf = r.refs || {};
+  [rf.inpNo, rf.gateNo, rf.docNo, rf.ref].forEach(x => x && out.add(String(x).trim()));
+  String(rf.po || '').split(',').forEach(x => x.trim() && out.add(x.trim()));
+  String(rf.pr || '').split(',').forEach(x => x.trim() && out.add(x.trim()));
+  (r.grantRefs || []).forEach(x => x && out.add(String(x).trim()));
+  return [...out].filter(Boolean);
+}
+function refTypeOf(v, r){
+  const rf = r.refs || {}; v = String(v).toUpperCase();
+  const has = (list) => String(list || '').toUpperCase().split(',').map(s => s.trim()).includes(v);
+  if (v === String(rf.gateNo || '').toUpperCase()) return 'GATE';
+  if (v === String(rf.inpNo || '').toUpperCase()) return 'INP';
+  if (has(rf.po)) return 'PO';
+  if (has(rf.pr)) return 'PR';
+  if (v === String(rf.docNo || '').toUpperCase()) return 'DOC';
+  return 'ANY';
+}
+function stepRule(code){ return STEPS.find(s => s.code === code) || {}; }
+function doStep(i){
+  const r = cardOf(OPENKEY); if (!r) return;
+  const s = r.steps[i]; if (!s || !s.canDo) return;
+  const rule = stepRule(s.code), min = rule.minReason || s.minReason || 5;
+  if (s.act === 'GRANT') {
+    const refs = refCandidates(r);
+    if (!refs.length) return toast('This entry has no number to attach a waiver to. Use the Waivers tab.', true);
+    askSheet({ title: 'Waive: ' + s.label, sub: r.title, back: 'card', minReason: min, confirm: 'Waive this step', done: 'Waiver given',
+      intro: esc(HELP[s.code] || '') + ' It works once, for this entry only, and expires in 7 days.',
+      extra: '<label class="fld"><span>Waiver is for this number</span><select id="aRef">' + refs.map(x => '<option>' + esc(x) + '</option>').join('') + '</select><div class="hint">The ERP form must carry this number (gate entry, Store Inward No., PO or PR).</div></label>',
+      run: ({ reason, pin }) => { const v = $('aRef').value; return rpc('bp_grant_create', { p_pin: pin, p_row: { step: s.code, scope: 'REF', refType: refTypeOf(v, r), refNo: v, reason, store: STORE, hours: 168 } }); } });
+    return;
+  }
+  const rf = r.refs || {};
+  let ref = {};
+  if (s.code === 'IN_GATE_APPROVAL' || s.code === 'IN_UNLOADER' || s.code === 'IN_EARLY_OUT') ref = { uid: rf.uid };
+  else if (s.code === 'IN_UL_SUPERVISOR' || s.code === 'IN_MD_QTY') ref = { inpId: rf.inpId };
+  else if (s.code === 'OUT_ISS_APPROVAL') ref = { id: rf.id };
+  else if (s.code.indexOf('BC_') === 0) ref = { kind: TAB === 'OUT' ? 'outward' : 'inward', id: rf.docId };
+  const isLastMain = s.code === 'BC_AC';
+  askSheet({ title: 'Complete: ' + s.label, sub: r.title, back: 'card', minReason: min, confirm: 'Complete this step', done: 'Step completed',
+    intro: esc(HELP[s.code] || (s.code.indexOf('BC_') === 0 ? 'The bill check step is marked OKAY with [BYPASS] in its history. The Accountant Copy keeps no signature for it.' : '')),
+    extra: isLastMain ? '<label class="fld"><span>Actual Invoice No. (optional)</span><input id="aInv" maxlength="60"></label>' : '',
+    run: ({ reason, pin }) => rpc('bp_step_apply', { p_pin: pin, p_step: s.code, p_ref: ref, p_reason: reason, p_extra: isLastMain ? { invoiceNo: ($('aInv').value || '').trim() } : {} }) });
+}
+
+/* ── waivers tab ─────────────────────────────────────────────────────── */
+function paintGrants(){
+  const rows = GRANTS.map(g => '<tr><td>' + esc(g.label) + '<div class="hint">' + esc(g.step) + '</div></td>'
+    + '<td>' + (g.scope === 'REF' ? esc((g.refType || '') + ' ' + (g.refNo || '')) : 'User ' + esc((g.forName || '') + ' (' + (g.forEmp || '') + ')')) + '</td>'
+    + '<td>' + esc(g.reason) + '<div class="hint">' + esc(g.by) + ' · ' + esc(stamp(g.at)) + '</div></td>'
+    + '<td>' + esc(g.status) + (g.status === 'ACTIVE' ? '<div class="hint">until ' + esc(stamp(g.validUntil)) + ' · uses ' + esc(g.usesLeft) + '</div>' : '')
+    + (g.usedDoc ? '<div class="hint">used on ' + esc(g.usedDoc) + ' ' + esc(stamp(g.usedAt)) + '</div>' : '') + (g.revokeReason ? '<div class="hint">revoked: ' + esc(g.revokeReason) + '</div>' : '') + '</td>'
+    + '<td>' + (g.canRevoke ? '<button class="btn ghost" onclick="revokeGrant(' + g.id + ')">Revoke</button>' : '') + '</td></tr>').join('');
+  $('main').innerHTML = '<div class="tw"><table><thead><tr><th>Step</th><th>For</th><th>Reason</th><th>State</th><th></th></tr></thead><tbody>'
+    + (rows || '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:30px">No waivers.</td></tr>') + '</tbody></table></div>';
+}
+function newGrant(){
+  const steps = STEPS.filter(s => s.mode !== 'REAL' && s.enabled && s.can);
+  if (!steps.length) return toast('No waiver step is allowed for your login. The Admin gives the right in the Rules tab.', true);
+  askSheet({ title: 'New waiver', sub: 'The ERP form skips this check once (or for a user, for some hours)', minReason: 5, confirm: 'Give waiver', done: 'Waiver given',
+    extra: '<label class="fld"><span>Step</span><select id="gStep" onchange="gSync()">' + steps.map(s => '<option value="' + esc(s.code) + '">' + esc(s.label) + '</option>').join('') + '</select></label>'
+      + '<label class="fld"><span>Waiver is for</span><select id="gScope" onchange="gSync()"><option value="REF">One entry (a number)</option><option value="USER">One user, for some hours</option></select></label>'
+      + '<div id="gRef"><div class="row2"><label class="fld"><span>Number type</span><select id="gType"><option>ANY</option><option>GATE</option><option>INP</option><option>PO</option><option>PR</option><option>DOC</option><option>SUPPLIER</option></select></label>'
+      + '<label class="fld"><span>Number</span><input id="gNo" maxlength="80" placeholder="e.g. PO number, PR number, gate entry no."></label></div>'
+      + '<label class="fld"><span>Valid for (hours, max 720)</span><input id="gHrsR" type="number" value="168" min="1" max="720"></label></div>'
+      + '<div id="gUser" style="display:none"><div class="row2"><label class="fld"><span>Emp Code of the user</span><input id="gEmp" maxlength="30"></label>'
+      + '<label class="fld"><span>Hours (max 72)</span><input id="gHrsU" type="number" value="8" min="1" max="72"></label></div>'
+      + '<label class="fld"><span>Uses (max 50)</span><input id="gUses" type="number" value="5" min="1" max="50"></label></div>',
+    run: ({ reason, pin }) => {
+      const scope = $('gScope').value, row = { step: $('gStep').value, scope, reason, store: STORE };
+      if (scope === 'REF') { row.refType = $('gType').value; row.refNo = ($('gNo').value || '').trim(); row.hours = Number($('gHrsR').value) || 168; }
+      else { row.forEmp = ($('gEmp').value || '').trim(); row.hours = Number($('gHrsU').value) || 8; row.uses = Number($('gUses').value) || 5; }
+      return rpc('bp_grant_create', { p_pin: pin, p_row: row });
+    } });
+  gSync();
+}
+function gSync(){
+  const code = $('gStep') && $('gStep').value, userOnly = code === 'OUT_ISS_DIRECT', sc = $('gScope');
+  if (!sc) return;
+  if (userOnly) sc.value = 'USER';
+  sc.disabled = userOnly;
+  $('gRef').style.display = sc.value === 'REF' ? '' : 'none';
+  $('gUser').style.display = sc.value === 'USER' ? '' : 'none';
+}
+function revokeGrant(id){
+  askSheet({ title: 'Revoke waiver', sub: 'It stops working at once', minReason: 3, confirm: 'Revoke', done: 'Waiver revoked',
+    run: ({ reason, pin }) => rpc('bp_grant_revoke', { p_pin: pin, p_id: id, p_reason: reason }) });
+}
+
+/* ── rules tab (Admin edits, everybody reads) ───────────────────────── */
+function paintRules(){
+  $('main').innerHTML = '<div class="note info">Each step: on / off, who may by-pass it (roles and Emp Codes; the Admin always can), the shortest reason, and for waiver steps "Skip for everyone" (the ERP then never asks for that check). Changes need the Admin PIN and are logged.</div>'
+    + '<div class="list" style="padding-top:10px">' + STEPS.map(s => {
+      const adm = !!ME.isAdmin;
+      return '<div class="rule"><div style="display:flex;gap:8px;align-items:center"><h4 style="flex:1">' + esc(s.label) + '</h4><span class="mode">' + esc(s.mode === 'REAL' ? 'Complete' : s.mode === 'GRANT' ? 'Waive' : 'Complete or waive') + '</span></div>'
+        + '<div class="code">' + esc(s.code) + (s.note ? ' · ' + esc(s.note) : '') + '</div>'
+        + '<label class="sw"><input type="checkbox" id="r_en_' + esc(s.code) + '"' + (s.enabled ? ' checked' : '') + (adm ? '' : ' disabled') + '> Step can be by-passed</label>'
+        + (s.mode === 'REAL' ? '' : '<label class="fld" style="margin-top:0"><span>Workflow</span><select id="r_pol_' + esc(s.code) + '"' + (adm ? '' : ' disabled') + '><option value="NORMAL"' + (s.policy === 'NORMAL' ? ' selected' : '') + '>Normal (needs a waiver)</option><option value="SKIP"' + (s.policy === 'SKIP' ? ' selected' : '') + '>Skip for everyone</option></select></label>')
+        + '<label class="fld" style="margin-top:0"><span>Roles allowed (comma separated)</span><input id="r_roles_' + esc(s.code) + '" value="' + esc((s.roles || []).join(', ')) + '"' + (adm ? '' : ' disabled') + '></label>'
+        + '<label class="fld" style="margin-top:0"><span>Emp Codes allowed (comma separated)</span><input id="r_emps_' + esc(s.code) + '" value="' + esc((s.emps || []).join(', ')) + '"' + (adm ? '' : ' disabled') + '></label>'
+        + '<label class="fld" style="margin-top:0"><span>Shortest reason (characters)</span><input type="number" min="3" max="200" id="r_min_' + esc(s.code) + '" value="' + esc(s.minReason) + '"' + (adm ? '' : ' disabled') + '></label>'
+        + '<div class="hint">' + (s.can ? 'You may by-pass this step.' : 'You may not by-pass this step.') + (s.updatedBy ? ' Last changed by ' + esc(s.updatedBy) + ' ' + esc(stamp(s.updatedAt)) : '') + '</div>'
+        + (adm ? '<div><button class="btn" onclick="saveRule(\'' + esc(s.code) + '\')">Save this step</button></div>' : '') + '</div>';
+    }).join('') + '</div>';
+}
+function saveRule(code){
+  const g = id => $(id + code), list = v => String(v || '').split(',').map(x => x.trim()).filter(Boolean);
+  const patch = { enabled: g('r_en_').checked, roles: list(g('r_roles_').value), emps: list(g('r_emps_').value), minReason: Number(g('r_min_').value) || 5 };
+  if (g('r_pol_')) patch.policy = g('r_pol_').value;
+  const rule = STEPS.find(s => s.code === code) || {};
+  askSheet({ title: 'Save rule: ' + (rule.label || code), sub: 'Admin PIN needed', minReason: 5, confirm: 'Save rule', done: 'Rule saved',
+    intro: patch.policy === 'SKIP' ? 'This step will be <b>skipped for everyone</b>: the ERP will not ask for it any more.' : '',
+    run: ({ reason, pin }) => rpc('bp_rule_save', { p_pin: pin, p_code: code, p_patch: Object.assign(patch, { why: reason }) }).then(() => { STEPS = []; }) });
+}
+
+/* ── log tab ─────────────────────────────────────────────────────────── */
+function paintLog(){
+  const rows = LOG.map(l => '<tr><td>' + esc(stamp(l.at)) + '</td><td>' + esc(l.action) + '</td><td>' + esc(l.step || '') + '</td><td>' + esc([l.ref_type, l.ref_no].filter(Boolean).join(' ')) + '</td>'
+    + '<td>' + esc(l.doc_no || '') + '</td><td>' + esc(l.by_name || '') + '<div class="hint">' + esc(l.by_emp || '') + '</div></td><td>' + esc(l.reason || '') + '</td></tr>').join('');
+  $('main').innerHTML = '<div class="tw"><table><thead><tr><th>When</th><th>Action</th><th>Step</th><th>Entry</th><th>Document</th><th>By</th><th>Reason</th></tr></thead><tbody>'
+    + (rows || '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:30px">Nothing logged yet.</td></tr>') + '</tbody></table></div>';
+}
+function logCsv(){
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const out = [['When', 'Action', 'Step', 'Ref type', 'Ref', 'Document', 'By', 'Emp', 'Reason'].map(q).join(',')]
+    .concat(LOG.map(l => [stamp(l.at), l.action, l.step, l.ref_type, l.ref_no, l.doc_no, l.by_name, l.by_emp, l.reason].map(q).join(',')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\n')], { type: 'text/csv' }));
+  a.download = 'bypass-log.csv'; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ── boot ────────────────────────────────────────────────────────────── */
+(async function boot(){
+  await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'By-Pass System' });
+  paintAll();
+  try { await load(true); } finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
+  // lists re-read on their own, never while a sheet is open or a box has the cursor
+  const idle = () => !$('ov').classList.contains('on') && document.visibilityState === 'visible' && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+  setInterval(() => { if (idle() && navigator.onLine !== false && (TAB === 'IN' || TAB === 'OUT')) load(); }, (window.sarvSyncMs ? sarvSyncMs('bypass', 20000) : 20000));
+  document.addEventListener('visibilitychange', () => { if (idle() && (TAB === 'IN' || TAB === 'OUT')) load(); });
+})();
+</script>
+<script src="app-back.js"></script>
+</body>
+</html>

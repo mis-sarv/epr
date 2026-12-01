@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261128a"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261201c"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script>
@@ -969,6 +969,12 @@ const APPS = [
   { key:'HOME_ISSUER', href:'issuer.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>', accent:'#8b5cf6',
     defRoles:['ADMIN_PIN'],
     title:'Issue Supervisor', sub:'Approve Issue: photos + PIN, auto PDF' },
+  /* By-Pass System: every Store Inward / Outward entry with its full pipeline; an allowed user completes or
+     waives a step with a reason + own PIN (bypass.html, sql/BYPASS_SYSTEM_MIGRATION.sql). Admin only by default,
+     as HOME_BYPASS in store-core.js's SARV_TABS; WHICH steps a person may by-pass is set inside the app (Rules). */
+  { key:'HOME_BYPASS', href:'bypass.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h10M10 7l5 5-5 5"/><path d="M19 4v16"/></svg>', accent:'#f59e0b',
+    defRoles:['ADMIN_PIN'],
+    title:'By-Pass System', sub:'Complete or waive a Store workflow step' },
   /* Bill Check inbox: the records waiting for the user's own step of the bill
      check pipeline (GM > EA > MD-1 > MD-2 > Accounts, then Debit Note), with
      Pending / Done lists and a Preview of every attachment. Default = the roles
@@ -1841,6 +1847,8 @@ function renderHome(user){
   if (window.visApprovalTile && !(appOff('HOME_GATE1') && appOff('HOME_GATE2'))) visApprovalTile();
   // Item Requests (launcher-itemreq.js): new Item Master items waiting for this user (an approver of the Dropdown Master list) or this user's own requests
   if (window.itemReqTile) itemReqTile();
+  // Edit / Cancel Requests (launcher-changereq.js): a user's request to edit / cancel a saved Store bill, decided here by the MD
+  if (window.changeReqTile) changeReqTile();
   appSwitchTiles();   // APP SWITCH: the tiles of switched-off apps out (keys of the session list too)
 }
 
@@ -2244,6 +2252,8 @@ async function fillEmpDatalist(){
 <script src="launcher-visitor.js?v=20261128b"></script>
 <!-- Item Requests (launcher-itemreq.js, sql/ITEM_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new Item Master item -->
 <script src="launcher-itemreq.js?v=20261201a"></script>
+<!-- Edit / Cancel Requests (launcher-changereq.js, sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql): the MD approves / rejects a request to edit or cancel a saved Store bill -->
+<script src="launcher-changereq.js?v=20261201a"></script>
 <!-- Data Recovery (launcher-recovery.js, 2026-11-28): sends this device's saved ERP / app data to public.recovery_uploads after the accidental restore; gone after 05-12-2026 -->
 <script src="launcher-recovery.js?v=20261128b"></script>
 <!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->

@@ -412,7 +412,7 @@
   /* RPC names that CHANGE something (or must be live, like logins / PIN
      checks). These are never answered from the cache. Anything else that
      is an RPC is treated as a read. */
-  var WRITE_RPC = /(save|delete|decide|done|undo|mark|^set_|_set_|_set$|patch|insert|update|create|login|logout|_ack|^ack|sync|claim|change|approve|reject|upload|import|lock|post_|grant|link|reset|signup|forgot|touch|activate|learn|add_|next_|verify|confirm|resolve|compute|_test|fetch_days|_done|_queue|send|register|notify|remind|cancel|release)/i;
+  var WRITE_RPC = /(save|delete|decide|done|undo|mark|^set_|_set_|_set$|patch|insert|update|create|login|logout|_ack|^ack|sync|claim|change|approve|reject|upload|import|lock|post_|grant|link|reset|signup|forgot|touch|activate|learn|add_|next_|verify|confirm|resolve|compute|_test|fetch_days|_done|_queue|send|register|notify|remind|cancel|release|_apply)/i;
 
   /* ── IndexedDB (tiny promise wrapper) ───────────────────────────────── */
   var dbP = null;
@@ -668,6 +668,7 @@
     ['HOME_HR_PAYROLL', 'HR & Payroll', 'hr-payroll.html'],
     ['HOME_UNLOADER', 'Unloader Supervisor', 'unloader.html'],
     ['HOME_ISSUER', 'Issue Supervisor', 'issuer.html'],
+    ['HOME_BYPASS', 'By-Pass System', 'bypass.html'],
     ['HOME_ISSUE_BILL_CHECK', 'Issue Bill Check', 'bill-check.html#issue'],
     ['HOME_BILL_CHECK', 'Bill Check', 'bill-check.html'],
     ['HOME_YARN_UNLOADING', 'Yarn Unloading', 'yarn-unloading.html'],

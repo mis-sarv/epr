@@ -1496,7 +1496,81 @@ function fbApproval_(pr){
   });
   return{all:!!fc.legacyDone,ids,locked};
 }
-const fbLineApproved_=(pr,lineId)=>{const a=fbApproval_(pr);return a.all||a.ids.has(String(lineId));};
+const fbLineApproved_=(pr,lineId)=>{const a=fbApproval_(pr);return a.all||a.ids.has(String(lineId))||sarvBpFb_(pr);};
+/* ═══ BY-PASS WAIVERS (bypass.html, sql/BYPASS_SYSTEM_MIGRATION.sql, 2026-12-01) ═══════════════════════════════
+   The by-pass app can WAIVE a check this file makes on the client: MD approval (IN_MD_QTY), Unloader Supervisor
+   (IN_UL_SUPERVISOR), Field Boy / Requester approval (IN_FB_APPROVAL), a PR before its PO (IN_PR_NO_PO), Gate Entry
+   No. compulsory (IN_GATE_ENTRY), Yarn Unloading No. (IN_YARN_UL), direct Issue save (OUT_ISS_DIRECT). A waiver is a
+   server row (bp_grants_for), for one entry number (gate entry, Store Inward No., PO, PR) or for the logged-in user for
+   some hours; a step the Admin set to "Skip for everyone" counts as waived too. FAIL CLOSED: no answer from the server
+   = the normal rule stands. The waivers a Submit relied on are noted in SARV_BP.pending and written off against the
+   saved document by sarvBpFlush_ (bp_grant_use) once the header exists. The other by-pass steps (gate approval,
+   unloader done, a waiting request, Issue approval, bill check) are REAL completions made on the server: this file
+   sees them as ordinary approvals. */
+var SARV_BP={pending:{},fb:new Set(),fbAll:false,noPo:new Set(),noPoAll:false};   // var: callers run before this line is reached
+async function sarvBpRpc_(fn,args){
+  if(!SB_READY)return null;
+  let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+  try{
+    const r=await SB.rpc(fn,Object.assign({p_token:tok},args||{}));
+    if(r.error)throw r.error;
+    const d=r.data||{};
+    return d.success===false?null:d;
+  }catch(e){console.warn('[SARV] By-pass '+fn+' not answered (normal rules apply):',e.message||e);return null;}
+}
+/* null = no waiver. needAll: EVERY ref must be covered (a user waiver or "skip" covers all). Records what was relied on. */
+async function sarvBpHas_(step,refs,needAll){
+  refs=[...new Set((refs||[]).map(x=>String(x||'').trim()).filter(Boolean))];
+  const d=await sarvBpRpc_('bp_grants_for',{p_step:step,p_refs:refs});
+  if(!d)return null;
+  const skip=(d.skips||[]).includes(step), gs=d.grants||[];
+  let use=[];
+  if(!skip){
+    const user=gs.filter(g=>g.scope==='USER');
+    if(user.length)use=[user[0]];
+    else if(needAll){
+      const up=refs.map(x=>x.toUpperCase()), by={};
+      gs.forEach(g=>{const k=String(g.refNo||'').toUpperCase();if(k&&!by[k])by[k]=g;});
+      if(!up.length||up.some(x=>!by[x]))return null;
+      use=[...new Set(up.map(x=>by[x]))];
+    }else if(gs.length)use=[gs[0]];
+    else return null;
+  }
+  const res={step,ids:use.map(g=>g.id),skip,by:(use[0]&&use[0].by)||'',reason:(use[0]&&use[0].reason)||'workflow rule'};
+  SARV_BP.pending[step]=res;
+  return res;
+}
+function sarvBpFormRefs_(rows){
+  const out=[];
+  try{out.push(inwGateVal_());}catch(e){}
+  try{if(sarvInwPendActive&&sarvInwPendActive.no)out.push(sarvInwPendActive.no);}catch(e){}
+  try{const q=rows&&inpForSave_(rows);if(q&&q.no)out.push(q.no);}catch(e){}
+  try{(getSelectedPoNos()||[]).forEach(x=>out.push(x));}catch(e){}
+  try{(getSelectedPrNos()||[]).forEach(x=>out.push(x));}catch(e){}
+  return out.filter(Boolean);
+}
+// written off against the saved document (kind 'IN' / 'OUT', its row id); never stops a save
+async function sarvBpFlush_(kind,docId){
+  const P=SARV_BP.pending;SARV_BP.pending={};
+  const ids=[],skips=[];
+  Object.keys(P).forEach(k=>{(P[k].ids||[]).forEach(i=>ids.push(i));if(P[k].skip)skips.push(k);});
+  if(!ids.length&&!skips.length)return;
+  await sarvBpRpc_('bp_grant_use',{p_ids:ids,p_skips:skips,p_doc_kind:kind,p_doc_id:String(docId||'')});
+}
+// the PR numbers waived for Field Boy approval / for "before the PO", read whenever the PR list is built
+async function sarvBpLoadPr_(){
+  const fb=new Set(), np=new Set();let fbAll=false, npAll=false;
+  const read=async(step,set)=>{
+    const d=await sarvBpRpc_('bp_grants_for',{p_step:step,p_refs:[],p_all:true});
+    if(!d)return false;
+    (d.grants||[]).forEach(g=>{if(g.refNo)set.add(String(g.refNo).toUpperCase());});
+    return (d.skips||[]).includes(step)||(d.grants||[]).some(g=>g.scope==='USER');
+  };
+  fbAll=await read('IN_FB_APPROVAL',fb);npAll=await read('IN_PR_NO_PO',np);
+  SARV_BP.fb=fb;SARV_BP.fbAll=fbAll;SARV_BP.noPo=np;SARV_BP.noPoAll=npAll;
+}
+function sarvBpFb_(pr){return !!(SARV_BP.fbAll||SARV_BP.fb.has(String((pr&&pr.req_no)||'').trim().toUpperCase()));}
+function sarvBpNoPo_(pr){return !!(SARV_BP.noPoAll||SARV_BP.noPo.has(String((pr&&pr.req_no)||'').trim().toUpperCase()));}
 /* Who is a Field Boy (sql/FIELD_BOY_PERSONS_MIGRATION.sql): the old shared
    name "FIELD BOY", plus every user ticked "Field Boy" in Admin Panel › Users
    & Roles (a real person, e.g. RAMESH KUMAR, with role Purchaser). A PR booked
@@ -1588,9 +1662,11 @@ async function loadPrDropdown_(){
   const q=await sarvPrPoLight_('PR');
   if(q.error){console.warn('[SARV] PR dropdown unavailable:',q.error.message);return}
   await sarvLoadFieldBoys_();
+  await sarvBpLoadPr_();   // BY-PASS: PRs waived for "receive before the PO" / Field Boy approval
   let candidates=(q.data||[]).filter(p=>
     // Field Boy requirements only (any Field Boy person) — see INW_PR_PURCHASER above.
-    prIsFieldBoy_(p)
+    // (a PR waived in the By-Pass app, IN_PR_NO_PO, is offered too)
+    prIsFieldBoy_(p)||sarvBpNoPo_(p)
     // A Cancelled or Rejected requirement is settled; nothing is received on it.
     && !['Cancelled','Rejected'].includes(String(p.status||''))
   );
@@ -2218,6 +2294,9 @@ async function fbInwardBlock_(){
   if(q.error)throw q.error;
   await sarvLoadFieldBoys_();
   const prs=(q.data||[]).filter(prIsFieldBoy_);if(!prs.length)return '';
+  // BY-PASS (IN_FB_APPROVAL): a PR waived in the By-Pass app is received in full; read fresh, the waiver may be new
+  await sarvBpLoadPr_();
+  if(prs.some(sarvBpFb_))await sarvBpHas_('IN_FB_APPROVAL',prs.map(p=>p.req_no),true);   // notes the waiver for bp_grant_use
   const byNo=new Map(prs.map(p=>[String(p.req_no||'').trim().toUpperCase(),p]));
   const lq=await SB.from('purchase_requirement_lines')
     .select('id,requirement_id,item_id,items(name)').in('requirement_id',prs.map(p=>p.id)).order('id');
@@ -4283,7 +4362,7 @@ async function unloadMarkUsed_(rows,docNo,inwardId){
     try{
       const r=await SB.from('inward_entries').update({unload_info:{name:u.name,emp_code:u.empCode,contact_no:u.contact,
         designation:u.designation,department:u.department,at:u.at,request_no:u.requestNo,approval_id:null,
-        photo_count:u.photoCount,remarks:u.remarks,via:'GATE'}}).eq('id',inwardId);
+        photo_count:u.photoCount,remarks:u.remarks,via:u.viaBypass?'BYPASS':'GATE'}}).eq('id',inwardId);
       if(r.error)throw r.error;
     }catch(e){console.warn('[SARV] Gate Unloader details not stored on the Inward:',e.message||e);}
     return;
@@ -4455,6 +4534,7 @@ async function issRpc_(fn,args){
    path, which says once that the Issue is being saved without approval. */
 async function issReady_(loud){
   if(!SB_READY)return false;
+  if(window.__bpIssDirect)return false;   // BY-PASS (OUT_ISS_DIRECT): this Submit saves the Issue directly
   if(sarvIssReady===null){
     try{await issRpc_('iss_store_list',{p_store:sarvStore,p_scope:'PENDING',p_days:ISS_DAYS});sarvIssReady=true;}
     catch(e){if(!issNotSetUp_(e))return true;}
@@ -6897,7 +6977,7 @@ function sarvFinishLogin_(){
 const SARV_APP_KEYS=['HOME_ERP_APP','HOME_PR','HOME_PO','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_REPORTS',
   'HOME_TRACKER','HOME_MASTER','HOME_REPAIR','HOME_PRODUCTION','HOME_LOT_CARD','HOME_PRINTING_LOT',
   'HOME_TRIMS','HOME_APPROVAL_APP','HOME_COMPLAINT_APP','HOME_PACKING','HOME_ORDER_FORM','HOME_SHEET_LINKS',
-  'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK',
+  'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_BYPASS',
   'HOME_YARN_UNLOADING','HOME_SOP_MASTER','HOME_CATALOG_MAKER','HOME_PRICE_LIST','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER',
   'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE'];
 function sarvAllowedApps_(){
@@ -7932,6 +8012,7 @@ const SARV_TABS=[
   {key:'HOME_ISSUE_BILL_CHECK',label:'Issue Bill Check',hint:'Issue Bill Check app (bill-check.html#issue, opens from the launcher): Issue bills only, Stock Auditor Check > Authority Sign. WHAT a person may check is decided by the ISS_CHK_* rights',def:['ADMIN_PIN','USER_MD_PIN']},
   {key:'HOME_UNLOADER',label:'Unloader Supervisor',hint:'Verify every new Inward at unloading: item photos + own PIN, approve or reject (unloader.html, opens from the launcher). Users need Emp Code and Contact No (printed on the Inward PDF)',def:['ADMIN_PIN']},
   // Same default as the launcher tile (defRoles) and the key iss_list / iss_decide check on the server.
+  {key:'HOME_BYPASS',label:'By-Pass System',hint:'See every Store Inward / Outward entry with its full pipeline and complete or waive a step with a reason and own PIN (gate approval, unloader, MD qty, Field Boy / requester approval, PR before PO, bill check, Issue approval ...). Which STEPS a person may by-pass is set in the app itself (Rules tab); everything is logged (bypass.html)',def:['ADMIN_PIN']},
   {key:'HOME_ISSUER',label:'Issue Supervisor',hint:'Approve every new Store 1 / Store 2 Issue: photos + own PIN; the Issue and its PDF are saved the moment it is approved (issuer.html, opens from the launcher). Users need Emp Code and Contact No (printed on the Issue PDF)',def:['ADMIN_PIN']},
   /* Yarn-Unloading.html: box-wise yarn weights at the godown (offline-first,
      cloud mirror in yarn_unloading_drafts). OFF for everyone, Admin included,
@@ -8781,7 +8862,7 @@ const SARV_APP_LABEL={HOME_PR:'Purchase Requirement',HOME_PO:'PO Generation',HOM
   HOME_APPROVAL_APP:'Approval App',HOME_COMPLAINT_APP:'Complaint App',HOME_PACKING:'Packing & Dispatch',
   HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking'};
 // Apps that open in their own file; their SSO runs on this access.
-const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1};
+const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1};
 /* Buttons INSIDE an app that also get a per-user ON / OFF in the user
    form (below the apps). Read from SARV_TABS, so adding a TM_* row there
    is all it takes. */
@@ -9021,7 +9102,7 @@ function sarvUserAppsHtml_(u){
 const SARV_ACCESS_AREAS=[
   {t:'ERP & Store',keys:['HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
   {t:'Purchase & Approvals',keys:['HOME_PR','HOME_PO','HOME_APPROVAL_APP','HOME_MY_REQUESTS']},
-  {t:'Supervisor apps',keys:['HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_YARN_UNLOADING','HOME_GATE1','HOME_GATE2']},
+  {t:'Supervisor apps',keys:['HOME_UNLOADER','HOME_ISSUER','HOME_BYPASS','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_YARN_UNLOADING','HOME_GATE1','HOME_GATE2']},
   {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_LOT_CARD','HOME_PRINTING_LOT','HOME_TRIMS']},
   {t:'Sales & Dispatch',keys:['HOME_ORDER_FORM','HOME_PACKING','HOME_DISPATCH_REPORT','HOME_PRICE_LIST','HOME_CATALOG_MAKER','HOME_AMAZON_BARCODE']},
   {t:'Tasks, FMS & SOP',keys:['HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER','HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_SOP_MASTER','HOME_FMS_TRACKING']},
@@ -18627,10 +18708,12 @@ function sarvRenderReports_(){
       +(stF!=='ALL'?' ('+scsFilterLabel_(stF)+', of '+sarvReportsAll.length+')':'')+scsCountsText_(sarvReportsAll);
     if(!filtered.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:30px;color:#94a3b8;">No records found</td></tr>';return;}
     const tc={'INWARD':'#0284c7','INWARD NB':'#dc2626','OUTWARD':'#166534','ISSUE':'#7c3aed','ISSUE RETURN':'#0e7490'};
-    // Editing an already-saved record is an Admin-only action — everyone else
-    // sees a dash in the Edit column.
-    // Admin Panel → Feature Access: EDIT gives the, DELETE gives the.
-    const canEditRec=sarvCan('EDIT'),canCancelRec=sarvCan('DELETE');
+    /* RECORD CHANGE APPROVAL (sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql, 2026-12-01): Edit and Cancel are shown to EVERY
+       user; pressing one asks the MD for approval (see the block above cancelStoreRecord). A server without the
+       migration keeps the old rule: Edit / Delete rights from Admin Panel › Feature Access. */
+    sarvRcrRefresh_().catch(()=>{});
+    const rcrOn=!SARV_RCR.noMig;
+    const canEditRec=rcrOn||sarvCan('EDIT'),canCancelRec=rcrOn||sarvCan('DELETE');
     const canEdit=canEditRec||canCancelRec;
     tb.innerHTML=filtered.map(r=>{
       const col=tc[r.type]||'#64748b';
@@ -18654,7 +18737,7 @@ function sarvRenderReports_(){
           </div>
         </td>
         <td style="padding:5px 6px;text-align:center;">
-          ${(canEdit&&!r.cancelled)?`<div style="display:flex;gap:4px;justify-content:center;">${canEditRec?`<button type="button" data-edit-kind="${escText(r.kind)}" data-edit-id="${escText(r.id)}" data-edit-no="${escText(r.no||'')}" title="Open this Record No.'s full entry in edit mode" style="background:#eff6ff;border:1px solid #93c5fd;color:#1d4ed8;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;">✎</button>`:''}${canCancelRec?`<button type="button" data-cancel-kind="${escText(r.kind)}" data-cancel-id="${escText(r.id)}" data-cancel-no="${escText(r.no||'')}" title="Cancel this Record No." style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:800;cursor:pointer;">✕</button>`:''}</div>`:'<span style="color:#cbd5e1;">—</span>'}
+          ${(canEdit&&!r.cancelled)?`<div style="display:flex;gap:4px;justify-content:center;">${(canEditRec&&!(rcrOn&&r.type==='ISSUE RETURN'))?`<button type="button" data-edit-kind="${escText(r.kind)}" data-edit-id="${escText(r.id)}" data-edit-no="${escText(r.no||'')}" title="${rcrOn?'Edit this bill: the MD must approve first (you ask with remarks; once approved you can edit it one time)':'Open this Record No.\'s full entry in edit mode'}" style="background:#eff6ff;border:1px solid #93c5fd;color:#1d4ed8;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;">✎</button>`:''}${canCancelRec?`<button type="button" data-cancel-kind="${escText(r.kind)}" data-cancel-id="${escText(r.id)}" data-cancel-no="${escText(r.no||'')}" title="${rcrOn?'Cancel this bill: the MD must approve first (you ask with remarks; once approved you can cancel it one time)':'Cancel this Record No.'}" style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:800;cursor:pointer;">✕</button>`:''}</div>${rcrOn?sarvRcrChip_(r):''}`:'<span style="color:#cbd5e1;">—</span>'}
         </td>
       </tr>`;
     }).join('');
@@ -18688,11 +18771,132 @@ function sarvRenderReports_(){
      • an Inward whose stock has already gone out (balance would go negative);
      • an Outward that a Repair Return inward has already been received on.
 ================================================================ */
+/* ════ RECORD CHANGE APPROVAL (sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql, 2026-12-01) ════════════════════════════
+   Edit and Cancel of a saved Inward / Outward / Issue bill (this list) are shown to EVERY user and need the approval of
+   a user with the MD role:
+     press ✎ / ✕ -> rcr_check: NONE = a box with the bill's details + REMARKS (10+ letters) -> rcr_request, the MD decides on
+     the launcher (own PIN); PENDING = says so, offers Withdraw; APPROVED (mine, 24 h, not used) = the edit / cancel opens
+     (SARV_RCR.act remembers which request it is, per bill). ONE time: rcr_use is called when the save / cancel went through
+     (sarvRcrUse_ before clearInwardForm / clearOutwardForm, and at the end of cancelStoreRecord); then a new request is needed.
+   The Admin has no shortcut. A server without the migration (noMig) keeps the old Edit / Delete rights. */
+var SARV_RCR={map:{},at:0,busy:false,act:{},noMig:false,sig:''};   // act: the approvals this page may use, by 'kind:id|ACTION'
+async function sarvRcrRpc_(fn,args){
+  if(!SB_READY)return {ok:false,error:'NET'};
+  let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+  try{
+    const r=await SB.rpc(fn,Object.assign({p_token:tok},args||{}));
+    if(r.error){
+      const c=r.error.code||'';
+      if(c==='PGRST202'||c==='42883'||/schema cache|could not find the function/i.test(r.error.message||'')){SARV_RCR.noMig=true;return {ok:false,error:'NO_MIGRATION'};}
+      return {ok:false,error:'RPC',detail:r.error.message||''};
+    }
+    const d=r.data||{};
+    if(d.success===false)return {ok:false,error:d.error||'UNKNOWN',data:d};
+    return {ok:true,data:d};
+  }catch(e){return {ok:false,error:'NET',detail:e.message||String(e)};}
+}
+const SARV_RCR_ERR={
+  REMARKS_REQUIRED:'Write the remarks first (at least 10 letters).',NOT_FOUND:'This bill was not found. Refresh the list.',CANCELLED:'This bill is already cancelled.',
+  NOT_EDITABLE:'An Issue Return is not edited: cancel it and make a new one from Issue Return.',NO_SESSION:'Your session ended. Log in again from the launcher.',
+  NET:'No internet. Try again.',NOT_ALLOWED:'This request belongs to someone else.',NOT_APPROVED:'This approval is no longer valid.'
+};
+function sarvRcrKey_(kind,id){return String(kind)+':'+String(id);}
+// the open requests (anybody's) + my rejected ones: redraws the list only when something changed
+async function sarvRcrRefresh_(force){
+  if(!SB_READY||SARV_RCR.noMig||SARV_RCR.busy)return;
+  if(!force&&Date.now()-SARV_RCR.at<4000)return;
+  SARV_RCR.busy=true;
+  try{
+    const r=await sarvRcrRpc_('rcr_open');
+    if(!r.ok)return;
+    const m={};(r.data.rows||[]).forEach(x=>{m[sarvRcrKey_(x.kind,x.recordId)]=x;});
+    const sig=JSON.stringify(Object.keys(m).sort().map(k=>[k,m[k].status,m[k].action]));
+    SARV_RCR.map=m;SARV_RCR.at=Date.now();
+    if(sig!==SARV_RCR.sig){SARV_RCR.sig=sig;if(byId('searchResultsBody')&&typeof sarvReportsAll!=='undefined'&&sarvReportsAll.length)sarvRenderReports_();}
+  }finally{SARV_RCR.busy=false;}
+}
+function sarvRcrChip_(r){
+  const x=SARV_RCR.map[sarvRcrKey_(r.kind,r.id)];
+  if(!x)return '';
+  const act=x.action==='CANCEL'?'Cancel':'Edit';
+  const hm=iso=>{try{return new Date(iso).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+' '+new Date(iso).toLocaleDateString('en-IN',{day:'2-digit',month:'short'});}catch(e){return '';}};
+  const chip=(bg,fg,bd,t,title)=>'<div title="'+escText(title||t)+'" style="margin-top:3px;background:'+bg+';color:'+fg+';border:1px solid '+bd+';border-radius:4px;padding:1px 5px;font-size:8.5px;font-weight:800;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;">'+escText(t)+'</div>';
+  if(x.status==='PENDING')return x.mine?chip('#fffbeb','#92400e','#fcd34d',act+' · waiting for MD'):chip('#f1f5f9','#475569','#cbd5e1',act+' asked by '+(x.by||'someone'));
+  if(x.status==='APPROVED')return x.mine?chip('#f0fdf4','#166534','#86efac',act+' approved · till '+hm(x.validUntil),'Approved by '+(x.decidedBy||'MD')+'. Press the button to '+act.toLowerCase()+' (one time).'):chip('#f1f5f9','#475569','#cbd5e1',act+' approved for '+(x.by||'someone'));
+  if(x.status==='REJECTED')return chip('#fef2f2','#991b1b','#fca5a5',act+' rejected','Rejected by '+(x.decidedBy||'MD')+(x.decideRemarks?': '+x.decideRemarks:''));
+  return '';
+}
+// true = go ahead (approved, mine); false = stopped (a box / toast said why or took the request)
+async function sarvRcrGate_(action,kind,id,no){
+  const oldRule=()=>{const k=action==='EDIT'?'EDIT':'DELETE';if(!sarvCan(k)){sarvDeny(k);return false;}return true;};
+  if(SARV_RCR.noMig)return oldRule();
+  delete SARV_RCR.act[sarvRcrKey_(kind,id)+'|'+action];
+  const r=await sarvRcrRpc_('rcr_check',{p_kind:kind,p_record_id:String(id),p_action:action});
+  if(!r.ok){
+    if(r.error==='NO_MIGRATION')return oldRule();
+    showToast('The approval could not be checked: '+escText(SARV_RCR_ERR[r.error]||r.detail||r.error),'error');return false;
+  }
+  const st=r.data.state, q=r.data.request||{}, act=action==='EDIT'?'edit':'cancel';
+  if(st==='APPROVED'){
+    SARV_RCR.act[sarvRcrKey_(kind,id)+'|'+action]={id:q.id,kind,recId:String(id),action,requestedBy:q.requestedBy,decidedBy:q.decidedBy};
+    showToast('Approved by <b>'+escText(q.decidedBy||'MD')+'</b>: you can '+act+' '+escText(no)+' now, one time (valid till '+escText(new Date(q.validUntil).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))+').');
+    return true;
+  }
+  if(st==='PENDING'){
+    if(confirm('Your '+(q.action==='CANCEL'?'Cancel':'Edit')+' request for '+no+' is waiting for the MD (asked '+new Date(q.requestedAt).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+').\n\nWithdraw the request?')){
+      const w=await sarvRcrRpc_('rcr_withdraw',{p_id:q.id});
+      showToast(w.ok?'Request withdrawn':'Not withdrawn: '+escText(SARV_RCR_ERR[w.error]||w.error),w.ok?'':'warn');
+      sarvRcrRefresh_(true);
+    }
+    return false;
+  }
+  if(st==='OTHER_ACTION'){
+    if(confirm('You already have an approved '+(q.action==='CANCEL'?'Cancel':'Edit')+' for '+no+' (till '+new Date(q.validUntil).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+').\n\nUse that one, or withdraw it to ask for a '+act+' instead?\n\nOK = withdraw it.')){
+      const w=await sarvRcrRpc_('rcr_withdraw',{p_id:q.id});
+      showToast(w.ok?'Withdrawn. Press the button again to ask for the '+act+'.':'Not withdrawn: '+escText(SARV_RCR_ERR[w.error]||w.error),w.ok?'':'warn');
+      sarvRcrRefresh_(true);
+    }
+    return false;
+  }
+  if(st==='OPEN_OTHER'){
+    showToast('Another request for '+escText(no)+' is open ('+escText(q.action==='CANCEL'?'Cancel':'Edit')+' by <b>'+escText(q.requestedBy||'someone')+'</b>, '+escText(q.status==='APPROVED'?'approved':'waiting for the MD')+'). Only one request can be open on a bill.','warn');
+    return false;
+  }
+  await sarvRcrAsk_(action,kind,id,no);
+  return false;
+}
+async function sarvRcrAsk_(action,kind,id,no){
+  const row=((typeof sarvReportsAll!=='undefined'?sarvReportsAll:[]).find(x=>String(x.id)===String(id)&&x.kind===kind))||{};
+  const lines=['Bill No.: '+no,'Type: '+(row.type||'-'),'Party: '+(row.party||'-'),'Invoice / Gate Pass: '+(row.invoice||'-'),'Date: '+(row.date||'-'),
+    'Amount: '+(row.amount>0?'₹'+Number(row.amount).toFixed(2):'-'),'Items: '+(row.items||'-')].join('\n');
+  const txt=await sarvAskText_({title:(action==='EDIT'?'Ask the MD to allow EDIT of ':'Ask the MD to allow CANCEL of ')+no,
+    message:lines+'\n\nThe MD sees these details and your remarks on the launcher. After approval you can '+(action==='EDIT'?'edit this bill one time':'cancel this bill one time')+', within 24 hours.',
+    label:'Remarks for the MD',placeholder:action==='EDIT'?'What is wrong in this bill and what will you change?':'Why must this bill be cancelled?',okText:'Send request to MD',required:true,minLen:10});
+  if(txt===null)return;
+  const r=await sarvRcrRpc_('rcr_request',{p_kind:kind,p_record_id:String(id),p_action:action,p_remarks:txt});
+  if(!r.ok){
+    if(r.error==='REQUEST_OPEN'){const q=(r.data||{}).request||{};showToast('A request for '+escText(no)+' is already open ('+escText(q.requestedBy||'someone')+'). Only one request can be open on a bill.','warn');sarvRcrRefresh_(true);return;}
+    showToast('Request not sent: '+escText(SARV_RCR_ERR[r.error]||r.detail||r.error),'error');return;
+  }
+  showToast('Request sent to the MD. It shows on the launcher (Edit / Cancel Requests). You will see "approved" here; then press the button again.');
+  sarvRcrRefresh_(true);
+}
+// the save / cancel went through: the approval is used up (ONE time). Never stops the save.
+async function sarvRcrUse_(kind,recId,action){
+  const k=sarvRcrKey_(kind,recId)+'|'+action, a=SARV_RCR.act[k];
+  if(!a)return;
+  delete SARV_RCR.act[k];
+  const r=await sarvRcrRpc_('rcr_use',{p_id:a.id});
+  if(!r.ok)showToast('The saved change could not close its approval ('+escText(SARV_RCR_ERR[r.error]||r.detail||r.error)+'). Tell the Admin.','warn');
+  sarvRcrRefresh_(true);
+}
+setInterval(()=>{const t=byId('searchResultsBody');if(t&&t.offsetParent&&document.visibilityState==='visible')sarvRcrRefresh_(true).catch(()=>{});},(window.sarvSyncMs?sarvSyncMs('rcr',15000):15000));
+
 const SARV_CANCEL_MARK='CANCELLED';
 function isStoreRecordCancelled_(notes){return String(notes||'').startsWith(SARV_CANCEL_MARK);}
 window.cancelStoreRecord=async function(kind,id,no){
-  if(!sarvCan('DELETE'))return sarvDeny('DELETE');
   if(!SB_READY)return;
+  if(!await sarvRcrGate_('CANCEL',kind,id,no))return;   // RECORD CHANGE APPROVAL: the MD's approval (or the old Delete right without the migration)
   const isIn=kind==='inward';
   if((isIn&&sarvEditingInwardId===id)||(!isIn&&sarvEditingOutwardId===id))
     return showToast(''+no+' is open in edit mode. Close the edit first.','warn');
@@ -18744,7 +18948,9 @@ window.cancelStoreRecord=async function(kind,id,no){
   if(reason===null)return;
   if(!reason.trim())return showToast('A reason is required; the record was not cancelled','warn');
 
-  const stamp=SARV_CANCEL_MARK+' on '+pStamp()+' by Admin — Reason: '+reason.trim()+' | Items: '+(itemsTxt||'—')+(h.data.notes?' | Earlier notes: '+h.data.notes:'');
+  // who cancelled and who approved it (RECORD CHANGE APPROVAL); without the approval flow it was always "Admin"
+  const cxAp=SARV_RCR.act[sarvRcrKey_(kind,id)+'|CANCEL']||null;
+  const stamp=SARV_CANCEL_MARK+' on '+pStamp()+' by '+(cxAp?(cxAp.requestedBy||'user')+' (approved by '+(cxAp.decidedBy||'MD')+', request #'+cxAp.id+')':'Admin')+' — Reason: '+reason.trim()+' | Items: '+(itemsTxt||'—')+(h.data.notes?' | Earlier notes: '+h.data.notes:'');
   const u=await SB.from(hTable).update({notes:stamp}).eq('id',id);
   if(u.error)throw u.error;
   // A cancelled Inward frees its Yarn Unloading No. for the right receipt (no column yet = nothing to free)
@@ -18774,6 +18980,7 @@ window.cancelStoreRecord=async function(kind,id,no){
     }catch(e){console.warn('[SARV] PR status sync after cancel failed:',e.message||e);}
   }
   showToast(''+escText(no)+' cancelled; stock updated');
+  await sarvRcrUse_(kind,id,'CANCEL');   // RECORD CHANGE APPROVAL: the one-time approval is used up
   await loadReports();
   if(typeof loadItemMaster==='function')loadItemMaster().catch(()=>{});
 };
@@ -18881,9 +19088,9 @@ window.cancelStoreEdit=function(kind){
 };
 
 window.editStoreRecord=async function(kind,id,no){
-  if(!sarvCan('EDIT'))return sarvDeny('EDIT');
   if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
   if(!id)return showToast('The record id was not found. Please refresh Reports.','warn');
+  if(!await sarvRcrGate_('EDIT',kind,id,no))return;   // RECORD CHANGE APPROVAL: the MD's approval (or the old Edit right without the migration)
   const busy=sarvEditingInwardNo||sarvEditingOutwardNo;
   if(busy&&busy!==no&&!window.confirm(busy+' is open in edit mode.\nLeave it and open '+no+'?'))return;
   try{
@@ -24461,6 +24668,7 @@ let PR_TEAL=[13,92,83];
  }
  async function saveInwardWithPdf_(){
    if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
+   SARV_BP.pending={};   // BY-PASS: only the waivers THIS Submit relies on are written off after the save
    if(!validateRequiredFields([{id:'invoiceNumber',label:'Invoice Number'},{id:'invoiceDate',label:'Invoice Date'},{id:'supplierName',label:'Supplier Name'}]))return;
    // CHALLAN ENTRY: the bill of a challan entry is being booked: its Invoice No. + Original Invoice first
    if(!await inwChallanBillGate_())return;
@@ -24475,6 +24683,15 @@ let PR_TEAL=[13,92,83];
      return showToast('To receive without a PO, tick at least one PR Number (a Field Boy\'s PR)','warn');
    }
    const rows=rowDataInward();if(!rows.length)return showToast('At least one inward item required','warn');
+   /* BY-PASS (IN_PR_NO_PO): a PR that is not a Field Boy PR is on this form only because the By-Pass app waived the
+      "PR before its PO" rule for it. Checked again here, so a waiver revoked meanwhile stops the Submit. */
+   if(!sarvEditingInwardId){
+     const bpNos=getSelectedPrNos().filter(no=>{const p=lookupPr_(no);return p&&!prIsFieldBoy_(p);});
+     if(bpNos.length){
+       await sarvBpLoadPr_();
+       if(!await sarvBpHas_('IN_PR_NO_PO',bpNos,true))return showToast('PR '+escText(bpNos.join(', '))+' is not a Field Boy PR, and its waiver in the By-Pass app is no longer valid. Untick it, or ask for the waiver again.','warn');
+     }
+   }
    // WEAVING YARN: the Yarn Unloading No. of this unit is compulsory and used once (YARN UNLOADING LINK)
    if(!await inwYarnUlGate_(rows))return;
    // The gate's Inward entry of this delivery: compulsory when the Admin switched it on for this store (GATE ENTRY LINK)
@@ -24525,14 +24742,31 @@ let PR_TEAL=[13,92,83];
      if(gul===false)return;
      // an earlier Submit set the gate's Unloader, and the Gate Entry No. was changed / cleared since
      if(gul!==true&&sarvInwUnloadActive&&sarvInwUnloadActive.viaGate)sarvInwUnloadActive=null;
-     const ulOk=sarvEditingInwardId||gul===true?true:await ensureUnloaderApproval_(rows);
+     /* BY-PASS: the Unloader Supervisor (IN_UL_SUPERVISOR) and the MD (IN_MD_QTY) can each be waived in the By-Pass app,
+        for this gate entry / Store Inward No. / PO / PR or for this user. A waived step still prints who waived it. */
+     const bpRefs=sarvBpFormRefs_(rows);
+     let ulOk=sarvEditingInwardId||gul===true?true:null;
+     if(ulOk===null){
+       const bp=await sarvBpHas_('IN_UL_SUPERVISOR',bpRefs);
+       if(bp){
+         ulOk=true;
+         sarvInwUnloadActive={name:'BY-PASS · '+(bp.by||'Admin'),empCode:'',contact:'',designation:'',department:'',at:new Date().toISOString(),
+           requestNo:'By-pass '+(bp.skip?'rule':'#'+bp.ids[0]),approvalId:null,photoCount:0,remarks:'[BYPASS] '+bp.reason,viaGate:true,viaBypass:true};
+         showToast('Unloader Supervisor step by-passed'+(bp.by?' by <b>'+escText(bp.by)+'</b>':'')+': '+escText(bp.reason));
+       }else ulOk=await ensureUnloaderApproval_(rows);
+     }
      /* Excess / rate / extra item need the MD's approval — see the notes above
         inwardDocOverrides. Checked on EVERY save, not only when the PO picker
         has something ticked: an Admin edit never re-ticks the picker, and that
         is exactly where a quantity is most likely to be changed. On a database
         without inward_approvals it falls back to the Edit Password. */
      const overrides=inwardDocOverrides(rows);
-     const mdOk=overrides.length?await ensureInwardApproval_(rows,overrides):true;
+     let mdOk=true;
+     if(overrides.length){
+       const bpMd=await sarvBpHas_('IN_MD_QTY',bpRefs);
+       if(bpMd){mdOk=true;showToast('MD approval by-passed'+(bpMd.by?' by <b>'+escText(bpMd.by)+'</b>':'')+': '+escText(bpMd.reason));}
+       else mdOk=await ensureInwardApproval_(rows,overrides);
+     }
      /* STORE INWARD NO.: a request went out = the entry keeps its allotted number, waits in the Gate Entry No.
         list and the form is cleared (inpAfterSend_); still waiting = stays as it is. */
      if(!ulOk||!mdOk){await inpAfterSend_(rows,overrides.length>0,!(sarvEditingInwardId||gul===true||sarvUnloadTableMissing));return;}
@@ -24753,6 +24987,8 @@ let PR_TEAL=[13,92,83];
         it. Best-effort: a save is already committed, and a stale picker must
         not be reported as a failed save. */
      loadPrDropdown_().catch(e=>console.warn('[SARV] PR picker refresh skipped:',e.message||e));
+     // RECORD CHANGE APPROVAL: an approved edit is ONE time; it ends with the save that went through
+     if(editId)await sarvRcrUse_('inward',editId,'EDIT');
      // ── Clear form after save ──────────────────────────────────
      clearInwardForm();
      return h.data;
@@ -24824,7 +25060,18 @@ let PR_TEAL=[13,92,83];
    box.scrollIntoView({behavior:'smooth',block:'center'});
  }
  async function saveOutwardWithPdf(){
-   return withStoreSaveLock_('OUTWARD',saveOutwardWithPdf_);
+   return withStoreSaveLock_('OUTWARD',async()=>{
+     /* BY-PASS (OUT_ISS_DIRECT): a user waiver lets a NEW Issue be saved at once, without the Issue Supervisor
+        (the stock check, the PIN and the preview still run). The flag lives only for this Submit. */
+     SARV_BP.pending={};window.__bpIssDirect=false;
+     try{
+       if(!sarvEditingOutwardId&&pVal('outEntryTypeSelect')==='ISSUE'){
+         const bp=await sarvBpHas_('OUT_ISS_DIRECT',[]);
+         if(bp){window.__bpIssDirect=true;showToast('Issue Supervisor step by-passed'+(bp.by?' by <b>'+escText(bp.by)+'</b>':'')+': this Issue is saved directly.');}
+       }
+       return await saveOutwardWithPdf_();
+     }finally{window.__bpIssDirect=false;}
+   });
  }
  async function saveOutwardWithPdf_(){
    if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
@@ -24985,6 +25232,7 @@ let PR_TEAL=[13,92,83];
        const inStore=p=>sarvHasStoreCol?{...p,store:sarvStore}:p;
        h=await writeOutHeader(p=>SB.from('outward_entries').insert(inStore(p)).select().single());
        if(h.error)throw h.error;
+       await sarvBpFlush_('OUT',h.data&&h.data.id);   // BY-PASS: the waiver of this Submit is written off against this record
      }
      // The receiver columns aren't there yet, so Designation / Department print
      // on this PDF but won't come back when the entry is reopened for edit.
@@ -25018,6 +25266,8 @@ let PR_TEAL=[13,92,83];
      // Entry Type is settled for this panel now — pinned before the clear so
      // the cleared form stays on the type that was just saved.
      sarvOutwardTypePinned=true;
+     // RECORD CHANGE APPROVAL: an approved edit is ONE time; it ends with the save that went through
+     if(outEditId)await sarvRcrUse_('outward',outEditId,'EDIT');
      // ── Clear form after save ──────────────────────────────────
      clearOutwardForm();
      return h.data;
@@ -34304,7 +34554,7 @@ function srvProofView_(id){
 const UPC={rows:null,draft:{},q:'',page:'',show:'ACTIVE',err:'',busy:false,qmap:{}};
 const UPC_QUALITY=['','100','90','80','70','60','50','40','30'];
 const UPC_PAGE={'index.html':'ERP','mobile.html':'Mobile approvals','my-requests.html':'Track My Store Request','task_manager.html':'Task Manager','complaint.html':'Complaint',
-  'gate_2.html':'Gate-2','packing.html':'Packing','unloader.html':'Unloader Supervisor','issuer.html':'Issue Supervisor','bill-check.html':'Bill Check','sop.html':'SOP',
+  'gate_2.html':'Gate-2','packing.html':'Packing','unloader.html':'Unloader Supervisor','issuer.html':'Issue Supervisor','bypass.html':'By-Pass System','bill-check.html':'Bill Check','sop.html':'SOP',
   'order-form.html':'Order Form','notepad.html':'My Notepad','launcher.html':'Launcher','catalog_maker.html':'Catalog Maker','price_list_generator.html':'Price List',
   'hr-payroll.html':'HR & Payroll','printing-lot.html':'Printing Lot Card','lot-card-manager.html':'Lot Card Manager','google sheet links.html':'Sheet Links'};
 const sarvUpPageName_=p=>UPC_PAGE[p]||String(p||'').replace(/\.html$/,'');
@@ -34639,6 +34889,9 @@ async function inwYarnUlGate_(rows){
         byId('inwYarnUlNo')?.scrollIntoView({behavior:'smooth',block:'center'});return false;}
       return true;
     }
+    // BY-PASS (IN_YARN_UL): waived in the By-Pass app for this PO / PR / gate entry / user, or skipped for everyone
+    {const bp=await sarvBpHas_('IN_YARN_UL',sarvBpFormRefs_(rows));
+     if(bp){showToast('Yarn Unloading No. by-passed'+(bp.by?' by <b>'+escText(bp.by)+'</b>':'')+': '+escText(bp.reason));return true;}}
     highlightRequiredField('inwYarnUlNo');byId('inwYarnUlNo')?.scrollIntoView({behavior:'smooth',block:'center'});
     showToast('A WEAVING YARN item is on this Inward: choose its Yarn Unloading No. ('+inwYarnUlUnitLabel_()+')','warn');return false;}
   const r=list.find(x=>x.serial_no===v);
@@ -35219,6 +35472,9 @@ async function inwGateGate_(){
   if(!v){
     if(mine)return true;                       // an older record without one stays as it is
     if(S.required){
+      // BY-PASS (IN_GATE_ENTRY): the Store entry may be submitted without a gate entry (waived for this PO / PR / user, or skipped for everyone)
+      {const bp=await sarvBpHas_('IN_GATE_ENTRY',sarvBpFormRefs_());
+       if(bp){showToast('Gate Entry No. by-passed'+(bp.by?' by <b>'+escText(bp.by)+'</b>':'')+': '+escText(bp.reason));return true;}}
       highlightRequiredField('inwGateEntryNo');byId('inwGateEntryNo')?.scrollIntoView({behavior:'smooth',block:'center'});
       showToast('Choose the Gate Entry No. of this delivery ('+inwGateLabel_()+'): it is compulsory for '+inwGateStoreOf_(),'warn');return false;
     }
@@ -35249,6 +35505,7 @@ async function inwGateGate_(){
 }
 // After the header is written: the number on the record (or taken off on an edit where it was cleared)
 async function inwGateSave_(id){
+  await sarvBpFlush_('IN',id);   // BY-PASS: the waivers this Submit relied on are written off against this record
   // UNLOADING BILL: the Payable unloading this Inward NB books (or taken off on an edit that no longer has it)
   {const ulv=sarvInwGateUlPay||null;
    if(ulv||sarvInwGate.editUlHad){
@@ -35613,7 +35870,8 @@ async function inwGateUlGate_(){
       +'(unloader.html › Gate Inward). Submit again once they are uploaded; the approver can move it to another Unloader on the launcher.','warn');
     return false;
   }
-  if(!inwGateUlHas_(r.no)){
+  // an Unloader step completed in the By-Pass app has no photos by design ('[BYPASS]' remarks, photo_count 0)
+  if(!inwGateUlHas_(r.no)&&!/^\[BYPASS\]/.test(String(ul.remarks||''))){
     await inwGateUlApply_(r);
     if(!inwGateUlHas_(r.no)){showToast('The Unloader\'s photos of gate entry '+escText(r.no)+' could not be loaded'+(sarvInwGateUl.err?' ('+escText(sarvInwGateUl.err)+')':'')+'. Check the internet and Submit again.','error');return false;}
   }
@@ -36376,6 +36634,8 @@ const SARV_SYNC_APPS=[
   {k:'bill_check',l:'Bill Check',d:5},
   {k:'unloader',l:'Unloader Supervisor',d:5},
   {k:'issuer',l:'Issue Supervisor',d:5},
+  {k:'bypass',l:'By-Pass System (Inward / Outward lists)',d:20},
+  {k:'rcr',l:'ERP Print History · Edit / Cancel request status',d:15},
   {k:'complaint',l:'Complaints list',d:5},
   {k:'my_requests',l:'Track My Store Request',d:5},
   {k:'my_sops',l:'My SOPs',d:5},
