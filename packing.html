@@ -2906,6 +2906,8 @@ async function dispatchPost(payload) {
                 if (payload.kantaPhoto) Object.assign(update, { kanta_photo: payload.kantaPhoto, kanta_photo_at: new Date().toISOString(), kanta_photo_by: fullName });
             } else if (stage === 'receiving') {
                 Object.assign(update, { receiving_status: payload.status, receiving_verifier: fullName, receiving_datetime: new Date().toISOString(), receiving_remark: payload.remark });
+                // Receiving Attachment (PACKING_RECEIVING_ATTACHMENT_MIGRATION.sql): written only when one was uploaded, so a database without the column still saves the rest
+                if (payload.receivingAttachment) update.receiving_attachment = payload.receivingAttachment;
             } else if (stage === 'saveRates') {
                 // Rates now saved to packing_slip_items (not JSONB)
                 try {
@@ -3283,6 +3285,8 @@ async function dispatchGet(params) {
                     dispatchFrom: s.dispatch_from || '',
                     privateMarka: s.private_marka || '',
                     loadingContractor: s.loading_contractor || '',
+                    // for Verify › gate auto-fill (pkVerifyGateSync_): the trip a slip belongs to = its tempo + the time it was saved
+                    tempoNo: s.tempo_no || '', createdAt: s.created_at || '',
                     labour: labMap[s.id] ? slLabourSummary_(labMap[s.id]) : null,   // person-wise Shift / Load
                     status: {
                         preInvoiceStatus: s.pre_invoice_status || '',
@@ -3300,6 +3304,7 @@ async function dispatchGet(params) {
                         receivingVerifier: s.receiving_verifier || '',
                         receivingDateTime: s.receiving_datetime || '',
                         receivingRemark: s.receiving_remark || '',
+                        receivingAttachment: s.receiving_attachment || '',   // PACKING_RECEIVING_ATTACHMENT_MIGRATION.sql
                         ratesJson: '{}'
                     }
                 };
@@ -3484,7 +3489,8 @@ function mapOrders(rows) {
             pendingOrder: o.pending_qty, transportType: o.transport_type,
             deliverDestination: o.deliver_destination, transporterName: o.transporter_name,
             shippingPartyName: o.shipping_party_name, mob: o.mob, reviewOrder: o.review_order,
-            reviewTime: o.review_time, orderType: o.order_type, privateMarka: o.private_marka
+            reviewTime: o.review_time, orderType: o.order_type, privateMarka: o.private_marka,
+            createdAt: o.created_at || ''      // entry time: Quick Pack sorts newest order first (qpSortOrders_)
         };
     });
 }
@@ -3669,6 +3675,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         '.slip-badge { text-align: right; }',
         '.slip-badge .slip-no { font-size: 14px; font-weight: 900; color: #1e293b; }',
         '.slip-badge .slip-ts { font-size: 10px; color: #666; }',
+        '.slip-badge .slip-gp { font-size: 11px; font-weight: 900; color: #1e293b; margin-top: 1px; }',
         '.info-grid { width: 100%; border-collapse: collapse; margin-bottom: 3px; font-size: 12px; }',
         '.info-grid td { padding: 1px 4px; border: 1px solid #ccc; vertical-align: top; }',
         '.info-grid .lbl { font-weight: 900; background: #e2e8f0; color: #000; font-size: 12px; white-space: nowrap; width: 80px; }',
@@ -3767,7 +3774,9 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
     var companyHeaderHtml =
         '<div class="co-header"><div class="co-left">' + logoHtml +
             '<div><div class="co-name">' + displayName + '</div><div class="co-addr">' + displayAddr + '</div></div>' +
-        '</div><div class="slip-badge"><div class="slip-no">PACKING SLIP — ' + escapeHtmlJs(slipNo) + '</div><div class="slip-ts">' + ts + '</div></div></div>' +
+        // Triplicate only (billing set): the Gate Pass No. of the gate's Dispatch Packing Slip under the timestamp
+        '</div><div class="slip-badge"><div class="slip-no">PACKING SLIP — ' + escapeHtmlJs(slipNo) + '</div><div class="slip-ts">' + ts + '</div>' +
+            (billing && String(billing.gatePassNo || '').trim() ? '<div class="slip-gp">GATE PASS NO.: ' + escapeHtmlJs(String(billing.gatePassNo).trim()) + '</div>' : '') + '</div></div>' +
         buildInfoGrid(header, dispatch, slipNo, header.thirdPartyName || '', items);
 
     // ── Grand total bar ──
@@ -3843,6 +3852,36 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         '</div>' + slExpenseHtml_(billing.expenses) + slLabourSummaryHtml_(billing.labour, true) + remarksHtml;
     }
 
+    // ── Triplicate: Vehicle / Tempo-Bill details, the row right after the Grand Total bar ──
+    // Tare Wt (the trip's Dharam Kanta slip) + Loaded Wt (every packing slip of the trip, the Tempo-Bill rule)
+    // = Expected Gross; Difference = Actual Gross (Kanta) − (Tare Wt + Loaded Wt of Slips).
+    var tempoHtml = '';
+    if (billing && billing.tempo) {
+        var tm = billing.tempo, E = escapeHtmlJs;
+        var kg2 = function(n) { return (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' Kg'; };
+        var hasK = tm.kanta !== null && tm.kanta !== undefined && Number(tm.kanta) > 0;
+        var df = hasK ? Math.round((Number(tm.kanta) - (Number(tm.tare) + Number(tm.loaded))) * 100) / 100 : null;
+        var cell = 'border:1px solid #000;padding:2px 5px;text-align:center;line-height:1.35;';
+        var cellH = cell + 'background:#f2f2f2;font-size:9px;font-weight:900;';
+        tempoHtml = '<div style="margin-top:3px;border:1.5px solid #000;padding:3px 6px;page-break-inside:avoid;">' +
+            '<div style="font-size:10px;font-weight:900;line-height:1.4;">VEHICLE / TEMPO BILL: ' + E(tm.vehicle || '') +
+                (tm.dkSlip ? ' &nbsp;·&nbsp; Dharam Kanta Slip ' + E(tm.dkSlip) : '') +
+                (tm.dispatchNo ? ' &nbsp;·&nbsp; Gate Dispatch ' + E(tm.dispatchNo) : '') + '</div>' +
+            '<table style="width:100%;border-collapse:collapse;font-size:10px;margin-top:2px;"><tr>' +
+                '<th style="' + cellH + '">Tare Wt</th>' +
+                '<th style="' + cellH + '">Loaded Wt (' + (Number(tm.slipCount) || 0) + ' Slip' + (Number(tm.slipCount) === 1 ? '' : 's') + ')</th>' +
+                '<th style="' + cellH + '">Tare + Loaded</th>' +
+                '<th style="' + cellH + '">Actual Gross (Kanta)</th>' +
+                '<th style="' + cellH + '">Difference</th></tr><tr>' +
+                '<td style="' + cell + 'font-weight:700;">' + kg2(tm.tare) + '</td>' +
+                '<td style="' + cell + 'font-weight:700;">' + kg2(tm.loaded) + '</td>' +
+                '<td style="' + cell + 'font-weight:700;">' + kg2(Number(tm.tare) + Number(tm.loaded)) + '</td>' +
+                '<td style="' + cell + 'font-weight:700;">' + (hasK ? kg2(tm.kanta) : 'not weighed yet') + '</td>' +
+                '<td style="' + cell + 'font-weight:900;font-size:11px;">' + (df === null ? '-' : (df > 0 ? '+' : (df < 0 ? '−' : '')) + kg2(Math.abs(df))) + '</td></tr></table>' +
+            '<div style="font-size:8px;font-weight:600;color:#334155;margin-top:1px;line-height:1.35;">Difference = Actual Gross (Kanta) − (Tare Wt + Loaded Wt of Slips)' +
+                ((tm.slipNos || []).length ? ' &nbsp;·&nbsp; Slips on this trip: ' + (tm.slipNos || []).map(E).join(', ') : '') + '</div></div>';
+    }
+
     // ── Prepared By signature ──
     var preparedBySign;
     if (signatureImg) {
@@ -3895,6 +3934,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         fullBody += '<div class="pdf-page">' +
             '<div class="copy-bar" style="background:' + (copyColors[copyLabel] || '#e2e8f0') + ';">— ' + copyLabel.toUpperCase() + ' —</div>' +
             companyHeaderHtml + itemTablesHtml + grandBar +
+            (copyLabel === 'Triplicate Copy' ? tempoHtml : '') +
             (copyLabel === 'Triplicate Copy' && billingHtml ? billingHtml : typeBarFor(copyLabel) + remarksHtml);
 
         if (copyLabel === 'Duplicate Copy') {
@@ -6197,7 +6237,7 @@ function slLabourSummaryHtml_(lab, forPdf) {
         if (isTot && ci >= 1 && ci <= 6) s += 'border-bottom:' + BB + ';';
         return s;
     };
-    var th = function(t, al, ci) { return '<th style="' + c + 'text-align:' + (al || 'center') + ';' + edge(ci) + '">' + t + '</th>'; };
+    var th = function(t, al, ci) { return '<th style="' + c + 'line-height:1.35;vertical-align:middle;text-align:' + (al || 'center') + ';' + edge(ci) + '">' + t + '</th>'; };
     var td = function(t, al, bold, ci, isTot) { return '<td style="' + c + 'text-align:' + (al || 'center') + ';' + (bold ? 'font-weight:800;' : '') + edge(ci, isTot) + '">' + t + '</td>'; };
     var row = function(p, isTot) {
         return '<tr' + (isTot ? ' style="background:' + (forPdf ? '#eee' : '#dbeafe') + ';font-weight:800;"' : '') + '>' +
@@ -6207,14 +6247,24 @@ function slLabourSummaryHtml_(lab, forPdf) {
             td(formatInr(p.amount), 'right', true, 7, isTot) + '</tr>';
     };
     var grpTh = function(t, bg) { return '<th colspan="3" style="' + c + 'text-align:center;letter-spacing:.5px;background:' + bg + ';border-top:' + BB + ';border-left:' + BB + ';border-right:' + BB + ';">' + t + '</th>'; };
+    /* "Person" and "Total Amount" used to be rowspan=2 cells. Printed (html2canvas) a tall
+       rowspan cell next to 9 px rows lost the top / bottom of its text. Now they sit in the
+       SECOND heading row like every other heading (single-line, never wrapped, a little
+       taller line), and the empty cell above each only carries the colour and the outer
+       border, with no line between the two, so it still looks like one merged heading. */
+    var hbg = forPdf ? '#f2f2f2' : '#e2e8f0';
+    var hc = c + 'white-space:nowrap;line-height:1.35;vertical-align:middle;overflow:visible;';
+    var topBlank = '<th style="' + c + 'background:' + hbg + ';border-bottom:none;"></th>';
     return '<div style="' + (forPdf ? 'margin-top:3px;' : 'overflow-x:auto;margin:6px 0;') + '"' + (forPdf ? '' : ' onclick="event.stopPropagation()"') + '>' +
         '<table style="width:100%;border-collapse:collapse;' + (forPdf ? '' : 'min-width:560px;') + '">' +
-        '<tr><th colspan="8" style="' + c + 'text-align:left;background:' + (forPdf ? '#ddd' : '#e0e7ff') + ';">LOADING CONTRACTOR LABOUR (SHIFT BY / LOAD BY)</th></tr>' +
-        '<tr style="background:' + (forPdf ? '#f2f2f2' : '#e2e8f0') + ';"><th rowspan="2" style="' + c + 'text-align:left;">Person</th>' +
-            grpTh('SHIFT BY', forPdf ? '#e4e4e4' : '#cbd5e1') + grpTh('LOAD BY', forPdf ? '#e4e4e4' : '#cbd5e1') +
-            '<th rowspan="2" style="' + c + 'text-align:center;">Total Amount</th></tr>' +
-        '<tr style="background:' + (forPdf ? '#f2f2f2' : '#e2e8f0') + ';">' + th('Shift Packs (Sr.)', 'center', 1) + th('Shift Qty', 'center', 2) + th('Shift Amount', 'center', 3) +
-            th('Load Packs (Sr.)', 'center', 4) + th('Load Qty', 'center', 5) + th('Load Amount', 'center', 6) + '</tr>' +
+        '<tr><th colspan="8" style="' + c + 'text-align:left;line-height:1.35;background:' + (forPdf ? '#ddd' : '#e0e7ff') + ';">LOADING CONTRACTOR LABOUR (SHIFT BY / LOAD BY)</th></tr>' +
+        '<tr style="background:' + hbg + ';">' + topBlank +
+            grpTh('SHIFT BY', forPdf ? '#e4e4e4' : '#cbd5e1') + grpTh('LOAD BY', forPdf ? '#e4e4e4' : '#cbd5e1') + topBlank + '</tr>' +
+        '<tr style="background:' + hbg + ';">' +
+            '<th style="' + hc + 'text-align:left;border-top:none;">Person</th>' +
+            th('Shift Packs (Sr.)', 'center', 1) + th('Shift Qty', 'center', 2) + th('Shift Amount', 'center', 3) +
+            th('Load Packs (Sr.)', 'center', 4) + th('Load Qty', 'center', 5) + th('Load Amount', 'center', 6) +
+            '<th style="' + hc + 'text-align:center;border-top:none;">Total Amount</th></tr>' +
         lab.persons.map(function(p) { return row(p, false); }).join('') +
         row(lab.total, true) + '</table>' +
         (lab.missing ? '<div style="font-size:' + (forPdf ? '8px' : '10px') + ';color:#b91c1c;font-weight:700;margin-top:2px;">' + lab.missing +
@@ -6545,6 +6595,29 @@ document.addEventListener('keydown', function(e) {
         moveCursorToNextWeight(row.id);
     }
 }, true); // capture phase to fire before any form submit
+
+/* SOFT-KEYBOARD "NEXT" ON WEIGHT (2026-12-01)
+   Pressing Next on a phone / tablet keyboard (enterkeyhint="next") does NOT send an
+   Enter keydown on Android Chrome: the browser itself moves focus to the next control
+   in the form, i.e. the Shift By list of the SAME row, so onWeightEnter never ran and
+   the cursor never went down to the next Sr. row's Weight. That focus jump is told
+   apart from a tap / mouse click / Tab key (those are recorded just before) and turned
+   into the same move as Enter: the next Weight below (a new row after the last one). */
+var PK_NAV = { ptr: 0, tab: 0 };
+['pointerdown', 'touchstart', 'mousedown'].forEach(function (ev) {
+    document.addEventListener(ev, function () { PK_NAV.ptr = Date.now(); }, true);
+});
+document.addEventListener('keydown', function (e) { if (e.key === 'Tab') PK_NAV.tab = Date.now(); }, true);
+document.addEventListener('focusin', function (e) {
+    var from = e.relatedTarget, to = e.target;
+    if (!from || !to || !from.classList || !from.classList.contains('sub-wt')) return;
+    if (to.classList.contains('sub-wt')) return;
+    var now = Date.now();
+    if (now - PK_NAV.ptr < 700 || now - PK_NAV.tab < 700) return;      // the user tapped / pressed Tab: leave it
+    var row = from.closest('.sub-row');
+    if (!row || !row.id || !row.contains(to)) return;                   // only the jump to the next control of the same row
+    moveCursorToNextWeight(row.id);
+}, true);
 
 // ══════════════════════════════════════
 // DELETE ITEM BLOCK
@@ -8742,14 +8815,33 @@ function renderVerificationList(resetPage) {
                     // The invoice box is above Save Rates; only a slip with no
                     // quality rows (no Save Rates) keeps it here.
                     (tbKeys.length > 0 ? '' : invNoInputHtml) +
-                    '<input type="text" id="after-chalan-' + key + '" placeholder="Gate Pass No." value="' + escapeHtmlJs(st.chalanNo || '') + '" onclick="event.stopPropagation()">' +
-                    // Kanta Weight, and to its right the Kanta Photo (attach / replace / open the saved one)
+                    // Gate Pass No., Kanta Weight and Kanta Photo are LOCKED: they come from the gate's Dispatch
+                    // Packing Slip of this tempo (pkVerifyGateSync_) and nobody types or replaces them here.
+                    // Save Rates saves them with the Actual Invoice No (saveSlipGateFields_).
+                    '<input type="text" id="after-chalan-' + key + '" placeholder="Gate Pass No. (from the gate)" value="' + escapeHtmlJs(st.chalanNo || '') + '" readonly tabindex="-1" data-no-caps title="Locked: filled from the gate\'s Dispatch Packing Slip of this tempo" onclick="event.stopPropagation()" style="' + PK_LOCKED_CSS + '">' +
+                    // Kanta Weight, and to its right the Kanta Photo preview
                     '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;" onclick="event.stopPropagation()">' +
-                        '<input type="number" id="after-kanta-' + key + '" placeholder="Kanta Weight (Kg)" step="0.01" value="' + escapeHtmlJs(st.kantaWeight || '') + '" onclick="event.stopPropagation()" style="text-transform:none;flex:1;min-width:0;margin-bottom:0;">' +
+                        '<input type="text" inputmode="decimal" id="after-kanta-' + key + '" placeholder="Kanta Weight (Kg) (from the gate)" value="' + escapeHtmlJs(st.kantaWeight || '') + '" readonly tabindex="-1" title="Locked: filled from the gate\'s Dispatch Packing Slip of this tempo (Kanta Gross)" onclick="event.stopPropagation()" style="' + PK_LOCKED_CSS + 'flex:1;min-width:0;margin-bottom:0;">' +
                         '<div id="kanta-ctl-' + key + '" style="display:flex;align-items:center;gap:5px;flex-shrink:0;">' + kantaCtlHtml_(key, st.kantaPhoto) + '</div>' +
                     '</div>' +
-                    '<textarea id="after-remark-' + key + '" placeholder="Remark (optional)" rows="1" onclick="event.stopPropagation()"></textarea>' +
-                    '<button type="button" onclick="event.stopPropagation();submitVerificationStage(\'' + key + '\',\'afterInvoice\')">Save Invoice No, Chalan, Kanta Wt &amp; Photo</button>' +
+                    // Where Gate Pass No. / Kanta Weight / Kanta Photo came from (pkVerifyGateSync_)
+                    '<div id="gate-hint-' + key + '" style="font-size:11px;color:#475569;margin:-2px 0 6px;display:none;"></div>' +
+                    // A slip with no quality rows has no Save Rates, so its Invoice No keeps a save button here
+                    (tbKeys.length > 0 ? '' : '<button type="button" onclick="event.stopPropagation();submitVerificationStage(\'' + key + '\',\'afterInvoice\')">Save Invoice No</button>') +
+                '</div>' +
+
+                // Receiving Verification: the receiving attachment + remarks of this slip. Saving marks the slip
+                // received, so it leaves this pending list (the list is the slips with no receiving status).
+                '<div class="verify-stage">' +
+                    '<div class="verify-stage-title">Receiving Verification ' + (st.receivingStatus ? '<span class="verify-badge done">✓ ' + escapeHtmlJs(st.receivingStatus) + '</span>' : '') + '</div>' +
+                    (st.receivingStatus
+                        ? '<div class="verify-detail">Verified by <strong>' + escapeHtmlJs(st.receivingVerifier || '-') + '</strong>' + (st.receivingDateTime ? ' · ' + escapeHtmlJs(tbWhen_(st.receivingDateTime)) : '') + (st.receivingRemark ? ' | ' + escapeHtmlJs(st.receivingRemark) : '') + '</div>'
+                        : '') +
+                    '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;" onclick="event.stopPropagation()">' +
+                        '<div id="recv-ctl-' + key + '" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' + recvCtlHtml_(key, st.receivingAttachment) + '</div>' +
+                    '</div>' +
+                    '<textarea id="recv-remark-' + key + '" placeholder="Receiving remarks (optional)" rows="2" onclick="event.stopPropagation()">' + escapeHtmlJs(st.receivingRemark || '') + '</textarea>' +
+                    '<button type="button" onclick="event.stopPropagation();submitReceiving(\'' + key + '\')">Save Receiving Verification</button>' +
                 '</div>' +
             '</div>';
 
@@ -8764,6 +8856,8 @@ function renderVerificationList(resetPage) {
     } else if (verifySlips.length > 0) {
         list.innerHTML += '<p style="text-align:center;padding:12px;color:#10b981;font-weight:600;">' + (nF ? 'All matching slips loaded' : 'All pending slips loaded') + '</p>';
     }
+    // Gate Pass No. / Kanta Weight / Kanta Photo from the gate's Dispatch Packing Slip of the same tempo
+    pkVerifyGateSync_();
 }
 
 function goVerifyPage() { /* removed — using Load More now */ }
@@ -8822,6 +8916,8 @@ function toggleVerifyCard(compactEl) {
     if (!isOpen) {
         body.classList.add('open');
         card.classList.add('active');
+        pkVerifyGateSync_();   // the gate may have dispatched this tempo since the list was drawn
+        kantaHydrate_(card);   // preview of the saved Kanta photo
     }
 }
 
@@ -9564,41 +9660,70 @@ async function sendSlipWhatsApp(packingType, slipNo, btnEl) {
 // The saved photo is opened here again with a 5-minute signed URL; a replaced
 // photo stays in the bucket, the slip points to the newest.
 var KANTA_BUCKET = 'kanta-photos';
-var _kantaPick = {};   // slip key → the photo picked, not saved yet
+var _kantaPick = {};   // slip key → the gate's Dharam Kanta photo (a File), not saved yet
+/* The Kanta Photo is LOCKED too (2026-12-01): it is only the gate's Dharam Kanta Photo, shown as a
+   small preview (tap = full screen). The saved one is read through a 5-minute signed URL
+   (kantaHydrate_, one batch); the one still to be saved comes from _kantaPick (an object URL).
+   Nobody attaches, replaces or removes it here; Save Rates saves it (saveSlipGateFields_). */
+var PK_LOCKED_CSS = 'background:#f1f5f9;color:#0f172a;cursor:not-allowed;text-transform:none;';
+var _kantaSigned = {};   // storage path → { url, at }
 function kantaCtlHtml_(key, savedPath) {
-    var btn = 'width:auto;margin:0;padding:6px 9px;font-size:11px;font-weight:700;border-radius:6px;cursor:pointer;white-space:nowrap;';
     var pick = _kantaPick[key], k = escapeHtmlJs(key);
-    var html = '<label style="' + btn + 'display:inline-block;background:#fff;color:#4338ca;border:1.5px dashed #818cf8;" title="Attach the Kanta (weighbridge) photo">' +
-        (pick || savedPath ? 'Replace Photo' : 'Attach Kanta Photo') +
-        '<input type="file" accept="image/*" style="display:none" onclick="event.stopPropagation()" onchange="kantaPick(\'' + k + '\', this)"></label>';
+    var thumb = 'height:54px;width:72px;object-fit:cover;border:1.5px solid #818cf8;border-radius:6px;cursor:zoom-in;background:#eef2ff;';
     if (pick) {
-        html += '<span style="font-size:11px;font-weight:700;color:#15803d;white-space:nowrap;" title="' + escapeHtmlJs(pick.name || '') + '">✓ selected</span>' +
-            '<button type="button" onclick="event.stopPropagation();kantaClear(\'' + k + '\')" title="Remove the selected photo" style="' + btn + 'background:none;color:#dc2626;border:none;padding:4px 6px;">✕</button>';
+        if (!pick._url) pick._url = URL.createObjectURL(pick);
+        return '<img src="' + pick._url + '" alt="Kanta photo" title="The gate\'s Dharam Kanta Photo (' + escapeHtmlJs(pick._fromGate || '') + '): tap to preview" style="' + thumb + '" onclick="event.stopPropagation();pkImgPreview_(this.src,\'Kanta Photo (from Gate ' + escapeHtmlJs(pick._fromGate || '') + ')\')">' +
+            '<span style="font-size:10px;font-weight:700;color:#15803d;white-space:nowrap;">✓ from Gate<br>saves with Save Rates</span>';
     }
     if (savedPath) {
-        html += '<button type="button" onclick="event.stopPropagation();kantaView(\'' + escapeHtmlJs(savedPath) + '\')" title="Open the saved Kanta photo" style="' + btn + 'background:#4338ca;color:#fff;border:none;">View Photo</button>';
+        var sg = _kantaSigned[savedPath], fresh = sg && Date.now() - sg.at < 240000;
+        return '<img data-kp="' + escapeHtmlJs(savedPath) + '" ' + (fresh ? 'src="' + sg.url + '" ' : '') + 'alt="Kanta photo" title="Saved Kanta Photo: tap to preview" style="' + thumb + '" onclick="event.stopPropagation();kantaView(\'' + escapeHtmlJs(savedPath) + '\')">';
     }
-    return html;
+    return '<span style="font-size:10px;color:#94a3b8;max-width:96px;line-height:1.3;" title="Filled from the gate Dispatch Packing Slip of this tempo">Kanta Photo: from the gate</span>';
+}
+// Signed URLs for the saved Kanta photos shown in `root` (one batch call, kept 4 minutes)
+async function kantaHydrate_(root) {
+    try {
+        var imgs = Array.prototype.filter.call((root || document).querySelectorAll('img[data-kp]'), function(im) { return !im.getAttribute('src'); });
+        if (!imgs.length) return;
+        var paths = [];
+        imgs.forEach(function(im) { var p = im.getAttribute('data-kp'), sg = _kantaSigned[p]; if (!(sg && Date.now() - sg.at < 240000) && paths.indexOf(p) < 0) paths.push(p); });
+        if (paths.length) {
+            var r = await supabaseClient.storage.from(KANTA_BUCKET).createSignedUrls(paths, 300);
+            if (r.error) throw r.error;
+            (r.data || []).forEach(function(x) { if (x.signedUrl && x.path) _kantaSigned[x.path] = { url: x.signedUrl, at: Date.now() }; });
+        }
+        imgs.forEach(function(im) { var sg = _kantaSigned[im.getAttribute('data-kp')]; if (sg) im.src = sg.url; });
+    } catch (e) { console.warn('[Kanta preview]', e && e.message || e); }
+}
+// Full-screen preview of a photo (tap, Esc or the button closes it)
+function pkImgPreview_(src, label) {
+    var z = document.createElement('div');
+    z.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:100080;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;cursor:zoom-out;';
+    z.innerHTML = '<img src="' + src + '" alt="" style="max-width:100%;max-height:86vh;object-fit:contain;border-radius:6px;background:#fff;">' +
+        '<div style="color:#fff;font-size:13px;font-weight:700;margin-top:8px;">' + escapeHtmlJs(label || '') + ' · tap to close</div>';
+    var close = function() { document.removeEventListener('keydown', onKey, true); z.remove(); };
+    var onKey = function(e) { if (e.key === 'Escape') close(); };
+    z.addEventListener('click', function(e) { e.stopPropagation(); close(); });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(z);
 }
 function kantaRefreshCtl_(key) {
     var box = document.getElementById('kanta-ctl-' + key); if (!box) return;
     var s = verifySlips.find(function(x) { return x.packingType + '__' + x.slipNo === key; });
     box.innerHTML = kantaCtlHtml_(key, s && s.status ? s.status.kantaPhoto : '');
+    kantaHydrate_(box);
 }
-function kantaPick(key, input) {
-    var f = input.files && input.files[0]; input.value = '';
-    if (!f) return;
-    if (!/^image\//.test(f.type)) { alert('Choose a photo (JPG / PNG).'); return; }
-    if (f.size > 20 * 1024 * 1024) { alert('This photo is larger than 20 MB.'); return; }
-    _kantaPick[key] = f;
-    kantaRefreshCtl_(key);
-}
-function kantaClear(key) { delete _kantaPick[key]; kantaRefreshCtl_(key); }
+// (kantaPick / kantaClear are gone: the Kanta Photo cannot be attached, replaced or removed by hand any more)
 async function kantaView(path) {
     try {
-        var { data, error } = await supabaseClient.storage.from(KANTA_BUCKET).createSignedUrl(path, 300);
-        if (error) throw error;
-        window.open(data.signedUrl, '_blank');
+        var sg = _kantaSigned[path], url = sg && Date.now() - sg.at < 240000 ? sg.url : '';
+        if (!url) {
+            var { data, error } = await supabaseClient.storage.from(KANTA_BUCKET).createSignedUrl(path, 300);
+            if (error) throw error;
+            url = data.signedUrl; _kantaSigned[path] = { url: url, at: Date.now() };
+        }
+        pkImgPreview_(url, 'Saved Kanta Photo');
     } catch (e) { alert('The Kanta photo could not be opened: ' + (e.message || e)); }
 }
 async function kantaUpload_(slip, file) {
@@ -9607,6 +9732,201 @@ async function kantaUpload_(slip, file) {
     var up = await supabaseClient.storage.from(KANTA_BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
     if (up.error) throw new Error(up.error.message);
     return path;
+}
+
+/* ── GATE AUTO-FILL (Verify › After Invoice, 2026-12-01) ─────────────────────
+   Gate Pass No., Kanta Weight (Kg) and the Kanta Photo of a pending slip are filled by
+   themselves from the gate's Dispatch Packing Slip (gate_1.html / gate_2.html › Out From
+   Dispatch) of the SAME tempo: the slip belongs to the Dharam Kanta trip of its tempo that
+   was open when the slip was saved (the Tempo-Bill rule: after the trip's Dharam Kanta slip,
+   before its Dispatch Packing entry + TB_GRACE_MIN, never after the vehicle's next Dharam
+   Kanta slip; pk_tempo_trips). From that trip's Dispatch entry:
+     Gate Pass No.  = the entry no. (PKG-0012 / G1-PKG-0012)
+     Kanta Weight   = its Gross Weight (the loaded vehicle at the Dharam Kanta)
+     Kanta Photo    = its Dharam Kanta Photo (pk_dispatch_photos), held like a picked photo
+                      and saved with the other After Invoice fields.
+   Only an EMPTY box is filled (never over a saved or typed value), a box with the cursor is
+   left alone, and a photo already saved / picked is kept. Nothing is saved by itself: the
+   user checks the values and presses Save. The trips are read once per 60 s for the dates of
+   the slips on screen. No migration = a note on the card, the boxes stay empty. */
+var _pkGate = { at: 0, key: '', trips: [], busy: false };
+var _pkGatePh = {};   // Dispatch entry no. → the Dharam Kanta Photo as a data URL ('' = none)
+function pkIstDay_(ms) { return new Date(ms + 330 * 60000).toISOString().slice(0, 10); }
+function pkGateTripOf_(trips, slip) {
+    var vk = frVehKey(slip.tempoNo), c = Date.parse(slip.createdAt) || 0;
+    for (var i = 0; i < trips.length; i++) {
+        var t = trips[i];
+        if (!t.dispatch || !t.dispatch.at || frVehKey(t.vehicle) !== vk) continue;
+        var st = Date.parse(t.inTime) || 0, nx = t.nextAt ? Date.parse(t.nextAt) : null;
+        var end = Date.parse(t.dispatch.at) + TB_GRACE_MIN * 60000;
+        if (nx !== null && nx < end) end = nx;
+        if (c >= st && c < end) return t;
+    }
+    return null;
+}
+function pkDataUrlToFile_(url, name) {
+    var m = /^data:([^;,]+);base64,(.*)$/.exec(url || ''); if (!m) return null;
+    var bin = atob(m[2]), arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new File([arr], name, { type: m[1] });
+}
+async function pkGatePhoto_(dispatchNo) {
+    if (_pkGatePh[dispatchNo] !== undefined) return _pkGatePh[dispatchNo];
+    var url = '';
+    try {
+        var r = await sarvPublic().rpc('pk_dispatch_photos', { p_token: tbToken_(), p_dispatch: dispatchNo, p_dk: null });
+        var d = (r && r.data) || {};
+        if (!r.error && d.success !== false && d.dispatch && d.dispatch.dkPhoto) url = String(d.dispatch.dkPhoto);
+        else if (r.error) return '';   // not cached: tried again next time
+    } catch (e) { return ''; }
+    _pkGatePh[dispatchNo] = url;
+    return url;
+}
+async function pkVerifyGateSync_() {
+    if (_pkGate.busy || navigator.onLine === false) return;
+    var slips = (verifySlips || []).filter(function(s) {
+        var st = s.status || {};
+        if (!s.tempoNo || !s.createdAt || frVehKey(s.tempoNo) === 'SELF') return false;
+        if (st.chalanNo && st.kantaWeight && st.kantaPhoto) return false;           // nothing left to fill
+        return !!document.getElementById('after-chalan-' + s.packingType + '__' + s.slipNo);
+    });
+    if (!slips.length) return;
+    _pkGate.busy = true;
+    try {
+        var ts = slips.map(function(s) { return Date.parse(s.createdAt) || 0; }).filter(Boolean);
+        if (!ts.length) return;
+        var toMs = Math.max.apply(null, ts), fromMs = Math.min.apply(null, ts);
+        var from = pkIstDay_(fromMs - 86400000), to = pkIstDay_(toMs + 3 * 86400000);
+        if (Date.parse(to) - Date.parse(from) > 110 * 86400000) from = pkIstDay_(Date.parse(to) - 110 * 86400000);   // the server allows 120 days
+        var ck = from + '|' + to;
+        if (_pkGate.key !== ck || Date.now() - _pkGate.at > 60000) {
+            var r = await sarvPublic().rpc('pk_tempo_trips', { p_token: tbToken_(), p_from: from, p_to: to, p_vehicle: null });
+            if (r.error) throw r.error;
+            if (!r.data || r.data.success === false) throw new Error((r.data && r.data.error) || 'FAILED');
+            _pkGate.trips = r.data.trips || []; _pkGate.key = ck; _pkGate.at = Date.now();
+        }
+        for (var i = 0; i < slips.length; i++) {
+            var s = slips[i], st = s.status || {}, key = s.packingType + '__' + s.slipNo;
+            var t = pkGateTripOf_(_pkGate.trips, s); if (!t) continue;
+            var dp = t.dispatch, gross = Number(dp.gross) || 0;
+            var ch = document.getElementById('after-chalan-' + key), kw = document.getElementById('after-kanta-' + key);
+            if (!ch || !kw) continue;
+            var did = [];
+            if (!ch.value.trim() && !st.chalanNo && document.activeElement !== ch && dp.id) { ch.value = dp.id; did.push('Gate Pass No.'); }
+            if (!kw.value.trim() && !st.kantaWeight && document.activeElement !== kw && gross > 0) { kw.value = String(gross); did.push('Kanta Weight'); }
+            if (!st.kantaPhoto && !_kantaPick[key] && dp.id) {
+                var url = await pkGatePhoto_(dp.id);
+                var f = url ? pkDataUrlToFile_(url, 'gate-dharam-kanta-' + dp.id + '.jpg') : null;
+                if (f && !_kantaPick[key] && document.getElementById('after-kanta-' + key)) { f._fromGate = dp.id; _kantaPick[key] = f; kantaRefreshCtl_(key); did.push('Kanta Photo'); }
+            }
+            var hint = document.getElementById('gate-hint-' + key);
+            if (hint) {
+                var diff = st.kantaWeight && gross > 0 && Math.abs(Number(st.kantaWeight) - gross) > 0.5;
+                hint.style.display = '';
+                hint.style.color = diff ? '#b45309' : '#475569';
+                hint.textContent = (t.gate === 'G1' ? 'Gate-1' : 'Gate-2') + ' Dispatch Packing Slip ' + dp.id + ' · ' + tbWhen_(dp.at) + ' · Kanta Gross ' + tbKg_(gross)
+                    + (did.length ? ' · filled: ' + did.join(', ') + ' (locked; saved with Save Rates)' : '')
+                    + (diff ? ' · NOTE: the saved Kanta Weight is ' + st.kantaWeight + ' Kg' : '');
+            }
+        }
+    } catch (e) {
+        var m = String((e && (e.message || e.details)) || e);
+        if (/pk_tempo_trips|schema cache|PGRST202|42883|Could not find the function/i.test(m)) console.warn('[Verify gate fill] needs sql/PACKING_TEMPO_BILL_MIGRATION.sql');
+        else console.warn('[Verify gate fill]', m);
+    } finally { _pkGate.busy = false; }
+}
+
+/* ── RECEIVING VERIFICATION (Verify card, 2026-12-01; PACKING_RECEIVING_ATTACHMENT_MIGRATION.sql) ──
+   The slip's receiving attachment (photo or PDF of the signed receiving / challan) + remarks. Save
+   uploads the file to the PRIVATE bucket receiving-attachments (<slip id>/recv_<time>.jpg|pdf) and
+   writes the slip's receiving_* columns (stage 'receiving' of updateVerification): receiving_status
+   = VERIFIED, the verifier, time, remark and receiving_attachment. A slip with a receiving status
+   leaves the pending list (it is the list of slips with none). Without the migration the upload is
+   refused with a message naming the file. */
+var RECV_BUCKET = 'receiving-attachments';
+var _recvPick = {};   // slip key → the file picked, not saved yet
+function recvCtlHtml_(key, savedPath) {
+    var btn = 'width:auto;margin:0;padding:6px 9px;font-size:11px;font-weight:700;border-radius:6px;cursor:pointer;white-space:nowrap;';
+    var pick = _recvPick[key], k = escapeHtmlJs(key);
+    var html = '<label style="' + btn + 'display:inline-block;background:#fff;color:#0f766e;border:1.5px dashed #14b8a6;" title="Photo or PDF of the receiving (received copy / challan / unloading proof)">' +
+        (pick || savedPath ? 'Replace Receiving Attachment' : 'Upload Receiving Attachment') +
+        '<input type="file" accept="image/*,application/pdf" style="display:none" onclick="event.stopPropagation()" onchange="recvPick(\'' + k + '\', this)"></label>';
+    if (pick) {
+        html += '<span style="font-size:11px;font-weight:700;color:#15803d;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + escapeHtmlJs(pick.name || '') + '">✓ ' + escapeHtmlJs(pick.name || 'selected') + '</span>' +
+            '<button type="button" onclick="event.stopPropagation();recvClear(\'' + k + '\')" title="Remove the selected file" style="' + btn + 'background:none;color:#dc2626;border:none;padding:4px 6px;">✕</button>';
+    }
+    if (savedPath) {
+        html += '<button type="button" onclick="event.stopPropagation();recvView(\'' + escapeHtmlJs(savedPath) + '\')" title="Open the saved receiving attachment" style="' + btn + 'background:#0f766e;color:#fff;border:none;">View Attachment</button>';
+    }
+    return html;
+}
+function recvRefreshCtl_(key) {
+    var box = document.getElementById('recv-ctl-' + key); if (!box) return;
+    var s = verifySlips.find(function(x) { return x.packingType + '__' + x.slipNo === key; });
+    box.innerHTML = recvCtlHtml_(key, s && s.status ? s.status.receivingAttachment : '');
+}
+function recvPick(key, input) {
+    var f = input.files && input.files[0]; input.value = '';
+    if (!f) return;
+    if (!/^image\//.test(f.type) && f.type !== 'application/pdf') { alert('Choose a photo (JPG / PNG) or a PDF.'); return; }
+    if (f.size > 20 * 1024 * 1024) { alert('This file is larger than 20 MB.'); return; }
+    _recvPick[key] = f;
+    recvRefreshCtl_(key);
+}
+function recvClear(key) { delete _recvPick[key]; recvRefreshCtl_(key); }
+async function recvView(path) {
+    try {
+        var { data, error } = await supabaseClient.storage.from(RECV_BUCKET).createSignedUrl(path, 300);
+        if (error) throw error;
+        window.open(data.signedUrl, '_blank');
+    } catch (e) { alert('The receiving attachment could not be opened: ' + (e.message || e)); }
+}
+async function recvUpload_(slip, file) {
+    var blob = await vehShrinkImage(file);   // photos shrunk to 1600 px, a PDF as it is
+    var isPdf = file.type === 'application/pdf';
+    var path = (slip && slip.id ? slip.id : 'slip') + '/recv_' + Date.now() + (isPdf ? '.pdf' : '.jpg');
+    var up = await supabaseClient.storage.from(RECV_BUCKET).upload(path, blob, { contentType: isPdf ? 'application/pdf' : 'image/jpeg', upsert: false });
+    if (up.error) throw new Error(up.error.message);
+    return path;
+}
+async function submitReceiving(key) {
+    var parts = key.split('__'), packingType = parts[0], slipNo = parts[1];
+    var slip = verifySlips.find(function(s) { return s.packingType === packingType && s.slipNo === slipNo; });
+    var remarkEl = document.getElementById('recv-remark-' + key);
+    var remark = remarkEl ? remarkEl.value.trim() : '';
+    var saved = slip && slip.status ? slip.status.receivingAttachment : '';
+    if (!_recvPick[key] && !saved) { alert('Upload the Receiving Attachment first (photo or PDF).'); return; }
+    if (!confirm('Save the Receiving Verification of slip ' + slipNo + '?\n\nThe slip is marked received and leaves this pending list.')) return;
+
+    var payload = withAuthPayload({
+        action: 'updateVerification', slipNo: slipNo, packingType: packingType,
+        partyName: slip ? slip.partyName : '', stage: 'receiving', status: 'VERIFIED', remark: remark
+    });
+    // Upload first: if it fails nothing is saved, so a slip is never marked received without the file attached.
+    if (_recvPick[key]) {
+        try {
+            showToast('Uploading the receiving attachment...');
+            payload.receivingAttachment = await recvUpload_(slip, _recvPick[key]);
+        } catch (upErr) {
+            alert('The receiving attachment could not be uploaded, so nothing was saved:\n\n' + (upErr.message || upErr) +
+                (/bucket|not found|polic|permission|row-level/i.test(upErr.message || '') ? '\n\nAdmin: run sql/PACKING_RECEIVING_ATTACHMENT_MIGRATION.sql in the Supabase SQL Editor.' : ''));
+            return;
+        }
+    }
+    try {
+        var result = await gasPost(payload);
+        if (handleAuthFailure(result)) return;
+        if (result.success) {
+            delete _recvPick[key];
+            showToast('Receiving verified: ' + slipNo);
+            fetchVerificationSlips();
+        } else {
+            alert('Update failed: ' + (result.error || 'Unknown error') +
+                (payload.receivingAttachment && /receiving_attachment/i.test(result.error || '') ? '\n\nAdmin: run sql/PACKING_RECEIVING_ATTACHMENT_MIGRATION.sql in the Supabase SQL Editor.' : ''));
+        }
+    } catch (err) {
+        alert('Network error. Please check the internet connection.');
+    }
 }
 
 async function submitVerificationStage(key, stage) {
@@ -9630,7 +9950,8 @@ async function submitVerificationStage(key, stage) {
     payload.actualInvoiceNo = document.getElementById('after-invno-' + key).value.trim();
     payload.chalanNo        = document.getElementById('after-chalan-' + key).value.trim();
     payload.kantaWeight     = document.getElementById('after-kanta-' + key).value.trim();
-    payload.remark          = document.getElementById('after-remark-' + key).value;
+    var remEl = document.getElementById('after-remark-' + key);   // the Remark box is gone (Receiving Verification has remarks)
+    payload.remark          = remEl ? remEl.value : '';
     if (!payload.actualInvoiceNo) {
         alert('The Actual Invoice No is required.');
         return;
@@ -11484,6 +11805,7 @@ async function handleSaveOrder() {
                 hideOrderForm();
                 fetchAllOrders();
                 fetchNextOrderNo();
+                refreshQuickPackPanel();   // a new Party / Sub Dealer / Shipping Party shows in Quick Pack at once
             }, 1200);
         } else {
             setOrderSavingStage('error', result.error || 'Unknown error');
@@ -11659,15 +11981,12 @@ async function updateSubOrderStatus(selectEl) {
 // Refresh Quick Pack panel if it's currently visible
 async function refreshQuickPackPanel() {
     var panel = document.getElementById('pack-orders-panel');
-    if (!panel || panel.style.display === 'none') return;
     var partySel = document.getElementById('po-party');
-    if (partySel && partySel.value) {
-        // Clear cache for this party and re-fetch
-        await clearCachedData('partyOrders_' + partySel.value.toUpperCase());
-        await onPoPartyChange();
-    } else {
-        await buildPoFilters();
-    }
+    // The device copies of every party are old now (an order was saved / changed / deleted)
+    try { if (partySel && partySel.value) await clearCachedData('partyOrders_' + partySel.value.toUpperCase()); } catch (e) {}
+    if (!panel || panel.style.display === 'none') return;
+    // Silent re-read (QUICK PACK LIVE): Party list + chosen party's orders, ticks and Pack Qty kept
+    await qpRefresh_(true);
 }
 
 // Toast notification (non-blocking, auto-dismiss)
@@ -11697,6 +12016,7 @@ async function handleDeleteOrder(orderNo) {
         if (handleAuthFailure(result)) return;
         if (result.success) {
             fetchAllOrders();
+            refreshQuickPackPanel();
         } else {
             alert('Delete failed: ' + (result.error || 'Unknown'));
         }
@@ -11941,9 +12261,14 @@ async function saveRates(key, btnEl) {
             return;
         }
 
+        // ── 1c. Gate Pass No. / Kanta Weight / Kanta Photo (locked, from the gate): saved with the invoice no.
+        // A failure here is only reported at the end; it never stops the rates and the Triplicate.
+        setOrderSavingStage('saving', 'Saving the Gate Pass No. and Kanta details');
+        var gateErr = await saveSlipGateFields_(slip, key);
+
         // ── 2. GST / Other / Amount — worked out and stored by the server ──
         setOrderSavingStage('saving', 'Saving GST, Other Charges & Amount');
-        var billing = null, chargesWarn = '';
+        var billing = null, chargesWarn = gateErr ? 'The Gate Pass No. / Kanta details were NOT saved: ' + gateErr : '';
         try {
             var { data: chRes, error: chErr } = await supabaseClient.rpc('save_slip_charges', {
                 p_slip_no: parts[1], p_packing_type: parts[0], p_lines: lines, p_slip_id: slip.id || null
@@ -11970,7 +12295,7 @@ async function saveRates(key, btnEl) {
                     return;
                 }
                 console.error('save_slip_charges missing — run sql/PACKING_SLIP_CHARGES_MIGRATION.sql', chEx);
-                chargesWarn = 'GST / Other Charges / Amount were NOT stored in the database (run PACKING_SLIP_CHARGES_MIGRATION.sql). The Triplicate uses the figures on screen.';
+                chargesWarn = (chargesWarn ? chargesWarn + '\n\n' : '') + 'GST / Other Charges / Amount were NOT stored in the database (run PACKING_SLIP_CHARGES_MIGRATION.sql). The Triplicate uses the figures on screen.';
                 billing = { taxable: 0, gstAmt: 0, other: 0, total: 0 };
                 lines.forEach(function(l) {
                     var la = slipLineAmount(l.type, l.pcs, l.weight, l.rate, l.discount, l.gst, l.other, l.basis);
@@ -12023,6 +12348,44 @@ async function saveRates(key, btnEl) {
         saveRates._busy = false;
         if (btnEl) { btnEl.disabled = false; btnEl.style.opacity = ''; }
     }
+}
+
+// Saves the three locked gate values of a Verify card onto the slip: Gate Pass No. (chalan_no), Kanta
+// Weight (kanta_weight) and, when the gate's Dharam Kanta Photo was filled in (_kantaPick, only when
+// the slip has no photo yet), the photo (private bucket + kanta_photo columns). Only what differs from
+// what is saved is written; Actual Invoice No / verifier are not touched. Returns '' when saved or
+// nothing to save, else the reason (the caller shows it, it does not stop Save Rates).
+async function saveSlipGateFields_(slip, key) {
+    try {
+        var chEl = document.getElementById('after-chalan-' + key), kwEl = document.getElementById('after-kanta-' + key);
+        var st = slip.status || {}, pick = _kantaPick[key], upd = {}, now = new Date().toISOString();
+        var chalan = chEl ? chEl.value.trim() : '', kw = kwEl ? kwEl.value.trim() : '';
+        if (chalan && chalan !== String(st.chalanNo || '')) upd.chalan_no = chalan;
+        if (kw && kw !== String(st.kantaWeight || '')) upd.kanta_weight = kw;
+        var photoPath = '';
+        if (pick && !st.kantaPhoto) {
+            try { photoPath = await kantaUpload_(slip, pick); }
+            catch (upErr) {
+                return 'the Kanta photo could not be uploaded (' + (upErr.message || upErr) + ')' +
+                    (/bucket|not found|polic|permission|row-level/i.test(upErr.message || '') ? ' - Admin: run sql/PACKING_KANTA_PHOTO_MIGRATION.sql' : '');
+            }
+            upd.kanta_photo = photoPath; upd.kanta_photo_at = now; upd.kanta_photo_by = await getCurrentFullName();
+        }
+        if (!Object.keys(upd).length) return '';
+        upd.updated_at = now;
+        var q = supabaseClient.from('packing_slips').update(upd);
+        q = slip.id ? q.eq('id', slip.id) : q.eq('slip_no', slip.slipNo).eq('packing_type', slip.packingType);
+        var { data, error } = await q.select('id');
+        if (error) return error.message + (photoPath && /kanta_photo/i.test(error.message) ? ' - Admin: run sql/PACKING_KANTA_PHOTO_MIGRATION.sql' : '');
+        if (!data || !data.length) return 'the update matched no slip (session expired? log in again)';
+        if (slip.status) {
+            if (upd.chalan_no) slip.status.chalanNo = upd.chalan_no;
+            if (upd.kanta_weight) slip.status.kantaWeight = upd.kanta_weight;
+            if (photoPath) slip.status.kantaPhoto = photoPath;
+        }
+        if (photoPath) { delete _kantaPick[key]; kantaRefreshCtl_(key); }
+        return '';
+    } catch (e) { return String((e && e.message) || e); }
 }
 
 // Saves the Actual Invoice No typed above Save Rates onto the slip (same
@@ -12090,6 +12453,30 @@ async function loadSlipPdfInputsFromDb(slipId) {
     };
 }
 
+/* The Vehicle / Tempo-Bill details of ONE slip for its Triplicate: the Dharam Kanta trip of its tempo that
+   the slip belongs to (tbBuild_ / tbCompute, the Tempo-Bill rule) with Tare Wt, Loaded Wt = every packing
+   slip of that trip (+ their Other Material Weight), the gate's Kanta Gross and the Difference
+   = Kanta Gross − (Tare + Loaded). Reads a few days around the slip's save time for its tempo only.
+   Never throws: SELF, no trip, no migration, offline = null (the row is simply not printed). */
+async function pkTempoDetailsForSlip_(row) {
+    try {
+        var tempo = String(row.tempo_no || '').trim();
+        if (!tempo || frVehKey(tempo) === 'SELF' || navigator.onLine === false) return null;
+        var c = Date.parse(row.created_at) || Date.now();
+        var rep = await tbBuild_(pkIstDay_(c - 2 * 86400000), pkIstDay_(c + 3 * 86400000), tempo);
+        var bill = (rep.bills || []).find(function(b) { return (b.slips || []).some(function(x) { return String(x.id) === String(row.id); }); });
+        if (!bill) return null;
+        var t = bill.trip || {}, dp = t.dispatch || {};
+        var kanta = bill.kanta !== null && bill.kanta !== undefined ? bill.kanta : (Number(row.kanta_weight) > 0 ? Number(row.kanta_weight) : null);
+        return { vehicle: t.vehicle || tempo, dkSlip: t.slipNo || '', dispatchNo: dp.id || '',
+                 tare: Number(bill.tare) || 0, loaded: Number(bill.tot && bill.tot.weight) || 0, kanta: kanta,
+                 slipCount: (bill.slips || []).length, slipNos: (bill.slips || []).map(function(x) { return x.slip_no; }) };
+    } catch (e) {
+        console.warn('[Triplicate] tempo details skipped:', (e && e.message) || e);
+        return null;
+    }
+}
+
 // Build + upload + record the 1-page Triplicate Copy of one slip.
 // billing (optional): { taxable, gstAmt, other, total } — when left out, the
 // totals stored on the slip by save_slip_charges are used (e.g. after the
@@ -12114,6 +12501,10 @@ async function buildTriplicatePdfForSlip(slipId, billing) {
     if (!Array.isArray(billing.lines)) billing.lines = await slipRateLinesFromDb_(row.id);
     // Loading Contractor labour (Shift By / Load By), person-wise, from the saved rows
     billing.labour = slLabourSummary_(src.itemRows || []);
+    // Gate Pass No. (printed under the timestamp, top right) and the Vehicle / Tempo-Bill details row under the
+    // Grand Total bar. Both come from the gate; a slip with neither prints exactly as before.
+    billing.gatePassNo = String(row.chalan_no || '').trim();
+    billing.tempo = await pkTempoDetailsForSlip_(row);
 
     var sigImg = await getSignatureForUsername(row.prepared_by);
     var blob = await generatePackingSlipPdfClient(
@@ -18231,6 +18622,9 @@ async function onPoPartyChange() {
         _poPartyOrders = cached.orders;
         buildPoSubDealers();
         renderPackOrderTable();
+        // Shown at once from the device copy, then read again in the background
+        // (QUICK PACK LIVE): a new order saved meanwhile must not wait for the cache to age.
+        qpRefresh_(true);
         return;
     }
 
@@ -18263,6 +18657,40 @@ function buildPoSubDealers() {
     });
 }
 
+/* Quick Pack list order (2026-12-01): the NEWEST order first (Order Date, then the
+   time it was entered), every sub-order of one order together with its suffix A to Z
+   (A, B ... Z, AA ...). An order's place = its date + the latest entry time among its
+   sub-orders, so a sub-order added later to an old order does not jump the list. Rows
+   from a device copy made before createdAt existed fall back to the date + order no. */
+function qpSuffix_(no) { var m = String(no || '').match(/([A-Za-z]+)$/); return m ? m[1].toUpperCase() : ''; }
+function qpSuffixCmp_(a, b) {
+    var x = qpSuffix_(a), y = qpSuffix_(b);
+    return x.length !== y.length ? x.length - y.length : (x < y ? -1 : x > y ? 1 : 0);
+}
+function qpSortOrders_(list) {
+    var info = {};
+    (list || []).forEach(function(o) {
+        var b = ordBase(o.orderNo);
+        var day = String(o.orderDate || '').slice(0, 10);
+        var t = Date.parse(o.createdAt) || 0;
+        var g = info[b] || (info[b] = { day: day, t: 0 });
+        if (day > g.day) g.day = day;
+        if (t > g.t) g.t = t;
+    });
+    return (list || []).slice().sort(function(a, b) {
+        var ba = ordBase(a.orderNo), bb = ordBase(b.orderNo);
+        if (ba !== bb) {
+            var ga = info[ba], gb = info[bb];
+            if (ga.day !== gb.day) return ga.day < gb.day ? 1 : -1;       // newer date first
+            if (ga.t !== gb.t) return gb.t - ga.t;                         // later entry time first
+            return ordBaseCmp(ba, bb);                                     // same moment: higher order no first
+        }
+        var c = qpSuffixCmp_(a.orderNo, b.orderNo);                        // same order: A to Z
+        if (c) return c;
+        return String(a.quality || '').localeCompare(String(b.quality || ''));
+    });
+}
+
 function renderPackOrderTable() {
     var party = document.getElementById('po-party').value.toUpperCase();
     var sd    = document.getElementById('po-subdealer').value.toUpperCase();
@@ -18275,11 +18703,11 @@ function renderPackOrderTable() {
         return;
     }
 
-    // Filter from on-demand fetched party orders
-    var pending = _poPartyOrders.filter(function(o) {
+    // Filter from on-demand fetched party orders, newest order first, sub-orders A to Z
+    var pending = qpSortOrders_(_poPartyOrders.filter(function(o) {
         if (sd && (o.subDealerName || '').toUpperCase() !== sd) return false;
         return true;
-    });
+    }));
 
     document.getElementById('po-count').textContent = pending.length + ' pending order' + (pending.length !== 1 ? 's' : '');
 
@@ -18292,7 +18720,7 @@ function renderPackOrderTable() {
     container.innerHTML =
         '<table class="po-table"><thead><tr>' +
         '<th style="width:30px;"><input type="checkbox" class="po-check" onchange="poToggleAll(this)"></th>' +
-        '<th>Order ID</th><th>Party</th><th>Sub Dealer</th><th>Address</th><th>Quality</th><th>Item</th><th class="num">Pending</th>' +
+        '<th>Order ID</th><th>Party</th><th>Sub Dealer</th><th>Shipping Party</th><th>Address</th><th>Quality</th><th>Item</th><th class="num">Pending</th>' +
         '<th class="num" title="Balance Stock of this Quality + Item (Shifting › Stock): latest stock + production − dispatch after it">Stock</th>' +
         '<th style="width:70px;">Pack Qty</th>' +
         '</tr></thead><tbody>' +
@@ -18310,6 +18738,7 @@ function renderPackOrderTable() {
                 '<td style="font-weight:700;color:var(--primary);font-size:10px;white-space:nowrap;">' + escapeHtmlJs(o.orderNo) + '</td>' +
                 '<td style="font-size:10px;font-weight:600;">' + escapeHtmlJs(o.partyName || '') + '</td>' +
                 '<td style="font-size:10px;">' + escapeHtmlJs(o.subDealerName || '—') + '</td>' +
+                '<td style="font-size:10px;">' + escapeHtmlJs(o.shippingPartyName || '—') + '</td>' +
                 '<td style="font-size:10px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + escapeHtmlAttr(o.address || '') + '">' + escapeHtmlJs(o.address || '—') + '</td>' +
                 '<td style="font-weight:600;font-size:10px;">' + escapeHtmlJs(o.quality) + '</td>' +
                 '<td style="font-size:10px;">' + escapeHtmlJs(o.item) + '</td>' +
@@ -18326,6 +18755,129 @@ function renderPackOrderTable() {
     btn.disabled = true; // user must check at least one row
     skFillQuickPack_();
 }
+
+/* ── QUICK PACK LIVE ───────────────────────────────────────────────
+   Quick Pack used to read its Party list when the tab opened and each party's
+   orders once (cached 5 min), so a +New Order with a NEW Party / Sub Dealer /
+   Shipping Party never showed up until the tab was opened again. Now, while the
+   tab is on screen and online:
+     • a cheap probe (count + newest updated_at of the pending orders) every sync
+       interval (sarvSyncMs 'packing', default 5 s); a change, or 30 s without one,
+       re-reads the Party list and the chosen party's orders;
+     • the lists are redrawn ONLY when the answer differs, and the user's ticks,
+       Pack Qty, Sub Dealer choice and Party choice are kept (by Order ID + quality
+       + item);
+     • nothing is redrawn while a Pack Qty box has the cursor or a draft is being
+       created (tried again next tick);
+     • saving / editing / deleting an order and a status change refresh it at once
+       (refreshQuickPackPanel). The Shipping Party is a column. */
+var QP = { busy: false, probe: null, at: 0, partiesSig: '', ordersSig: '' };
+var QP_FULL_MS = 30000;
+function qpOrdersSig_(list) {
+    return (list || []).map(function(o) {
+        return [o.orderNo, o.quality, o.item, o.pendingOrder, o.subDealerName, o.shippingPartyName, o.address, o.orderType, o.orderDate, o.createdAt].join('~');
+    }).sort().join('||');
+}
+function qpRowKey_(orderNo, quality, item) { return [orderNo, quality, item].join('|'); }
+function qpCapture_() {
+    var st = {};
+    document.querySelectorAll('.po-row-check').forEach(function(cb) {
+        var q = document.querySelector('.po-qty-input[data-idx="' + cb.getAttribute('data-idx') + '"]');
+        st[qpRowKey_(cb.getAttribute('data-order-no'), cb.getAttribute('data-quality'), cb.getAttribute('data-item'))] =
+            { checked: cb.checked, qty: q ? q.value : '' };
+    });
+    return st;
+}
+function qpRestore_(st) {
+    document.querySelectorAll('.po-row-check').forEach(function(cb) {
+        var s = st[qpRowKey_(cb.getAttribute('data-order-no'), cb.getAttribute('data-quality'), cb.getAttribute('data-item'))];
+        if (!s) return;
+        var q = document.querySelector('.po-qty-input[data-idx="' + cb.getAttribute('data-idx') + '"]');
+        var n = parseInt(s.qty, 10), mx = q ? parseInt(q.max, 10) : 0;
+        if (q && n >= 1) q.value = mx > 0 ? Math.min(n, mx) : n;   // never above the (new) pending qty
+        if (s.checked) { cb.checked = true; poRowToggle(cb); }
+    });
+}
+async function qpProbe_() {
+    try {
+        var r = await supabaseClient.from('orders').select('id,updated_at', { count: 'exact' })
+            .in('status', ['PENDING', 'IN PROGRESS'])
+            .order('updated_at', { ascending: false, nullsFirst: false }).limit(1);
+        if (r.error) return null;
+        var row = (r.data || [])[0] || {};
+        return (r.count || 0) + '|' + (row.id || '') + '|' + (row.updated_at || '');
+    } catch (e) { return null; }
+}
+async function qpRefresh_(force) {
+    var panel = document.getElementById('pack-orders-panel');
+    if (!panel || panel.style.display !== 'block' || QP.busy || navigator.onLine === false) return;
+    var createBtn = document.getElementById('po-create-btn');
+    if (createBtn && /^Creating/i.test(createBtn.textContent || '')) return;
+    QP.busy = true;
+    try {
+        var probe = await qpProbe_();
+        var due = force || probe === null || probe !== QP.probe || (Date.now() - QP.at) > QP_FULL_MS;
+        if (!due) return;
+        var token = session ? session.token : '';
+        var partySel = document.getElementById('po-party');
+        if (!partySel) return;
+
+        // 1. Party list (a brand-new Party appears here)
+        var pd = await gasGet({ token: token, action: 'getUniqueParties' });
+        if (!pd || pd.success === false || handleAuthFailure(pd)) return;
+        var parties = pd.parties || [];
+        var pSig = parties.map(function(p) { return p.value; }).join('|');
+        var cur = partySel.value;
+        if (pSig !== QP.partiesSig || partySel.options.length <= 1) {
+            var html = '<option value="">— Select Party (' + parties.length + ') —</option>';
+            var seen = false;
+            parties.forEach(function(p) {
+                if (p.value === cur) seen = true;
+                html += '<option value="' + escapeHtmlAttr(p.value) + '">' + escapeHtmlJs(p.text) + '</option>';
+            });
+            // a party whose last pending order was just packed stays chosen (its list reads empty)
+            if (cur && !seen) html += '<option value="' + escapeHtmlAttr(cur) + '">' + escapeHtmlJs(cur) + '</option>';
+            partySel.innerHTML = html;
+            partySel.value = cur;
+            QP.partiesSig = pSig;
+        }
+
+        // 2. The chosen party's orders (a new Sub Dealer / Shipping Party / order appears here)
+        var party = (partySel.value || '').toUpperCase();
+        if (party) {
+            var od = await gasGet({ token: token, action: 'getPartyPendingOrders', party: party });
+            if (!od || od.success === false || handleAuthFailure(od)) return;
+            if ((partySel.value || '').toUpperCase() !== party) return;       // the user chose another party meanwhile
+            var orders = od.orders || [];
+            var oSig = party + '#' + qpOrdersSig_(orders);
+            if (oSig !== QP.ordersSig) {
+                var ae = document.activeElement;
+                if (ae && ae.classList && ae.classList.contains('po-qty-input')) return;   // typing a Pack Qty: next tick
+                var st = qpCapture_();
+                var sdSel = document.getElementById('po-subdealer');
+                var sd = sdSel ? sdSel.value : '';
+                _poPartyOrders = orders;
+                cacheData('partyOrders_' + party, { orders: orders });
+                buildPoSubDealers();
+                if (sdSel && sd && [].some.call(sdSel.options, function(o) { return o.value === sd; })) sdSel.value = sd;
+                renderPackOrderTable();
+                qpRestore_(st);
+                QP.ordersSig = oSig;
+            }
+        } else {
+            QP.ordersSig = '';
+        }
+        QP.probe = probe;
+        QP.at = Date.now();
+    } catch (e) {
+        console.warn('[QuickPack live]', e && e.message || e);
+    } finally {
+        QP.busy = false;
+    }
+}
+setInterval(function() { if (!document.hidden) qpRefresh_(false); },
+    (window.sarvSyncMs ? sarvSyncMs('packing', 5000) : 5000));   // SYNC SPEED (Admin Panel › System Health), default 5 s
+document.addEventListener('visibilitychange', function() { if (!document.hidden) qpRefresh_(false); });
 
 function poToggleAll(masterCb) {
     document.querySelectorAll('.po-row-check').forEach(function(cb) {

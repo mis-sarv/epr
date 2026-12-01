@@ -66,10 +66,59 @@
     var st=document.createElement('style');st.id='svCapsStyle';
     st.textContent='.sv-caps{text-transform:uppercase}'
       +'.sv-caps::placeholder{text-transform:none}'
-      +'.sv-caps::-webkit-input-placeholder{text-transform:none}';
+      +'.sv-caps::-webkit-input-placeholder{text-transform:none}'
+      // Autofill detector: the browser applies :-webkit-autofill to a box it
+      // filled itself; the animation fires animationstart, afClear() wipes it.
+      +'input:-webkit-autofill{animation-name:svAfDetect;animation-duration:1ms}'
+      +'@keyframes svAfDetect{from{opacity:1}to{opacity:1}}';
     (document.head||document.documentElement).appendChild(st);
   }
+  /* ── AUTOFILL GUARD ─────────────────────────────────────────────────
+     Why: the browser fills boxes by itself with saved values: (1) the saved
+     login (Emp Code) lands in the text box nearest a PIN / password box,
+     because Chrome reads such a page as a login form and ignores
+     autocomplete="off" on password boxes; (2) form-history suggestions /
+     form-state restore (reload, Back) put old dates and words back into
+     search and filter boxes. Three layers, none of them touches the
+     values the user or the page types:
+       a) every text-like box gets autocomplete="off" (also switches off
+          form-state restore), every password box "new-password" (the one
+          value Chrome obeys), unless the page set its own;
+       b) a value the browser put in by itself is detected (:-webkit-autofill,
+          animation hook) and cleared;
+       c) the same check runs again 0.3 / 1 / 2.5 / 5 s after load, for
+          fills that come late.
+     Opt out per box or container: data-allow-autofill. */
+  var AF_TEXT={text:1,search:1,tel:1,'':1,date:1,number:1,url:1,email:1};
+  function afAttr(el){
+    if(!el||el.nodeType!==1||el.tagName==='SELECT')return;
+    if(el.closest&&el.closest('[data-allow-autofill]'))return;
+    if(el.getAttribute('autocomplete')!==null&&el.getAttribute('autocomplete')!=='')return;
+    var t=el.tagName==='TEXTAREA'?'text':String(el.getAttribute('type')||'').toLowerCase();
+    if(t==='password')el.setAttribute('autocomplete','new-password');
+    else if(AF_TEXT[t])el.setAttribute('autocomplete','off');
+  }
+  function afClear(el){
+    if(!el||el.nodeType!==1||el.hasAttribute('data-dmy'))return;
+    if(el.closest&&el.closest('[data-allow-autofill]'))return;
+    var filled=false;
+    try{filled=el.matches(':-webkit-autofill')||el.matches(':autofill');}catch(_){
+      try{filled=el.matches(':-webkit-autofill');}catch(__){}
+    }
+    if(!filled||!el.value)return;
+    (el.tagName==='TEXTAREA'?taSet:inSet).call(el,'');
+    try{el.dispatchEvent(new Event('input',{bubbles:true}));}catch(_){}
+  }
+  function afScanAll(){
+    var l=document.querySelectorAll('input,textarea');
+    for(var i=0;i<l.length;i++)afClear(l[i]);
+  }
+  document.addEventListener('animationstart',function(ev){
+    if(ev.animationName==='svAfDetect')afClear(ev.target);
+  },true);
+
   function tag(el){
+    afAttr(el);
     if(qualifies(el)){if(!el.classList.contains('sv-caps'))el.classList.add('sv-caps');}
     else if(el.classList&&el.classList.contains('sv-caps'))el.classList.remove('sv-caps');
   }
@@ -110,6 +159,7 @@
 
   function start(){
     addStyle();scan(document.body);
+    afScanAll();[300,1000,2500,5000].forEach(function(ms){setTimeout(afScanAll,ms);});
     try{
       new MutationObserver(function(muts){
         for(var i=0;i<muts.length;i++){

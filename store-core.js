@@ -1200,7 +1200,19 @@ function onOutEmpCodeInput(val){
    arrows onto, so locking there froze the row on the FIRST option in the list
    and the real pick (and any further typing) could no longer land. */
 function applyItemAutofill(nameVal,tr,prefix,lockName=false){
-  const item=lookupItem(nameVal);
+  let item=lookupItem(nameVal);
+  /* Same-named items (different Item Description): a pick arrives as "NAME [CODE]"
+     and, once resolved, the box is rewritten to the PLAIN name (see lockName at the
+     end). The browser then fires one more 'change' when the box loses focus (e.g.
+     the + / Add row button is pressed), because the value differs from the one it
+     last saw, and that plain name alone resolves to the FIRST of the duplicates, so
+     the Description / Category / UOM / GST silently flipped to another item. The row
+     is pinned to the item picked (dataset.itemId): a plain name that is still that
+     item's own name keeps it. A tagged form, or any other name, resolves fresh. */
+  if(tr&&tr.dataset&&tr.dataset.itemId&&!/\[[^\[\]]+\]\s*$/.test(String(nameVal||''))){
+    const pinned=(sarvItemCatalog||[]).find(it=>String(it.id||'')===String(tr.dataset.itemId));
+    if(pinned&&String(pinned.name||'').trim().toLowerCase()===String(nameVal||'').trim().toLowerCase())item=pinned;
+  }
   const g=(cls)=>tr.querySelector(cls);
   const s=(cls,val)=>{const e=g(cls);if(e&&val!=null)e.value=val;};
   if(!item){
