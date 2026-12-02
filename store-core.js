@@ -483,6 +483,7 @@ function sarvSaveErrorText_(e,fn){
     let list=[];try{list=JSON.parse(d)||[];}catch(x){}
     return 'No PO was saved. This would order more than the PR asks: '+list.map(x=>x.pr+' '+x.name+' (PR '+nNum_(x.asked)+', already on PO '+nNum_(x.ordered)+', now '+nNum_(x.now)+')').join('; ')+'. Refresh the list: a PO may have been made meanwhile.';
   }
+  if(/BAD_VALUE/.test(m))return 'Nothing was saved. '+(d||'A value is not possible')+'.';
   if(/PO_LOCKED/.test(m))return 'Nothing was saved. This PO is now "'+d+'": only a PO still "Generated" can be edited. Refresh the list.';
   if(/PO_RECEIVED/.test(m))return 'Nothing was saved. Material has already been received against this PO, so it cannot be edited.';
   if(/ALREADY_CANCELLED/.test(m))return 'This record has already been cancelled. Refresh the list.';
@@ -544,6 +545,111 @@ async function sarvSaveLostCheck_(kind){
   sarvSaveKeyDrop_(kind);
   alert('Your earlier Submit WAS saved as '+no+'.\n\nCheck it in Print History. If the form shows that same entry, press Clear. If it is a different entry, press Submit again.');
   return true;
+}
+
+/* ══ VALUE CHECKS (2026-12-02, sql/BILL_EDIT_RECHECK_MIGRATION.sql) ═══
+   Two kinds. NEVER RIGHT (negative figures, a discount outside 0-100, a GST % that is no GST rate, an invoice date in
+   the future or over a year old): refused, here and by the server (sarv_check_values, keep in step).
+   UNUSUAL (rate 3x away from the item's usual one, Qty 10x the usual, the supplier's invoice no. already booked on
+   another date): it may well be right, so only a written reason is asked; it is kept in value_flags and shown to the
+   bill checkers. Without that column nothing is asked (there would be nowhere to keep the answer). */
+const SARV_GST_SLABS=[0,0.25,3,5,12,18,28,40];
+const SARV_NO_INVOICE=['','NA','N/A','NIL','-','0','1','.','NONE'];
+// the first thing that is never right, '' = fine
+function sarvBadValue_(kind,rows,invDate,recvDate){
+  const inw=kind==='INWARD';
+  for(const r of rows){
+    const name=r.name||r.itemName||'';
+    if(pNum(r.qty)<0||pNum(r.weight)<0||(inw&&(pNum(r.listPrice)<0||pNum(r.rate)<-0.000001)))return name+': Qty, Weight and Rate cannot be negative';
+    if(!inw)continue;
+    if(pNum(r.discountPct)<0||pNum(r.discountPct)>100)return name+': Discount must be between 0 and 100';
+    if(!SARV_GST_SLABS.includes(pNum(r.tax)))return name+': GST '+pNum(r.tax)+'% is not a GST rate ('+SARV_GST_SLABS.join(', ')+')';
+  }
+  if(inw&&invDate){
+    if(invDate>today())return 'Invoice Date is in the future';
+    const d=new Date((recvDate||today())+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-365);
+    if(invDate<d.toISOString().slice(0,10))return 'Invoice Date is more than a year old: check the year';
+  }
+  return '';
+}
+// the usual value = the middle one of the past entries; under 3 entries there is no "usual"
+function sarvMedian_(a){
+  if(a.length<3)return 0;
+  const s=a.slice().sort((x,y)=>x-y),m=s.length>>1;
+  return s.length%2?s[m]:(s[m-1]+s[m])/2;
+}
+// rows with histId, byItem = {item id: its past lines} → the unusual values, as sentences
+function sarvOddValues_(kind,rows,byItem){
+  const out=[];
+  rows.forEach(r=>{
+    const past=byItem[r.histId]||[],name=r.name||r.itemName||'',qty=pNum(r.qty);
+    const mq=sarvMedian_(past.map(l=>pNum(l.qty)).filter(v=>v>0));
+    if(mq&&qty>mq*10)out.push(name+': Qty '+nNum_(qty)+' is far more than usual (about '+nNum_(mq)+')');
+    if(kind!=='INWARD'||!(pNum(r.rate)>0))return;
+    const basis=r.billBasis||'QTY';
+    const mr=sarvMedian_(past.filter(l=>(l.bill_basis||'QTY')===basis).map(l=>pNum(l.rate)).filter(v=>v>0));
+    if(mr&&(pNum(r.rate)>mr*3||pNum(r.rate)<mr/3))out.push(name+': Rate '+nNum_(r.rate)+' is very different from usual (about '+nNum_(mr)+')');
+  });
+  return out;
+}
+async function sarvValueHistory_(kind,rows,editId){
+  const inw=kind==='INWARD',table=inw?'inward_lines':'outward_lines',parent=inw?'inward_id':'outward_id';
+  let byName=null;
+  if(rows.some(r=>!r.itemId)){
+    byName={};
+    (await fetchAllRows('items','id,name','name')).forEach(i=>{byName[String(i.name||'').trim().toUpperCase()]=i.id;});
+  }
+  const withId=rows.map(r=>Object.assign({},r,{histId:r.itemId||(byName&&byName[String(r.name||r.itemName||'').trim().toUpperCase()])||''}));
+  const byItem={};
+  await Promise.all([...new Set(withId.map(r=>r.histId).filter(Boolean))].map(async id=>{
+    const q=await SB.from(table).select(inw?'inward_id,qty,rate,bill_basis':'outward_id,qty').eq('item_id',id).limit(200);
+    if(q.error)throw q.error;
+    byItem[id]=(q.data||[]).filter(l=>!editId||String(l[parent])!==String(editId));
+  }));
+  return {rows:withId,byItem};
+}
+// the same Invoice No. of this supplier already booked with another date
+async function sarvSameInvoice_(editId){
+  const inv=String(pVal('invoiceNumber')||'').trim(),sup=String(pVal('supplierName')||'').trim(),dt=String(pVal('invoiceDate')||'');
+  if(!sup||SARV_NO_INVOICE.includes(inv.toUpperCase()))return [];
+  const like=v=>v.replace(/[\\%_]/g,'\\$&');
+  const q=await SB.from('inward_entries').select('id,document_no,invoice_date,notes').ilike('invoice_no',like(inv)).ilike('supplier_name',like(sup)).limit(20);
+  if(q.error)throw q.error;
+  return (q.data||[]).filter(e=>String(e.id)!==String(editId||'')&&!String(e.notes||'').startsWith('CANCELLED')&&String(e.invoice_date||'')!==dt)
+    .slice(0,3).map(e=>'Invoice No. '+inv+' of this supplier is already booked as '+e.document_no+' with date '+(String(e.invoice_date||'').split('-').reverse().join('/')||'(none)'));
+}
+// start of Submit: false = a value that is never right (said and refused)
+function sarvBadValueStop_(kind,rows){
+  const inw=kind==='INWARD';
+  const bad=sarvBadValue_(kind,rows,inw&&!inwFocActive_()?pVal('invoiceDate'):'',inw?pVal('receivingDate'):'');
+  if(bad)showToast(escText(bad)+'. Nothing was saved.','warn');
+  return !bad;
+}
+/* Before the preview: what to add to the header ({} = nothing, {value_flags} = the reason, or null to clear an old
+   one), or null = the user wants to correct the values. A check that cannot run never stops a Submit. */
+async function sarvValueReason_(kind,rows,editId){
+  const table=kind==='INWARD'?'inward_entries':'outward_entries';
+  let old=null,list=[];
+  try{
+    const q=editId?await SB.from(table).select('value_flags').eq('id',editId).maybeSingle():await SB.from(table).select('value_flags').limit(1);
+    if(q.error)return {};
+    old=(editId&&q.data&&q.data.value_flags)||null;
+    const hist=await sarvValueHistory_(kind,rows,editId);
+    list=sarvOddValues_(kind,hist.rows,hist.byItem);
+    if(kind==='INWARD'&&!inwFocActive_())list=list.concat(await sarvSameInvoice_(editId));
+  }catch(e){console.warn('[SARV] value check skipped:',e.message||e);return {};}
+  if(!list.length)return old?{value_flags:null}:{};
+  // an edit of values already explained is not asked again (the "usual" figure may have moved meanwhile)
+  const bare=a=>JSON.stringify((a||[]).map(x=>String(x).replace(/ \(about [^)]*\)/,'')));
+  if(old&&bare(old.items)===bare(list))return {};
+  const reason=await sarvAskText_({title:'Please check these values',label:'Reason',required:true,minLen:10,okText:'Values are correct',value:(old&&old.reason)||'',
+    message:list.map(x=>'• '+x).join('\n')+'\n\nIf a value is wrong, press Cancel and correct it. If it is right, write why.'});
+  if(reason===null){showToast('Nothing was saved. Correct the values.','warn');return null;}
+  return {value_flags:{items:list,reason,by:(sarvCurrentUser&&sarvCurrentUser.name)||SARV_ROLE_LABEL[sarvCurrentRole]||'',at:new Date().toISOString()}};
+}
+// after an edit the server may have taken the bill checks back
+function sarvRecheckSaid_(saved,no){
+  if(saved&&saved.recheck)alert(no+' was already checked, and its figures are changed now.\n\nThe bill check has to be done again from the first step, on a new Account Copy.');
 }
 
 /* ══ STORE TRANSFER: Store 1 ⇄ Store 2 ════════════════════════════════
@@ -12653,8 +12759,9 @@ async function saveItemRow_(payload,editingId){
 }
 /* ── ITEM ADD APPROVAL (sql/ITEM_ADD_APPROVAL_MIGRATION.sql, launcher-itemreq.js, 2026-12-01) ───────
    A NEW item is no longer written to the Item Master by whoever types it. Item Master › Add Item and the "+ Add New
-   Item" popup send a REQUEST (item_req_create) to the approvers of Dropdown Master › "Item Master › New Item
-   Approvers" (erp_itemAddApprover; empty = the Admin). They decide it on the LAUNCHER only (tile Item Requests):
+   Item" popup send a REQUEST (item_req_create) to ONE approver, chosen in a popup (2026-12-02) from Dropdown Master ›
+   "Item Master › New Item Approvers" (erp_itemAddApprover; empty = the Admin, no popup). They (or the Admin) decide
+   it on the LAUNCHER only (tile Item Requests):
    edit any field, approve with their own PIN = the SERVER adds the item, or reject with a reason. Editing an
    existing item is unchanged. A server without the migration (function missing) falls back to the old direct
    insert, so nothing breaks before the SQL is run. Anything else that creates items (ensureItem's last-resort
@@ -12665,16 +12772,58 @@ const SARV_ITEMREQ_ERR={
   NAME_REQUIRED:'Item Name required.',NAME_TOO_LONG:'The Item Name is too long (200 characters at most).',
   BAD_RATE:'Rate must be a number (0 or more).',BAD_GST:'GST % must be a number.',BAD_PERCENT:'GST % and PO Excess Allowed % must be 0 to 100.',
   BAD_TOLERANCE:'PO Excess Allowed % must be a number.',BAD_STD_ORDER_QTY:'Standard Order Qty must be a number.',BAD_AVG_VALUE:'Avg Value per UOM must be a number.',
+  NOT_APPROVER:'was not sent: that person is no longer in the approver list. Press the button again and choose.',
   NO_SESSION:'Your session ended. Log in again.'
 };
-/* → {mode:'sent', approvers} | {mode:'direct'} (the migration is not run: add it directly, as before) | {mode:'error', msg} */
+const sarvRpcMissing_=(e,fn)=>!!e&&(e.code==='PGRST202'||e.code==='42883'||(new RegExp(fn,'i').test(e.message||'')&&/schema cache|does not exist|could not find/i.test(e.message||'')));
+/* WHOM TO APPROVE (2026-12-02): the requester picks ONE person of the Dropdown Master list; only they (and the Admin)
+   see and decide that request. → {emp,name} | {} (nobody to pick: no approver set, or a server that cannot take the
+   choice yet, so it goes to all approvers as before) | null (Cancel). Throws when the list could not be read. */
+async function sarvItemReqPick_(name){
+  const r=await SB.rpc('item_req_approvers',{p_token:srsToken_()});
+  if(r.error){
+    if(sarvRpcMissing_(r.error,'item_req_approvers'))return {};
+    throw new Error('The approver list could not be read: '+(r.error.message||r.error)+'. Nothing was sent.');
+  }
+  const d=r.data||{};
+  if(d.success===false)throw new Error(SARV_ITEMREQ_ERR[d.error]||d.error);
+  const list=d.approvers||[];
+  if(!list.length)return {};
+  return new Promise(resolve=>{
+    const ov=document.createElement('div');
+    ov.id='sarvItemApprPick';
+    ov.className='sarv-ov';
+    ov.style.zIndex='40100';   // above the "+ Add New Item" popup
+    ov.innerHTML='<div class="card" style="max-width:420px;"><div class="hd">Send for approval</div><div class="bd">'
+      +'<div style="font-size:12px;color:#334155;line-height:1.55;margin-bottom:10px;"><b>'+escText(String(name||'').toUpperCase())+'</b> is added to the Item Master only after the approver approves it.</div>'
+      +'<div class="fg"><label>Approver <span class="req">*</span></label><select data-f="who" data-iosdd-search><option value="">Choose approver</option>'
+      +list.map((a,i)=>'<option value="'+i+'">'+escText(a.name+' ('+a.emp+')')+'</option>').join('')+'</select></div>'
+      +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b ok" data-f="ok" disabled>Send for Approval</button></div></div>';
+    document.body.appendChild(ov);
+    const f=k=>ov.querySelector('[data-f="'+k+'"]'),who=f('who'),ok=f('ok');
+    const done=v=>{ov.remove();resolve(v);};
+    who.addEventListener('change',()=>{
+      const a=list[Number(who.value)];
+      ok.disabled=who.value==='';
+      ok.textContent=who.value===''?'Send for Approval':'Send to '+a.name;
+    });
+    f('cancel').addEventListener('click',()=>done(null));
+    ok.addEventListener('click',()=>{if(who.value!=='')done(list[Number(who.value)]);});
+    setTimeout(()=>who.focus(),30);
+  });
+}
+/* → {mode:'sent', approvers} | {mode:'cancel'} | {mode:'direct'} (the migration is not run: add it directly, as before)
+   | {mode:'error', msg} */
 async function sarvItemReqSend_(payload){
   try{
-    const r=await SB.rpc('item_req_create',{p_token:srsToken_(),p_item:payload,p_note:null});
+    const who=await sarvItemReqPick_(payload.name);
+    if(!who)return {mode:'cancel'};
+    const args={p_token:srsToken_(),p_item:payload,p_note:null};
+    if(who.emp)args.p_approver=who.emp;
+    const r=await SB.rpc('item_req_create',args);
     if(r.error){
-      const m=r.error.message||String(r.error),c=r.error.code||'';
-      if(c==='PGRST202'||c==='42883'||(/item_req_create/i.test(m)&&/schema cache|does not exist|could not find/i.test(m)))return {mode:'direct'};
-      return {mode:'error',msg:m};
+      if(sarvRpcMissing_(r.error,'item_req_create'))return {mode:'direct'};
+      return {mode:'error',msg:r.error.message||String(r.error)};
     }
     const d=r.data||{};
     if(d.success===false)return {mode:'error',code:d.error,msg:'"'+(payload.name||'')+'" '+(SARV_ITEMREQ_ERR[d.error]||d.error)};
@@ -12691,13 +12840,14 @@ async function sarvItemReqMine_(){
   if(!ov){
     ov=document.createElement('div');
     ov.id='sarvItemReqModal';
-    ov.className='secure-modal-overlay';
-    ov.style.cssText='display:none;align-items:center;justify-content:center;z-index:31000;';
-    ov.innerHTML='<div class="secure-modal-box" style="max-width:680px;width:94vw;max-height:86vh;overflow:auto;">'
-      +'<h3 style="margin:0 0 2px;font-size:15px;color:#0f172a;">My Item Requests</h3>'
+    /* .sarv-ov, which is styled at <body> level. .secure-modal-overlay is styled only inside #storeInterface, so on
+       <body> it lay unstyled below the screen and the button looked dead. */
+    ov.className='sarv-ov';
+    ov.style.display='none';
+    ov.innerHTML='<div class="card" style="max-width:680px;"><div class="hd">My Item Requests</div><div class="bd">'
       +'<p style="margin:0 0 10px;font-size:11px;color:#64748b;">New items you asked for, last 30 days. An approver adds an item to the Item Master from the launcher (Item Requests).</p>'
-      +'<div id="ireq_body" style="font-size:12px;">Loading…</div>'
-      +'<div style="display:flex;justify-content:flex-end;margin-top:12px;"><button type="button" id="ireq_close" class="btn" style="background:#e2e8f0;color:#0f172a;">Close</button></div></div>';
+      +'<div id="ireq_body" style="font-size:12px;color:#0f172a;overflow-x:auto;">Loading…</div></div>'
+      +'<div class="ft"><button type="button" id="ireq_close" class="b no">Close</button></div></div>';
     document.body.appendChild(ov);
     byId('ireq_close').onclick=()=>{ov.style.display='none';};
     ov.addEventListener('click',e=>{if(e.target===ov)ov.style.display='none';});
@@ -12721,9 +12871,10 @@ async function sarvItemReqMine_(){
       return '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:6px;"><b>'+escText(it.name||'')+'</b><div style="color:#64748b;font-size:10px;">'+escText([it.category,it.uom,it.make].filter(Boolean).join(' · '))+'</div></td>'
         +'<td style="padding:6px;white-space:nowrap;">'+escText(when(x.requestedAt))+'</td>'
         +'<td style="padding:6px;"><b style="color:'+(col[x.status]||'#334155')+';">'+escText(lab[x.status]||x.status)+'</b>'
+          +(x.status==='PENDING'&&x.approver?'<div style="color:#64748b;font-size:10px;">sent to '+escText(x.approver)+'</div>':'')
           +(x.decidedBy&&x.status!=='CANCELLED'?'<div style="color:#64748b;font-size:10px;">by '+escText(x.decidedBy)+' · '+escText(when(x.decidedAt))+'</div>':'')
           +(more?'<div style="color:#475569;font-size:10px;">'+escText(more)+'</div>':'')+'</td>'
-        +'<td style="padding:6px;">'+(x.status==='PENDING'?'<button type="button" class="btn" style="height:24px;font-size:10px;padding:0 8px;background:#fee2e2;color:#991b1b;" onclick="sarvItemReqWithdraw_(\''+escText(x.id)+'\')">Withdraw</button>':'')+'</td></tr>';
+        +'<td style="padding:6px;">'+(x.status==='PENDING'?'<button type="button" class="b no sm" onclick="sarvItemReqWithdraw_(\''+escText(x.id)+'\')">Withdraw</button>':'')+'</td></tr>';
     }).join('')+'</tbody></table>';
 }
 window.sarvItemReqMine_=sarvItemReqMine_;
@@ -12783,7 +12934,7 @@ function openNewItemMasterModal(target,opts){
        gets reused instead of five spellings of the same brand. */
     ov.innerHTML='<div class="secure-modal-box" style="max-width:520px;width:94vw;">'
       +'<h3 style="margin:0 0 2px;font-size:15px;color:#0f172a;">Add New Item</h3>'
-      +'<p style="margin:0 0 14px;font-size:11px;color:#64748b;">It is saved to the Item Master and appears in the Item Name list immediately.</p>'
+      +'<p style="margin:0 0 14px;font-size:11px;color:#64748b;">It is sent to the approver you choose, and appears in the Item Name list once approved.</p>'
       +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;">'
         +cell('Item Name <span style="color:#dc2626;">&#9733;</span>',
               txt('ni_name','Start typing; saved items will be suggested','list="dl-ni-item-name" autocomplete="off"')
@@ -12897,6 +13048,7 @@ async function saveNewItemFromModal_(){
   if(newItemDuplicate_(name))
     return showToast('"'+name+'" is already in the Item Master. Select it from the list.','warn');
   const btn=byId('ni_save');
+  if(btn&&btn.disabled)return;   // Enter in the name box again while this save is still running (or choosing an approver)
   if(btn){btn.disabled=true;btn.textContent='Saving…';}
   try{
     const payload={
@@ -12923,6 +13075,7 @@ async function saveNewItemFromModal_(){
     };
     // ITEM ADD APPROVAL: the item is only REQUESTED here; an approver adds it from the launcher (see sarvItemReqSend_)
     const req=await sarvItemReqSend_(payload);
+    if(req.mode==='cancel')return;   // no approver chosen: the popup stays as typed
     if(req.mode==='error'){showToast(req.msg,'warn');return;}
     if(req.mode==='sent'){
       closeNewItemMasterModal();   // the item does not exist yet: nothing goes into the entry row, the Trims hand-back is not called
@@ -14801,6 +14954,7 @@ window.addMasterItem=async function(){
     }else{
       // ITEM ADD APPROVAL: a NEW item is only REQUESTED here; an approver adds it from the launcher (Item Requests)
       const req=await sarvItemReqSend_(payload);
+      if(req.mode==='cancel')return;   // no approver chosen: the form stays as typed
       if(req.mode==='error'){showToast(req.msg,'warn');return;}
       if(req.mode==='sent'){
         sarvItemReqSentToast_(name,req.approvers);
@@ -18949,7 +19103,7 @@ window.loadReports=async function(){
         if(!pdfErr&&pdfRows){
           const pdfMap={};
           pdfRows.forEach(p=>{if(!p.public_url)return;if(!pdfMap[p.document_no])pdfMap[p.document_no]={};pdfMap[p.document_no][p.variant]=p.public_url;});
-          results.forEach(r=>{const m=pdfMap[r.no]||{};r.pdfSingle=m.SINGLE||'';r.pdfTwoPage=m.TWO_PAGE||'';r.pdfInvoice=m.INVOICE||'';});
+          results.forEach(r=>{const m=pdfMap[r.no]||{};r.pdfSingle=m.SINGLE||'';r.pdfTwoPage=m.TWO_PAGE||'';r.pdfInvoice=m.INVOICE||'';r.pdfKnown=true;});
         }
       }
     }catch(e){console.warn('[SARV] pdf_documents lookup skipped:',e.message||e);}
@@ -19005,6 +19159,7 @@ function sarvRenderReports_(){
         <td style="padding:5px 6px;text-align:center;">
           <div style="display:flex;flex-direction:column;align-items:center;gap:3px;">
             <button type="button" data-pv-key="${escText(srsKey_(r))}" title="Preview: Store PDF, actual bill, Unloader and Field Boy photos one by one, PDF downloads at the top; the record status is on the last slide" style="display:inline-flex;align-items:center;gap:4px;background:#0f172a;border:1px solid #0f172a;color:#fff;border-radius:5px;padding:3px 12px;font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap;">Preview ▸${(n=>n?`<span style="font-weight:600;color:#cbd5e1;">· ${n} PDF${n>1?'s':''}</span>`:'')([r.pdfSingle,r.pdfTwoPage,r.pdfInvoice].filter(Boolean).length)}</button>
+            ${sarvNeedsPdf_(r)?`<button type="button" data-mkpdf-id="${escText(r.id)}" data-mkpdf-kind="${escText(r.kind)}" data-mkpdf-no="${escText(r.no)}" title="This entry was saved but its PDF was never made. Make it now from what is saved: no edit, nothing changes." style="background:#fef2f2;border:1px solid #dc2626;color:#b91c1c;border-radius:5px;padding:3px 10px;font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap;">Make PDF</button>`:''}
             <span style="font-size:9px;color:#94a3b8;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escText(r.items)}">${escText(r.items||'—')}</span>
           </div>
         </td>
@@ -19021,6 +19176,9 @@ function sarvRenderReports_(){
     });
     tb.querySelectorAll('button[data-cancel-id]').forEach(b=>{
       b.addEventListener('click',()=>cancelStoreRecord(b.dataset.cancelKind,b.dataset.cancelId,b.dataset.cancelNo).catch(dbError));
+    });
+    tb.querySelectorAll('button[data-mkpdf-id]').forEach(b=>{
+      b.addEventListener('click',()=>sarvMakePdf_(b.dataset.mkpdfKind,b.dataset.mkpdfId,b.dataset.mkpdfNo));
     });
     tb.querySelectorAll('button[data-pv-key]').forEach(b=>{
       b.addEventListener('click',()=>srvOpen(b.dataset.pvKey));
@@ -19360,7 +19518,88 @@ window.editStoreRecord=async function(kind,id,no){
   }catch(e){dbError(e);}
 };
 
-async function loadInwardForEdit(id,no){
+/* ══ MAKE PDF (2026-12-02) ════════════════════════════════════════════
+   A saved entry whose PDF never got made (the page was closed, or failed, between the save and the PDF) gets it from
+   Print History, without an edit: the record is loaded into its own form exactly as for an edit, the PDF is built from
+   that, and the form is cleared again. NOTHING of the entry is written (no header, no lines, no stock): only the PDF
+   files, their index, the Account Copy base and, when none is saved, the store sign of the person making it (own PIN).
+   The Original Invoice photos cannot be made this way (nobody has them but the store): Edit for that. */
+function sarvNeedsPdf_(r){return !!r&&!!r.pdfKnown&&!r.cancelled&&!r.pdfSingle&&!r.pdfTwoPage&&r.type!=='ISSUE RETURN'&&!!r.no;}
+// the form the record would be loaded into already holds something that must not be lost
+function sarvStoreFormBusy_(kind){
+  if(kind==='inward')return !!sarvEditingInwardId||inwFormHasData_();
+  return !!sarvEditingOutwardId||['outPartyName','outRemarks','outReceiverName'].some(id=>String(byId(id)?.value||'').trim())
+    ||[...document.querySelectorAll('#outwardItemTableBody tr:not(.po-info-row)')].some(tr=>(tr.querySelector('.out-item-name')?.value||'').trim())
+    ||!!(window.getPhotos&&window.getPhotos('outward').length);
+}
+let sarvMakingPdf=false;
+async function sarvMakePdf_(kind,id,no){
+  if(sarvMakingPdf||!SB_READY)return;
+  const inw=kind==='inward';
+  if(sarvStoreFormBusy_(kind))return showToast('The '+(inw?'Inward':'Outward')+' form has an unsaved entry open. Save it or press Clear, then press Make PDF again.','warn');
+  sarvMakingPdf=true;
+  const overlay=byId('syncOverlay'),msgEl=byId('syncOverlayText');
+  try{
+    const have=await SB.from('pdf_documents').select('variant').eq('document_no',no).in('variant',['SINGLE','TWO_PAGE']).limit(1);
+    if(have.error)throw have.error;
+    if((have.data||[]).length){showToast(escText(no)+' already has its PDF. The list is being read again.');return await window.loadReports();}
+    const h=await SB.from(inw?'inward_entries':'outward_entries').select('*').eq('id',id).maybeSingle();
+    if(h.error)throw h.error;
+    const e=h.data;
+    if(!e||isStoreRecordCancelled_(e.notes))return showToast(escText(no)+' is cancelled or no longer there.','warn');
+    const lc=await SB.from(inw?'inward_lines':'outward_lines').select('id').eq(inw?'inward_id':'outward_id',e.id).limit(1);
+    if(lc.error)throw lc.error;
+    if(!(lc.data||[]).length)return showToast(escText(no)+' has no items saved, so there is nothing to print. The entry has to be made again.','warn');
+    const sign=await sarvSubmitPinGate_('Make PDF of '+no);
+    if(!sign)return;
+    if(overlay){if(msgEl)msgEl.textContent='Making the PDF of '+no+'…';overlay.classList.add('active');}
+    let made=null;
+    try{
+      let d,items;
+      if(inw){
+        await loadInwardForEdit(e.id,no,{forPdf:true});
+        if(sarvEditingInwardId!==e.id)return;
+        await new Promise(ok=>setTimeout(ok,80));   // the Cost on Yarn row is put back on the next tick
+        updateStoreTotals();
+        const rows=rowDataInward(),coy=inwCostYarn_();
+        items=coy?rows.concat([coy]):rows;
+        d=collectInwardData(no,items);
+        // what the form fills by itself later, or only on Submit, is taken from the record
+        const g=pNum(e.gross_weight),rate=pNum(e.freight_rate);
+        Object.assign(d,{gateEntryNo:e.gate_entry_no||'',yarnUlNo:e.yarn_ul_no||'',foc:e.foc_info&&e.foc_info.on?{reason:e.foc_info.reason||''}:null,
+          grossWeight:g,freightRate:rate,freightAmt:g*rate,costOnYarn:d.netWeight>0?Math.round(g*rate/d.netWeight*100)/100:0});
+      }else{
+        await loadOutwardForEdit(e.id,no,{forPdf:true});
+        if(sarvEditingOutwardId!==e.id)return;
+        items=rowDataOutward();d=collectOutwardData(no);
+      }
+      if(!items.length)throw new Error('no item row could be read');
+      d.store=e.store||sarvStore;
+      const pdfs=await generateStorePdfs(inw?'INWARD':'OUTWARD',d,items,e.id,null,{images:[],sign,isEdit:true});
+      const b=pdfs.SINGLE&&pdfs.SINGLE.blob;
+      if(!b)throw new Error('the PDF could not be built');
+      made={d,blob:b,name:pdfs.SINGLE.name};
+    }finally{
+      // the form goes back to a blank new entry, whatever happened
+      if(inw&&sarvEditingInwardId===e.id){
+        clearInwardForm();
+        ['freightExp','roundOffInput','calcGrossWeight','calcFreightRate'].forEach(x=>{const el=byId(x);if(el)el.value='';});
+        updateStoreTotals();
+      }else if(!inw&&sarvEditingOutwardId===e.id)clearOutwardForm();
+      activatePanel('reportsPanel');
+      if(overlay)overlay.classList.remove('active');
+    }
+    if(!made)return;
+    const party=inw?made.d.supplier:made.d.partyName;
+    showSarvPdfPreview(made.blob,made.name,'',{docNo:no,party,receiver:inw?'':made.d.receiverName,pdfUrl:'',text:no+' — '+(party||'-')});
+    showToast('PDF of <b>'+escText(no)+'</b> made. The Original Invoice photos are not part of this: add them with Edit if they are missing.','success');
+    await sarvStorePdfJobs[no];   // the upload, then the list shows it
+    await window.loadReports();
+  }catch(e){showToast('The PDF of '+escText(no)+' could not be made: '+escText(e.message||e)+'. Nothing in the entry was changed.','error');}
+  finally{sarvMakingPdf=false;}
+}
+
+async function loadInwardForEdit(id,no,opts){
   const h=await SB.from('inward_entries').select('*').eq('id',id).maybeSingle();
   if(h.error)throw h.error;
   if(!h.data){showToast(''+(no||'Record')+' is no longer in the database; it may have been deleted','error');return loadReports();}
@@ -19474,7 +19713,8 @@ async function loadInwardForEdit(id,no){
         poNo:nameById[l.purchase_order_id]||'',
         ordered:pNum(l.ordered_qty),received:pNum(l.received_qty),
         ordWt:pNum(l.gross_weight),recWt:pNum(recWt[l.id]),
-        basis:String(l.bill_basis||'QTY').toUpperCase()
+        basis:String(l.bill_basis||'QTY').toUpperCase(),
+        rate:l.unit_price==null?null:pNum(l.unit_price)-pNum(l.unit_price)*pNum(l.discount_pct)/100
       }});
     }catch(err){console.warn('[SARV] PO line figures for edit skipped:',err.message||err);}
   }
@@ -19584,6 +19824,9 @@ async function loadInwardForEdit(id,no){
       tr.dataset.poReceivedQty=Math.max(0,pi.received-pNum(line.qty));
       tr.dataset.poReceivedWeight=Math.max(0,pi.recWt-pNum(line.weight));
       if(pi.poNo)tr.dataset.poNo=pi.poNo;
+      /* MAKE PDF only: the strip prints the PO's rate. Not set on an edit, where it would make every saved rate
+         difference ask for the MD again (inwardDocOverrides). */
+      if(opts&&opts.forPdf&&pi.rate!=null)tr.dataset.poUnitPrice=pi.rate;
     }
     // Falls back to the header's single PO for a line saved before po_line_id
     // was recorded.
@@ -19682,18 +19925,20 @@ async function loadInwardForEdit(id,no){
   applyInwardNbGstLock();
   updateStoreTotals();
   refreshStoreEditUi();
+  if(opts&&opts.forPdf)return;   // MAKE PDF
   showToast(''+(sarvEditingInwardNo||'Record')+' is open in edit mode. Make your changes and press Update.');
   // its Original Invoice pages back into Photos / Original Invoice (in the background; SAVED ATTACHMENTS ON EDIT)
   if(sarvEditingInwardNo)sarvEditAttachLoad_('inward',sarvEditingInwardNo,!!(sarvInwUnloadActive&&sarvInwUnloadActive.approvalId));
 }
 
-async function loadOutwardForEdit(id,no){
+async function loadOutwardForEdit(id,no,opts){
+  const forPdf=!!(opts&&opts.forPdf);   // MAKE PDF: loaded only to print it, never saved from the form
   const h=await SB.from('outward_entries').select('*').eq('id',id).maybeSingle();
   if(h.error)throw h.error;
   if(!h.data){showToast(''+(no||'Record')+' is no longer in the database; it may have been deleted','error');return loadReports();}
   /* An Issue with an Issue Return against it keeps its lines as they are: an
      edit could bring an item's qty below what has already come back. */
-  if(String(h.data.entry_type||'').toUpperCase()==='ISSUE'){
+  if(!forPdf&&String(h.data.entry_type||'').toUpperCase()==='ISSUE'){
     const r=await SB.from('inward_entries').select('document_no,notes').eq('entry_type',SARV_IR_TYPE).eq('gate_pass_no',h.data.document_no||no);
     const live=(!r.error?(r.data||[]):[]).filter(x=>!isStoreRecordCancelled_(x.notes));
     if(live.length)return showToast(escText(h.data.document_no||no||'')+' cannot be edited: Issue Return '+live.map(x=>escText(x.document_no)).join(', ')+' was made against it. Cancel the Issue Return first.','warn');
@@ -19792,8 +20037,11 @@ async function loadOutwardForEdit(id,no){
      against itself and the strip reads the same before and after the update.
      Awaited in the background: the rows are already usable, and a slow lookup
      must not hold up the edit. */
-  if((e.entry_type||'')==='ISSUE'&&String(e.lot_no||'').trim())
-    restoreOutLotStrips_(e.lot_no).catch(err=>console.warn('[SARV] lot strip restore skipped:',err.message||err));
+  if((e.entry_type||'')==='ISSUE'&&String(e.lot_no||'').trim()){
+    const strips=restoreOutLotStrips_(e.lot_no).catch(err=>console.warn('[SARV] lot strip restore skipped:',err.message||err));
+    if(forPdf)await strips;
+  }
+  if(forPdf)return;   // MAKE PDF
   showToast(''+(sarvEditingOutwardNo||'Record')+' is open in edit mode. Make your changes and press Update.');
   // its Original Invoice pages back into Photos / Original Document (in the background; SAVED ATTACHMENTS ON EDIT)
   if(sarvEditingOutwardNo)sarvEditAttachLoad_('outward',sarvEditingOutwardNo,false);
@@ -24972,6 +25220,8 @@ let PR_TEAL=[13,92,83];
      return showToast('To receive without a PO, tick at least one PR Number (a Field Boy\'s PR)','warn');
    }
    const rows=rowDataInward();if(!rows.length)return showToast('At least one inward item required','warn');
+   // VALUE CHECKS: what is never right is refused before any approval request goes out
+   if(!sarvBadValueStop_('INWARD',rows))return;
    /* BY-PASS (IN_PR_NO_PO): a PR that is not a Field Boy PR is on this form only because the By-Pass app waived the
       "PR before its PO" rule for it. Checked again here, so a waiver revoked meanwhile stops the Submit. */
    if(!sarvEditingInwardId){
@@ -25079,6 +25329,9 @@ let PR_TEAL=[13,92,83];
    if(pVal('inwNatureOfInward')==='Repaired'&&!getSelectedRepairOutNos().length)return showToast('For a Repair Return, a pending Outward must be selected','warn');
    // CHALLAN ENTRY: a Final Amount / Rate of 0 or less = only a challan? Then when does its bill come?
    if(!await inwChallanAsk_(rows))return;
+   // VALUE CHECKS: an unusual rate / qty / repeated invoice no. needs a written reason
+   const valueNote=await sarvValueReason_('INWARD',rows,sarvEditingInwardId);
+   if(!valueNote)return;
    const overlay=byId('syncOverlay'),msgEl=byId('syncOverlayText'),btn=byId('submitBtn');
    // Editing an existing record? Then the document number is the one it
    // already carries — nextNo() must not be called, or the record would be
@@ -25123,7 +25376,7 @@ let PR_TEAL=[13,92,83];
      }
      // Yarn Unloading No., Gate Entry No. / unloading bill, challan and FOC: written with the header, in the same save
      const challan=inwChallanHead_(editId);
-     Object.assign(head,inwYarnUlHead_(),inwGateHead_(),challan?{challan_info:challan}:{},inwFocHead_());
+     Object.assign(head,inwYarnUlHead_(),inwGateHead_(),challan?{challan_info:challan}:{},inwFocHead_(),valueNote);
      /* req_no on the LINE too: a receipt covering two requirements has no other way to say which of them a given item
         belongs to. list_price / discount_pct / weight_unit are what an edit puts back. */
      const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.desc,r.make,r.cat,r.uom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.uom||it.uom,weight:r.weight,rate:r.rate,gst_pct:r.tax,line_total:r.total,bill_basis:r.billBasis||'QTY',po_line_id:r.poLineId||null,repair_outward_no:r.repairOutNo||null,req_no:r.prNo||null,list_price:r.listPrice,discount_pct:r.discountPct,weight_unit:r.wunit||null})}
@@ -25217,6 +25470,7 @@ let PR_TEAL=[13,92,83];
      loadPrDropdown_().catch(e=>console.warn('[SARV] PR picker refresh skipped:',e.message||e));
      // RECORD CHANGE APPROVAL: an approved edit is ONE time; it ends with the save that went through
      if(editId)await sarvRcrUse_('inward',editId,'EDIT');
+     sarvRecheckSaid_(saved,no);
      // ── Clear form after save ──────────────────────────────────
      clearInwardForm();
      return h.data;
@@ -25346,6 +25600,7 @@ let PR_TEAL=[13,92,83];
      }
    }
    const rows=rowDataOutward();if(!rows.length)return showToast('At least one outward item required','warn');
+   if(!sarvBadValueStop_('OUTWARD',rows))return;   // VALUE CHECKS
    // Same bill-already-in-the-system check the Inward save runs, keyed on party
    // + date + gate pass instead of supplier + invoice.
    if(!await guardStoreDuplicate_('OUTWARD',rows,sarvEditingOutwardId))return;
@@ -25396,6 +25651,10 @@ let PR_TEAL=[13,92,83];
      showToast('The stock check could not run, so the entry was stopped: '+(e.message||e),'error');
      return;
    }
+   /* VALUE CHECKS: an unusual Qty needs a reason. Not for an Issue that goes to the Issue Supervisor: they check the
+      material itself, and the Issue is saved later by the server, with no box for the reason. */
+   const valueNote=outNewIss?{}:await sarvValueReason_('OUTWARD',rows,outEditId);
+   if(!valueNote)return;
    const overlay=byId('syncOverlay'),msgEl=byId('syncOverlayText'),btn=byId('outSubmitBtn');
    if(btn&&btn.disabled)return; // already processing — ignore double-click
    if(btn)btn.disabled=true; // no second submit while the preview is open
@@ -25431,6 +25690,7 @@ let PR_TEAL=[13,92,83];
        if(!(await sarvStoreReady_()))throw new Error(sarvStoreLabel()+' needs sql/STORE1_MIGRATION.sql to be run first. Nothing was saved.');
        if(sarvHasStoreCol)head.store=sarvStore;
      }
+     Object.assign(head,valueNote);
      /* lot_no on the LINE too (the Lot sub-row and Trims "Lot N Issue" read the line first), and the machine it was
         issued to: without these an edit lost them. */
      const ls=[];for(const r of rows){const it=await ensureItem(r.itemName,r.itemDesc,r.make,r.category,r.qtyUom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.qtyUom||it.uom,weight:r.weight,lot_no:r.issueLotNo||pVal('outLotNo')||null,machine_name:r.machineName||null,machine_no:r.machineNo||null,weight_unit:r.wUnit||null})}
@@ -25450,6 +25710,7 @@ let PR_TEAL=[13,92,83];
         invoiceBlob:pdfs.INVOICE?.blob||null,invoiceName:pdfs.INVOICE?.name||storePdfFilename_('OUTWARD',d,'INVOICE'),
         text:(d.entryType==='ISSUE'?'ISSUE ':'OUTWARD ')+no+' — '+(d.partyName||'-')+(d.receiverName?(' | Receiver '+d.receiverName):'')+(d.gatePass?(' | Gate Pass '+d.gatePass):'')});}
      showToast(outEditId?(''+no+' updated; saved under the same Record No.'):('Outward saved: '+no));
+     sarvRecheckSaid_(saved,no);
      // Repair-nature outward — refresh the Repair Items Tracker so this
      // entry (and its sent/balance figures) show up immediately, not only
      // after manually opening that tab and clicking Refresh.
@@ -34348,7 +34609,7 @@ async function srvPdfDoc_(url){
    caption, open} or {type:'img', src, caption, open}. */
 async function srvSrcStorePdf_(r){
   const url=r.pdfSingle||r.pdfTwoPage;
-  if(!url)return {slides:[],empty:'The '+(r.kind==='inward'?'In':'Out')+' PDF is not in the PDF index yet (still uploading from the PC that saved it, or an old record).'};
+  if(!url)return {slides:[],empty:'The '+(r.kind==='inward'?'In':'Out')+' PDF is not in the PDF index yet (still uploading from the PC that saved it, or it was never made: Make PDF in the list).'};
   const doc=await srvPdfDoc_(url),n=doc.numPages,slides=[];
   for(let p=1;p<=n;p++)slides.push({type:'pdf',doc,page:p,open:url,caption:(r.pdfSingle?'Store entry PDF':'Store entry PDF (two-page)')+(n>1?' · page '+p+' of '+n:'')});
   return {slides};
@@ -34440,6 +34701,10 @@ async function srvSrcFieldBoy_(r,ctx){
 /* ── The Check slide (last slide): pipeline + own step + debit note + history ── */
 async function srvLoadHistory_(seq){
   if(scsMissing||!SB_READY||!SRV.row)return;
+  // VALUE CHECKS: the reason written for an unusual value (no column yet = nothing to show)
+  SRV.vf=null;
+  try{const v=await SB.from(SRV.row.kind==='inward'?'inward_entries':'outward_entries').select('value_flags').eq('id',SRV.row.id).maybeSingle();
+    if(seq!==SRV.seq)return;SRV.vf=(v.data&&v.data.value_flags)||null;}catch(e){}
   try{
     const d=await scsRpc_('scs_history',{p_kind:SRV.row.kind,p_record_id:String(SRV.row.id)});
     if(seq!==SRV.seq)return;
@@ -34466,10 +34731,13 @@ function srvPaintStatus_(){
   const r=SRV.row,store=srsStoreOf_(),cancelled=!!r.cancelled;
   const keep={};box.querySelectorAll('[data-keep]').forEach(el=>{keep[el.dataset.keep]=el.value;});
   const sc=srvSeenCount_(),allSeen=sc.n>=sc.total;
+  // no Supplier / Receiver Copy PDF = no OKAY (the server refuses it too, sql/BILL_CHECK_NEEDS_COPY_MIGRATION.sql)
+  const noCopy=!(r.pdfSingle||r.pdfTwoPage);
   // What the record has: one tag per source, green when it had something.
   const seenTags=[];SRV.slides.forEach(s=>{if(s.type==='status')return;let g=seenTags.find(x=>x.id===s.group);if(!g)seenTags.push(g={id:s.group,label:s.label,n:0});if(!s.none)g.n++;});
   let html='<h3>Bill check pipeline</h3><div class="sub">'+escText(r.type+' · '+(r.no||'—')+' · '+(r.party||''))+'</div>'
     +'<div class="pv">'+seenTags.map(g=>'<span class="'+(g.n?'ok':'no')+'">'+escText(g.label)+': '+(g.n?g.n+' slide'+(g.n>1?'s':''):'none')+'</span>').join('')+'</div>';
+  if(SRV.vf)html+='<div class="note" style="color:#b45309;font-weight:700">Unusual values: '+escText((SRV.vf.items||[]).join('; '))+'<br>Reason: '+escText(SRV.vf.reason||'')+(SRV.vf.by?' · by '+escText(SRV.vf.by):'')+'</div>';
   if(scsMissing){
     box.innerHTML=html+'<div class="note">The bill check pipeline is not set up yet. Admin: run sql/STORE_CHECK_PIPELINE_MIGRATION.sql in the Supabase SQL Editor (after STORE_RECORD_STATUS_MIGRATION.sql).</div>';
     return;
@@ -34484,6 +34752,7 @@ function srvPaintStatus_(){
     const mineNow=stage.step&&scsCanRight_(stage.step.code,store)&&scsPrevOk_(r,stage.step.code).ok;
     SRV.stepSel=mineNow?stage.step.code:'';
   }
+  if(noCopy&&!cancelled)html+='<div class="note" style="color:#b91c1c;font-weight:700">The entry PDF (Supplier / Receiver Copy) is missing: OKAY is not possible. Make it with Make PDF in the Print History list.</div>';
   // The pipeline: everybody sees every step, a person acts only on his / her own.
   const fl=scsFlowOf_(r),iss=scsIsIssue_(r);
   html+='<div class="pl">'+fl.map((s,k)=>{
@@ -34498,7 +34767,7 @@ function srvPaintStatus_(){
         const pick=SRV.pick;
         act='<div class="act"><div class="btns" style="grid-template-columns:1fr 1fr;margin-bottom:8px">'
           +['OKAY','HOLD'].map(v=>{const l=SCS_LOOK[v];const on=pick===v;
-            return '<button type="button" class="sb" data-scs-pick="'+v+'"'+(v==='OKAY'&&!allSeen?' disabled title="Look at every page / photo first"':'')
+            return '<button type="button" class="sb" data-scs-pick="'+v+'"'+(v==='OKAY'&&noCopy?' disabled title="The entry PDF is missing: Make PDF in the list first"':v==='OKAY'&&!allSeen?' disabled title="Look at every page / photo first"':'')
               +' style="'+(on?'border-color:'+l.fg+';background:'+l.bg+';':'')+'"><b style="color:'+l.fg+'">'+v+'</b><small>'+(v==='OKAY'?'Bill and papers match':'Something to sort out first')+'</small></button>';}).join('')+'</div>'
           +'<textarea data-v="rm" data-keep="rm" placeholder="Remarks'+(pick==='HOLD'?' (needed for HOLD)':' (optional for OKAY)')+'"></textarea>'
           // Accounts Check (the last step): OKAY needs the Actual Invoice No. (sql/BILL_CHECK_PARTY_CONSENT.sql)

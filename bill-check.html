@@ -50,8 +50,9 @@
 
   ACCOUNTANT COPY: a Store entry saves only its Supplier Copy; the ERP keeps a clean
   Accountant Copy base aside (store_account_copy, sql/STORE_ACCOUNT_COPY_MIGRATION.sql).
-  A step that signs (GM, MD-1, MD-2: 'sign' in the server's flow) asks the checker's OWN
-  PIN when passing the bill (OKAY / DEBIT), and then stamps their saved signature, name +
+  NO PIN at a check step (2026-12-02): every OKAY / HOLD / DEBIT asks one confirmation. A step that signs (GM, MD-1,
+  MD-2: 'sign' in the server's flow) then takes the logged-in checker's own saved sign (acc_sign_mine,
+  sql/BILL_CHECK_NO_PIN_MIGRATION.sql; a server without it asks the PIN as before) and stamps it, name +
   time and the check remark onto the LATEST copy with pdf-lib (CHECK REMARKS box under the
   signatures); the next step receives that updated copy, and ERP › Preview shows it.
   HOLD signs nothing. A bill from before this feature has no base: it is checked as before.
@@ -799,6 +800,8 @@ function doneStep(r){                         // the latest step of this user's 
 
 /* ══ Data ══════════════════════════════════════════════════════════════ */
 const isCancelled = n => String(n || '').startsWith('CANCELLED');
+// the reason the store wrote for an unusual value (value_flags)
+const vfText = v => 'Unusual: ' + (v.items || []).join('; ') + ' · Reason: ' + (v.reason || '') + (v.by ? ' · by ' + v.by : '');
 async function loadList(){
   if (S.loading) return; S.loading = true;
   try {
@@ -814,23 +817,29 @@ async function loadList(){
     // An Issue Return (entry type ISSUE RETURN, the ERP's Store › Issue Return) is stock coming back, not a bill: left out.
     // FOC Inwards (no bill) carry foc_info (sql/INWARD_FOC_MIGRATION.sql); a database without the column is read as before
     const inExtra = '&entry_type=neq.' + encodeURIComponent('ISSUE RETURN');
-    const getIn = async () => {
-      if (!S.noFoc) {
-        try { return await get('inward_entries', inSel.replace('notes,', 'notes,foc_info,'), inExtra); }
-        catch (e) { if (/foc_info/i.test(e.message || '')) S.noFoc = true; }
+    // value_flags = the reason written for an unusual value (sql/BILL_EDIT_RECHECK_MIGRATION.sql); same rule: optional
+    const getOpt = async (table, sel, extra, cols) => {
+      for (;;) {
+        const add = cols.filter(c => !S['no_' + c]);
+        if (!add.length) return get(table, sel, extra);
+        try { return await get(table, sel.replace('notes,', 'notes,' + add.join(',') + ','), extra); }
+        catch (e) {
+          const gone = add.find(c => String(e.message || '').includes(c));
+          if (!gone) return get(table, sel, extra);
+          S['no_' + gone] = true;
+        }
       }
-      return get('inward_entries', inSel, inExtra);
     };
     const [ins, outs] = await Promise.all([
-      ISSUE_MODE ? [] : getIn(),
-      get('outward_entries', outSel, ISSUE_MODE ? '&entry_type=eq.ISSUE' : '&or=(entry_type.is.null,entry_type.neq.ISSUE)')]);
+      ISSUE_MODE ? [] : getOpt('inward_entries', inSel, inExtra, ['foc_info', 'value_flags']),
+      getOpt('outward_entries', outSel, ISSUE_MODE ? '&entry_type=eq.ISSUE' : '&or=(entry_type.is.null,entry_type.neq.ISSUE)', ['value_flags'])]);
     const rows = [];
     ins.forEach(e => { const L = e.inward_lines || [];
-      rows.push({ kind:'inward', id:e.id, key:'inward:' + e.id, type:e.entry_type || 'INWARD', no:e.document_no, invoice:e.invoice_no || '', foc:e.foc_info && e.foc_info.on ? e.foc_info : null, date:e.receiving_date || (e.created_at || '').slice(0, 10),
+      rows.push({ kind:'inward', id:e.id, key:'inward:' + e.id, type:e.entry_type || 'INWARD', no:e.document_no, invoice:e.invoice_no || '', foc:e.foc_info && e.foc_info.on ? e.foc_info : null, vf:e.value_flags || null, date:e.receiving_date || (e.created_at || '').slice(0, 10),
         party:e.supplier_name || e.po_number || '', amount:L.reduce((s, l) => s + (+l.line_total || 0), 0), qty:L.reduce((s, l) => s + (+l.qty || 0), 0),
         items:L.map(l => l.items && l.items.name).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
     outs.forEach(e => { const L = e.outward_lines || [];
-      rows.push({ kind:'outward', id:e.id, key:'outward:' + e.id, type:e.entry_type || 'OUTWARD', no:e.document_no, invoice:e.gate_pass_no || '', date:e.outward_date || (e.created_at || '').slice(0, 10),
+      rows.push({ kind:'outward', id:e.id, key:'outward:' + e.id, type:e.entry_type || 'OUTWARD', no:e.document_no, invoice:e.gate_pass_no || '', vf:e.value_flags || null, date:e.outward_date || (e.created_at || '').slice(0, 10),
         party:e.party_name || e.receiver_name || '', amount:0, qty:L.reduce((s, l) => s + (+l.qty || 0), 0),
         items:L.map(l => l.items && l.items.name).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
     rows.sort((a, b) => (b.created || '').localeCompare(a.created || ''));
@@ -902,6 +911,8 @@ async function loadAttachments(r, force){
     const pd = {};
     try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=eq.' + encodeURIComponent(r.no))).forEach(p => { if (p.public_url) pd[p.variant] = p.public_url; }); } catch (e) {}
     const ctx = { rec, invUnload:[], pd };
+    // no entry PDF at all: OKAY / DEBIT are refused (also by the server, sql/BILL_CHECK_NEEDS_COPY_MIGRATION.sql)
+    a.noCopy = !!rec.id && !(pd.SINGLE || pd.TWO_PAGE || rec.pdf_url_single || rec.pdf_url_two_page);
     const run = (id, fn) => fn(r, ctx).then(x => ({ id, x }), e => ({ id, e: e.message || String(e) }));
     const out = {};
     const inw = r.kind === 'inward';
@@ -1182,7 +1193,7 @@ function rowHtml(x, i){
   const hs = x.view ? stageOf(r) : null, hx = hs && hs.step ? stepOf(r, hs.step.code) : null;
   const tags = (SAVING[r.key] ? '<span class="pill blue">Saving…</span>' : '') + (lk ? '<span class="pill gray">Locked</span>' : '')
     + (x.print && !lk && !pr ? '<span class="pnx"><span class="pskip" role="button" data-pskip="' + esc(r.key) + '">Skip</span><span class="pill blue">Print next</span></span>' : '') + (pr ? '<span class="pill ' + (pr.how === 'SKIP' && !printsOf(r) ? 'gray">Skipped' : 'ok">Printed' + (printsOf(r) > 1 ? ' ×' + printsOf(r) : '')) + '</span>' : '') + (x.hold || x.view ? '<span class="pill hold">On hold</span>' : '') + (x.view ? '<span class="pill gray">View only</span>' : '') + (r.cancelled ? '<span class="pill red">Cancelled</span>' : '')
-    + (db ? '<span class="pill red">' + (db.status === 'VERIFIED' ? 'Debit ✓' : 'Debit') + '</span>' : '') + (r.foc ? '<span class="pill red">FOC</span>' : '');
+    + (db ? '<span class="pill red">' + (db.status === 'VERIFIED' ? 'Debit ✓' : 'Debit') + '</span>' : '') + (r.foc ? '<span class="pill red">FOC</span>' : '') + (r.vf ? '<span class="pill hold">Unusual value</span>' : '');
   const hl = db && db.status === 'RAISED' ? '<div class="dbn">Debit: ' + esc(db.reason || '') + (db.amount != null ? ' · ₹' + esc(String(db.amount)) : '') + '</div>' : '';
   return '<button class="cell rec' + (lk ? ' locked' : '') + '" style="--i:' + Math.min(i, 14) + '" data-open="' + esc(r.key) + '">'
     + '<span class="ico" style="background:' + look[1] + '">' + look[0] + '</span>'
@@ -1380,6 +1391,7 @@ async function openRecord(key){
 async function refreshAtt(r){
   const a = S.att[r.key];
   if (!a || a.state !== 'ready') return loadAttachments(r, !!a);
+  if (a.noCopy) { S.seen[r.key] = new Set(); return loadAttachments(r, true); }   // the store may have made the PDF meanwhile
   if (a.accShown !== accVisible(r) || a.acMode !== acMode(r)) { S.seen[r.key] = new Set(); return loadAttachments(r, true); }
   try {
     const d = await rpc('acc_get', { p_kind:r.kind, p_record_id:String(r.id) });
@@ -1483,6 +1495,7 @@ function paintSheet(){
     + (r.items ? '<span class="items">' + esc(r.items) + '</span>' : '')
     + (r.foc ? '<span class="items" style="color:var(--red);font-weight:700">FOC (no bill): ' + esc(r.foc.reason || '') + (r.foc.by ? ' · by ' + esc(r.foc.by) : '')
       + (Number(r.foc.paidAmount) > 0 ? ' · paid items without a bill: ₹' + esc(r.foc.paidAmount) + ' + GST' : '') + '</span>' : '')
+    + (r.vf ? '<span class="items" style="color:var(--orange);font-weight:700">' + esc(vfText(r.vf)) + '</span>' : '')
     + '</div></div>';
   // Bill check pipeline: drawn INSIDE the Attachments card, under the attachments (it used to be its own section below)
   const stage = stageOf(r), started = rowOf(r) && Object.keys(rowOf(r).steps || {}).length;
@@ -1596,7 +1609,17 @@ const stampText = d => { d = new Date(d); return two(d.getDate()) + '/' + two(d.
 const winAnsi = t => String(t == null ? '' : t).replace(/₹/g, 'Rs ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
 const meIs = x => { const u = S.user || {}; return !!x && ((u.emp_code && x.emp === u.emp_code) || (!u.emp_code && (x.by || '') === (u.user_name || u.name || ''))); };
 async function accOf(r){ const d = await rpc('acc_get', { p_kind:r.kind, p_record_id:String(r.id) }); return d.row || {}; }
-/* Own PIN → {name, signature|null}. Null when cancelled; a wrong PIN says so and returns null. */
+/* The checker's own {name, signature|null}, no PIN: asked after the confirmation. Null = it could not be read (said). */
+async function signFor(step){
+  busy(true);
+  try { const d = await rpc('acc_sign_mine'); busy(false); return { name:d.name || '', signature:d.signature || null }; }
+  catch (e) {
+    busy(false);
+    if (e.missing) return askPin(step);          // BILL_CHECK_NO_PIN_MIGRATION.sql not run yet: the PIN, as before
+    toast(e.message || String(e), true); return null;
+  }
+}
+/* Only for a server without that migration: own PIN → {name, signature|null}. Null when cancelled; a wrong PIN says so. */
 async function askPin(step, why){
   const c = await iosAlert({ title:'Enter your PIN', message:why || ('To sign the Accountant Copy for ' + step.label), input:'PIN', inputType:'password', auto:4, buttons:[{ t:'Cancel' }, { t:'Sign', s:'b' }] });
   if (c.i !== 1) return null;
@@ -1687,16 +1710,18 @@ function openCheck(code){
   const paint = () => {
     const wasRm = val('rm'), wasAmt = val('amt'), wasInv = val('inv');
     const si2 = seenInfo(r), ok = si2.ready && si2.n >= si2.total, cur = stepOf(r, code), d = debitOf(r);
-    const okBlocked = last && d && d.status === 'RAISED', debBlocked = !!d;
+    const okBlocked = last && d && d.status === 'RAISED', debBlocked = !!d, noCopy = !!(S.att[r.key] && S.att[r.key].noCopy);
     l.el.querySelector('.tt').textContent = step.label;
     const idx = Math.max(0, opts.indexOf(f.pick));
     l.body.innerHTML = '<div class="grp"><div class="kv"><span>Bill</span><span>' + esc(r.no) + '</span></div><div class="kv"><span>Party</span><span>' + esc(r.party || '—') + '</span></div>'
       + '<div class="kv"><span>Looked at</span><span style="color:' + (ok ? 'var(--green)' : 'var(--orange)') + '">' + (si2.ready ? si2.n + ' of ' + si2.total : si2.err ? 'Not loaded' : 'Loading…') + '</span></div></div>'
+      + (r.vf ? '<div class="note warn">' + esc(vfText(r.vf)) + '</div>' : '')
+      + (noCopy ? '<div class="note warn"><b>' + (r.kind === 'inward' ? 'Supplier' : 'Receiver') + ' Copy PDF is missing.</b> OKAY and DEBIT are not possible. Ask the store to make it (ERP › Print History › Make PDF). HOLD can be given.</div>' : '')
       + (ok ? '' : '<div class="note warn">OKAY and DEBIT are possible only after every page and photo of this bill has been looked at. HOLD can be given any time.</div><div class="gap"></div><button class="btn gray" data-fview="1">' + IC.eye + 'Review attachments</button>')
       + (okBlocked ? '<div class="note warn">This bill has a Debit Note: fill the Party Consent (consent person, mobile, approval document, Debit No., amount) before passing this step.</div>'
           + (canDo('DEBIT_VERIFY', r.store) ? '<div class="gap"></div><button class="btn" data-pc="1">Fill Party Consent</button>' : '') : '')
       + '<div class="gap"></div><div class="seg2" style="grid-template-columns:repeat(' + opts.length + ',1fr)"><div class="thumb" style="width:calc(' + (100 / opts.length) + '% - 2px);background:' + (COL[f.pick] || 'var(--green)') + ';transform:translateX(' + (idx * 100) + '%);opacity:' + (f.pick ? 1 : 0) + '"></div>'
-      + opts.map(o => '<button data-p="' + o + '" class="' + (f.pick === o ? 'on' : '') + '"' + (((o === 'OKAY' || o === 'DEBIT') && !ok) || (o === 'OKAY' && okBlocked) || (o === 'DEBIT' && debBlocked) ? ' disabled' : '') + '>' + o + '</button>').join('') + '</div>'
+      + opts.map(o => '<button data-p="' + o + '" class="' + (f.pick === o ? 'on' : '') + '"' + (((o === 'OKAY' || o === 'DEBIT') && (!ok || noCopy)) || (o === 'OKAY' && okBlocked) || (o === 'DEBIT' && debBlocked) ? ' disabled' : '') + '>' + o + '</button>').join('') + '</div>'
       + (f.pick ? '<div class="note">' + esc(SAYS[f.pick]) + '</div>' : '') + (debBlocked && !last ? '<div class="note">A Debit Note is already raised on this bill.</div>' : '')
       + '<div class="gap"></div><textarea class="field" data-keep="rm" rows="3" placeholder="' + (f.pick === 'DEBIT' ? 'Debit: remarks for the Accountant (needed)' : f.pick === 'HOLD' ? 'Reason (needed for HOLD)' : 'Remarks (optional)') + '"></textarea>'
       + (f.pick === 'DEBIT' ? '<input class="field" data-keep="amt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Debit amount, ₹ (optional)">' : '')
@@ -1719,20 +1744,24 @@ function openCheck(code){
     if (e.target.closest('[data-pc]')) { closeLayer(l); setTimeout(() => debitAct('verify'), 320); return; }
     if (e.target.closest('[data-go]')) {
       const rm = val('rm').trim(), amt = val('amt'), si3 = seenInfo(r);
-      /* OKAY: no "are you sure" box. A signing step goes straight to the PIN (it submits itself once typed) and is
-         then saved; any other step is saved at once. HOLD / DEBIT still ask to confirm (they stop or flag the bill). */
-      if (f.pick !== 'OKAY') {
-        const c = await iosAlert({ title:step.label + ': ' + f.pick + '?', message:(r.no || '') + (rm ? '\n“' + rm + '”' : '') + (f.pick === 'DEBIT' && amt ? '\n₹' + amt : ''), buttons:[{ t:'Cancel' }, { t:'Confirm', s:'b' }] });
-        if (c.i !== 1) return;
-      }
-      /* A signing step passing the bill asks the checker's own PIN FIRST (a wrong PIN saves nothing); the
-         Accountant Copy is stamped after the check is saved. A bill without a copy base is checked as before. */
-      let sig = null;
-      if (signOf(step) && f.pick !== 'HOLD') {
-        let has = false; try { has = !!(await accOf(r)).hasBase; } catch (e) {}
-        if (has) { sig = await askPin(step); if (!sig) return; }
-      }
-      /* The PIN (if any) is already in. From here the save, the Accountant Copy stamp, the remarks and the history refresh run in
+      /* No PIN: every step asks ONE confirmation, which says what will happen. A signing step passing the bill then
+         takes the checker's own sign (signFor); the Accountant Copy is stamped after the check is saved. A bill without
+         a copy base is checked without a sign. One tap at a time (f.asking). */
+      if (f.asking) return;
+      f.asking = true;
+      let sig = null, go = false;
+      try {
+        let has = false;
+        if (signOf(step) && f.pick !== 'HOLD') { try { has = !!(await accOf(r)).hasBase; } catch (e) {} }
+        const inv = last && f.pick === 'OKAY' ? val('inv').trim() : '';
+        const c = await iosAlert({ title:step.label + ': ' + f.pick + '?',
+          message:(r.no || '') + (r.party ? '\n' + r.party : '') + (rm ? '\n“' + rm + '”' : '') + (f.pick === 'DEBIT' && amt ? '\n₹' + amt : '')
+            + (inv ? '\nActual Invoice No. ' + inv : '') + (has ? '\nYour signature goes on the Accountant Copy.' : ''),
+          buttons:[{ t:'Cancel' }, { t:'Confirm', s:'b' }] });
+        if (c.i === 1) { go = true; if (has) { sig = await signFor(step); go = !!sig; } }
+      } finally { f.asking = false; }
+      if (!go) return;
+      /* Confirmed. From here the save, the Accountant Copy stamp, the remarks and the history refresh run in
          the BACKGROUND: the bill shows its new step at once (optimistic), this form closes and the next bill of the series opens. */
       const before = S.map[r.key] ? JSON.parse(JSON.stringify(S.map[r.key])) : null, nowM = mineStep(r), wasTodo = !!nowM && nowM.step.code === code;
       const u = S.user || {}, row0 = S.map[r.key] || (S.map[r.key] = { key:r.key, steps:{} });
@@ -2041,7 +2070,10 @@ document.addEventListener('click', async e => {
   const rs = t.closest('[data-restamp]');
   if (rs && CUR) {
     const stp = S.flow.find(s => s.code === rs.dataset.restamp), x = stp && stepOf(CUR.r, stp.code); if (!stp || !x) return;
-    const sg = await askPin(stp); if (!sg) return;
+    const rec = CUR.r;
+    const c = await iosAlert({ title:'Sign the Accountant Copy?', message:(rec.no || '') + '\nYour signature goes on it for ' + stp.label + '.', buttons:[{ t:'Cancel' }, { t:'Sign', s:'b' }] });
+    if (c.i !== 1) return;
+    const sg = await signFor(stp); if (!sg || !CUR || CUR.r !== rec) return;
     busy(true); try { await stampCopy(CUR.r, stp, sg, x.remarks || ''); busy(false); toast('Accountant Copy signed'); paintSheet(); } catch (er) { busy(false); toast(er.message || String(er), true); }
     return;
   }
