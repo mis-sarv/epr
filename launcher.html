@@ -438,7 +438,10 @@ a.app .tile{
 }
 a.app .body{min-width:0; flex:1;}
 a.app .t{font-size:14px; font-weight:750; line-height:1.25; letter-spacing:.01em;}
-a.app .s{font-size:11px; color:var(--txt-2); margin-top:3px; line-height:1.35;}
+/* The buttons show their NAME only (the user's choice): the description line (.s) that every tile builder still fills is
+   never drawn, on the home screen, on the wheel and in the All Approvals popup. Waiting counts stay as badges (.cnt).
+   !important: the wheel's own rule below would draw it again. */
+a.app .s{display:none !important;}
 a.app .go{font-size:15px; color:var(--txt-3); flex:0 0 auto; transition:transform .16s, color .16s;}
 a.app:hover .go{color:var(--a); transform:translateX(3px);}
 /* My SOPs: first, across the full width, with the number still to read. */
@@ -1823,6 +1826,7 @@ function renderHome(user){
       keys = keys.filter(k => k !== 'HOME_ORDER_FORM');
   }catch(e){}
 
+  if (window.approvalsReset) approvalsReset();   // All Approvals (launcher-approvals.js): drop the tiles of the earlier drawing
   const grid = $('appGrid');
   grid.innerHTML = '';
   let n = 0;
@@ -2256,13 +2260,15 @@ async function fillEmpDatalist(){
 <!-- Lock (Ctrl+Alt+L) and Screen Saver (Ctrl+Shift+S). Needs the launcher's SB client above, so it comes after it. -->
 <script src="launcher-lock.js?v=20261118a"></script>
 <script src="launcher-login.js?v=20261118a"></script>
-<script src="launcher-visitor.js?v=20261128b"></script>
+<script src="launcher-visitor.js?v=20261202a"></script>
 <!-- Item Requests (launcher-itemreq.js, sql/ITEM_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new Item Master item -->
 <script src="launcher-itemreq.js?v=20261201a"></script>
 <!-- Edit / Cancel Requests (launcher-changereq.js, sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql): the MD approves / rejects a request to edit or cancel a saved Store bill -->
 <script src="launcher-changereq.js?v=20261201a"></script>
 <!-- Frame Approvals (launcher-framereq.js, sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql): approve / reject a Design Frames change -->
 <script src="launcher-framereq.js?v=20261202a"></script>
+<!-- All Approvals (launcher-approvals.js): one home button for every approval tile; after the scripts that make them -->
+<script src="launcher-approvals.js?v=20261202b"></script>
 <!-- Data Recovery (launcher-recovery.js, 2026-11-28): sends this device's saved ERP / app data to public.recovery_uploads after the accidental restore; gone after 05-12-2026 -->
 <script src="launcher-recovery.js?v=20261128b"></script>
 <!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->
