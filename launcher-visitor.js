@@ -207,14 +207,7 @@
     if (head) head.style.display = 'block';
     if (none) none.style.display = 'none';
   }
-  // My SOPs / My Notepad are put in front later (their own calls): keep this tile first, it is the one waiting for the user
-  (function keepFirst() {
-    var grid = $('appGrid'); if (!grid || !window.MutationObserver) return;
-    new MutationObserver(function () {
-      var t = $('visTile');
-      if (t && grid.firstChild !== t) grid.insertBefore(t, grid.firstChild);
-    }).observe(grid, { childList: true });
-  })();
+  // (Its place on the home screen is decided by launcher-approvals.js: inside All Approvals, or first when it is the only one.)
 
   /* ── sheets ─────────────────────────────────────────────────────────── */
   var SHEET = null;

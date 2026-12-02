@@ -812,12 +812,21 @@ async function loadList(){
     };
     // Issue Bill Check reads Issues only; Bill Check reads everything else (an Outward with no type counts as Outward).
     // An Issue Return (entry type ISSUE RETURN, the ERP's Store › Issue Return) is stock coming back, not a bill: left out.
+    // FOC Inwards (no bill) carry foc_info (sql/INWARD_FOC_MIGRATION.sql); a database without the column is read as before
+    const inExtra = '&entry_type=neq.' + encodeURIComponent('ISSUE RETURN');
+    const getIn = async () => {
+      if (!S.noFoc) {
+        try { return await get('inward_entries', inSel.replace('notes,', 'notes,foc_info,'), inExtra); }
+        catch (e) { if (/foc_info/i.test(e.message || '')) S.noFoc = true; }
+      }
+      return get('inward_entries', inSel, inExtra);
+    };
     const [ins, outs] = await Promise.all([
-      ISSUE_MODE ? [] : get('inward_entries', inSel, '&entry_type=neq.' + encodeURIComponent('ISSUE RETURN')),
+      ISSUE_MODE ? [] : getIn(),
       get('outward_entries', outSel, ISSUE_MODE ? '&entry_type=eq.ISSUE' : '&or=(entry_type.is.null,entry_type.neq.ISSUE)')]);
     const rows = [];
     ins.forEach(e => { const L = e.inward_lines || [];
-      rows.push({ kind:'inward', id:e.id, key:'inward:' + e.id, type:e.entry_type || 'INWARD', no:e.document_no, invoice:e.invoice_no || '', date:e.receiving_date || (e.created_at || '').slice(0, 10),
+      rows.push({ kind:'inward', id:e.id, key:'inward:' + e.id, type:e.entry_type || 'INWARD', no:e.document_no, invoice:e.invoice_no || '', foc:e.foc_info && e.foc_info.on ? e.foc_info : null, date:e.receiving_date || (e.created_at || '').slice(0, 10),
         party:e.supplier_name || e.po_number || '', amount:L.reduce((s, l) => s + (+l.line_total || 0), 0), qty:L.reduce((s, l) => s + (+l.qty || 0), 0),
         items:L.map(l => l.items && l.items.name).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
     outs.forEach(e => { const L = e.outward_lines || [];
@@ -1173,7 +1182,7 @@ function rowHtml(x, i){
   const hs = x.view ? stageOf(r) : null, hx = hs && hs.step ? stepOf(r, hs.step.code) : null;
   const tags = (SAVING[r.key] ? '<span class="pill blue">Saving…</span>' : '') + (lk ? '<span class="pill gray">Locked</span>' : '')
     + (x.print && !lk && !pr ? '<span class="pnx"><span class="pskip" role="button" data-pskip="' + esc(r.key) + '">Skip</span><span class="pill blue">Print next</span></span>' : '') + (pr ? '<span class="pill ' + (pr.how === 'SKIP' && !printsOf(r) ? 'gray">Skipped' : 'ok">Printed' + (printsOf(r) > 1 ? ' ×' + printsOf(r) : '')) + '</span>' : '') + (x.hold || x.view ? '<span class="pill hold">On hold</span>' : '') + (x.view ? '<span class="pill gray">View only</span>' : '') + (r.cancelled ? '<span class="pill red">Cancelled</span>' : '')
-    + (db ? '<span class="pill red">' + (db.status === 'VERIFIED' ? 'Debit ✓' : 'Debit') + '</span>' : '');
+    + (db ? '<span class="pill red">' + (db.status === 'VERIFIED' ? 'Debit ✓' : 'Debit') + '</span>' : '') + (r.foc ? '<span class="pill red">FOC</span>' : '');
   const hl = db && db.status === 'RAISED' ? '<div class="dbn">Debit: ' + esc(db.reason || '') + (db.amount != null ? ' · ₹' + esc(String(db.amount)) : '') + '</div>' : '';
   return '<button class="cell rec' + (lk ? ' locked' : '') + '" style="--i:' + Math.min(i, 14) + '" data-open="' + esc(r.key) + '">'
     + '<span class="ico" style="background:' + look[1] + '">' + look[0] + '</span>'
@@ -1471,7 +1480,10 @@ function paintSheet(){
     + '<div class="grp"><div class="meta">'
     + [r.type, fmtDate(r.date), (r.kind === 'inward' ? 'Inv ' : 'GP ') + (r.invoice || '—'), r.store, r.amount > 0 ? fmtAmt(r.amount) : '', 'Qty ' + (r.qty || 0)]
       .filter(Boolean).map((v, i) => '<b>' + esc(v) + '</b>').join('<span class="dotsep">·</span>')
-    + (r.items ? '<span class="items">' + esc(r.items) + '</span>' : '') + '</div></div>';
+    + (r.items ? '<span class="items">' + esc(r.items) + '</span>' : '')
+    + (r.foc ? '<span class="items" style="color:var(--red);font-weight:700">FOC (no bill): ' + esc(r.foc.reason || '') + (r.foc.by ? ' · by ' + esc(r.foc.by) : '')
+      + (Number(r.foc.paidAmount) > 0 ? ' · paid items without a bill: ₹' + esc(r.foc.paidAmount) + ' + GST' : '') + '</span>' : '')
+    + '</div></div>';
   // Bill check pipeline: drawn INSIDE the Attachments card, under the attachments (it used to be its own section below)
   const stage = stageOf(r), started = rowOf(r) && Object.keys(rowOf(r).steps || {}).length;
   const pipe = '<div class="att-pipe-h">Bill check pipeline' + (CUR.hist == null ? '<span class="n">…</span>' : '') + '</div>' + pipeTimeline(r);
@@ -1689,7 +1701,7 @@ function openCheck(code){
       + '<div class="gap"></div><textarea class="field" data-keep="rm" rows="3" placeholder="' + (f.pick === 'DEBIT' ? 'Debit: remarks for the Accountant (needed)' : f.pick === 'HOLD' ? 'Reason (needed for HOLD)' : 'Remarks (optional)') + '"></textarea>'
       + (f.pick === 'DEBIT' ? '<input class="field" data-keep="amt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Debit amount, ₹ (optional)">' : '')
       // Accounts Check (the last step): OKAY needs the Actual Invoice No. (server INVOICE_REQUIRED)
-      + (last && f.pick === 'OKAY' ? '<input class="field" data-keep="inv" maxlength="60" autocomplete="off" placeholder="Actual Invoice No. (needed)' + (r.invoice ? ' · entered: ' + esc(r.invoice) : '') + '">' : '')
+      + (last && f.pick === 'OKAY' ? '<input class="field" data-keep="inv" maxlength="60" autocomplete="off" placeholder="Actual Invoice No. (needed)' + (r.invoice ? ' · entered: ' + esc(r.invoice) : r.foc ? ' · FOC: type FOC if there is no bill' : '') + '">' : '')
       + '<div class="gap"></div><button class="btn ' + (f.pick === 'HOLD' ? 'orange' : f.pick === 'DEBIT' ? 'red' : 'green') + '" data-go="1" disabled>' + (f.pick ? 'Confirm ' + f.pick : 'Pick ' + opts.join(', ').replace(/, ([A-Z]+)$/, ' or $1')) + '</button>'
       + (cur ? '<div class="note">Now: ' + esc(cur.status) + (cur.by ? ' by ' + esc(cur.by) : '') + '</div>' : '');
     const a = l.body.querySelector('[data-keep="rm"]'); if (a) a.value = wasRm;

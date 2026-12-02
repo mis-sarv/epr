@@ -15678,6 +15678,15 @@ const SARV_DROPDOWNS=[
    where:'gate_2.html › Inward › New Inward Entry, Sample & Other › New Entry',
    def:[]},
 
+  {group:'Design Frames (design-frames.html)'},
+  /* DESIGN FRAMES APPROVAL (sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql). A Small / Medium / Large change made in
+     design-frames.html is sent to one person of this list and written to the Design Master only when that person
+     approves it (launcher, Frame Approvals). The SERVER reads the Emp Code (dfr_approver_emps_). Empty = the Admin. */
+  {key:'erp_designFrameApprover',label:'Design Frames › Approvers',empPick:true,
+   hint:'Design Frames app › Submit for Approval: the people who can approve a change of the Small / Medium / Large frame counts. Add them from the Employee Master below; each one needs an ERP login with the same Emp Code and approves on the launcher (Frame Approvals) with their own PIN. Nobody approves their own change (the Admin may). While this list is empty only the Admin approves.',
+   where:'design-frames.html › Submit for Approval, launcher › Frame Approvals',
+   def:[]},
+
   /* ITEM ADD APPROVAL (sql/ITEM_ADD_APPROVAL_MIGRATION.sql, launcher-itemreq.js). A NEW item is not written to the Item
      Master by whoever types it: it goes to these people as a request. They see it on the launcher (Item Requests),
      can edit any field, and approve with their own PIN (the server adds the item) or reject it. Values "NAME (EMP CODE)"
@@ -19132,6 +19141,8 @@ async function loadInwardForEdit(id,no){
   sarvInwUnloadActive=unloadInfoFrom_(e.unload_info);
   // CHALLAN ENTRY: and still says it came against a challan
   sarvInwChallanLoaded=(e.challan_info&&typeof e.challan_info==='object')?e.challan_info:null;
+  // FOC ENTRY: booked without a bill (stays so while an item is worth 0)
+  sarvInwFocLoaded=(e.foc_info&&typeof e.foc_info==='object'&&e.foc_info.on)?e.foc_info:null;
   sarvEditingInwardPoLineIds=lines.map(l=>l.po_line_id).filter(Boolean);
   // REPAIR RETURN EDIT: the outward(s) this Return was booked against stay in the Repair Outward list (loadRepairOutwardDropdown)
   sarvRepairEdit=String(e.nature_of_inward||'')==='Repaired'
@@ -20775,6 +20786,7 @@ window.addEventListener('DOMContentLoaded',()=>{
        (d.gateEntryNo||d.gate_entry_no?'<tr><td class="lbl">Gate Entry No:</td><td><strong>'+pEsc(d.gateEntryNo||d.gate_entry_no)+'</strong></td></tr>':'')+
        (d.lotNo?'<tr><td class="lbl">Lot No.:</td><td>'+pEsc(d.lotNo)+'</td></tr>':'')+
        (d.natureOfInward?'<tr><td class="lbl">Nature of Inward:</td><td><strong>'+pEsc(d.natureOfInward)+'</strong></td></tr>':'')+
+       (d.foc?'<tr><td class="lbl">FOC (no bill):</td><td style="word-break:break-word;"><strong>'+pEsc(d.foc.reason||'Free of cost')+'</strong></td></tr>':'')+
        // Last row of the second column (see inwUnloadRows_).
        inwUnloadRows_(d,'right').map(function(p){return '<tr style="background:#fff7ed"><td class="lbl" style="color:#c2410c;font-weight:700">'+pEsc(p[0])+'</td><td style="font-weight:700;word-break:break-word;">'+pEsc(p[1])+'</td></tr>'}).join('')+
      '</table></div></div>'+
@@ -21136,6 +21148,7 @@ window.addEventListener('DOMContentLoaded',()=>{
      // CHALLAN ENTRY: booked against a challan only (bill to come), or the challan its bill replaced
      if(d.challan&&!d.challan.billed&&d.challan.billDue)rightPairs.push(['Against Challan · Bill due:',fmtDate_(d.challan.billDue)]);
      if(d.challan&&d.challan.billed&&d.challan.challanNo)rightPairs.push(['Challan No:',d.challan.challanNo]);
+     if(d.foc)rightPairs.push(['FOC (no bill):',d.foc.reason||'Free of cost']);
      // Last row of the second column (see inwUnloadRows_).
      inwUnloadRows_(d,'right').forEach(p=>rightPairs.push(p));
    } else {
@@ -24390,7 +24403,9 @@ let PR_TEAL=[13,92,83];
      // GATE ENTRY LINK: printed under the copy tag ("Gate Entry No.")
      gateEntryNo:sarvInwGateChosen||inwGateVal_(),
      // CHALLAN ENTRY: "Against Challan · Bill due" / the old Challan No. once its bill is in
-     challan:inwChallanPdf_()};
+     challan:inwChallanPdf_(),
+     // FOC ENTRY: "FOC (no bill): <reason>" in the details
+     foc:inwFocPdf_()};
  }
  // The Submit preview's "PR/PO details on Supplier Copy" choice; true = as before.
  let sarvInwSupplierRef=true;
@@ -24670,7 +24685,9 @@ let PR_TEAL=[13,92,83];
  async function saveInwardWithPdf_(){
    if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
    SARV_BP.pending={};   // BY-PASS: only the waivers THIS Submit relies on are written off after the save
-   if(!validateRequiredFields([{id:'invoiceNumber',label:'Invoice Number'},{id:'invoiceDate',label:'Invoice Date'},{id:'supplierName',label:'Supplier Name'}]))return;
+   // FOC ENTRY: an item total of 0 = FOC (no bill) / Challan (bill later) / go back. Asked before the invoice fields.
+   if(!await inwFocGate_())return;
+   if(!validateRequiredFields((inwFocActive_()?[]:[{id:'invoiceNumber',label:'Invoice Number'},{id:'invoiceDate',label:'Invoice Date'}]).concat([{id:'supplierName',label:'Supplier Name'}])))return;
    // CHALLAN ENTRY: the bill of a challan entry is being booked: its Invoice No. + Original Invoice first
    if(!await inwChallanBillGate_())return;
    /* Without PO, a Purchase receipt has to say which requirement it met —
@@ -24721,6 +24738,8 @@ let PR_TEAL=[13,92,83];
       PDF step failed is the usual way that happens, and the second run has no
       other way of knowing the first one got through. */
    if(!await guardStoreDuplicate_('INWARD',rows,sarvEditingInwardId))return;
+   // FOC ENTRY without an Invoice No.: the check above steps aside, so the same supplier / day / items are asked about
+   if(!await inwFocDuplicate_(rows))return;
    /* TWO approvals, asked TOGETHER, each for its own thing:
         • Unloader Supervisor — confirms the unloaded Qty / Weight physically
           (every NEW entry; ensureUnloaderApproval_);
@@ -24773,7 +24792,7 @@ let PR_TEAL=[13,92,83];
      if(!ulOk||!mdOk){await inpAfterSend_(rows,overrides.length>0,!(sarvEditingInwardId||gul===true||sarvUnloadTableMissing));return;}
    }
    // The original invoice photo is mandatory — it becomes the Original Invoice PDF.
-   if(!await ensureStorePhotos_('inward',sarvEditingInwardId?sarvEditingInwardNo:''))return;
+   if(!inwFocActive_()&&!await ensureStorePhotos_('inward',sarvEditingInwardId?sarvEditingInwardNo:''))return;   // FOC ENTRY: no bill, no photo
    // A taxable INWARD with a 0% line needs authorisation — it usually means a
    // mis-keyed GST rather than a genuinely exempt receipt. INWARD NB is exempt
    // by definition (its GST is pinned to 0 and locked), so it never asks.
@@ -24782,7 +24801,7 @@ let PR_TEAL=[13,92,83];
    // internal movements, not purchases — whatever the GST%, they save straight
    // through without the Edit Password.
    if(pVal('entryTypeSelect')==='INWARD'&&!isSarvOwnUnitSupplier(pVal('supplierName'))){
-     const zeroGst=rows.filter(r=>pNum(r.tax)===0).map(r=>r.name);
+     const zeroGst=rows.filter(r=>pNum(r.tax)===0&&!inwFocZero_(r)).map(r=>r.name);   // a row worth 0 carries no GST either way
      if(zeroGst.length&&!await verifyEditPassword('GST% = 0 par item(s):\n• '+zeroGst.join('\n• ')))
        return showToast('An INWARD entry with GST = 0 cannot be saved without the Edit Password','warn');
    }
@@ -24886,6 +24905,8 @@ let PR_TEAL=[13,92,83];
      await inwGateSave_(h.data.id);
      // CHALLAN ENTRY: the challan record / its bill received (own update: no column = saved without it)
      await inwChallanStore_(h.data.id);
+     // FOC ENTRY: kept on the header (cleared when an edit gives every item a total)
+     await inwFocStore_(h.data.id);
      /* req_no on the LINE, not just the header. A receipt covering two
         requirements has no other way to say which of them a given item belongs
         to, and without that the PR sub-row's "already received" has to count
@@ -25527,6 +25548,7 @@ let PR_TEAL=[13,92,83];
    sarvInwDraftActive=null;
    sarvInwPendActive=null;sarvInwPendNew=null;   // and the Store Inward No. loaded on it (STORE INWARD NO.)
    sarvInwChallanNew=null;sarvInwChallanBill=null;sarvInwChallanLoaded=null;   // and its challan (CHALLAN ENTRY)
+   sarvInwFocNew=null;sarvInwFocLoaded=null;sarvInwFocKeep=false;sarvInwZeroChoice='';   // and its FOC (FOC ENTRY)
    // The Unloader Supervisor's details belong to the entry just left.
    sarvInwUnloadActive=null;
    inwDraftApplyLock_();
@@ -36127,6 +36149,155 @@ async function inpCancel_(id){
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
+   FOC ENTRY   (sql/INWARD_FOC_MIGRATION.sql, 2026-12-02;
+   docs/superpowers/specs/2026-12-02-inward-foc-design.md)
+   Submit Inward with ANY item whose total is 0 asks one popup: FOC (free of cost, no bill ever) / Challan (the bill
+   comes later: the CHALLAN ENTRY flow) / Go back. FOC needs a written reason and then Submit asks NO Invoice No.,
+   Invoice Date or invoice photo, for the WHOLE entry, also when other rows are paid (the user's decision). Supplier,
+   PR, Yarn, Gate Entry, Unloader, MD approval, preview and PIN stay. inward_entries.foc_info =
+   {on, reason, by, at, items:[{name, cause}], paidAmount}; printed on the PDF and shown in bill-check.html.
+   An edit stays FOC while an item is worth 0; once none is, foc_info is cleared and the invoice is asked again.
+   A row with an item but Qty 0 used to be left out of the save without a word: Submit now stops on it.
+   ═══════════════════════════════════════════════════════════════════════ */
+var sarvInwFocNew=null;      // {reason, items, paidAmount} answered at THIS Submit of a new entry
+var sarvInwFocLoaded=null;   // foc_info of the record opened for edit
+var sarvInwFocKeep=false;    // this edit still has an item worth 0
+var sarvInwZeroChoice='';    // 'CHALLAN' = chosen in this popup
+// "Item Total = 0" as the form shows it (to the paisa)
+function inwFocZero_(r){return Math.abs(pNum(r&&r.total))<0.005;}
+function inwFocCause_(r){
+  if(pNum(r.listPrice)<=0)return 'price is 0 / empty';
+  if(pNum(r.discountPct)>=100)return 'discount 100%';
+  if(r.billBasis==='WEIGHT'&&pNum(r.weight)<=0)return 'billed on weight, weight is 0 / empty';
+  return 'total is 0';
+}
+function inwFocActive_(){return !!(sarvEditingInwardId?(sarvInwFocLoaded&&sarvInwFocKeep):sarvInwFocNew);}
+// rows that name an item but have no Qty: rowDataInward leaves them out
+function inwFocNoQtyRows_(){
+  return pRows('#itemTableBody tr:not(.po-info-row)').filter(tr=>String(tr.querySelector('.item-name')?.value||'').trim()&&!(pNum(tr.querySelector('.qty-field')?.value)>0));
+}
+function inwFocMark_(tr,cls){
+  if(!tr)return;
+  const el=tr.querySelector(cls);
+  try{tr.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}
+  if(el){el.style.outline='2px solid #dc2626';el.focus();setTimeout(()=>{el.style.outline='';},6000);}
+}
+async function inwFocColumnOk_(){
+  try{const r=await SB.from('inward_entries').select('foc_info').limit(1);return !r.error;}catch(e){return false;}
+}
+// Start of Submit: true = go on
+async function inwFocGate_(){
+  sarvInwFocNew=null;sarvInwFocKeep=false;sarvInwZeroChoice='';
+  const noQty=inwFocNoQtyRows_();
+  if(noQty.length){
+    inwFocMark_(noQty[0],'.qty-field');
+    showToast('Qty is 0 / empty for: <b>'+noQty.map(tr=>escText(tr.querySelector('.item-name').value)).join(', ')+'</b>. Enter the Qty, or remove the row. Nothing was saved.','warn');
+    return false;
+  }
+  const rows=rowDataInward(), zero=rows.filter(inwFocZero_);
+  if(!zero.length)return true;
+  if(sarvEditingInwardId){sarvInwFocKeep=!!sarvInwFocLoaded;return true;}
+  const items=zero.map(r=>({name:r.name,cause:inwFocCause_(r)}));
+  const paid=rows.reduce((s,r)=>s+(inwFocZero_(r)?0:pNum(r.total)),0);
+  // a form locked on an approved request with no Invoice No. cannot become a challan entry (the box cannot be typed in)
+  const inv=byId('invoiceNumber');
+  const ans=await inwFocAsk_(items,paid,!!(inv&&(inv.readOnly||inv.disabled)&&!inv.value));
+  if(!ans){
+    const first=pRows('#itemTableBody tr:not(.po-info-row)').find(tr=>String(tr.querySelector('.item-name')?.value||'')===zero[0].name);
+    inwFocMark_(first,'.list-price-field');
+    showToast('Nothing was saved. Correct the item(s) with total 0.','warn');
+    return false;
+  }
+  if(ans.choice==='CHALLAN'){sarvInwZeroChoice='CHALLAN';return true;}
+  if(!await inwFocColumnOk_()){
+    showToast('A FOC entry cannot be saved yet: run <code>sql/INWARD_FOC_MIGRATION.sql</code> (Admin), or check the internet. Nothing was saved.','error');
+    return false;
+  }
+  sarvInwFocNew={reason:ans.reason,items,paidAmount:Math.round(paid*100)/100};
+  return true;
+}
+// The popup; resolves {choice:'FOC',reason} / {choice:'CHALLAN'} / null (go back)
+function inwFocAsk_(items,paid,noChallan){
+  return new Promise(resolve=>{
+    const ov=document.createElement('div');
+    ov.className='sarv-ov';
+    ov.id='inwFocOverlay';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
+    const btn='padding:8px 14px;border-radius:5px;cursor:pointer;font-weight:700;';
+    ov.innerHTML='<div role="dialog" aria-modal="true" style="background:#fff;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.25);width:min(480px,100%);max-height:92vh;display:flex;flex-direction:column;font-size:13px;color:#0f172a;">'
+      +'<div style="padding:12px 14px;border-bottom:1px solid #e2e8f0;font-weight:800;">Some items have 0 Total Amount. Kya ye FOC hai ?</div>'
+      +'<div style="padding:12px 14px;overflow:auto;">'
+      +'<ul style="margin:0 0 10px 18px;padding:0;">'+items.map(i=>'<li><b>'+escText(i.name)+'</b> <span style="color:#b91c1c;">('+escText(i.cause)+')</span></li>').join('')+'</ul>'
+      +(paid>=0.005?'<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:8px 10px;margin-bottom:10px;color:#991b1b;font-weight:700;">Dhyan dein: is entry me paid items bhi hain (Rs '+paid.toFixed(2)+' before GST). FOC chunne par ye bhi bina Invoice No. aur photo ke save honge.</div>':'')
+      +'<label for="focReason" style="display:block;font-weight:700;margin-bottom:4px;">FOC ki wajah (FOC ke liye zaroori, kam se kam 10 akshar)</label>'
+      +'<textarea id="focReason" rows="2" maxlength="150" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;"></textarea>'
+      +'<div id="focErr" style="color:#b91c1c;font-weight:700;min-height:16px;margin-top:4px;"></div>'
+      +'<div style="color:#475569;">FOC = bill kabhi nahi aayega: Invoice No., Date aur photo nahi maange jayenge.<br>Challan = bill baad me aayega: Invoice details aur photo pehle ki tarah.'
+      +(noChallan?'<br><b>Challan yahan nahi ho sakta: approval ke baad Invoice No. locked aur khaali hai.</b>':'')+'</div></div>'
+      +'<div style="padding:10px 14px;border-top:1px solid #e2e8f0;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">'
+      +'<button type="button" data-x style="'+btn+'border:1px solid #cbd5e1;background:#fff;">Wapas (rate theek karein)</button>'
+      +'<button type="button" data-chl style="'+btn+'border:1px solid #0f766e;background:#fff;color:#0f766e;"'+(noChallan?' disabled':'')+'>Challan (bill baad me)</button>'
+      +'<button type="button" data-foc style="'+btn+'border:0;background:#0f766e;color:#fff;">Yes, FOC</button></div></div>';
+    document.body.appendChild(ov);
+    const box=ov.querySelector('#focReason'), err=ov.querySelector('#focErr');
+    const done=v=>{document.removeEventListener('keydown',key,true);ov.remove();resolve(v);};
+    // Enter must never answer this by itself; Esc = go back
+    const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null);}};
+    ov.querySelector('[data-x]').onclick=()=>done(null);
+    ov.querySelector('[data-chl]').onclick=()=>done({choice:'CHALLAN'});
+    ov.querySelector('[data-foc]').onclick=()=>{
+      const reason=String(box.value||'').replace(/\s+/g,' ').trim();
+      if(reason.replace(/[^\p{L}\p{N}]/gu,'').length<10){err.textContent='FOC ki wajah likhein (kam se kam 10 akshar)';box.focus();return;}
+      done({choice:'FOC',reason});
+    };
+    document.addEventListener('keydown',key,true);
+    setTimeout(()=>{try{box.focus();}catch(e){}},60);
+  });
+}
+// a FOC entry has no Invoice No. for the usual duplicate check: same supplier, receiving date and items = ask
+async function inwFocDuplicate_(rows){
+  if(sarvEditingInwardId||!inwFocActive_()||pVal('invoiceNumber').trim())return true;
+  try{
+    const sup=String(pVal('supplierName')||'').trim();
+    const h=await SB.from('inward_entries').select('id,document_no,notes').eq('entry_type',pVal('entryTypeSelect')||'INWARD')
+      .eq('receiving_date',pVal('receivingDate')||today()).ilike('supplier_name',sup).limit(50);
+    if(h.error)throw h.error;
+    const live=(h.data||[]).filter(r=>!isStoreRecordCancelled_(r.notes));
+    if(!live.length)return true;
+    const l=await SB.from('inward_lines').select('inward_id,qty,weight,rate,items(name)').in('inward_id',live.map(r=>r.id));
+    if(l.error)throw l.error;
+    const by={};
+    (l.data||[]).forEach(x=>(by[x.inward_id]=by[x.inward_id]||[]).push({name:(x.items&&x.items.name)||'',qty:x.qty,weight:x.weight,rate:x.rate}));
+    const want=storeLineFp_(rows.map(r=>({name:r.name,qty:r.qty,weight:r.weight,rate:r.rate})));
+    const same=live.find(r=>storeLineFp_(by[r.id]||[])===want);
+    if(!same)return true;
+    return confirm('Same supplier, same date and same items are already saved as '+same.document_no+'.\n\nSave this FOC entry again under a new Record No.?');
+  }catch(e){
+    console.warn('[SARV] FOC duplicate check skipped:',e.message||e);
+    showToast('The duplicate check could not run ('+escText(e.message||e)+'); saving continues.','warn');
+    return true;
+  }
+}
+async function inwFocStore_(id){
+  let v;
+  if(sarvEditingInwardId){
+    if(!sarvInwFocLoaded||sarvInwFocKeep)return;   // not an FOC entry, or it stays one as it was
+    v=null;                                        // every item has a total now
+  }else{
+    if(!sarvInwFocNew)return;
+    v=Object.assign({on:true,by:inwChallanMe_(),at:new Date().toISOString()},sarvInwFocNew);
+  }
+  try{
+    const r=await SB.from('inward_entries').update({foc_info:v}).eq('id',id);
+    if(r.error)showToast('Saved, but the FOC mark could not be stored: '+escText(r.error.message||'')+'. Tell the Admin.','error');
+  }catch(e){showToast('Saved, but the FOC mark could not be stored: '+escText(e.message||e)+'. Tell the Admin.','error');}
+}
+function inwFocPdf_(){
+  if(!inwFocActive_())return null;
+  return {reason:(sarvEditingInwardId?sarvInwFocLoaded:sarvInwFocNew).reason||''};
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
    CHALLAN ENTRY   (sql/INWARD_CHALLAN_MIGRATION.sql, 2026-11-24)
    Submit Inward with a Final Amount or any item Rate of 0 or less asks "Kya ye Inward Entry only Challan ke
    againt hai ?" (Yes / Cancel; Cancel = nothing saved, correct the rates). Yes asks "Iska Bill kab aayega ?"
@@ -36159,15 +36330,20 @@ function inwChallanDue_(r){
 // Submit of a NEW entry: true = go on (not a challan, or a challan with its bill date), false = stop
 async function inwChallanAsk_(rows){
   sarvInwChallanNew=null;
-  if(sarvEditingInwardId)return true;
+  if(sarvEditingInwardId||inwFocActive_())return true;
   const zeroRate=(rows||[]).some(r=>pNum(r.rate)<=0), amt=inwChallanFinal_();
-  if(!(zeroRate||amt<=0))return true;
+  /* FOC ENTRY: "Challan" was already chosen there (the 0 total may come from weight 0 with a rate above 0, so the
+     test below must not skip it): straight to the bill date. */
+  const chosen=sarvInwZeroChoice==='CHALLAN';
+  if(!(chosen||zeroRate||amt<=0))return true;
   const q='Kya ye Inward Entry only Challan ke againt hai ?\n\n'
     +(amt<=0?'Final Amount: '+amt.toFixed(2):'Item(s) with Rate 0: '+(rows||[]).filter(r=>pNum(r.rate)<=0).map(r=>r.name).slice(0,4).join(', '));
-  let yes;
-  if(window.IosDialog&&typeof IosDialog.choose==='function')
-    yes=(await IosDialog.choose(q,[{label:'Yes',value:'yes',bold:true},{label:'Cancel',value:'no',cancel:true}]))==='yes';
-  else yes=window.confirm(q);
+  let yes=chosen;
+  if(!chosen){
+    if(window.IosDialog&&typeof IosDialog.choose==='function')
+      yes=(await IosDialog.choose(q,[{label:'Yes',value:'yes',bold:true},{label:'Cancel',value:'no',cancel:true}]))==='yes';
+    else yes=window.confirm(q);
+  }
   if(!yes){showToast('Not saved. Fill the Rate of every item, or answer Yes for a challan entry.','warn');return false;}
   const due=await inwChallanAskDate_();
   if(!due)return false;
