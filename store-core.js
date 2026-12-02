@@ -204,7 +204,7 @@ function showToast(message, type='success'){
   const stack=byId(fullActive?'p_toastContainer':'toastStack')||byId('toastStack')||byId('p_toastContainer');
   if(stack){const el=document.createElement('div');el.className='toast '+type;el.innerHTML=message;stack.appendChild(el);setTimeout(()=>el.remove(),4500)}else alert(String(message).replace(/<[^>]+>/g,''));
 }
-function dbError(error){console.error(error);showToast('Supabase error: '+(error?.message||error),'error');}
+function dbError(error){console.error(error);showToast((error?.sarvSave?'':'Supabase error: ')+(error?.message||error),'error');}
 /* ================================================================
    CSV EXPORT HELPERS — used by Print History/Reports (Admin-only),
    Master Data Management and Repair Items Tracker (anyone).
@@ -460,6 +460,75 @@ async function nextNo(kind,store){
     return prefix+'001';
   }
 }
+/* ══ ALL-OR-NOTHING SAVE  (sql/ATOMIC_SAVE_MIGRATION.sql, 2026-12-02) ═════════════════════════════════
+   Inward, Outward / Issue and PR are written by ONE server call each (header + lines in one transaction, number given
+   by the server, stock checked there). There is NO fall-back to the old several-step write: a missing function means
+   nothing is saved (the silent old path is what left Issues with a number and no items).
+   One Submit has one key (SARV_SAVE_KEYS): sent again after a lost reply the server returns the same record. */
+var SARV_SAVE_KEYS={};   // 'IN' / 'OUT' / 'PR' → the key of the form's Submit; dropped once the form is cleared
+var SARV_SAVE_LOST={};   // that Submit got no reply: it may or may not have been saved
+function sarvUuid_(){
+  if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16);});
+}
+function sarvSaveKey_(kind){return SARV_SAVE_KEYS[kind]||(SARV_SAVE_KEYS[kind]=sarvUuid_());}
+function sarvSaveKeyDrop_(kind){delete SARV_SAVE_KEYS[kind];delete SARV_SAVE_LOST[kind];}
+function sarvSaveNoReply_(e){return !!e&&!e.code;}   // every answer of the database carries a code; none = it never answered
+function sarvSaveFail_(text){const e=new Error(escText(text));e.sarvSave=true;return e;}
+function sarvSaveErrorText_(e){
+  const m=String((e&&e.message)||e||''), d=String((e&&e.details)||'');
+  if((e&&(e.code==='PGRST202'||e.code==='42883'))||/could not find the function|function public\.(store_inward_save|store_outward_save|pr_save)[^ ]* does not exist/i.test(m))
+    return 'Nothing was saved. The server save function is missing: the Admin must run sql/ATOMIC_SAVE_MIGRATION.sql in Supabase.';
+  if(/STOCK_SHORT/.test(m)){
+    let list=[];try{list=JSON.parse(d)||[];}catch(x){}
+    return 'Nothing was saved. Not enough stock: '+list.map(x=>x.name+' (stock now '+nNum_(x.stock)+', after this save '+nNum_(x.after)+')').join('; ')+'. Inward the material first.';
+  }
+  if(/KEY_USED/.test(m))return 'This form was already saved as '+d+' (that reply had not reached this screen). The values are different now, so nothing more was saved: open '+d+' from Print History to change it, or press Clear for a new entry.';
+  if(/NO_SESSION/.test(m)||/row-level security/i.test(m))return 'Nothing was saved. The login has expired: log in again.';
+  if(/NOT_FOUND/.test(m))return 'Nothing was saved. This record is no longer in the database; someone may have deleted it.';
+  if(/inward_(entries_)?gate_entry_no/i.test(m))return 'Nothing was saved. This Gate Entry No. was just booked by another Inward: choose the right one and Submit again.';
+  if(/gate_ul_no/i.test(m))return 'Nothing was saved. This unloading bill was just booked by another Inward NB.';
+  if(/yarn_ul/i.test(m))return 'Nothing was saved. This Yarn Unloading No. was just used by another Inward: choose another and Submit again.';
+  if(/(document_no|req_no)_key|duplicate key/i.test(m))return 'Nothing was saved. That record number has just been taken: press Submit again.';
+  return 'Nothing was saved: '+m+(d?' ('+d+')':'');
+}
+// {no, id, row, already}; throws an Error whose message says what happened
+async function sarvAtomicSave_(fn,kind,editId,prefix,head,lines){
+  const args={p_key:sarvSaveKey_(kind),p_edit_id:editId||null,p_prefix:prefix||null,p_head:head,p_lines:lines};
+  let r;
+  // no reply = ask again with the SAME key: saved already it returns that record, else it saves now
+  for(let i=0;i<3;i++){
+    try{r=await SB.rpc(fn,args);}catch(e){r={error:e};}
+    if(!r.error||!sarvSaveNoReply_(r.error))break;
+    if(i<2)await new Promise(ok=>setTimeout(ok,i?2000:700));
+  }
+  if(r.error){
+    if(sarvSaveNoReply_(r.error)){
+      SARV_SAVE_LOST[kind]=true;
+      throw sarvSaveFail_('No reply from the server (internet?). It may or may not be saved: press Submit again with the same values once the internet is back, it will not be saved twice.');
+    }
+    throw sarvSaveFail_(sarvSaveErrorText_(r.error));
+  }
+  const d=r.data||{};
+  if(d.success!==true||!d.row)throw sarvSaveFail_('The server did not confirm the save. Press Submit again: it will not be saved twice.');
+  delete SARV_SAVE_LOST[kind];
+  return d;
+}
+/* At the start of a Submit after a lost reply: if that one WAS saved, say so and stop (the stock / duplicate checks
+   below would otherwise refuse it with a message that does not explain why). true = stop this Submit. */
+async function sarvSaveLostCheck_(kind){
+  if(!SARV_SAVE_LOST[kind])return false;
+  let q;
+  try{q=await SB.from('save_keys').select('doc_no').eq('key',SARV_SAVE_KEYS[kind]).maybeSingle();}catch(e){q={error:e};}
+  if(q.error){showToast('The earlier Submit got no reply, and it cannot be checked yet whether it was saved (internet?). Nothing was sent now.','error');return true;}
+  delete SARV_SAVE_LOST[kind];
+  if(!q.data)return false;
+  const no=q.data.doc_no;
+  sarvSaveKeyDrop_(kind);
+  alert('Your earlier Submit WAS saved as '+no+'.\n\nCheck it in Print History. If the form shows that same entry, press Clear. If it is a different entry, press Submit again.');
+  return true;
+}
+
 /* ══ STORE TRANSFER: Store 1 ⇄ Store 2 ════════════════════════════════
    One entry moves stock between the two stores, as TWO ordinary records so
    every screen (stock, Item Tracker, Reports) counts it with no special case:
@@ -2257,6 +2326,7 @@ async function loadPrsIntoInward(){
       set('.item-make',it.make||'');
       set('.item-cat',it.category||'');
       set('.qty-field',pNum(line.requested_qty));
+      sarvZeroOk_(tr,'.qty-field');
       set('.item-uom',line.uom||it.uom||'');
       set('.list-price-field',rate);
       set('.rate-field',rate);
@@ -2602,6 +2672,7 @@ async function loadPoIntoInward(poNo){
     // Bill Basis follows the PO line as well: a WEIGHT-billed order arriving
     // as a QTY receipt would re-cost itself the moment it was received.
     if(line.bill_basis)set('.bill-basis-field',line.bill_basis);
+    sarvZeroOk_(tr,'.qty-field');
     appendPoInfoRow(tr,tb);
   });
   applyInwardNbGstLock();
@@ -3026,6 +3097,7 @@ async function loadTrimsLotIntoOutward(rawLot,opts){
     set('.out-item-make',it.make||'');
     set('.out-item-cat',it.category||l.category||'');
     set('.out-qty',Math.max(0,l.required-was.qty));
+    sarvZeroOk_(tr,'.out-qty');
     set('.out-qty-uom',it.uom||'');
     appendOutLotInfoRow(tr,tb);
   });
@@ -3411,6 +3483,7 @@ async function loadRepairOutwardIntoInward(){
        different numbers, and the old one could prefill an item that had
        already come back in full. Editable, as before. */
     set('.qty-field',pending);
+    sarvZeroOk_(tr,'.qty-field');
     // Weight likewise: what went out on this line, less what has come back.
     if(pNum(line.weight)>0)set('.weight-field',Math.max(0,pNum(line.weight)-pNum(prior.weight)));
     appendPoInfoRow(tr,tb);
@@ -3650,35 +3723,6 @@ function poUnitTotals_(lines){
 }
 // Rows carry their own PO (tr.dataset.poNo), so one Inward can post receipts
 // back across several selected POs at once.
-async function updatePoReceipt(poNos,rows){
-  const wanted=(Array.isArray(poNos)?poNos:[poNos]).filter(Boolean);
-  const selected=rows.filter(x=>x.poLineId&&x.qty>0);if(!selected.length)return;
-  for(const row of selected){
-    const ordered=pNum(row.poOrderedQty),old=pNum(row.poReceivedQty);
-    // Over-receipt reaches here only within the item's PO Excess Allowed %
-    // (at the PO rate) or after the MD's Inward Approval / the Edit Password,
-    // all cleared by the save flow before this runs (inwardDocOverrides).
-    const next=old+pNum(row.qty);
-    const u=await SB.from('purchase_order_lines').update({received_qty:next}).eq('id',row.poLineId);if(u.error)throw u.error;
-  }
-  const touched=[...new Set(selected.map(r=>r.poNo).filter(Boolean))];
-  for(const poNo of (touched.length?touched:wanted)){
-    const po=sarvPoCatalog.find(x=>x.po_no===poNo);if(!po)continue;
-    // '*' — bill_basis / gross_weight / id are needed to grade WEIGHT-billed lines.
-    const q=await SB.from('purchase_order_lines').select('*').eq('purchase_order_id',po.id);if(q.error)throw q.error;
-    const lines=q.data||[];
-    // If the received weight cannot be read, the status is left as it is (only
-    // the qty total is written) rather than re-graded on half the picture.
-    const wOk=await poAttachRecWeights_(lines);
-    // Status from the lines item by item (poReceiptStatus_); received_qty stays
-    // the plain sum, because that column is a quantity, not a verdict.
-    const received=lines.reduce((s,x)=>s+pNum(x.received_qty),0);
-    const patch={received_qty:received,updated_at:new Date().toISOString()};
-    if(wOk)patch.status=poReceiptStatus_(lines,po.status);
-    const u=await SB.from('purchase_orders').update(patch).eq('id',po.id);if(u.error)throw u.error;
-  }
-  await loadOpenPoDropdown();await loadPrDropdown_();await refreshGeneratedPoList();
-}
 /* ================================================================
    EDIT PASSWORD GATE — backs over-receipt / rate-override on a PO.
    The password is the EDIT_PASSWORD entry in role_pins, set by an
@@ -19370,10 +19414,12 @@ async function loadInwardForEdit(id,no){
     sr('.item-uom',line.uom||it.uom||'');
     sr('.weight-field',pNum(line.weight));
     sr('.item-gst-field',pNum(line.gst_pct));
-    // Rate is a computed field (list price minus discount%), so the saved rate
-    // is restored by putting it in List Price at 0% discount.
-    sr('.list-price-field',pNum(line.rate));
-    sr('.discount-field',0);
+    // Rate is a computed field (list price minus discount%). A line saved with its List Price and Discount gets both
+    // back; an older one has only the rate, put in List Price at 0% discount.
+    const hasLp=line.list_price!=null&&line.list_price!=='';
+    sr('.list-price-field',pNum(hasLp?line.list_price:line.rate));
+    sr('.discount-field',hasLp?pNum(line.discount_pct):0);
+    if(line.weight_unit)sr('.item-wunit',line.weight_unit);
     sr('.rate-field',pNum(line.rate));
     // Bill Basis is stored per line now. A record saved before that column
     // existed has none, so it is still inferred from whichever of qty / weight
@@ -19524,6 +19570,10 @@ async function loadOutwardForEdit(id,no){
     sr('.out-qty',pNum(line.qty));
     sr('.out-qty-uom',line.uom||it.uom||'');
     sr('.out-weight',pNum(line.weight));
+    // the machine it was issued to (empty on records saved before it was stored)
+    sr('.out-machine-name',line.machine_name||'');
+    sr('.out-machine-no',line.machine_no||'');
+    if(line.weight_unit)sr('.out-wunit',line.weight_unit);
   });
   if(!lines.length)addOutwardItemRow();
   updateOutTotals();
@@ -19584,7 +19634,7 @@ function inwardEditPoNumber_(){
    • the picker's LABEL — an Admin edit deliberately never re-ticks the picker
      (re-ticking would rebuild the rows from the PO's ordered quantities and
      throw away what was actually received), so getSelectedPoNos() is empty on
-     every edit. The saved record reads the label instead (see writeInwHeader);
+     every edit. The saved record reads the label instead (see the head built in saveInwardWithPdf_);
      the PDF did not, which is why regenerating the print for an edited receipt
      dropped the PO Reference to "-";
    • each item row's own PO number — the last word on what the lines are
@@ -19652,7 +19702,7 @@ async function syncPoReceiptsForLines(lineIds){
     const lines=lq.data||[];
     const wOk=await poAttachRecWeights_(lines);   // WEIGHT-billed lines grade on KGS
     const po=sarvPoCatalog.find(x=>x.id===poId);
-    // Same item-wise rule as updatePoReceipt — one function, so an edited
+    // Same item-wise rule as the database trigger — one function, so an edited
     // receipt can never grade a PO differently from the original one.
     const received=lines.reduce((s,x)=>s+pNum(x.received_qty),0);
     const patch={received_qty:received,updated_at:new Date().toISOString()};
@@ -24684,6 +24734,7 @@ let PR_TEAL=[13,92,83];
  }
  async function saveInwardWithPdf_(){
    if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
+   if(await sarvSaveLostCheck_('IN'))return;
    SARV_BP.pending={};   // BY-PASS: only the waivers THIS Submit relies on are written off after the save
    // FOC ENTRY: an item total of 0 = FOC (no bill) / Challan (bill later) / go back. Asked before the invoice fields.
    if(!await inwFocGate_())return;
@@ -24833,120 +24884,49 @@ let PR_TEAL=[13,92,83];
    try{
      // STORE INWARD NO.: an entry sent for approval earlier is saved with the number it was given then
      const pend=editId?null:inpForSave_(rows);
-     const no=editId?editNo:(pend?pend.no:await nextNo(pVal('entryTypeSelect')==='INWARD NB'?'NB':'INWARD'));
-     const base={document_no:no,entry_type:pVal('entryTypeSelect')||'INWARD',receiving_date:pVal('receivingDate')||today(),invoice_no:pVal('invoiceNumber')||null,invoice_date:pVal('invoiceDate')||null,party_state:pVal('partyState')||null,notes:pVal('inwRemarks')||null};
      // On an edit the PO picker is deliberately left untouched (re-ticking it
      // would rebuild the rows from the PO), so the record's existing PO number
      // is read back off the widget's label instead.
      const poNumberVal=editId?inwardEditPoNumber_():(selectedPoNos.join(', ')||null);
-     const withNature={...base,po_number:poNumberVal,supplier_name:pVal('supplierName')||null,gate_pass_no:pVal('gatePassNo')||null,lot_no:pVal('lotNo')||null,machine_name:pVal('inwMachineName')||null,nature_of_inward:pVal('inwNatureOfInward')||null};
-     // The requirement this receipt was booked against, when it came in without
-     // a PO. Its own column, so it degrades on its own (see the shapes below)
-     // rather than taking nature_of_inward / lot_no down with it.
-     const full={...withNature,req_no:(inwPrFieldOn_()?(inwPrSelected_()||null):null)};
-     const slim={...base,po_number:poNumberVal,supplier_name:pVal('supplierName')||null};
-     /* Widest shape first. The middle one matters: a database that has
-        nature_of_inward but not req_no must not fall all the way to slim, which
-        would silently stop storing the Nature of Inward. */
-     const inwShapes=[full,withNature,slim];
-     const inwColErr=e=>/column/i.test(e?.message||'');
-     let inwShapeUsed=0;
-     async function writeInwHeader(run){
-       let r;
-       for(let i=0;i<inwShapes.length;i++){
-         inwShapeUsed=i;
-         r=await run(inwShapes[i]);
-         if(!r.error||!inwColErr(r.error))return r;
-       }
-       return r;
-     }
-     let h;
-     if(editId){
-       // Primary-key update: one row in, one row out — a second header for the
-       // same Record No. is impossible.
-       h=await writeInwHeader(p=>SB.from('inward_entries').update(p).eq('id',editId).select().maybeSingle());
-       if(h.error)throw h.error;
-       if(!h.data)throw new Error(editNo+' was not found in the database; someone may have deleted it. Nothing was saved.');
-       // Old lines go before the new ones land, so a row the Admin removed
-       // really disappears and an unchanged row is never stored twice.
-       const del=await SB.from('inward_lines').delete().eq('inward_id',editId);
-       if(del.error)throw del.error;
-     }else{
-       /* A NEW entry is filed in the store in use. Not on an edit: an entry
-          stays in the store it was booked in (its lines follow the header, see
-          sql/STORE1_MIGRATION.sql). Without the column only Store 2 can save,
-          and then the database default (STORE 2) is right. */
+     const kind=pVal('entryTypeSelect')==='INWARD NB'?'NB':'INWARD';
+     const head={entry_type:pVal('entryTypeSelect')||'INWARD',receiving_date:pVal('receivingDate')||today(),invoice_no:pVal('invoiceNumber')||null,invoice_date:pVal('invoiceDate')||null,party_state:pVal('partyState')||null,notes:pVal('inwRemarks')||null,
+       po_number:poNumberVal,supplier_name:pVal('supplierName')||null,gate_pass_no:pVal('gatePassNo')||null,lot_no:pVal('lotNo')||null,machine_name:pVal('inwMachineName')||null,nature_of_inward:pVal('inwNatureOfInward')||null,
+       // The requirement this receipt was booked against, when it came in without a PO
+       req_no:(inwPrFieldOn_()?(inwPrSelected_()||null):null),
+       // Freight, Round off and the Freight Calculator's inputs, so an edit brings them back
+       freight_exp:pNum(pVal('freightExp')),round_off:pNum(pVal('roundOffInput')),gross_weight:pNum(pVal('calcGrossWeight')),freight_rate:pNum(pVal('calcFreightRate'))};
+     if(pend)head.document_no=pend.no;
+     if(!editId){
+       /* A NEW entry is filed in the store in use. Not on an edit: an entry stays in the store it was booked in. */
        if(!(await sarvStoreReady_()))throw new Error(sarvStoreLabel()+' needs sql/STORE1_MIGRATION.sql to be run first. Nothing was saved.');
-       const inStore=p=>sarvHasStoreCol?{...p,store:sarvStore}:p;
-       h=await writeInwHeader(p=>SB.from('inward_entries').insert(inStore(p)).select().single());
-       if(h.error)throw h.error;
+       if(sarvHasStoreCol)head.store=sarvStore;
      }
-     // Said plainly rather than left to be noticed later: the PR link printed on
-     // this entry but is not stored, so Reports can't trace the receipt back.
-     if(inwShapeUsed>0&&full.req_no)showToast('This database does not save the PR link. Add the req_no column to inward_entries (INWARD_PR_LINK_MIGRATION.sql).','warn');
-     // Freight + Round off stored on the header so an Admin edit brings them
-     // back (see loadInwardForEdit). Written separately and best-effort: a
-     // database without these columns must not lose the rest of the header to
-     // the full→slim fallback above.
-     try{
-       const fr=await SB.from('inward_entries').update({freight_exp:pNum(pVal('freightExp')),round_off:pNum(pVal('roundOffInput'))}).eq('id',h.data.id);
-       if(fr.error)console.warn('[SARV] Freight / Round off not stored on the header (add freight_exp, round_off columns):',fr.error.message);
-       /* The Freight Calculator's inputs too (gross_weight / freight_rate).
-          The columns existed but were never written, so an Admin edit came
-          back with an empty calculator and its regenerated PDF lost Gross
-          Weight, Freight Amt and Cost on Yarn. A separate call, so a database
-          without these two columns still keeps Freight / Round off above. */
-       const fc=await SB.from('inward_entries').update({gross_weight:pNum(pVal('calcGrossWeight')),freight_rate:pNum(pVal('calcFreightRate'))}).eq('id',h.data.id);
-       if(fc.error)console.warn('[SARV] Freight Calculator not stored on the header (add gross_weight, freight_rate columns):',fc.error.message);
-     }catch(e){console.warn('[SARV] Freight / Round off header save skipped:',e.message||e);}
-     // The Yarn Unloading No. of a WEAVING YARN receipt (own update: a database without the column saves as before)
-     await inwYarnUlStore_(h.data.id);
-     // The Gate Entry No. (own update too)
-     await inwGateSave_(h.data.id);
-     // CHALLAN ENTRY: the challan record / its bill received (own update: no column = saved without it)
-     await inwChallanStore_(h.data.id);
-     // FOC ENTRY: kept on the header (cleared when an edit gives every item a total)
-     await inwFocStore_(h.data.id);
-     /* req_no on the LINE, not just the header. A receipt covering two
-        requirements has no other way to say which of them a given item belongs
-        to, and without that the PR sub-row's "already received" has to count
-        the line against both. Dropped on a database without the column (see
-        the fallback chain below), where the header's req_no still carries the
-        link exactly as before. */
-     let ls=[];for(const r of rows){const it=await ensureItem(r.name,r.desc,r.make,r.cat,r.uom,r.itemId);ls.push({inward_id:h.data.id,item_id:it.id,qty:r.qty,uom:r.uom||it.uom,weight:r.weight,rate:r.rate,gst_pct:r.tax,line_total:r.total,bill_basis:r.billBasis||'QTY',po_line_id:r.poLineId||null,repair_outward_no:r.repairOutNo||null,req_no:r.prNo||null})}
-     // repair_outward_no is what credits each outward when one repair return
-     // covers several — gate_pass_no can only ever name one. Dropped on DBs
-     // without the column (multi-select is disabled there anyway).
+     // Yarn Unloading No., Gate Entry No. / unloading bill, challan and FOC: written with the header, in the same save
+     const challan=inwChallanHead_(editId);
+     Object.assign(head,inwYarnUlHead_(),inwGateHead_(),challan?{challan_info:challan}:{},inwFocHead_());
+     /* req_no on the LINE too: a receipt covering two requirements has no other way to say which of them a given item
+        belongs to. list_price / discount_pct / weight_unit are what an edit puts back. */
+     const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.desc,r.make,r.cat,r.uom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.uom||it.uom,weight:r.weight,rate:r.rate,gst_pct:r.tax,line_total:r.total,bill_basis:r.billBasis||'QTY',po_line_id:r.poLineId||null,repair_outward_no:r.repairOutNo||null,req_no:r.prNo||null,list_price:r.listPrice,discount_pct:r.discountPct,weight_unit:r.wunit||null})}
      /* The Cost on Yarn row is stored as an AMOUNT ONLY: Qty 0 and Weight 0, so
         no stock, PO or PR figure ever moves because of it, while Rate / GST /
         Item Total keep the money for the Reports and the Expenses report. Its
         item is "COST ON YARN" (created in the Item Master the first time). */
      if(coyRow){const it=await ensureItem(coyRow.name,coyRow.desc,'',coyRow.cat,coyRow.uom,'');
-       ls.push({inward_id:h.data.id,item_id:it.id,qty:0,uom:coyRow.uom||it.uom,weight:0,rate:coyRow.rate,gst_pct:coyRow.tax,line_total:coyRow.total,bill_basis:coyRow.billBasis||'QTY',po_line_id:null,repair_outward_no:null,req_no:null});}
-     let ins=await SB.from('inward_lines').insert(ls);
-     /* Bill Basis used to be inferred on reopen from whichever of qty / weight
-        reproduced the saved line total. That guess broke a WEIGHT-billed line
-        whose figures happened to read as a QTY line, and the Admin's update
-        then re-costed the whole entry on Qty — wrong item totals, Taxable
-        Value and Final Amount in the regenerated PDF. It is stored per line
-        now; a database without the column simply drops it and falls back to
-        the old inference, so nothing breaks before the migration:
-          alter table inward_lines add column bill_basis text; */
-     if(ins.error&&/\breq_no\b/i.test(ins.error.message||'')){ls=ls.map(({req_no,...x})=>x);ins=await SB.from('inward_lines').insert(ls)}
-     if(ins.error&&/bill_basis/i.test(ins.error.message||'')){ls=ls.map(({bill_basis,...x})=>x);ins=await SB.from('inward_lines').insert(ls)}
-     if(ins.error&&/repair_outward_no|column/i.test(ins.error.message||'')){ls=ls.map(({repair_outward_no,...x})=>x);ins=await SB.from('inward_lines').insert(ls)}
-     if(ins.error&&/po_line_id|column/i.test(ins.error.message||'')){ls=ls.map(({po_line_id,...x})=>x);ins=await SB.from('inward_lines').insert(ls)}if(ins.error)throw ins.error;
+       ls.push({item_id:it.id,qty:0,uom:coyRow.uom||it.uom,weight:0,rate:coyRow.rate,gst_pct:coyRow.tax,line_total:coyRow.total,bill_basis:coyRow.billBasis||'QTY',po_line_id:null,repair_outward_no:null,req_no:null});}
+     const saved=await sarvAtomicSave_('store_inward_save','IN',editId,SARV_DOC_NO_CFG[kind].prefix(),head,ls);
+     const h={data:saved.row}, no=saved.no;
+     // what follows a saved header (nothing here can undo the save)
+     inwYarnUlAfter_();
+     await inwGateAfter_(h.data.id);
+     inwChallanSaid_(challan);
      // The Unloader-Supervisor approval is booked onto this record (and their
      // details stored on it) before the PDF is built, so the PDF prints them.
      if(!editId)await unloadMarkUsed_(rows,no,h.data.id);
-     if(editId){
-       // An edit must not ADD to received_qty — the PO lines this record ever
-       // touched (before and after the edit) are recomputed from inward_lines,
-       // so the figure lands on the truth however many times it is re-saved.
-       await syncPoReceiptsForLines([...sarvEditingInwardPoLineIds,...rows.map(r=>r.poLineId)]);
-     }else if(selectedPoNos.length){
-       await updatePoReceipt(selectedPoNos,rows);
-     }
+     /* The PO lines this record touches (before and after an edit) are recomputed from inward_lines. The database has
+        already done it (inward_lines_po_sync); adding "what the form saw + qty" on top used to overwrite it with a
+        stale figure. The save is committed, so a failure here is only logged. */
+     try{await syncPoReceiptsForLines([...(editId?sarvEditingInwardPoLineIds:[]),...rows.map(r=>r.poLineId)]);}
+     catch(e){console.warn('[SARV] PO receipt refresh after inward skipped:',e.message||e);}
      /* The requirement(s) this receipt credits are re-graded now, so one whose
         material has all come in stops reading "Pending" in
         purchase_requirements. Both routes are covered — named straight on the
@@ -25097,6 +25077,14 @@ let PR_TEAL=[13,92,83];
  }
  async function saveOutwardWithPdf_(){
    if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
+   if(await sarvSaveLostCheck_('OUT'))return;
+   // a row with an item but no Qty used to be left out of the save without a word
+   {const noQty=pRows('#outwardItemTableBody tr:not(.po-info-row)').filter(tr=>tr.dataset.zeroOk!=='1'&&String(tr.querySelector('.out-item-name')?.value||'').trim()&&!(pNum(tr.querySelector('.out-qty')?.value)>0));
+    if(noQty.length){
+      const el=noQty[0].querySelector('.out-qty');
+      if(el){el.scrollIntoView({block:'center',behavior:'smooth'});el.focus();el.style.outline='2px solid #dc2626';setTimeout(()=>{el.style.outline='';},6000);}
+      return showToast('Qty is 0 / empty for: <b>'+noQty.map(tr=>escText(tr.querySelector('.out-item-name').value)).join(', ')+'</b>. Enter the Qty, or remove the row. Nothing was saved.','warn');
+    }}
    // Target Return Date is hidden on an ISSUE (consumables don't come back),
    // so it is only a required field while the form is an OUTWARD.
    const outReq=[{id:'outPartyName',label:'Party Name'},{id:'outLocation',label:'Location'}];
@@ -25208,72 +25196,22 @@ let PR_TEAL=[13,92,83];
    if(btn){btn.disabled=true;btn.dataset.origLabel=btn.textContent;btn.textContent=outEditId?'Updating...':'Saving...';}
    if(overlay){if(msgEl)msgEl.textContent=outEditId?('Updating '+outEditNo+'…'):'Saving Outward entry…';overlay.classList.add('active');}
    try{
-     // On an edit the record keeps the number it already has — nextNo() would
-     // hand out a fresh one and leave the original orphaned.
-     const no=outEditId?outEditNo:await nextNo(pVal('outEntryTypeSelect')==='ISSUE'?'ISSUE':'OUTWARD');
-     const outBase={document_no:no,entry_type:pVal('outEntryTypeSelect')||'OUTWARD',outward_date:pVal('outDate')||today(),party_name:pVal('outPartyName')||'Unknown',location:pVal('outLocation')||null,receiver_name:pVal('outReceiverName')||null,target_return_date:pVal('outTargetReturnDate')||null,gate_pass_no:pVal('outGatePassNo')||null,transport:pVal('outTransport')||null,notes:pVal('outRemarks')||null};
-     /* Receiver Designation / Department / Emp Code used to live only inside the
-        PDF, so reopening an entry for edit brought back a bare Receiver Name and
-        the other two printed blank on the regenerated copy. They are stored on
-        the header now. A database still missing the columns falls back to
-        outBase below, exactly as nature_of_dispatch / lot_no already do. */
-     const outFull={...outBase,nature_of_dispatch:pVal('outNatureOfDispatch')||null,lot_no:pVal('outLotNo')||null,
-       receiver_designation:pVal('outDesignation')||null,receiver_department:pVal('outDepartment')||null,
-       receiver_emp_code:pVal('outReceiverEmpCode')||null};
-     /* Shapes to try, widest first. The middle one matters: a database that has
-        nature_of_dispatch / lot_no but not the new receiver columns must not be
-        dropped all the way to outBase, or Nature of Dispatch would silently stop
-        being saved and Repair dispatches would vanish from the Repair Tracker. */
-     const outNoReceiver={...outFull};
-     ['receiver_designation','receiver_department','receiver_emp_code'].forEach(k=>delete outNoReceiver[k]);
-     const outShapes=[outFull,outNoReceiver,outBase];
-     const isColErr=e=>/nature_of_dispatch|lot_no|receiver_designation|receiver_department|receiver_emp_code|column/i.test(e?.message||'');
-     // Walks the shapes until one is accepted; a non-column error stops at once.
-     let outShapeUsed=0;
-     async function writeOutHeader(run){
-       let r;
-       for(let i=0;i<outShapes.length;i++){
-         outShapeUsed=i;
-         r=await run(outShapes[i]);
-         if(!r.error||!isColErr(r.error))return r;
-       }
-       return r;
-     }
-     let h;
-     if(outEditId){
-       // Primary-key update — a second header for the same Record No. is
-       // impossible, and the old lines go before the new ones land.
-       h=await writeOutHeader(p=>SB.from('outward_entries').update(p).eq('id',outEditId).select().maybeSingle());
-       if(h.error)throw h.error;
-       if(!h.data)throw new Error(outEditNo+' was not found in the database; someone may have deleted it. Nothing was saved.');
-       const del=await SB.from('outward_lines').delete().eq('outward_id',outEditId);
-       if(del.error)throw del.error;
-     }else{
+     /* Receiver Designation / Department / Emp Code are stored on the header so an edit brings them back. */
+     const head={entry_type:pVal('outEntryTypeSelect')||'OUTWARD',outward_date:pVal('outDate')||today(),party_name:pVal('outPartyName')||'Unknown',location:pVal('outLocation')||null,receiver_name:pVal('outReceiverName')||null,target_return_date:pVal('outTargetReturnDate')||null,gate_pass_no:pVal('outGatePassNo')||null,transport:pVal('outTransport')||null,notes:pVal('outRemarks')||null,
+       nature_of_dispatch:pVal('outNatureOfDispatch')||null,lot_no:pVal('outLotNo')||null,
+       receiver_designation:pVal('outDesignation')||null,receiver_department:pVal('outDepartment')||null,receiver_emp_code:pVal('outReceiverEmpCode')||null};
+     if(!outEditId){
        // Filed in the store in use; an edit keeps its store (see the Inward save).
        if(!(await sarvStoreReady_()))throw new Error(sarvStoreLabel()+' needs sql/STORE1_MIGRATION.sql to be run first. Nothing was saved.');
-       const inStore=p=>sarvHasStoreCol?{...p,store:sarvStore}:p;
-       h=await writeOutHeader(p=>SB.from('outward_entries').insert(inStore(p)).select().single());
-       if(h.error)throw h.error;
-       await sarvBpFlush_('OUT',h.data&&h.data.id);   // BY-PASS: the waiver of this Submit is written off against this record
+       if(sarvHasStoreCol)head.store=sarvStore;
      }
-     // The receiver columns aren't there yet, so Designation / Department print
-     // on this PDF but won't come back when the entry is reopened for edit.
-     // Said plainly rather than left to be discovered on the next edit.
-     if(outShapeUsed>0)showToast('This database does not save the Receiver Designation / Department; the Emp Code must be entered again when editing (add the receiver_designation, receiver_department and receiver_emp_code columns).','warn');
-     /* lot_no on the LINE, not only on the header.
-        Today an ISSUE carries one lot, so the line's value is the same as the
-        header's and nothing reads differently. What it buys is the next step:
-        once one issue entry can cover several lots, each line already says
-        which lot it belongs to, and both the Lot sub-row here and the Trims
-        Manager's "Lot N Issue" column read the line first and the header only
-        as a fallback — so neither has to change.
-        Dropped on a database without the column (see the retry below), where
-        the header's lot_no carries the link exactly as before:
-          alter table outward_lines add column lot_no text;              */
-     let ls=[];for(const r of rows){const it=await ensureItem(r.itemName,r.itemDesc,r.make,r.category,r.qtyUom,r.itemId);ls.push({outward_id:h.data.id,item_id:it.id,qty:r.qty,uom:r.qtyUom||it.uom,weight:r.weight,lot_no:r.issueLotNo||pVal('outLotNo')||null})}
-     let ins=await SB.from('outward_lines').insert(ls);
-     if(ins.error&&/\blot_no\b|column/i.test(ins.error.message||'')){ls=ls.map(({lot_no,...x})=>x);ins=await SB.from('outward_lines').insert(ls)}
-     if(ins.error)throw ins.error;
+     /* lot_no on the LINE too (the Lot sub-row and Trims "Lot N Issue" read the line first), and the machine it was
+        issued to: without these an edit lost them. */
+     const ls=[];for(const r of rows){const it=await ensureItem(r.itemName,r.itemDesc,r.make,r.category,r.qtyUom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.qtyUom||it.uom,weight:r.weight,lot_no:r.issueLotNo||pVal('outLotNo')||null,machine_name:r.machineName||null,machine_no:r.machineNo||null,weight_unit:r.wUnit||null})}
+     const prefix=SARV_DOC_NO_CFG[pVal('outEntryTypeSelect')==='ISSUE'?'ISSUE':'OUTWARD'].prefix();
+     const saved=await sarvAtomicSave_('store_outward_save','OUT',outEditId,prefix,head,ls);
+     const h={data:saved.row}, no=saved.no;
+     if(!outEditId)await sarvBpFlush_('OUT',h.data.id);   // BY-PASS: the waiver of this Submit is written off against this record
      if(msgEl)msgEl.textContent='Generating PDF…';
      const d=collectOutwardData(no),pdfs=await generateStorePdfs('OUTWARD',d,rows,h.data.id,'outPhotoGalleryInput',{isEdit:!!outEditId});
      {const b=pdfs.SINGLE?.blob||pdfs.TWO_PAGE?.blob;showSarvPdfPreview(b,pdfs.SINGLE?.name||storePdfFilename_('OUTWARD',d,'SINGLE'),b?'':(pdfs.SINGLE?.html||pdfs.TWO_PAGE?.html||''),
@@ -25306,6 +25244,7 @@ let PR_TEAL=[13,92,83];
  }
  async function saveRequirementWithPdf_(){
    if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
+   if(await sarvSaveLostCheck_('PR'))return;
    /* Required By Date and Priority are checked FIRST, before the item rows:
       neither has a default any more (see clearPrForm / syncPriorityButtons),
       so a form that was filled without looking at them has to be sent back
@@ -25436,20 +25375,20 @@ let PR_TEAL=[13,92,83];
            payload.pdf_snapshot={...cur.data.pdf_snapshot,hold:null,status:'Pending'};
          }
        }
-       h=await SB.from('purchase_requirements').update(payload).eq('id',sarvEditingRequirementId).select().single();if(h.error)throw h.error;no=h.data.req_no;
-       const del=await SB.from('purchase_requirement_lines').delete().eq('requirement_id',h.data.id);if(del.error)throw del.error;
      }else{
        // A new PR belongs to the store of the user raising it (an edit keeps its store).
        const prStore=await sarvUserStore_();
-       no=await nextNo('REQ');h=await SB.from('purchase_requirements').insert({...payload,req_no:no,...(prStore?{store:prStore}:{})}).select().single();if(h.error)throw h.error;
+       if(prStore)payload.store=prStore;
      }
      // gross_weight and machine belong on the LINE, not only inside
      // pdf_snapshot: the Build-PO panel reads its Gross Wt (kg) column straight
      // off these rows, so a weight typed on the PR was previously lost the
      // moment the PR was saved. A database without those columns simply has
      // them dropped by the retry helper (snapshot still carries the values).
-     const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.description,r.make,r.category,r.uom,r.itemId);ls.push({requirement_id:h.data.id,item_id:it.id,specification:r.specification||r.description,requested_qty:r.qty,uom:r.uom||it.uom,gross_weight:pNum(r.grossWeight)||null,machine:r.machine||null})}
-     const ins=await sbSaveDroppingMissingColumns_(ls,lineRows=>SB.from('purchase_requirement_lines').insert(lineRows),['requirement_id','requested_qty']);if(ins.error)throw ins.error;
+     const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.description,r.make,r.category,r.uom,r.itemId);ls.push({item_id:it.id,specification:r.specification||r.description,requested_qty:r.qty,uom:r.uom||it.uom,gross_weight:pNum(r.grossWeight)||null,machine:r.machine||null})}
+     // header + lines in one transaction (an edit: the old lines go only if the new ones land)
+     const saved=await sarvAtomicSave_('pr_save','PR',sarvEditingRequirementId,SARV_DOC_NO_CFG.REQ.prefix(),payload,ls);
+     h={data:saved.row};no=saved.no;
      setMsg('Generating PR PDF...');
      const d=collectRequirementData(no,rows);
      if(preparedBy)d.preparedBy=preparedBy;
@@ -25529,6 +25468,7 @@ let PR_TEAL=[13,92,83];
    };
  }
  function clearInwardForm(forEdit){
+   sarvSaveKeyDrop_('IN');
    sarvCoyRound=true;            // ROUND OFF: a new entry starts with the rate rounded, as before
    inwCostYarnToggle_(false);   // the Cost on Yarn row belongs to the entry just left
    inwYarnUlReset_();           // so does its Yarn Unloading No.
@@ -25597,6 +25537,7 @@ let PR_TEAL=[13,92,83];
    inwDraftRenderStrip_();
  }
  function clearOutwardForm(forEdit){
+   sarvSaveKeyDrop_('OUT');
    sarvEditingOutwardId=null;sarvEditingOutwardNo='';
    // A cleared form is no longer a supervisor-approved Issue, nor a rejected one being corrected.
    sarvIssOutInfo=null;sarvIssReplaces=null;
@@ -25640,6 +25581,7 @@ let PR_TEAL=[13,92,83];
    if(SB_READY){nextNo((byId('outEntryTypeSelect')?.value||'')==='ISSUE'?'ISSUE':'OUTWARD').then(no=>{const e=byId('outRegEntryNo');if(e&&!sarvEditingOutwardId)e.value=no;}).catch(()=>{});refreshSerialNo('OUTWARD').catch(()=>{});}
  }
  function clearPrForm(){
+   sarvSaveKeyDrop_('PR');
    /* The link from the Trims sheet lives and dies with this form: an empty form
       means that request is no longer on it. Without this, the link of an
       abandoned trims PR would stick to the next (completely unrelated) PR and
@@ -34743,7 +34685,7 @@ async function sarvUpSave_(){
    cancelled Inward frees it, cancelStoreRecord). The picked one shows its
    details under the box with a warning when its party, invoice no. or total
    weight (vs the WEAVING YARN rows) differs; Submit asks before saving with a
-   mismatch. Stored by a separate update after the header (inwYarnUlStore_), so
+   mismatch. Written with the header (inwYarnUlHead_), so
    a database without the column saves as before; printed on the Inward PDF
    ("Yarn Unloading No:", collectInwardData → drawStoreCopyNative_) and put
    into its Gate-2 QR (yul). The form is watched every 1.5 s while the Inward
@@ -34927,18 +34869,12 @@ async function inwYarnUlGate_(rows){
   return true;
 }
 // After the header is written: the number on the record (or taken off it on an edit that no longer has yarn)
-async function inwYarnUlStore_(id){
+// the Yarn Unloading No. as header columns (an edit that cleared it writes null)
+function inwYarnUlHead_(){
   const v=sarvInwYarnUlChosen||null;
-  if(!v&&!sarvInwYarnUl.editHad)return;
-  try{
-    const r=await SB.from('inward_entries').update({yarn_ul_no:v}).eq('id',id);
-    if(r.error){
-      if(r.error.code==='23505')showToast('Yarn Unloading '+v+' was just used by another Inward, so this Inward is saved WITHOUT it. Open it, choose another and Update.','error');
-      else console.warn('[SARV] Yarn Unloading No. not stored (run YARN_UNLOADING_SERIAL_MIGRATION.sql):',r.error.message);
-    }
-  }catch(e){console.warn('[SARV] Yarn Unloading No. not stored:',e.message||e);}
-  sarvInwYarnUl.at=0;   // the list changes now
+  return (!v&&!sarvInwYarnUl.editHad)?{}:{yarn_ul_no:v};
 }
+function inwYarnUlAfter_(){sarvInwYarnUl.at=0;}   // the list changes now
 /* ═══════════════════════════════════════════════════════════════════════
    GATE ENTRY LINK   (sql/GATE_INWARD_LINK_MIGRATION.sql, gate_1.html / gate_2.html)
    The security gate saves an INWARD entry when the material comes in (party,
@@ -34954,7 +34890,7 @@ async function inwYarnUlStore_(id){
    per store when the Admin ticks "Compulsory" in the box (app_settings
    'gate_inward_required', admin_save_setting with the Admin PIN); otherwise a
    new Inward without it is asked about, but only while unused gate entries
-   exist. Stored by its own update after the header (inwGateSave_), printed
+   exist. Written with the header (inwGateHead_), printed
    under the copy tag ("Gate Entry No:", drawStoreCopyNative_) and in the QR (ge).
    No migration = the box says so and the Inward saves as before.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -35526,29 +35462,18 @@ async function inwGateGate_(){
   sarvInwGateRef=refChange||null;   // written onto the gate entry after the save (inwGateRefSync_)
   return true;
 }
-// After the header is written: the number on the record (or taken off on an edit where it was cleared)
-async function inwGateSave_(id){
+// the Gate Entry No. / Payable unloading bill as header columns (null on an edit that no longer has it)
+function inwGateHead_(){
+  const out={}, ulv=sarvInwGateUlPay||null, v=sarvInwGateChosen||null;
+  if(ulv||sarvInwGate.editUlHad)out.gate_ul_no=ulv;
+  if(v||sarvInwGate.editHad)out.gate_entry_no=v;
+  return out;
+}
+// after the save
+async function inwGateAfter_(id){
   await sarvBpFlush_('IN',id);   // BY-PASS: the waivers this Submit relied on are written off against this record
-  // UNLOADING BILL: the Payable unloading this Inward NB books (or taken off on an edit that no longer has it)
-  {const ulv=sarvInwGateUlPay||null;
-   if(ulv||sarvInwGate.editUlHad){
-     try{
-       const r=await SB.from('inward_entries').update({gate_ul_no:ulv}).eq('id',id);
-       if(r.error){
-         if(r.error.code==='23505')showToast('The unloading bill of '+escText(ulv)+' was just booked by another Inward NB, so this one is saved WITHOUT it.','error');
-         else console.warn('[SARV] Unloading bill link not stored (run GATE_INWARD_UL_PAYABLE_MIGRATION.sql):',r.error.message);
-       }
-     }catch(e){console.warn('[SARV] Unloading bill link not stored:',e.message||e);}
-   }}
   const v=sarvInwGateChosen||null;
-  if(!v&&!sarvInwGate.editHad)return;
-  try{
-    const r=await SB.from('inward_entries').update({gate_entry_no:v}).eq('id',id);
-    if(r.error){
-      if(r.error.code==='23505')showToast('Gate entry '+v+' was just booked by another Inward, so this Inward is saved WITHOUT it. Open it, choose the right one and Update.','error');
-      else console.warn('[SARV] Gate Entry No. not stored (run GATE_INWARD_LINK_MIGRATION.sql):',r.error.message);
-    }else if(v)await inwGateRefSync_(v,id);
-  }catch(e){console.warn('[SARV] Gate Entry No. not stored:',e.message||e);}
+  if(v)await inwGateRefSync_(v,id);
   sarvInwGate.at=0;   // the list changes now
 }
 /* The Inward booked other PO(s) / PR(s) than the guard noted (same supplier, checked at Submit and again
@@ -36174,8 +36099,11 @@ function inwFocCause_(r){
 function inwFocActive_(){return !!(sarvEditingInwardId?(sarvInwFocLoaded&&sarvInwFocKeep):sarvInwFocNew);}
 // rows that name an item but have no Qty: rowDataInward leaves them out
 function inwFocNoQtyRows_(){
-  return pRows('#itemTableBody tr:not(.po-info-row)').filter(tr=>String(tr.querySelector('.item-name')?.value||'').trim()&&!(pNum(tr.querySelector('.qty-field')?.value)>0));
+  return pRows('#itemTableBody tr:not(.po-info-row)').filter(tr=>tr.dataset.zeroOk!=='1'&&String(tr.querySelector('.item-name')?.value||'').trim()&&!(pNum(tr.querySelector('.qty-field')?.value)>0));
 }
+/* A loader (PO / PR / Lot / Repair Return) may open a row at Qty 0 on purpose: nothing is owed on that line, and it is
+   left out of the save. Only such rows may be 0; a row typed by hand or cleared by the user stops Submit. */
+function sarvZeroOk_(tr,sel){if(tr&&!(pNum(tr.querySelector(sel)?.value)>0))tr.dataset.zeroOk='1';}
 function inwFocMark_(tr,cls){
   if(!tr)return;
   const el=tr.querySelector(cls);
@@ -36278,19 +36206,14 @@ async function inwFocDuplicate_(rows){
     return true;
   }
 }
-async function inwFocStore_(id){
-  let v;
+// the FOC mark for the header (cleared when an edit gives every item a total)
+function inwFocHead_(){
   if(sarvEditingInwardId){
-    if(!sarvInwFocLoaded||sarvInwFocKeep)return;   // not an FOC entry, or it stays one as it was
-    v=null;                                        // every item has a total now
-  }else{
-    if(!sarvInwFocNew)return;
-    v=Object.assign({on:true,by:inwChallanMe_(),at:new Date().toISOString()},sarvInwFocNew);
+    if(!sarvInwFocLoaded||sarvInwFocKeep)return {};   // not an FOC entry, or it stays one as it was
+    return {foc_info:null};                           // every item has a total now
   }
-  try{
-    const r=await SB.from('inward_entries').update({foc_info:v}).eq('id',id);
-    if(r.error)showToast('Saved, but the FOC mark could not be stored: '+escText(r.error.message||'')+'. Tell the Admin.','error');
-  }catch(e){showToast('Saved, but the FOC mark could not be stored: '+escText(e.message||e)+'. Tell the Admin.','error');}
+  if(!sarvInwFocNew)return {};
+  return {foc_info:Object.assign({on:true,by:inwChallanMe_(),at:new Date().toISOString()},sarvInwFocNew)};
 }
 function inwFocPdf_(){
   if(!inwFocActive_())return null;
@@ -36302,7 +36225,7 @@ function inwFocPdf_(){
    Submit Inward with a Final Amount or any item Rate of 0 or less asks "Kya ye Inward Entry only Challan ke
    againt hai ?" (Yes / Cancel; Cancel = nothing saved, correct the rates). Yes asks "Iska Bill kab aayega ?"
    (a date, today or later). The entry is then saved as usual (record, stock, PDF printing "Against Challan · Bill
-   due") and inward_entries.challan_info = {on, billDue, at, by, challanNo, amount} (inwChallanStore_).
+   due") and inward_entries.challan_info = {on, billDue, at, by, challanNo, amount} (inwChallanHead_).
    Until its bill is in, the entry is listed in the Gate Entry No. box under "Challan · Bill pending" (value
    'CHL|<id>', overdue marked; read with the gate list in inwGateLoad_). Picking it asks for the ORIGINAL INVOICE
    first (inwChallanAskInvoice_: photos or a PDF, at least one); only then the record opens on the form
@@ -36400,29 +36323,23 @@ async function inwChallanBillGate_(){
   return true;
 }
 // After the header is written: the challan of a new entry, or its bill received
-async function inwChallanStore_(id){
-  let v=null;
+// the challan record / its bill received, for the header; null = nothing to write
+function inwChallanHead_(id){
   const B=sarvInwChallanBill;
   if(B&&String(B.id)===String(id)){
     const old=(B.row&&B.row.challan_info)||{};
-    v=Object.assign({},old,{billAt:new Date().toISOString(),billBy:inwChallanMe_(),billNo:pVal('invoiceNumber'),
+    return Object.assign({},old,{billAt:new Date().toISOString(),billBy:inwChallanMe_(),billNo:pVal('invoiceNumber'),
       billDate:pVal('invoiceDate')||null,challanNo:old.challanNo||B.prevInvoice||''});
-  }else if(sarvInwChallanNew&&!sarvEditingInwardId){
-    v={on:true,billDue:sarvInwChallanNew.billDue,at:new Date().toISOString(),by:inwChallanMe_(),
-      challanNo:pVal('invoiceNumber')||'',amount:inwChallanFinal_()};
   }
+  if(sarvInwChallanNew&&!sarvEditingInwardId)
+    return {on:true,billDue:sarvInwChallanNew.billDue,at:new Date().toISOString(),by:inwChallanMe_(),
+      challanNo:pVal('invoiceNumber')||'',amount:inwChallanFinal_()};
+  return null;
+}
+function inwChallanSaid_(v){
   if(!v)return;
-  try{
-    const r=await SB.from('inward_entries').update({challan_info:v}).eq('id',id);
-    if(r.error){
-      if(r.error.code==='42703'||/challan_info/i.test(r.error.message||''))
-        showToast('Saved, but the challan / bill record needs <code>sql/INWARD_CHALLAN_MIGRATION.sql</code> (Admin): this entry is not listed under "Challan · Bill pending".','warn');
-      else console.warn('[SARV] Challan record not stored:',r.error.message);
-    }else{
-      if(v.billAt)showToast('Bill '+escText(v.billNo)+' booked on the challan entry; it leaves the Challan · Bill pending list');
-      else showToast('Challan entry saved. Bill due '+escText(inwChallanDmy_(v.billDue))+': it waits in the Gate Entry No. list under "Challan · Bill pending".');
-    }
-  }catch(e){console.warn('[SARV] Challan record not stored:',e.message||e);}
+  if(v.billAt)showToast('Bill '+escText(v.billNo)+' booked on the challan entry; it leaves the Challan · Bill pending list');
+  else showToast('Challan entry saved. Bill due '+escText(inwChallanDmy_(v.billDue))+': it waits in the Gate Entry No. list under "Challan · Bill pending".');
   sarvInwGate.at=0;
 }
 // What the PDF prints

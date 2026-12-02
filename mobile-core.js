@@ -9880,6 +9880,23 @@
         try{ e.scrollIntoView({block:'nearest', behavior:'smooth'}); }catch(err){}
     }
 
+    /* One Submit of this form has one key: sent again after a lost reply, pr_save returns the same PR instead of making
+       a second one (sql/ATOMIC_SAVE_MIGRATION.sql). */
+    var prmSaveKey = '';
+    function prmUuid_(){
+        if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c === 'x' ? r : (r&3|8)).toString(16); });
+    }
+    function prmSaveErrorText_(e){
+        const m = String((e && e.message) || e || '');
+        if((e && (e.code === 'PGRST202' || e.code === '42883')) || /could not find the function/i.test(m))
+            return 'Not saved. The server save function is missing: the Admin must run sql/ATOMIC_SAVE_MIGRATION.sql.';
+        if(e && !e.code) return 'No reply from the server (internet?). Press Submit again with the same values: it will not be saved twice.';
+        if(/KEY_USED/.test(m)) return 'This form was already saved as ' + ((e && e.details) || '') + ' and the values are different now. Nothing more was saved: close the form and check that PR.';
+        if(/NO_SESSION|row-level security/i.test(m)) return 'Not saved. The login has expired: log in again.';
+        if(/duplicate key/i.test(m)) return 'Not saved. That PR number has just been taken: press Submit again.';
+        return 'Not saved: ' + m;
+    }
     function openMobilePrForm(){
         if(!myStage) return;                 // not logged in — nothing to book it against
         prmResetForm();
@@ -9895,6 +9912,7 @@
         if(m) m.style.display = 'none';
     }
     function prmResetForm(){
+        prmSaveKey = '';   // a fresh form = a fresh Submit key
         const set = (id, v) => { const e = document.getElementById(id); if(e) e.value = (v == null ? '' : v); };
         set('prmDate', localIsoDate_());
         set('prmReqNo', '');
@@ -10307,11 +10325,8 @@
         if(btn){ btn.disabled = true; btn.innerHTML = 'Saving...'; }
         setBusy(true, 'Saving the requirement...');
         try{
-            // Taken now, not when the form opened — two phones filling a PR at
-            // the same time must not both claim the same number.
-            const reqNo = await prmNextReqNo();
+            // The number is given by the server inside the save: two phones can never claim the same one.
             const payload = {
-                req_no: reqNo,
                 request_date: val('prmDate') || localIsoDate_(),
                 required_by: requiredBy,
                 // requested_by is the employee who asked; purchaser_name is the
@@ -10328,21 +10343,8 @@
                 // The raising user's store; dropped by the retry helper on a database without the column.
                 store: await prmUserStore_()
             };
-            /* required_by is in the never-drop list on purpose. The retry helper
-               exists to survive a database that predates a column, but this
-               one is not optional: the Purchaser's queue, the Follow-Up Report
-               and the PR PDF all read it, and nothing downstream can work it
-               out again. Better a loud failure than a PR saved without it. */
-            const h = await sbSaveDroppingMissingColumns_(payload,
-                p => SB.from('purchase_requirements').insert(p).select().single(),
-                ['req_no', 'requested_by', 'required_by']);
-            if(h.error) throw h.error;
-            const req = h.data;
-
             const lines = rows.map(r => ({
-                requirement_id: req.id,
                 item_id: r.itemId || null,
-                item_name: r.name,
                 specification: r.specification || r.description || null,
                 requested_qty: r.qty,
                 uom: r.uom,
@@ -10351,10 +10353,19 @@
                 gross_weight: r.grossWeight || null,
                 machine: r.machine || null
             }));
-            const ins = await sbSaveDroppingMissingColumns_(lines,
-                rs => SB.from('purchase_requirement_lines').insert(rs),
-                ['requirement_id', 'requested_qty']);
-            if(ins.error) throw ins.error;
+            if(!payload.store) delete payload.store;
+            if(!prmSaveKey) prmSaveKey = prmUuid_();
+            const args = {p_key: prmSaveKey, p_edit_id: null, p_prefix: prmPrPrefix_(), p_head: payload, p_lines: lines};
+            // header + lines in one transaction; no reply = ask again with the same key
+            let h;
+            for(let i = 0; i < 3; i++){
+                try{ h = await SB.rpc('pr_save', args); }catch(x){ h = {error: x}; }
+                if(!h.error || h.error.code) break;
+                if(i < 2) await new Promise(ok => setTimeout(ok, i ? 2000 : 700));
+            }
+            if(h.error){ const fail = new Error(prmSaveErrorText_(h.error)); fail.prmPlain = true; throw fail; }
+            if(!h.data || h.data.success !== true || !h.data.row) throw new Error('The server did not confirm the save. Press Submit again.');
+            const req = h.data.row, reqNo = h.data.no;
 
             /* The same snapshot STORE.html's collectRequirementData() produces.
                It is not a nice-to-have: Designation / Contact / Purchaser and
@@ -10403,9 +10414,7 @@
             renderList().catch(() => {});
         }catch(e){
             const msg = String((e && e.message) || e);
-            prmSay(/duplicate|unique/i.test(msg)
-                ? 'Someone else has just taken this PR number. Press Submit again.'
-                : ('Not saved: ' + msg));
+            prmSay(e && e.prmPlain ? msg : ('Not saved: ' + msg));
         }finally{
             prmBusy = false;
             setBusy(false);
