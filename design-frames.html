@@ -19,11 +19,15 @@
 <!--
   DESIGN FRAMES (launcher app HOME_DESIGN_FRAMES): every saved (LIVE) design of Production › Design Master, one card per
   Design No: SR, the MASTER matching's photo with Download, Design No / Supplier / Bed Size / Frames Total and the
-  SMALL / MEDIUM / LARGE frame counts, editable here. Filters: Unit and Design No.
-  No table of its own: the three counts ARE design_master.small_frame / medium_frame / large_frame (the Design Master
-  shows the same figures), written one column at a time, so two people on different sizes never overwrite each other.
-  LIVE: after a save the other open screens are told over a Realtime broadcast (only the design's id travels; each
-  screen re-reads that row itself with its own login), and the figures are re-read on a timer as the backstop.
+  SMALL / MEDIUM / LARGE frame counts, editable here. Filters: Unit and Design No. Three views of the same list (Table,
+  the default, Cards, and Grid = a phone-gallery
+  of photos only). A press and hold starts selecting; the ticked designs can be downloaded as one PDF (see "PDF of the ticked designs" below).
+  The three counts ARE design_master.small_frame / medium_frame / large_frame (the Design Master shows the same
+  figures). This page never writes them: a change is a draft until "Submit for Approval" sends it to a person of the
+  ERP Dropdown Master list (erp_designFrameApprover), who approves it on the launcher with their own PIN; only then the
+  server writes it (sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql, dfr_*). List order: Design No ascending.
+  LIVE: a Realtime broadcast carries only the design's id (each screen re-reads with its own login), and everything is
+  re-read on a timer as the backstop.
 -->
 <style>
   :root{
@@ -45,13 +49,13 @@
   :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
   .wrap{width:100%;max-width:1180px;margin:0 auto;padding:0 16px}
 
-  header{position:sticky;top:0;z-index:20;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
+  #head{position:sticky;top:0;z-index:20;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
     border-bottom:.5px solid transparent;padding-top:env(safe-area-inset-top)}
-  header.scrolled{border-bottom-color:var(--sep)}
+  #head.scrolled{border-bottom-color:var(--sep)}
   .nav{display:flex;align-items:center;justify-content:space-between;height:46px;gap:8px}
   .back{display:flex;align-items:center;gap:2px;color:var(--blue);text-decoration:none;font-size:17px;margin-left:-6px;min-height:44px}
   .small-title{font-size:17px;font-weight:600;opacity:0;transform:translateY(4px);transition:opacity .2s,transform .2s;position:absolute;left:50%;translate:-50% 0;white-space:nowrap;pointer-events:none}
-  header.scrolled .small-title{opacity:1;transform:none}
+  #head.scrolled .small-title{opacity:1;transform:none}
   .theme{width:36px;height:36px;border-radius:50%;background:var(--fill);display:grid;place-items:center;color:var(--blue);transition:transform .15s}
   .theme:active{transform:scale(.9)}
   .theme .moon,:root[data-theme="dark"] .theme .sun{display:none}
@@ -72,8 +76,9 @@
   .live.off i{background:var(--orange)}
 
   .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:12px}
-  .item{background:var(--card);border-radius:16px;box-shadow:var(--shadow);display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);gap:12px;padding:12px;position:relative;
-    content-visibility:auto;contain-intrinsic-size:auto 290px}
+  .list .item{background:var(--card);border-radius:16px;box-shadow:var(--shadow);display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);gap:12px;padding:12px;position:relative;
+    content-visibility:auto;contain-intrinsic-size:auto 300px;border:2px solid transparent}
+  .list .item.picked{border-color:var(--blue)}
   .sr{position:absolute;top:18px;left:18px;z-index:2;min-width:24px;height:24px;padding:0 7px;border-radius:12px;display:grid;place-items:center;
     background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none}
   .pic{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -100,9 +105,43 @@
   .step input{width:42px;height:36px;border:0;background:var(--card);text-align:center;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;outline:none;-moz-appearance:textfield}
   :root[data-theme="dark"] .step input{background:rgba(255,255,255,.08)}
   .step input::-webkit-outer-spin-button,.step input::-webkit-inner-spin-button{-webkit-appearance:none}
-  .size.saving .step{border-color:var(--blue)} .size.saving .state{color:var(--blue)}
-  .size.saved .step{border-color:var(--green)} .size.saved .state{color:var(--green)}
-  .size.error .step{border-color:var(--red)} .size.error .state{color:var(--red);cursor:pointer;text-decoration:underline}
+  .size.changed .step{border-color:var(--blue)} .size.changed .state{color:var(--blue)}
+  .size.pending .step{border-color:var(--orange)} .size.pending .state{color:var(--orange)}
+  .step input:disabled{color:var(--label2);-webkit-text-fill-color:var(--label2);opacity:1}
+  .step button:disabled{cursor:default}
+  .foot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .foot:empty{display:none}
+  .act{min-height:40px;border-radius:11px;padding:0 16px;font-weight:600;font-size:14px;transition:transform .15s}
+  .act:active{transform:scale(.97)}
+  .act.solid{background:var(--blue);color:#fff;flex:1}
+  .act.plain{background:var(--fill);color:var(--blue)}
+  .act:disabled{opacity:.5}
+  .note{flex:1;min-width:0;font-size:12.5px;line-height:1.35;border-radius:10px;padding:9px 11px;overflow-wrap:anywhere}
+  .note.wait{background:rgba(255,149,0,.14)}
+  .note.no{background:rgba(255,59,48,.13)}
+  .setup{background:rgba(255,149,0,.16);border-radius:12px;padding:11px 13px;font-size:13px;margin-bottom:12px}
+
+  .sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.4);display:none;align-items:flex-end;justify-content:center}
+  .sheet.open{display:flex}
+  .panel{width:100%;max-width:440px;max-height:88vh;display:flex;flex-direction:column;background:var(--card);border-radius:22px 22px 0 0;overflow:hidden;animation:rise .3s cubic-bezier(.2,.9,.3,1)}
+  @keyframes rise{from{transform:translateY(40px);opacity:0}}
+  @media (min-width:640px){.sheet{align-items:center}.panel{border-radius:22px}}
+  .panel header{position:static;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border-bottom:.5px solid var(--sep);display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:14px 16px}
+  .panel h2{font-size:17px;font-weight:700}
+  .panel header small{display:block;color:var(--label2);font-size:12px}
+  .panel header button{width:30px;height:30px;border-radius:50%;background:var(--fill);color:var(--label2);flex-shrink:0}
+  .scroll{overflow-y:auto;padding:12px 16px}
+  #shChanges div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:.5px solid var(--sep);font-size:14px;font-variant-numeric:tabular-nums}
+  .cap{font-size:11px;font-weight:700;color:var(--label2);text-transform:uppercase;letter-spacing:.05em;margin:14px 0 8px}
+  .who{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1.5px solid var(--sep);border-radius:13px;padding:10px 12px;margin-bottom:8px}
+  .who i{width:20px;height:20px;border-radius:50%;border:2px solid var(--sep);flex-shrink:0}
+  .who[aria-pressed="true"]{border-color:var(--blue)}
+  .who[aria-pressed="true"] i{border:6px solid var(--blue)}
+  .who b{display:block;font-size:15px}
+  .who small{display:block;color:var(--label2);font-size:12px}
+  .hint{color:var(--label2);font-size:13px;padding:6px 0 10px}
+  #shNote{width:100%;border:0;border-radius:11px;background:var(--fill);color:var(--label);padding:10px 12px;font:inherit;font-size:16px;resize:vertical;outline:none}
+  .panel .bar{padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:.5px solid var(--sep);display:flex}
 
   .empty{background:var(--card);border-radius:16px;text-align:center;color:var(--label2);padding:44px 20px}
   .empty b{display:block;color:var(--label);font-size:17px;margin-bottom:4px}
@@ -110,16 +149,88 @@
   .skel{height:260px;border-radius:16px;background:var(--card);animation:pulse 1.2s ease-in-out infinite}
   @keyframes pulse{50%{opacity:.5}}
 
-  .viewer{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.94);display:none;place-items:center;padding:56px 12px calc(20px + env(safe-area-inset-bottom))}
+  .viewer{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.94);display:none;place-items:center;padding:56px 12px calc(44px + env(safe-area-inset-bottom))}
   .viewer.open{display:grid}
   .viewer img{max-width:100%;max-height:100%;border-radius:8px}
-  .viewer button{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;font-size:20px}
+  .viewer button{position:absolute;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;font-size:20px;width:38px;height:38px;display:grid;place-items:center}
+  .viewer .vclose{top:calc(10px + env(safe-area-inset-top));right:12px}
+  .viewer .vdl{top:calc(10px + env(safe-area-inset-top));left:12px}
+  .viewer .vdl span{display:none}
+  .viewer .vprev,.viewer .vnext{top:50%;translate:0 -50%}
+  .viewer .vprev{left:8px} .viewer .vnext{right:8px}
+  .viewer button:disabled{opacity:.25}
+  .viewer p{position:absolute;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));text-align:center;color:#fff;font-weight:600;font-size:14px;padding:0 12px}
+  .viewer{touch-action:none}
   .toast{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));translate:-50% -160%;z-index:60;background:var(--card);color:var(--label);border-radius:14px;
     box-shadow:0 10px 34px rgba(0,0,0,.22);padding:12px 16px;font-size:13px;font-weight:600;width:max-content;max-width:calc(100% - 24px);opacity:0;transition:translate .35s cubic-bezier(.2,.9,.3,1.2),opacity .2s}
   .toast.show{translate:-50% 0;opacity:1}
   .toast.err{color:var(--red)}
   #more{height:1px}
-  @media (max-width:389px){.item{grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:10px;padding:10px}.step button{width:29px}.step input{width:34px}}
+  @media (max-width:389px){.list .item{grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:10px;padding:10px}.step button{width:29px}.step input{width:34px}}
+
+  /* view switch + selection */
+  .views{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:12px}
+  .views .seg{flex:0 0 240px}
+  .holdhint{color:var(--label2);font-size:12px}
+  .cols{display:flex;align-items:center;gap:8px;margin-left:auto}
+  .cols[hidden]{display:none}
+  .cols button{width:34px;height:34px;border-radius:50%;background:var(--fill);color:var(--blue);font-size:20px;line-height:1}
+  .cols button:disabled{color:var(--label2);opacity:.45}
+  .cols input{width:110px;accent-color:var(--blue)}
+  .cols output{min-width:20px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+  input[type=checkbox]{-webkit-appearance:none;appearance:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--label2);display:inline-grid;place-content:center;cursor:pointer;vertical-align:middle}
+  input[type=checkbox]:checked,input[type=checkbox]:indeterminate{background:var(--blue);border-color:var(--blue)}
+  input[type=checkbox]:checked::after{content:'';width:6px;height:11px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:translateY(-1px) rotate(45deg)}
+  input[type=checkbox]:indeterminate::after{content:'';width:10px;height:2.5px;background:#fff}
+  .list .pick input:not(:checked),.gallery .pick input:not(:checked){border-color:#fff;background:rgba(0,0,0,.28);box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+  .list .pick{position:absolute;top:16px;left:calc(42% - 30px);z-index:2;width:32px;height:32px;display:grid;place-items:center;cursor:pointer}
+  /* selection shows only after a press and hold (body.selecting) */
+  body:not(.selecting) .list .pick,body:not(.selecting) .gallery .pick,body:not(.selecting) .pk{display:none}
+  body.selecting .holdhint{visibility:hidden}
+  .item,.item img{-webkit-touch-callout:none}
+  .item{-webkit-user-select:none;user-select:none}
+  .item input{-webkit-user-select:text;user-select:text}
+
+  /* gallery: only the photos, whole (never cropped), as many in a row as chosen */
+  .gallery{display:grid;grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));gap:3px;touch-action:pan-y}
+  .tile{position:relative;aspect-ratio:5/6;background:var(--card);overflow:hidden;border-radius:4px}
+  .tile .shot{position:absolute;inset:0;width:100%;height:100%;min-height:0;border-radius:0;background:none;transition:transform .18s}
+  .tile .shot span{font-size:11px;font-weight:700;padding:4px;text-align:center;overflow-wrap:anywhere}
+  .tile .pick{position:absolute;right:3px;bottom:3px;width:28px;height:28px;display:grid;place-items:center;cursor:pointer}
+  .tile.picked .shot{transform:scale(.88)}
+  .tile.picked{box-shadow:inset 0 0 0 3px var(--blue)}
+
+  .selbar{position:fixed;left:50%;translate:-50% 0;bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;width:calc(100% - 24px);max-width:520px;display:flex;align-items:center;gap:8px;
+    background:var(--card);border:.5px solid var(--sep);border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.28);padding:10px 12px}
+  .selbar[hidden]{display:none}
+  .selbar #selCount{flex:1;font-weight:700;font-size:14px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  @media (max-width:419px){.selbar{gap:6px;padding:9px 10px}.selbar #selCount{font-size:13px}.selbar .long{display:none}}
+  .selbar .act{padding:0 12px;white-space:nowrap}
+  .selbar .act.solid{flex:0 0 auto}
+  body.selecting{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+
+  /* table view: scrolls sideways inside its own box on a narrow screen; on a wide one the heading stays under the header */
+  .tablewrap{position:relative;overflow-x:auto;background:var(--card);border-radius:16px;box-shadow:var(--shadow)}
+  table{width:100%;min-width:1040px;border-collapse:separate;border-spacing:0;font-size:13px}
+  th{background:var(--card);text-align:left;font-size:11px;font-weight:700;color:var(--label2);text-transform:uppercase;letter-spacing:.04em;padding:11px 8px;border-bottom:.5px solid var(--sep);white-space:nowrap}
+  td{padding:8px;border-bottom:.5px solid var(--sep);vertical-align:middle}
+  tbody tr:last-child td{border-bottom:0}
+  tr.item.picked td{background:rgba(0,122,255,.09)}
+  td.no{color:var(--label2);font-variant-numeric:tabular-nums}
+  td .thumb{display:block;width:76px;height:88px;border-radius:10px;overflow:hidden;background:var(--fill);color:var(--label2);font-size:11px;text-align:center;line-height:88px}
+  td .thumb img{width:100%;height:100%;object-fit:contain;display:block}
+  td .dno{font-size:16px}
+  td.size{display:table-cell;padding-top:8px}
+  td.size .step{display:inline-flex}
+  td.size label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  td.size .state{display:block;min-height:13px;padding-top:2px}
+  td.size.changed label,td.size.pending label{position:static;width:auto;height:auto;clip-path:none;font-size:0}
+  td .foot{display:flex;min-width:150px}
+  td .foot:empty{display:none}
+  .rowdl{width:34px;height:34px;border-radius:9px;background:var(--fill);color:var(--blue);display:grid;place-items:center}
+  .rowdl:disabled{color:var(--label2);opacity:.5}
+  .rowdl span{display:none}
+  @media (min-width:1100px){.wrap{max-width:1400px}.tablewrap{overflow:visible}th{position:sticky;top:var(--headh,96px);z-index:5}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -147,11 +258,48 @@
 <main class="wrap">
   <h1>Design Frames</h1>
   <div class="meta"><span id="count">Loading…</span><span class="live off" id="live"><i></i><span>Connecting</span></span></div>
+  <div class="setup" id="setup" hidden>Changing the frame counts needs approval, and that is not set up on the server yet: the Admin must run DESIGN_FRAME_APPROVAL_MIGRATION.sql. Until then the figures are view only.</div>
+  <div class="views">
+    <div class="seg" id="viewSeg" role="group" aria-label="View"><button type="button" data-view-mode="table">Table</button><button type="button" data-view-mode="cards">Cards</button><button type="button" data-view-mode="gallery">Grid</button></div>
+    <span class="holdhint">Press and hold a design to select</span>
+    <div class="cols" id="colsBox" hidden role="group" aria-label="Photos in a row">
+      <button type="button" id="colsLess" aria-label="Fewer photos in a row (bigger)">&minus;</button>
+      <input type="range" id="colsRange" min="1" max="8" step="1" aria-label="Photos in a row">
+      <button type="button" id="colsMore" aria-label="More photos in a row (smaller)">+</button>
+      <output id="colsOut" for="colsRange">3</output>
+    </div>
+  </div>
   <div class="list" id="list"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
   <div id="more"></div>
 </main>
 
-<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Design photo"><button type="button" aria-label="Close">✕</button><img alt=""></div>
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Design photo">
+  <button type="button" class="vclose" aria-label="Close">✕</button>
+  <button type="button" class="vdl" aria-label="Download this photo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg><span></span></button>
+  <button type="button" class="vprev" aria-label="Previous design">‹</button>
+  <button type="button" class="vnext" aria-label="Next design">›</button>
+  <img alt="" draggable="false">
+  <p aria-live="polite"></p>
+</div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle">
+  <div class="panel">
+    <header><div><h2 id="shTitle">Design</h2><small>Saved only after the approver approves it</small></div><button type="button" id="shClose" aria-label="Close">✕</button></header>
+    <div class="scroll">
+      <div id="shChanges"></div>
+      <div class="cap">Whom to Approve</div>
+      <div id="shList"></div>
+      <div class="cap">Remarks (optional)</div>
+      <textarea id="shNote" rows="2" maxlength="300" aria-label="Remarks"></textarea>
+    </div>
+    <div class="bar"><button type="button" class="act solid" id="shSend">Select a person</button></div>
+  </div>
+</div>
+<div class="selbar" id="selbar" hidden>
+  <span id="selCount" aria-live="polite"></span>
+  <button type="button" class="act plain" id="selAll">All</button>
+  <button type="button" class="act plain" id="selClear">Cancel</button>
+  <button type="button" class="act solid" id="pdfBtn" aria-label="Download PDF"><span class="long">Download </span>PDF</button>
+</div>
 <div class="toast" id="toast" role="status"></div>
 
 <script>
@@ -161,9 +309,17 @@
   const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
   const APP_KEY = 'HOME_DESIGN_FRAMES';
   const SIZES = [['small_frame', 'SMALL'], ['medium_frame', 'MEDIUM'], ['large_frame', 'LARGE']];
-  const COLS = 'id,design_no,design_unit,bed_size,supplier_name,status,created_at,small_frame,medium_frame,large_frame';
-  const CHUNK = 40, MAX = 999, SAVE_WAIT = 700, FULL_EVERY = 120000;
+  const COLS = 'id,design_no,design_unit,bed_size,supplier_name,status,small_frame,medium_frame,large_frame';
+  const CHUNK = 40, MAX = 999, FULL_EVERY = 120000;
   const CACHE = 'design_frames_cache_v1', UNIT_KEY = 'design_frames_unit';
+  const ERR = {
+    NO_SESSION: 'Your session ended. Log in again from the Apps page.', NOT_ALLOWED: 'You are not allowed to do this.',
+    NOT_FOUND: 'This design is no longer in the Design Master.', BAD_VALUE: 'A frame count must be a whole number from 0 to 999.',
+    NO_CHANGE: 'These figures are already saved. Nothing to approve.', ALREADY_PENDING: 'A change for this design is already waiting for approval.',
+    APPROVER_REQUIRED: 'Choose whom to send it to.', NOT_IN_LIST: 'That person is no longer in the approver list. Choose again.',
+    ALREADY_DONE: 'It was already decided.', NET: 'No internet. Try again.',
+    NO_MIGRATION: 'The server needs DESIGN_FRAME_APPROVAL_MIGRATION.sql (Admin).'
+  };
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -172,9 +328,23 @@
   const total = d => num(d.small_frame) + num(d.medium_frame) + num(d.large_frame);
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+  // Design No ascending, numbers inside it read as numbers (300 before 1000)
+  const byNo = (a, b) => String(a.design_no || '').localeCompare(String(b.design_no || ''), undefined, { numeric: true, sensitivity: 'base' }) || (a.id - b.id);
 
   let SB = null, channel = null, designs = [], byId = new Map(), photos = new Map(), shown = [], drawn = 0, unit = read(UNIT_KEY) || '', fullAt = 0, busy = false;
-  const edits = new Map();   // "id|column" -> {value, timer, state}: a box with an unsaved figure is never overwritten by a re-read
+  /* A change is never written here. The boxes only make a DRAFT (this screen); Submit sends it to an approver
+     (sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql) and the server writes design_master only when that person approves. */
+  const drafts = new Map();     // design id -> {column: figure asked for}
+  let waiting = new Map();      // design id -> the open request
+  let rejected = new Map();     // design id -> my latest request, when it was rejected
+  let myOpen = new Map();       // my open requests, to announce the decision
+  let approval = null;          // null: not known yet, true: set up, false: the server has no approval functions
+  const picked = new Set();     // design ids ticked for the PDF; kept across filters and the view switch
+  const VIEW_KEY = 'design_frames_view';
+  let view = ['table', 'cards', 'gallery'].indexOf(read(VIEW_KEY)) >= 0 ? read(VIEW_KEY) : 'table';
+  const COLS_KEY = 'design_frames_cols';
+  let cols = Number(read(COLS_KEY)) || (innerWidth < 700 ? 3 : 6);
+  let selecting = false;        // the tick boxes show only after a press and hold
 
   /* ── theme: the launcher's own choice (sarv_theme); a tap switches, press and hold 0.6 s follows the device ── */
   const root = document.documentElement, mq = matchMedia('(prefers-color-scheme: dark)');
@@ -200,11 +370,19 @@
   let toastTimer = 0;
   function toast(msg, err) {
     const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), err ? 4200 : 2000);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), err ? 4200 : 2400);
   }
   function setLive(on, text) { $('live').classList.toggle('off', !on); $('live').lastElementChild.textContent = text; }
 
   /* ── data ── */
+  async function rpc(fn, args) {
+    try {
+      const { data, error } = await SB.rpc(fn, Object.assign({ p_token: SARV_GATE.token }, args || {}));
+      if (error) return { ok: false, error: error.code === 'PGRST202' || error.code === '42883' ? 'NO_MIGRATION' : /fetch|network/i.test(error.message || '') ? 'NET' : error.message };
+      if (!data || data.success === false) return { ok: false, error: (data && data.error) || 'UNKNOWN' };
+      return { ok: true, data };
+    } catch (e) { return { ok: false, error: 'NET' }; }
+  }
   async function pages(table, cols, filter) {
     const out = [];
     for (let from = 0; ; from += 1000) {   // one answer stops at 1000 rows
@@ -226,13 +404,14 @@
     });
     return best;
   }
-  const newestFirst = (a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id);
   const liveOnly = q => q.eq('status', 'LIVE');
-
+  function useDesigns(rows) {
+    designs = rows.sort(byNo);
+    byId = new Map(designs.map(d => [String(d.id), d]));
+  }
   async function loadAll() {
     const [rows, matchings] = await Promise.all([pages('design_master', COLS, liveOnly), pages('design_matchings', '*')]);
-    designs = rows.sort(newestFirst);
-    byId = new Map(designs.map(d => [String(d.id), d]));
+    useDesigns(rows);
     photos = pickPhotos(matchings);
     fullAt = Date.now();
     keepCopy();
@@ -240,7 +419,27 @@
   // so the list opens at once next time (and without internet): the figures and photo links of the last answer
   function keepCopy() { write(CACHE, { at: Date.now(), designs, photos: [...photos] }); }
 
-  // figures only; a design added / removed in the Design Master brings the whole list again
+  // the open requests, and the ones decided in the last 3 days
+  async function loadRequests() {
+    const r = await rpc('dfr_list');
+    if (!r.ok) {
+      if (r.error === 'NO_MIGRATION') { approval = false; waiting = new Map(); rejected = new Map(); paintAll(); }
+      return;
+    }
+    approval = true;
+    const open = r.data.open || [], recent = r.data.recent || [];
+    waiting = new Map(open.map(q => [String(q.designId), q]));
+    const last = new Map();
+    recent.filter(q => q.mine).forEach(q => { const k = String(q.designId), was = last.get(k); if (!was || String(q.decidedAt) > String(was.decidedAt)) last.set(k, q); });
+    rejected = new Map([...last].filter(([, q]) => q.status === 'REJECTED'));
+    recent.forEach(q => {
+      if (myOpen.has(q.id)) toast('Design ' + q.designNo + ': ' + (q.status === 'APPROVED' ? 'approved by ' : 'rejected by ') + (q.decidedBy || '-'), q.status !== 'APPROVED');
+    });
+    myOpen = new Map(open.filter(q => q.mine).map(q => [q.id, q]));
+    paintAll();
+  }
+
+  // figures and requests; a design added / removed in the Design Master brings the whole list again
   async function refresh() {
     if (busy || !SB || document.hidden || navigator.onLine === false) return;
     busy = true;
@@ -256,35 +455,62 @@
         rows.forEach(r => { if (apply(r)) moved = true; });
         if (moved) keepCopy();
       }
+      await loadRequests();
       setLive(true, 'Live');
     } catch (e) { setLive(false, 'Reconnecting'); }
     finally { busy = false; }
   }
-  const typing = () => { const a = document.activeElement; return !!a && a.matches('.step input') || edits.size > 0; };
+  const typing = () => !!document.activeElement && document.activeElement.matches('.step input');
 
   // a newer row from the server: into the memory copy and onto its card
   function apply(row) {
     const d = byId.get(String(row.id));
     if (!d) return false;
     let moved = false;
-    Object.keys(row).forEach(k => {
-      if (edits.has(d.id + '|' + k) || d[k] === row[k]) return;
-      d[k] = row[k]; moved = true;
-    });
+    Object.keys(row).forEach(k => { if (d[k] !== row[k]) { d[k] = row[k]; moved = true; } });
     if (moved) paintCard(d);
     return moved;
   }
+
+  /* ── one card: what is saved, what is asked for, what can be done ── */
+  const cardOf = id => $('list').querySelector('.item[data-id="' + id + '"]');
   function paintCard(d) {
-    const card = $('list').querySelector('[data-id="' + d.id + '"]');
-    if (!card) return;
-    card.querySelector('.total').textContent = total(d);
+    const card = cardOf(d.id); if (!card) return;
+    const id = String(d.id), req = waiting.get(id);
+    if (req) drafts.delete(id);   // someone's change is already with an approver
+    const draft = drafts.get(id), ask = req ? req.new || {} : draft || {}, open = approval === true && !req;
+    card.classList.toggle('picked', picked.has(id));
+    card.querySelector('[data-pick]').checked = picked.has(id);
+    if (card.classList.contains('tile')) return;   // the gallery shows the photo only
     card.querySelector('[data-f="supplier"]').textContent = d.supplier_name || '—';
     card.querySelector('[data-f="bed"]').textContent = d.bed_size || '—';
+    const next = SIZES.reduce((s, [c]) => s + num(c in ask ? ask[c] : d[c]), 0);
+    card.querySelector('.total').textContent = (req || draft) && next !== total(d) ? total(d) + ' → ' + next : String(total(d));
     SIZES.forEach(([col]) => {
-      const row = card.querySelector('[data-col="' + col + '"]'), box = row.querySelector('input');
-      if (document.activeElement !== box && !edits.has(d.id + '|' + col)) box.value = num(d[col]);
-      row.querySelector('[data-step="-1"]').disabled = num(box.value) <= 0;
+      const row = card.querySelector('[data-col="' + col + '"]'), box = row.querySelector('input'), has = col in ask;
+      const value = !req && has ? ask[col] : num(d[col]);
+      if (document.activeElement !== box) box.value = value;
+      box.disabled = !open;
+      row.className = 'size ' + (req && has ? 'pending' : !req && has ? 'changed' : '');
+      row.querySelector('.state').textContent = req && has ? '→ ' + ask[col] + ' waiting' : !req && has ? 'was ' + num(d[col]) : '';
+      row.querySelector('[data-step="-1"]').disabled = !open || num(box.value) <= 0;
+      row.querySelector('[data-step="1"]').disabled = !open;
     });
+    const no = !req && !draft && rejected.get(id);
+    card.querySelector('.foot').innerHTML = req
+      ? `<div class="note wait">Waiting for approval of <b>${esc(req.approver || 'Admin')}</b> · sent by ${esc(req.mine ? 'you' : req.requestedBy || '-')}</div>`
+        + (req.mine ? '<button type="button" class="act plain" data-withdraw>Withdraw</button>' : '')
+      : draft ? '<button type="button" class="act plain" data-reset>Reset</button><button type="button" class="act solid" data-submit>Submit for Approval</button>'
+      : no ? `<div class="note no">Rejected by <b>${esc(no.decidedBy || '-')}</b>${no.remarks ? ': ' + esc(no.remarks) : ''}</div>` : '';
+  }
+  function paintCount() {
+    const n = waiting.size;
+    $('count').textContent = (shown.length === designs.length ? designs.length + ' designs' : shown.length + ' of ' + designs.length + ' designs') + (n ? ' · ' + n + ' waiting for approval' : '');
+    $('setup').hidden = approval !== false;
+  }
+  function paintAll() {
+    designs.forEach(paintCard);
+    paintCount();
   }
 
   /* ── list ── */
@@ -296,34 +522,186 @@
     if (unit && list.indexOf(unit) < 0) unit = '';
     $('unitSeg').innerHTML = [''].concat(list).map(u => `<button type="button" data-unit="${esc(u)}" aria-pressed="${u === unit}">${esc(u || 'All Units')}</button>`).join('');
   }
+  // the card and the table row carry the same hooks (.item, .size[data-col], .total, .foot, data-*), so one paintCard serves both
+  const DL_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg>';
+  const imgHtml = (d, p) => `<img src="${esc(p.url)}" alt="Design ${esc(d.design_no)}" loading="lazy" decoding="async" draggable="false">`;
+  const pickBox = d => `<input type="checkbox" data-pick aria-label="Select design ${esc(d.design_no)} for the PDF">`;
+  const sizeInner = (d, col, name) => `<label for="f${esc(d.id)}_${col}">${name}<span class="state" aria-live="polite"></span></label>
+          <div class="step">
+            <button type="button" data-step="-1" aria-label="One ${name.toLowerCase()} frame less">&minus;</button>
+            <input id="f${esc(d.id)}_${col}" type="number" inputmode="numeric" min="0" max="${MAX}" step="1" autocomplete="off" aria-label="${name} frames of design ${esc(d.design_no)}">
+            <button type="button" data-step="1" aria-label="One ${name.toLowerCase()} frame more">+</button>
+          </div>`;
   function cardHtml(d, sr) {
     const p = photos.get(d.id) || {};
     return `<article class="item" data-id="${esc(d.id)}">
       <span class="sr">${sr}</span>
+      <label class="pick">${pickBox(d)}</label>
       <div class="pic">
-        ${p.url ? `<button type="button" class="shot" data-view aria-label="Open the photo of design ${esc(d.design_no)}"><img src="${esc(p.url)}" alt="Design ${esc(d.design_no)}" loading="lazy" decoding="async"></button>`
+        ${p.url ? `<button type="button" class="shot" data-view aria-label="Open the photo of design ${esc(d.design_no)}">${imgHtml(d, p)}</button>`
           : '<div class="shot">No photo</div>'}
-        <button type="button" class="dl" data-dl ${p.url ? '' : 'disabled'}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg><span>Download</span></button>
+        <button type="button" class="dl" data-dl ${p.url ? '' : 'disabled'}>${DL_ICON}<span>Download</span></button>
       </div>
       <div class="info">
         <span class="unit">${esc(d.design_unit || 'No unit')}</span>
         <div class="dno">${esc(d.design_no)}</div>
         <dl>
-          <div><dt>Supplier</dt><dd data-f="supplier">${esc(d.supplier_name || '—')}</dd></div>
-          <div><dt>Bed Size</dt><dd data-f="bed">${esc(d.bed_size || '—')}</dd></div>
-          <div><dt>Frames Total</dt><dd class="total">${total(d)}</dd></div>
+          <div><dt>Supplier</dt><dd data-f="supplier"></dd></div>
+          <div><dt>Bed Size</dt><dd data-f="bed"></dd></div>
+          <div><dt>Frames Total</dt><dd class="total"></dd></div>
         </dl>
-        ${SIZES.map(([col, name]) => `<div class="size" data-col="${col}">
-          <label for="f${esc(d.id)}_${col}">${name}<span class="state" aria-live="polite"></span></label>
-          <div class="step">
-            <button type="button" data-step="-1" aria-label="One ${name.toLowerCase()} frame less" ${num(d[col]) ? '' : 'disabled'}>&minus;</button>
-            <input id="f${esc(d.id)}_${col}" type="number" inputmode="numeric" min="0" max="${MAX}" step="1" value="${num(d[col])}" autocomplete="off">
-            <button type="button" data-step="1" aria-label="One ${name.toLowerCase()} frame more">+</button>
-          </div>
-        </div>`).join('')}
+        ${SIZES.map(([col, name]) => `<div class="size" data-col="${col}">${sizeInner(d, col, name)}</div>`).join('')}
       </div>
+      <div class="foot"></div>
     </article>`;
   }
+  function rowHtml(d, sr) {
+    const p = photos.get(d.id) || {};
+    return `<tr class="item" data-id="${esc(d.id)}">
+      <td class="pk">${pickBox(d)}</td>
+      <td class="no">${sr}</td>
+      <td>${p.url ? `<button type="button" class="thumb" data-view aria-label="Open the photo of design ${esc(d.design_no)}">${imgHtml(d, p)}</button>` : '<span class="thumb">No photo</span>'}</td>
+      <td><div class="dno">${esc(d.design_no)}</div></td>
+      <td>${esc(d.design_unit || '—')}</td>
+      <td data-f="supplier"></td>
+      <td data-f="bed"></td>
+      <td class="total"></td>
+      ${SIZES.map(([col, name]) => `<td class="size" data-col="${col}">${sizeInner(d, col, name)}</td>`).join('')}
+      <td><div class="foot"></div></td>
+      <td><button type="button" class="rowdl" data-dl ${p.url ? '' : 'disabled'} aria-label="Download the photo of design ${esc(d.design_no)}" title="Download photo">${DL_ICON}<span></span></button></td>
+    </tr>`;
+  }
+  function tileHtml(d) {
+    const p = photos.get(d.id) || {};
+    return `<figure class="item tile" data-id="${esc(d.id)}">
+      ${p.url ? `<button type="button" class="shot" data-view aria-label="Design ${esc(d.design_no)}">${imgHtml(d, p)}</button>` : `<button type="button" class="shot" aria-label="Design ${esc(d.design_no)}, no photo"><span>${esc(d.design_no)}<br>No photo</span></button>`}
+      <label class="pick">${pickBox(d)}</label>
+    </figure>`;
+  }
+  const TABLE_HEAD = '<table><thead><tr><th class="pk"><input type="checkbox" id="headPick" aria-label="Select all listed designs"></th><th>SR</th><th>Photo</th><th>Design No</th><th>Unit</th><th>Supplier</th><th>Bed Size</th><th>Total</th><th>Small</th><th>Medium</th><th>Large</th><th></th><th></th></tr></thead><tbody id="rows"></tbody></table>';
+
+  /* ── selection ── */
+  function paintSelection() {
+    for (const id of picked) if (!byId.has(id)) picked.delete(id);   // a design that left the Design Master
+    const all = shown.length > 0 && shown.every(d => picked.has(String(d.id)));
+    document.body.classList.toggle('selecting', selecting);
+    $('selbar').hidden = !selecting;
+    $('selCount').textContent = picked.size + ' selected';
+    $('selAll').textContent = all ? 'None' : 'All';
+    $('selAll').title = all ? 'Untick the listed designs' : 'Tick all ' + shown.length + ' listed designs';
+    $('selAll').disabled = !shown.length;
+    $('pdfBtn').disabled = pdfBusy || !picked.size;
+    if ($('headPick')) { $('headPick').checked = all; $('headPick').indeterminate = !all && shown.some(d => picked.has(String(d.id))); }
+  }
+  function pickShown(on) {   // every design of the current filters, drawn or not yet
+    shown.forEach(d => on ? picked.add(String(d.id)) : picked.delete(String(d.id)));
+    shown.slice(0, drawn).forEach(paintCard);
+    paintSelection();
+  }
+  $('selAll').addEventListener('click', () => pickShown(!shown.every(d => picked.has(String(d.id)))));
+  function endSelect() { selecting = false; picked.clear(); shown.slice(0, drawn).forEach(paintCard); paintSelection(); }
+  function setPick(id, on) {
+    if (on) picked.add(id); else picked.delete(id);
+    paintCard(byId.get(id));
+    paintSelection();
+  }
+  function startSelect(id) {
+    selecting = true;
+    setPick(id, true);
+    if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) { }
+  }
+  $('selClear').addEventListener('click', endSelect);
+
+  /* PRESS AND HOLD (0.5 s, like a phone gallery) starts the selection; a right click does the same on a PC. A finger
+     that moves is a scroll, not a hold. The click that follows the hold is swallowed. While selecting, a tap anywhere
+     on a design (not on its buttons or boxes) ticks / unticks it. */
+  const HOLD_MS = 500, NO_HOLD = '.step, .act, .foot, [data-dl], [data-pick], .pick';
+  let press = null, swallow = false;
+  const dropPress = () => { if (press) clearTimeout(press.timer); press = null; };
+  $('list').addEventListener('pointerdown', ev => {
+    swallow = false;
+    dropPress();
+    if (!ev.isPrimary) return;
+    const item = ev.target.closest('.item');
+    if (!item || ev.button || ev.target.closest(NO_HOLD)) return;
+    const id = item.dataset.id;
+    press = { x: ev.clientX, y: ev.clientY, timer: setTimeout(() => { press = null; swallow = true; startSelect(id); }, HOLD_MS) };
+  });
+  $('list').addEventListener('pointermove', ev => { if (press && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > 10) dropPress(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => $('list').addEventListener(t, dropPress));
+  addEventListener('scroll', dropPress, { passive: true });
+  $('list').addEventListener('contextmenu', ev => {
+    const item = ev.target.closest('.item');
+    if (!item || ev.target.closest('.step')) return;
+    ev.preventDefault();
+    if (press) swallow = true;   // a phone's own long-press menu event arrived first
+    dropPress();
+    startSelect(item.dataset.id);
+  });
+  $('list').addEventListener('click', ev => {
+    if (swallow) { swallow = false; ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+    if (!selecting) return;
+    const item = ev.target.closest('.item');
+    if (!item || ev.target.closest(NO_HOLD)) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    setPick(item.dataset.id, !picked.has(item.dataset.id));
+  }, true);
+
+  /* ── gallery: photos in a row: − / +, the slider, a two-finger pinch, or Ctrl + wheel ── */
+  const maxCols = () => innerWidth < 700 ? 8 : 14;
+  function setCols(n, keep) {
+    const c = Math.min(maxCols(), Math.max(1, n));
+    if (keep !== false) { cols = c; write(COLS_KEY, cols); }
+    $('colsRange').max = maxCols(); $('colsRange').value = c; $('colsOut').textContent = c;
+    $('colsLess').disabled = c <= 1; $('colsMore').disabled = c >= maxCols();
+    $('list').style.setProperty('--cols', c);
+    fill();
+  }
+  $('colsLess').addEventListener('click', () => setCols(Math.min(cols, maxCols()) - 1));
+  $('colsMore').addEventListener('click', () => setCols(Math.min(cols, maxCols()) + 1));
+  $('colsRange').addEventListener('input', () => setCols(Number($('colsRange').value)));
+  addEventListener('resize', () => setCols(cols, false));
+  const fingers = new Map();
+  let spread = 0;
+  const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  $('list').addEventListener('pointerdown', ev => {
+    if (view !== 'gallery' || ev.pointerType !== 'touch') return;
+    fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (fingers.size === 2) { dropPress(); spread = gap(); swallow = true; }
+  });
+  $('list').addEventListener('pointermove', ev => {
+    if (!fingers.has(ev.pointerId)) return;
+    fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (fingers.size !== 2 || !spread) return;
+    const r = gap() / spread;
+    if (r > 1.25 || r < 0.8) { setCols(Math.min(cols, maxCols()) + (r > 1 ? -1 : 1)); spread = gap(); }
+  });
+  ['pointerup', 'pointercancel'].forEach(t => addEventListener(t, ev => { fingers.delete(ev.pointerId); if (fingers.size < 2) spread = 0; }));
+  let wheelAt = 0;
+  $('list').addEventListener('wheel', ev => {
+    if (view !== 'gallery' || !ev.ctrlKey) return;
+    ev.preventDefault();
+    if (Date.now() - wheelAt < 120) return;
+    wheelAt = Date.now();
+    setCols(Math.min(cols, maxCols()) + (ev.deltaY > 0 ? 1 : -1));
+  }, { passive: false });
+  $('list').addEventListener('change', ev => {
+    if (ev.target.id === 'headPick') return pickShown(ev.target.checked);
+    const box = ev.target.closest('[data-pick]'); if (!box) return;
+    setPick(box.closest('.item').dataset.id, box.checked);
+  });
+
+  /* ── view switch ── */
+  function paintView() {
+    $('viewSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.viewMode === view)));
+    $('colsBox').hidden = view !== 'gallery';
+  }
+  $('viewSeg').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-view-mode]'); if (!b || b.dataset.viewMode === view) return;
+    view = b.dataset.viewMode; write(VIEW_KEY, view); paintView(); render(true);
+  });
+  const headHeight = () => root.style.setProperty('--headh', $('head').offsetHeight + 'px');
+  addEventListener('resize', headHeight);
   function filtered() {
     const words = $('q').value.trim().split(/\s+/).map(norm).filter(Boolean);
     return designs.filter(d => (!unit || String(d.design_unit || '').trim().toUpperCase() === unit)
@@ -334,95 +712,132 @@
     shown = filtered();
     const want = keepPlace ? Math.max(drawn, CHUNK) : CHUNK;
     drawn = 0;
-    $('count').textContent = shown.length === designs.length ? designs.length + ' designs' : shown.length + ' of ' + designs.length + ' designs';
-    $('list').innerHTML = '';
+    paintCount();
+    paintView();
+    headHeight();
+    const table = view === 'table' && shown.length > 0;
+    $('list').className = table ? 'tablewrap' : view === 'gallery' && shown.length ? 'gallery' : 'list';
+    $('list').innerHTML = table ? TABLE_HEAD : '';
     if (!shown.length) {
       $('list').innerHTML = `<div class="empty"><b>No designs</b>${designs.length ? 'Nothing matches these filters.<br><button type="button" data-clear>Show all designs</button>' : 'Designs saved in ERP › Production › Design Master appear here.'}</div>`;
+      paintSelection();
       return;
     }
     draw(want);
+    setCols(cols, false);
+    paintSelection();
   }
   function draw(n) {
     const next = shown.slice(drawn, drawn + n);
     if (!next.length) return;
-    $('list').insertAdjacentHTML('beforeend', next.map((d, i) => cardHtml(d, drawn + i + 1)).join(''));
+    const rows = $('rows'), html = rows ? rowHtml : $('list').classList.contains('gallery') ? tileHtml : cardHtml;
+    (rows || $('list')).insertAdjacentHTML('beforeend', next.map((d, i) => html(d, drawn + i + 1)).join(''));
     drawn += next.length;
-    edits.forEach((e, key) => { const [id, col] = key.split('|'); paintState(id, col, e.state, e.value); });
+    next.forEach(paintCard);
   }
-  new IntersectionObserver(x => { if (x[0].isIntersecting) draw(CHUNK); }, { rootMargin: '900px' }).observe($('more'));
+  // draws on until the end of the list is well below the screen (small gallery tiles need several chunks at once)
+  function fill() {
+    while (drawn < shown.length && $('list').offsetParent && $('more').getBoundingClientRect().top < innerHeight + 900) draw(view === 'gallery' ? CHUNK * 3 : CHUNK);
+  }
+  new IntersectionObserver(x => { if (x[0].isIntersecting) fill(); }, { rootMargin: '900px' }).observe($('more'));
 
-  /* ── editing: one column of one design, saved a moment after the last change ── */
-  function rowOf(id, col) { const c = $('list').querySelector('[data-id="' + id + '"]'); return c && c.querySelector('[data-col="' + col + '"]'); }
-  function paintState(id, col, state, value) {
-    const row = rowOf(id, col); if (!row) return;
-    row.className = 'size ' + (state || '');
-    row.querySelector('.state').textContent = state === 'saving' ? 'Saving' : state === 'saved' ? '✓' : state === 'error' ? 'Retry' : '';
-    if (value !== undefined && document.activeElement !== row.querySelector('input')) row.querySelector('input').value = value;
+  /* ── editing: a draft only ── */
+  function changed(id, col, value) {
+    const d = byId.get(String(id)); if (!d || approval !== true || waiting.has(String(d.id))) return;
+    const draft = Object.assign({}, drafts.get(String(d.id)));
+    if (value === num(d[col])) delete draft[col]; else draft[col] = value;
+    if (Object.keys(draft).length) drafts.set(String(d.id), draft); else drafts.delete(String(d.id));
+    paintCard(d);
   }
-  function changed(id, col, value, now) {
-    const d = byId.get(String(id)); if (!d) return;
-    const key = d.id + '|' + col, old = edits.get(key);
-    if (old) clearTimeout(old.timer);
-    if (!old && value === num(d[col])) return;
-    const e = { value, state: 'saving', timer: 0 };
-    edits.set(key, e);
-    paintState(d.id, col, 'saving');
-    const card = $('list').querySelector('[data-id="' + d.id + '"]');
-    if (card) {
-      card.querySelector('.total').textContent = SIZES.reduce((s, [c]) => s + num(c === col ? value : (edits.get(d.id + '|' + c) || {}).value ?? d[c]), 0);
-      rowOf(d.id, col).querySelector('[data-step="-1"]').disabled = value <= 0;
+
+  /* ── Submit: whom to send it to ── */
+  let sheet = null;   // {design, approvers, pick, sending}
+  function closeSheet() { sheet = null; $('sheet').classList.remove('open'); }
+  async function openSubmit(d) {
+    if (navigator.onLine === false) return toast(ERR.NET, true);
+    if (!drafts.has(String(d.id))) return;
+    sheet = { design: d, approvers: null, pick: '', sending: false };
+    $('shNote').value = '';
+    $('shChanges').innerHTML = SIZES.filter(([c]) => c in drafts.get(String(d.id)))
+      .map(([c, name]) => `<div><span>${name}</span><b>${num(d[c])} → ${drafts.get(String(d.id))[c]}</b></div>`).join('');
+    $('shTitle').textContent = 'Design ' + d.design_no;
+    $('sheet').classList.add('open');
+    paintSheet();
+    const mine = sheet, r = await rpc('dfr_approvers');
+    if (sheet !== mine) return;
+    if (!r.ok) { closeSheet(); return toast(ERR[r.error] || r.error, true); }
+    sheet.approvers = r.data.approvers || [];
+    paintSheet();
+  }
+  function paintSheet() {
+    if (!sheet) return;
+    const list = sheet.approvers, hit = (list || []).find(a => a.id === sheet.pick);
+    $('shList').innerHTML = !list ? '<p class="hint">Loading the approver list…</p>'
+      : !list.length ? '<p class="hint">No approver is set in ERP › Dropdown Master › Design Frames › Approvers. It goes to the Admin.</p>'
+      : list.map(a => `<button type="button" class="who" data-id="${esc(a.id)}" aria-pressed="${a.id === sheet.pick}">
+          <i></i><span><b>${esc(a.name)}</b><small>${esc([a.emp, a.designation].filter(Boolean).join(' · '))}</small></span></button>`).join('');
+    const send = $('shSend');
+    send.disabled = sheet.sending || !list || (list.length > 0 && !hit);
+    send.textContent = sheet.sending ? 'Sending…' : !list ? 'Please wait' : !list.length ? 'Send to Admin' : hit ? 'Send to ' + hit.name : 'Select a person';
+  }
+  async function send() {
+    if (!sheet || sheet.sending) return;
+    const mine = sheet, d = mine.design, id = String(d.id), draft = drafts.get(id);
+    if (!draft) return closeSheet();
+    mine.sending = true; paintSheet();
+    const r = await rpc('dfr_request_save', { p_design_id: id, p_new: draft, p_approver: mine.pick || null, p_note: $('shNote').value.trim() || null });
+    mine.sending = false;
+    if (!r.ok) {
+      if (r.error === 'NOT_IN_LIST' || r.error === 'APPROVER_REQUIRED') { if (sheet === mine) { mine.pick = ''; paintSheet(); } return toast(ERR[r.error], true); }
+      if (sheet === mine) closeSheet();
+      if (r.error === 'NO_CHANGE' || r.error === 'ALREADY_PENDING') { drafts.delete(id); paintCard(d); refresh(); }
+      return toast(ERR[r.error] || 'Not sent: ' + r.error, true);
     }
-    e.timer = setTimeout(() => save(d, col, key, e), now ? 0 : SAVE_WAIT);
+    if (sheet === mine) closeSheet();
+    drafts.delete(id);
+    const req = r.data.request;
+    waiting.set(id, req); myOpen.set(req.id, req); rejected.delete(id);
+    paintCard(byId.get(id) || d); paintCount();
+    toast('Design ' + d.design_no + ' sent to ' + (req.approver || 'Admin') + ' for approval');
+    tell(d.id);
   }
-  // one write at a time per box, so a slow older figure can never land after a newer one
-  const queue = new Map();
-  function save(d, col, key, e) {
-    queue.set(key, (queue.get(key) || Promise.resolve()).then(() => send(d, col, key, e)));
+  async function withdraw(d, btn) {
+    const req = waiting.get(String(d.id)); if (!req) return;
+    btn.disabled = true;
+    const r = await rpc('dfr_cancel', { p_id: req.id });
+    if (!r.ok) { btn.disabled = false; toast(ERR[r.error] || 'Not withdrawn: ' + r.error, true); return refresh(); }
+    waiting.delete(String(d.id)); myOpen.delete(req.id);
+    paintCard(d); paintCount();
+    toast('Request withdrawn');
+    tell(d.id);
   }
-  async function send(d, col, key, e) {
-    if (edits.get(key) !== e) return;   // changed again before its turn
-    try {
-      if (navigator.onLine === false) throw new Error('No internet');
-      const { data, error } = await SB.from('design_master').update({ [col]: e.value }).eq('id', d.id).select('id,' + col);
-      if (error) throw error;
-      // a refused write (login no longer valid) answers with no row and no error
-      if (!data || !data.length) throw new Error('Not saved. Log in again from the Apps page.');
-      if (edits.get(key) !== e) return;   // changed again meanwhile: the newer save reports
-      const cur = byId.get(String(d.id)) || d;   // the list may have been read again meanwhile
-      cur[col] = e.value;
-      edits.delete(key);
-      keepCopy();
-      paintCard(cur);
-      paintState(d.id, col, 'saved');
-      setTimeout(() => { if (!edits.has(key)) paintState(d.id, col, ''); }, 1800);
-      if (channel) channel.send({ type: 'broadcast', event: 'frames', payload: { id: d.id } });
-    } catch (err) {
-      if (edits.get(key) !== e) return;
-      e.state = 'error';
-      paintState(d.id, col, 'error');
-      toast('Design ' + d.design_no + ': ' + (/fetch|network/i.test(err.message || '') ? 'no internet, tap Retry' : (err.message || err)), true);
-    }
-  }
+  function tell(id) { if (channel) channel.send({ type: 'broadcast', event: 'frames', payload: { id } }); }
+
+  $('shList').addEventListener('click', ev => { const b = ev.target.closest('[data-id]'); if (b && sheet && !sheet.sending) { sheet.pick = b.dataset.id; paintSheet(); } });
+  $('shSend').addEventListener('click', send);
+  $('shClose').addEventListener('click', closeSheet);
+  $('sheet').addEventListener('click', ev => { if (ev.target === $('sheet')) closeSheet(); });
 
   $('list').addEventListener('click', ev => {
     if (ev.target.closest('[data-clear]')) { unit = ''; write(UNIT_KEY, unit); $('q').value = ''; return render(); }
     const card = ev.target.closest('.item'); if (!card) return;
-    const row = ev.target.closest('.size');
+    const d = byId.get(card.dataset.id); if (!d) return;
+    const row = ev.target.closest('.size'), step = ev.target.closest('[data-step]');
     if (row) {
-      const box = row.querySelector('input'), step = ev.target.closest('[data-step]');
-      if (step) {
-        box.value = Math.min(MAX, Math.max(0, num(box.value) + Number(step.dataset.step)));
-        changed(card.dataset.id, row.dataset.col, num(box.value));
-        if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) { }
-      } else if (ev.target.closest('.state') && row.classList.contains('error')) {
-        ev.preventDefault();
-        changed(card.dataset.id, row.dataset.col, num(box.value), true);
-      }
+      if (!step || step.disabled) return;
+      const box = row.querySelector('input');
+      box.value = Math.min(MAX, Math.max(0, num(box.value) + Number(step.dataset.step)));
+      changed(d.id, row.dataset.col, num(box.value));
+      if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) { }
       return;
     }
-    const d = byId.get(card.dataset.id), p = d && photos.get(d.id);
+    if (ev.target.closest('[data-submit]')) return openSubmit(d);
+    if (ev.target.closest('[data-reset]')) { drafts.delete(String(d.id)); return paintCard(d); }
+    const wd = ev.target.closest('[data-withdraw]');
+    if (wd) return withdraw(d, wd);
+    const p = photos.get(d.id);
     if (!p || !p.url) return;
-    if (ev.target.closest('[data-view]')) openViewer(p.url, d.design_no);
+    if (ev.target.closest('[data-view]')) openViewer(d);
     else if (ev.target.closest('[data-dl]')) download(d, p, ev.target.closest('[data-dl]'));
   });
   $('list').addEventListener('input', ev => {
@@ -432,12 +847,12 @@
   });
   $('list').addEventListener('focusin', ev => { if (ev.target.matches('.step input')) ev.target.select(); });
   $('list').addEventListener('focusout', ev => {
-    const box = ev.target.closest && ev.target.closest('.step input'); if (!box) return;
-    box.value = num(box.value);
-    changed(box.closest('.item').dataset.id, box.closest('.size').dataset.col, num(box.value), true);
+    const box = ev.target.closest && ev.target.closest('.step input'); if (!box || box.disabled) return;
+    box.value = box.value === '' ? num((byId.get(box.closest('.item').dataset.id) || {})[box.closest('.size').dataset.col]) : num(box.value);
+    changed(box.closest('.item').dataset.id, box.closest('.size').dataset.col, num(box.value));
   });
   $('list').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('.step input')) ev.target.blur(); });
-  addEventListener('beforeunload', ev => { if (edits.size) { ev.preventDefault(); ev.returnValue = ''; } });
+  addEventListener('beforeunload', ev => { if (drafts.size) { ev.preventDefault(); ev.returnValue = ''; } });
 
   $('unitSeg').addEventListener('click', ev => {
     const b = ev.target.closest('[data-unit]'); if (!b) return;
@@ -447,14 +862,48 @@
   $('q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => render(), 150); });
 
   /* ── photo: full screen + download ({Design No}-{Matching}-{SKU}.jpg, as the Design Master names it) ── */
-  function openViewer(url, no) { const v = $('viewer'); v.querySelector('img').src = url; v.querySelector('img').alt = 'Design ' + no; v.classList.add('open'); v.querySelector('button').focus(); }
-  const closeViewer = () => $('viewer').classList.remove('open');
-  $('viewer').addEventListener('click', ev => { if (ev.target.tagName !== 'IMG') closeViewer(); });
-  addEventListener('keydown', ev => { if (ev.key === 'Escape') closeViewer(); });
+  let viewing = null;   // the design on screen
+  const withPhoto = () => shown.filter(d => (photos.get(d.id) || {}).url);
+  function showPhoto(d) {
+    const list = withPhoto(), i = list.indexOf(d), v = $('viewer');
+    viewing = d;
+    v.querySelector('img').src = photos.get(d.id).url;
+    v.querySelector('img').alt = 'Design ' + d.design_no;
+    v.querySelector('p').textContent = 'Design ' + d.design_no + (d.bed_size ? ' · ' + d.bed_size : '') + (i >= 0 ? '  (' + (i + 1) + ' of ' + list.length + ')' : '');
+    v.querySelector('.vprev').disabled = i <= 0;
+    v.querySelector('.vnext').disabled = i < 0 || i >= list.length - 1;
+  }
+  function openViewer(d) { showPhoto(d); $('viewer').classList.add('open'); $('viewer').querySelector('.vclose').focus(); }
+  function step(n) { const list = withPhoto(), next = list[list.indexOf(viewing) + n]; if (next) showPhoto(next); }
+  const closeViewer = () => { $('viewer').classList.remove('open'); viewing = null; };
+  let swipe = null, swiped = false;
+  $('viewer').addEventListener('pointerdown', ev => { swiped = false; swipe = ev.target.closest('button') ? null : { x: ev.clientX, y: ev.clientY }; });
+  $('viewer').addEventListener('pointerup', ev => {
+    if (!swipe) return;
+    const dx = ev.clientX - swipe.x, dy = ev.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { swiped = true; step(dx < 0 ? 1 : -1); }
+    else if (dy > 90) { swiped = true; closeViewer(); }
+  });
+  $('viewer').addEventListener('click', ev => {
+    if (swiped) { swiped = false; return; }
+    const b = ev.target.closest('button');
+    if (!b) { if (ev.target.tagName !== 'IMG') closeViewer(); return; }
+    if (b.classList.contains('vclose')) closeViewer();
+    else if (b.classList.contains('vprev')) step(-1);
+    else if (b.classList.contains('vnext')) step(1);
+    else if (b.classList.contains('vdl') && viewing) download(viewing, photos.get(viewing.id), b);
+  });
+  addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') {
+      if (viewing) closeViewer(); else if (sheet) closeSheet(); else if (selecting) endSelect();
+    } else if (viewing && ev.key === 'ArrowLeft') step(-1);
+    else if (viewing && ev.key === 'ArrowRight') step(1);
+  });
   async function download(d, p, btn) {
     const name = [d.design_no, p.name, p.sku].map(v => String(v || '').replace(/[\\/:*?"<>|]+/g, '-').trim()).filter(Boolean).join('-') || 'design';
     const label = btn.querySelector('span');
-    btn.disabled = true; label.textContent = 'Wait…';
+    btn.disabled = true; if (!btn.classList.contains('vdl')) label.textContent = 'Wait…';
     try {
       const res = await fetch(p.url);
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -467,8 +916,131 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
       toast('Downloaded ' + name + ext);
     } catch (e) { toast('Could not download the photo. Check the internet and try again.', true); }
-    finally { btn.disabled = false; label.textContent = 'Download'; }
+    finally { btn.disabled = false; if (!btn.classList.contains('vdl')) label.textContent = 'Download'; }
   }
+
+  /* ── PDF of the ticked designs (Design No ascending) ──
+     One A4 page per design: the whole photo as large as the page allows, Design No and Bed Size at the bottom; then
+     the album page(s): every selected photo as a small picture with its Design No (3 x 4 a page). Every page is headed
+     with the company name. jsPDF is loaded on first use. Photos go through fetch (offline-sync.js signs the private
+     links) and a canvas, so the PDF gets a clean JPEG of any source. */
+  const COMPANY = 'Sarv India Home Furnishing';
+  const JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+  const PW = 210, PH = 297, M = 12, PER = 12;
+  let pdfBusy = false;
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = res; s.onerror = () => { s.remove(); rej(new Error('The PDF tool could not be loaded. Check the internet.')); };
+      document.head.appendChild(s);
+    });
+  }
+  function jpeg(img, side, quality) {
+    const w0 = img.naturalWidth || 1000, h0 = img.naturalHeight || 1000, k = Math.min(1, side / Math.max(w0, h0));
+    const w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k)), c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);   // a transparent PNG must not turn black
+    x.drawImage(img, 0, 0, w, h);
+    return { data: c.toDataURL('image/jpeg', quality), w, h };
+  }
+  async function photoFor(d) {
+    const p = photos.get(d.id);
+    if (!p || !p.url) return null;
+    const res = await fetch(p.url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const src = URL.createObjectURL(await res.blob()), img = new Image();
+    try {
+      img.src = src;
+      await img.decode();
+      return { full: jpeg(img, 1600, 0.86), thumb: jpeg(img, 480, 0.82) };
+    } finally { URL.revokeObjectURL(src); }
+  }
+  // the largest size that fits the box without cutting the design, centred in it
+  function place(doc, pic, x, y, bw, bh) {
+    if (!pic) {
+      doc.setDrawColor(190); doc.rect(x, y, bw, bh);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setTextColor(130);
+      doc.text('Photo not available', x + bw / 2, y + bh / 2, { align: 'center' });
+      doc.setTextColor(0);
+      return;
+    }
+    const k = Math.min(bw / pic.w, bh / pic.h), w = pic.w * k, h = pic.h * k;
+    doc.addImage(pic.data, 'JPEG', x + (bw - w) / 2, y + (bh - h) / 2, w, h);
+  }
+  function header(doc) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(0);
+    doc.text(COMPANY, PW / 2, 15, { align: 'center' });
+    doc.setDrawColor(0); doc.setLineWidth(0.5); doc.line(M, 19, PW - M, 19); doc.setLineWidth(0.2);
+  }
+  // one line, made smaller until it fits the width
+  function line(doc, text, y, size, width, x) {
+    doc.setFontSize(size);
+    while (size > 6 && doc.getTextWidth(text) > width) doc.setFontSize(--size);
+    doc.text(text, x == null ? PW / 2 : x, y, { align: 'center' });
+  }
+  async function makePdf() {
+    if (pdfBusy) return;
+    const list = designs.filter(d => picked.has(String(d.id)));
+    if (!list.length) return;
+    pdfBusy = true;
+    const btn = $('pdfBtn'); btn.disabled = true; btn.textContent = 'Preparing…';
+    try {
+      if (!window.jspdf) await loadScript(JSPDF);
+      const pics = new Array(list.length);
+      let next = 0, done = 0, failed = 0;
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (next < list.length) {
+          const i = next++;
+          try { pics[i] = await photoFor(list[i]); } catch (e) { pics[i] = null; failed++; console.warn('[Design Frames] photo', list[i].design_no, e); }
+          btn.textContent = 'Photos ' + (++done) + ' / ' + list.length;
+        }
+      }));
+      btn.textContent = 'Making PDF…';
+      const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
+      list.forEach((d, i) => {
+        if (i) doc.addPage();
+        header(doc);
+        place(doc, pics[i] && pics[i].full, M, 23, PW - 2 * M, 238);
+        doc.setFont('helvetica', 'bold'); line(doc, 'Design No : ' + (d.design_no || '-'), 272, 22, PW - 2 * M);
+        doc.setFont('helvetica', 'normal'); line(doc, 'Bed Size : ' + (d.bed_size || '-'), 281, 15, PW - 2 * M);
+      });
+      const cw = (PW - 2 * M - 8) / 3, ch = 62;
+      list.forEach((d, i) => {
+        const n = i % PER;
+        if (!n) {
+          doc.addPage(); header(doc);
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Collection Album', PW / 2, 26, { align: 'center' });
+        }
+        const x = M + (n % 3) * (cw + 4), y = 31 + Math.floor(n / 3) * (ch + 2.5);
+        place(doc, pics[i] && pics[i].thumb, x, y, cw, ch - 11);
+        doc.setFont('helvetica', 'bold'); line(doc, String(d.design_no || '-'), y + ch - 6, 11, cw, x + cw / 2);
+        doc.setFont('helvetica', 'normal'); line(doc, String(d.bed_size || '-'), y + ch - 1.5, 8.5, cw, x + cw / 2);
+      });
+      const total = doc.getNumberOfPages();
+      for (let i = 1; i <= total; i++) {
+        doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(120);
+        doc.text('Page ' + i + ' of ' + total, PW - M, PH - 6, { align: 'right' });
+      }
+      const day = new Date(), two = v => String(v).padStart(2, '0');
+      savePdf(doc, 'Sarv_Designs_' + two(day.getDate()) + '-' + two(day.getMonth() + 1) + '-' + day.getFullYear() + '.pdf');
+      toast(failed ? 'PDF made, but ' + failed + ' photo(s) could not be loaded' : 'PDF of ' + list.length + ' design(s) downloaded', !!failed);
+    } catch (e) {
+      console.error('[Design Frames] pdf', e);
+      toast('PDF not made: ' + (e.message || e), true);
+    } finally {
+      pdfBusy = false; btn.innerHTML = '<span class="long">Download </span>PDF'; paintSelection();
+    }
+  }
+  function savePdf(doc, name) {
+    // the Android app cannot save a blob link: it gets the file as a data link (as the gate reports do)
+    if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+      const a = document.createElement('a');
+      a.href = doc.output('datauristring'); a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+    } else doc.save(name);
+  }
+  $('pdfBtn').addEventListener('click', makePdf);
 
   /* ── start ── */
   (async function start() {
@@ -479,13 +1051,14 @@
     SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: false } });
     const copy = read(CACHE);
     if (copy && Array.isArray(copy.designs)) {
-      designs = copy.designs; byId = new Map(designs.map(d => [String(d.id), d])); photos = new Map(copy.photos || []);
+      useDesigns(copy.designs); photos = new Map(copy.photos || []);
       render();
     }
     if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
     try {
       await loadAll();
       if (!typing()) render(true);
+      await loadRequests();
       setLive(true, 'Live');
     } catch (e) {
       console.error('[Design Frames] load', e);
@@ -498,6 +1071,7 @@
         if (!id || !byId.has(String(id))) return;
         const { data } = await SB.from('design_master').select(COLS).eq('id', id);
         if (data && data[0] && apply(data[0])) keepCopy();
+        loadRequests();
       })
       .subscribe();
     setInterval(refresh, window.sarvSyncMs ? window.sarvSyncMs('design_frames', 10000) : 10000);

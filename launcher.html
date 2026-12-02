@@ -1854,6 +1854,8 @@ function renderHome(user){
   if (window.itemReqTile) itemReqTile();
   // Edit / Cancel Requests (launcher-changereq.js): a user's request to edit / cancel a saved Store bill, decided here by the MD
   if (window.changeReqTile) changeReqTile();
+  // Frame Approvals (launcher-framereq.js): a Design Frames change waiting for this user's approval
+  if (window.frameReqTile) frameReqTile();
   appSwitchTiles();   // APP SWITCH: the tiles of switched-off apps out (keys of the session list too)
 }
 
@@ -2259,6 +2261,8 @@ async function fillEmpDatalist(){
 <script src="launcher-itemreq.js?v=20261201a"></script>
 <!-- Edit / Cancel Requests (launcher-changereq.js, sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql): the MD approves / rejects a request to edit or cancel a saved Store bill -->
 <script src="launcher-changereq.js?v=20261201a"></script>
+<!-- Frame Approvals (launcher-framereq.js, sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql): approve / reject a Design Frames change -->
+<script src="launcher-framereq.js?v=20261202a"></script>
 <!-- Data Recovery (launcher-recovery.js, 2026-11-28): sends this device's saved ERP / app data to public.recovery_uploads after the accidental restore; gone after 05-12-2026 -->
 <script src="launcher-recovery.js?v=20261128b"></script>
 <!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->
