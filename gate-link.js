@@ -523,7 +523,7 @@
     var photo = await otherPhoto(x.uid, 'visitorPhoto');
     var now = new Date().toISOString();
     var e = {
-      id: genGateId('VIS-'), category: 'VISITOR', name: d.name, mobile: d.mobile, vehicle: d.vehicle || 'N/A',
+      id: await gateTakeNo('VIS'), category: 'VISITOR', name: d.name, mobile: d.mobile, vehicle: d.vehicle || 'N/A', persons: d.persons,   // this gate's own Visitor Sequence No.
       host: d.host, hostUserId: d.hostUserId || null, hostEmpCode: d.hostEmpCode || null, hostDept: d.hostDept || null,
       purpose: String(d.purpose || '').split('•')[0].trim() + ' • Moved from ' + GATE_OTHER_UNIT + ' (' + (d.id || '') + ')',
       visitorPhoto: photo || null, guard: guard(), inTime: now, outTime: null, status: 'IN',

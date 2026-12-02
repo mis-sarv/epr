@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<title>Design Frames</title>
+<!-- the launcher's Dark / Light choice (localStorage sarv_theme; none = follow the phone / PC), set before the first paint -->
+<script>(function(){try{var t=localStorage.getItem('sarv_theme'),d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');document.querySelector('meta[name="theme-color"]').content=d?'#000000':'#f2f2f7';}catch(e){}})();</script>
+<script src="sso-preboot.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<link rel="stylesheet" href="ios-ui.css?v=20261118a">
+<link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<script src="ios-ui.js?v=20261118a" defer></script>
+<script src="ios-dropdown.js?v=20261120a" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script>
+<!--
+  DESIGN FRAMES (launcher app HOME_DESIGN_FRAMES): every saved (LIVE) design of Production › Design Master, one card per
+  Design No: SR, the MASTER matching's photo with Download, Design No / Supplier / Bed Size / Frames Total and the
+  SMALL / MEDIUM / LARGE frame counts, editable here. Filters: Unit and Design No.
+  No table of its own: the three counts ARE design_master.small_frame / medium_frame / large_frame (the Design Master
+  shows the same figures), written one column at a time, so two people on different sizes never overwrite each other.
+  LIVE: after a save the other open screens are told over a Realtime broadcast (only the design's id travels; each
+  screen re-reads that row itself with its own login), and the figures are re-read on a timer as the backstop.
+-->
+<style>
+  :root{
+    --bg:#f2f2f7; --card:#fff; --fill:rgba(120,120,128,.12); --fill2:rgba(120,120,128,.2); --label:#000; --label2:rgba(60,60,67,.62);
+    --sep:rgba(60,60,67,.16); --blue:#007aff; --green:#34c759; --red:#ff3b30; --orange:#ff9500; --bar:rgba(242,242,247,.8);
+    --seg-on:#fff; --shadow:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.05); color-scheme:light;
+  }
+  :root[data-theme="dark"]{
+    --bg:#000; --card:#1c1c1e; --fill:rgba(120,120,128,.24); --fill2:rgba(120,120,128,.36); --label:#fff; --label2:rgba(235,235,245,.6);
+    --sep:rgba(84,84,88,.6); --blue:#0a84ff; --green:#30d158; --red:#ff453a; --orange:#ff9f0a; --bar:rgba(0,0,0,.74);
+    --seg-on:#636366; --shadow:none; color-scheme:dark;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html{-webkit-text-size-adjust:100%}
+  body{background:var(--bg);color:var(--label);font:15px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;letter-spacing:-.01em;min-height:100vh;padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+  button,input{font:inherit;color:inherit;letter-spacing:inherit}
+  button{background:none;border:0;cursor:pointer}
+  :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  .wrap{width:100%;max-width:1180px;margin:0 auto;padding:0 16px}
+
+  header{position:sticky;top:0;z-index:20;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
+    border-bottom:.5px solid transparent;padding-top:env(safe-area-inset-top)}
+  header.scrolled{border-bottom-color:var(--sep)}
+  .nav{display:flex;align-items:center;justify-content:space-between;height:46px;gap:8px}
+  .back{display:flex;align-items:center;gap:2px;color:var(--blue);text-decoration:none;font-size:17px;margin-left:-6px;min-height:44px}
+  .small-title{font-size:17px;font-weight:600;opacity:0;transform:translateY(4px);transition:opacity .2s,transform .2s;position:absolute;left:50%;translate:-50% 0;white-space:nowrap;pointer-events:none}
+  header.scrolled .small-title{opacity:1;transform:none}
+  .theme{width:36px;height:36px;border-radius:50%;background:var(--fill);display:grid;place-items:center;color:var(--blue);transition:transform .15s}
+  .theme:active{transform:scale(.9)}
+  .theme .moon,:root[data-theme="dark"] .theme .sun{display:none}
+  :root[data-theme="light"] .theme .moon,.theme .sun{display:none}
+  :root[data-theme="light"] .theme .moon,:root[data-theme="dark"] .theme .sun{display:block}
+  .tools{display:flex;flex-wrap:wrap;gap:10px;padding-bottom:10px}
+  .seg{display:flex;background:var(--fill);border-radius:9px;padding:2px;flex:1 1 220px;max-width:360px;overflow-x:auto}
+  .seg button{flex:1;white-space:nowrap;padding:6px 12px;border-radius:7px;font-size:13px;font-weight:500;min-height:32px;transition:background .2s}
+  .seg button[aria-pressed="true"]{background:var(--seg-on);font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)}
+  .search{flex:2 1 240px;display:flex;align-items:center;gap:6px;background:var(--fill);border-radius:10px;padding:0 10px;min-height:36px;color:var(--label2)}
+  .search input{flex:1;min-width:0;border:0;background:none;outline:none;color:var(--label);font-size:16px;padding:7px 0}
+  .search input::placeholder{color:var(--label2)}
+
+  h1{font-size:34px;font-weight:700;letter-spacing:-.025em;padding-top:6px}
+  .meta{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--label2);font-size:13px;padding:4px 0 12px}
+  .live{display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .live i{width:8px;height:8px;border-radius:50%;background:var(--green)}
+  .live.off i{background:var(--orange)}
+
+  .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:12px}
+  .item{background:var(--card);border-radius:16px;box-shadow:var(--shadow);display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);gap:12px;padding:12px;position:relative;
+    content-visibility:auto;contain-intrinsic-size:auto 290px}
+  .sr{position:absolute;top:18px;left:18px;z-index:2;min-width:24px;height:24px;padding:0 7px;border-radius:12px;display:grid;place-items:center;
+    background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none}
+  .pic{display:flex;flex-direction:column;gap:8px;min-width:0}
+  .shot{flex:1;width:100%;min-height:150px;border-radius:12px;background:var(--fill);overflow:hidden;display:grid;place-items:center;color:var(--label2);font-size:12px;position:relative}
+  .shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  .dl{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:36px;border-radius:10px;background:var(--fill);color:var(--blue);font-weight:600;font-size:14px;transition:transform .15s,opacity .15s}
+  .dl:active{transform:scale(.96)}
+  .dl:disabled{color:var(--label2);cursor:default}
+  .info{min-width:0;display:flex;flex-direction:column}
+  .dno{font-size:20px;font-weight:700;letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere}
+  .unit{font-size:11px;font-weight:600;color:var(--label2);text-transform:uppercase;letter-spacing:.04em}
+  dl{margin:6px 0 4px}
+  dl div{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:.5px solid var(--sep);font-size:13px}
+  dt{color:var(--label2);white-space:nowrap}
+  dd{font-weight:600;text-align:right;overflow-wrap:anywhere;min-width:0}
+  .total{font-variant-numeric:tabular-nums;color:var(--blue);font-weight:700}
+  .size{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:7px}
+  .size label{display:flex;flex-direction:column;min-width:0;font-size:12px;font-weight:700;letter-spacing:.03em;line-height:1.2}
+  .size .state{font-size:10px;font-weight:600;letter-spacing:0}
+  .step{display:flex;flex-shrink:0;align-items:center;background:var(--fill);border-radius:10px;overflow:hidden;border:1.5px solid transparent;transition:border-color .2s}
+  .step button{width:32px;height:36px;font-size:20px;line-height:1;color:var(--blue);touch-action:manipulation}
+  .step button:active{background:var(--fill2)}
+  .step button:disabled{color:var(--label2);opacity:.45}
+  .step input{width:42px;height:36px;border:0;background:var(--card);text-align:center;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;outline:none;-moz-appearance:textfield}
+  :root[data-theme="dark"] .step input{background:rgba(255,255,255,.08)}
+  .step input::-webkit-outer-spin-button,.step input::-webkit-inner-spin-button{-webkit-appearance:none}
+  .size.saving .step{border-color:var(--blue)} .size.saving .state{color:var(--blue)}
+  .size.saved .step{border-color:var(--green)} .size.saved .state{color:var(--green)}
+  .size.error .step{border-color:var(--red)} .size.error .state{color:var(--red);cursor:pointer;text-decoration:underline}
+
+  .empty{background:var(--card);border-radius:16px;text-align:center;color:var(--label2);padding:44px 20px}
+  .empty b{display:block;color:var(--label);font-size:17px;margin-bottom:4px}
+  .empty button{color:var(--blue);font-weight:600;margin-top:12px;min-height:44px}
+  .skel{height:260px;border-radius:16px;background:var(--card);animation:pulse 1.2s ease-in-out infinite}
+  @keyframes pulse{50%{opacity:.5}}
+
+  .viewer{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.94);display:none;place-items:center;padding:56px 12px calc(20px + env(safe-area-inset-bottom))}
+  .viewer.open{display:grid}
+  .viewer img{max-width:100%;max-height:100%;border-radius:8px}
+  .viewer button{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;font-size:20px}
+  .toast{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));translate:-50% -160%;z-index:60;background:var(--card);color:var(--label);border-radius:14px;
+    box-shadow:0 10px 34px rgba(0,0,0,.22);padding:12px 16px;font-size:13px;font-weight:600;width:max-content;max-width:calc(100% - 24px);opacity:0;transition:translate .35s cubic-bezier(.2,.9,.3,1.2),opacity .2s}
+  .toast.show{translate:-50% 0;opacity:1}
+  .toast.err{color:var(--red)}
+  #more{height:1px}
+  @media (max-width:389px){.item{grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:10px;padding:10px}.step button{width:29px}.step input{width:34px}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header id="head">
+  <div class="wrap">
+    <div class="nav">
+      <a class="back" href="launcher.html"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Apps</a>
+      <div class="small-title" aria-hidden="true">Design Frames</div>
+      <button class="theme" id="themeBtn" type="button" title="Dark / Light (press and hold: follow the device)" aria-label="Switch between dark and light">
+        <svg class="sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></svg>
+      </button>
+    </div>
+    <div class="tools">
+      <div class="seg" id="unitSeg" role="group" aria-label="Unit"></div>
+      <label class="search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="Search Design No." aria-label="Search Design No." autocomplete="off" spellcheck="false">
+      </label>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1>Design Frames</h1>
+  <div class="meta"><span id="count">Loading…</span><span class="live off" id="live"><i></i><span>Connecting</span></span></div>
+  <div class="list" id="list"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+  <div id="more"></div>
+</main>
+
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Design photo"><button type="button" aria-label="Close">✕</button><img alt=""></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+  'use strict';
+  const SUPABASE_URL = 'https://jdlzgjgxxjkjejkhvdij.supabase.co';
+  const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
+  const APP_KEY = 'HOME_DESIGN_FRAMES';
+  const SIZES = [['small_frame', 'SMALL'], ['medium_frame', 'MEDIUM'], ['large_frame', 'LARGE']];
+  const COLS = 'id,design_no,design_unit,bed_size,supplier_name,status,created_at,small_frame,medium_frame,large_frame';
+  const CHUNK = 40, MAX = 999, SAVE_WAIT = 700, FULL_EVERY = 120000;
+  const CACHE = 'design_frames_cache_v1', UNIT_KEY = 'design_frames_unit';
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = v => { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  const total = d => num(d.small_frame) + num(d.medium_frame) + num(d.large_frame);
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+
+  let SB = null, channel = null, designs = [], byId = new Map(), photos = new Map(), shown = [], drawn = 0, unit = read(UNIT_KEY) || '', fullAt = 0, busy = false;
+  const edits = new Map();   // "id|column" -> {value, timer, state}: a box with an unsaved figure is never overwritten by a re-read
+
+  /* ── theme: the launcher's own choice (sarv_theme); a tap switches, press and hold 0.6 s follows the device ── */
+  const root = document.documentElement, mq = matchMedia('(prefers-color-scheme: dark)');
+  function paintTheme(t) {
+    root.setAttribute('data-theme', t);
+    document.querySelector('meta[name="theme-color"]').content = t === 'dark' ? '#000000' : '#f2f2f7';
+  }
+  let hold = 0, held = false;
+  $('themeBtn').addEventListener('pointerdown', () => {
+    held = false;
+    hold = setTimeout(() => { held = true; try { localStorage.removeItem('sarv_theme'); } catch (e) { } paintTheme(mq.matches ? 'dark' : 'light'); toast('Theme follows this device'); }, 600);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => $('themeBtn').addEventListener(t, () => clearTimeout(hold)));
+  $('themeBtn').addEventListener('click', () => {
+    if (held) { held = false; return; }
+    const t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('sarv_theme', t); } catch (e) { }
+    paintTheme(t);
+  });
+  if (mq.addEventListener) mq.addEventListener('change', () => { try { if (!localStorage.getItem('sarv_theme')) paintTheme(mq.matches ? 'dark' : 'light'); } catch (e) { } });
+  addEventListener('scroll', () => $('head').classList.toggle('scrolled', scrollY > 42), { passive: true });
+
+  let toastTimer = 0;
+  function toast(msg, err) {
+    const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), err ? 4200 : 2000);
+  }
+  function setLive(on, text) { $('live').classList.toggle('off', !on); $('live').lastElementChild.textContent = text; }
+
+  /* ── data ── */
+  async function pages(table, cols, filter) {
+    const out = [];
+    for (let from = 0; ; from += 1000) {   // one answer stops at 1000 rows
+      let q = SB.from(table).select(cols);
+      if (filter) q = filter(q);
+      const { data, error } = await q.order('id').range(from, from + 999);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < 1000) return out;
+    }
+  }
+  const photoUrl = m => (m && m.image_path ? SB.storage.from('sarv-pdfs').getPublicUrl(m.image_path).data.publicUrl : '') || (m && m.image_url) || '';
+  // the MASTER matching's photo, else the first matching that has one
+  function pickPhotos(matchings) {
+    const order = m => [photoUrl(m) ? 0 : 1, m.matching_type === 'MASTER' ? 0 : 1, Number(m.sort_order) || 0];
+    const best = new Map();
+    matchings.slice().sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }).forEach(m => {
+      if (!best.has(m.design_id)) best.set(m.design_id, { url: photoUrl(m), name: m.matching_name || '', sku: m.matching_sku_no || '' });
+    });
+    return best;
+  }
+  const newestFirst = (a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id);
+  const liveOnly = q => q.eq('status', 'LIVE');
+
+  async function loadAll() {
+    const [rows, matchings] = await Promise.all([pages('design_master', COLS, liveOnly), pages('design_matchings', '*')]);
+    designs = rows.sort(newestFirst);
+    byId = new Map(designs.map(d => [String(d.id), d]));
+    photos = pickPhotos(matchings);
+    fullAt = Date.now();
+    keepCopy();
+  }
+  // so the list opens at once next time (and without internet): the figures and photo links of the last answer
+  function keepCopy() { write(CACHE, { at: Date.now(), designs, photos: [...photos] }); }
+
+  // figures only; a design added / removed in the Design Master brings the whole list again
+  async function refresh() {
+    if (busy || !SB || document.hidden || navigator.onLine === false) return;
+    busy = true;
+    try {
+      const rows = await pages('design_master', COLS, liveOnly);
+      const changed = rows.length !== designs.length || rows.some(r => !byId.has(String(r.id)));
+      if (changed || Date.now() - fullAt > FULL_EVERY) {
+        const before = JSON.stringify([designs, [...photos]]);
+        await loadAll();
+        if (before !== JSON.stringify([designs, [...photos]]) && !typing()) render(true);
+      } else {
+        let moved = false;
+        rows.forEach(r => { if (apply(r)) moved = true; });
+        if (moved) keepCopy();
+      }
+      setLive(true, 'Live');
+    } catch (e) { setLive(false, 'Reconnecting'); }
+    finally { busy = false; }
+  }
+  const typing = () => { const a = document.activeElement; return !!a && a.matches('.step input') || edits.size > 0; };
+
+  // a newer row from the server: into the memory copy and onto its card
+  function apply(row) {
+    const d = byId.get(String(row.id));
+    if (!d) return false;
+    let moved = false;
+    Object.keys(row).forEach(k => {
+      if (edits.has(d.id + '|' + k) || d[k] === row[k]) return;
+      d[k] = row[k]; moved = true;
+    });
+    if (moved) paintCard(d);
+    return moved;
+  }
+  function paintCard(d) {
+    const card = $('list').querySelector('[data-id="' + d.id + '"]');
+    if (!card) return;
+    card.querySelector('.total').textContent = total(d);
+    card.querySelector('[data-f="supplier"]').textContent = d.supplier_name || '—';
+    card.querySelector('[data-f="bed"]').textContent = d.bed_size || '—';
+    SIZES.forEach(([col]) => {
+      const row = card.querySelector('[data-col="' + col + '"]'), box = row.querySelector('input');
+      if (document.activeElement !== box && !edits.has(d.id + '|' + col)) box.value = num(d[col]);
+      row.querySelector('[data-step="-1"]').disabled = num(box.value) <= 0;
+    });
+  }
+
+  /* ── list ── */
+  function units() {
+    return [...new Set(designs.map(d => String(d.design_unit || '').trim().toUpperCase()).filter(Boolean))].sort();
+  }
+  function paintUnits() {
+    const list = units();
+    if (unit && list.indexOf(unit) < 0) unit = '';
+    $('unitSeg').innerHTML = [''].concat(list).map(u => `<button type="button" data-unit="${esc(u)}" aria-pressed="${u === unit}">${esc(u || 'All Units')}</button>`).join('');
+  }
+  function cardHtml(d, sr) {
+    const p = photos.get(d.id) || {};
+    return `<article class="item" data-id="${esc(d.id)}">
+      <span class="sr">${sr}</span>
+      <div class="pic">
+        ${p.url ? `<button type="button" class="shot" data-view aria-label="Open the photo of design ${esc(d.design_no)}"><img src="${esc(p.url)}" alt="Design ${esc(d.design_no)}" loading="lazy" decoding="async"></button>`
+          : '<div class="shot">No photo</div>'}
+        <button type="button" class="dl" data-dl ${p.url ? '' : 'disabled'}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg><span>Download</span></button>
+      </div>
+      <div class="info">
+        <span class="unit">${esc(d.design_unit || 'No unit')}</span>
+        <div class="dno">${esc(d.design_no)}</div>
+        <dl>
+          <div><dt>Supplier</dt><dd data-f="supplier">${esc(d.supplier_name || '—')}</dd></div>
+          <div><dt>Bed Size</dt><dd data-f="bed">${esc(d.bed_size || '—')}</dd></div>
+          <div><dt>Frames Total</dt><dd class="total">${total(d)}</dd></div>
+        </dl>
+        ${SIZES.map(([col, name]) => `<div class="size" data-col="${col}">
+          <label for="f${esc(d.id)}_${col}">${name}<span class="state" aria-live="polite"></span></label>
+          <div class="step">
+            <button type="button" data-step="-1" aria-label="One ${name.toLowerCase()} frame less" ${num(d[col]) ? '' : 'disabled'}>&minus;</button>
+            <input id="f${esc(d.id)}_${col}" type="number" inputmode="numeric" min="0" max="${MAX}" step="1" value="${num(d[col])}" autocomplete="off">
+            <button type="button" data-step="1" aria-label="One ${name.toLowerCase()} frame more">+</button>
+          </div>
+        </div>`).join('')}
+      </div>
+    </article>`;
+  }
+  function filtered() {
+    const words = $('q').value.trim().split(/\s+/).map(norm).filter(Boolean);
+    return designs.filter(d => (!unit || String(d.design_unit || '').trim().toUpperCase() === unit)
+      && words.every(w => norm(d.design_no).indexOf(w) >= 0));
+  }
+  function render(keepPlace) {
+    paintUnits();
+    shown = filtered();
+    const want = keepPlace ? Math.max(drawn, CHUNK) : CHUNK;
+    drawn = 0;
+    $('count').textContent = shown.length === designs.length ? designs.length + ' designs' : shown.length + ' of ' + designs.length + ' designs';
+    $('list').innerHTML = '';
+    if (!shown.length) {
+      $('list').innerHTML = `<div class="empty"><b>No designs</b>${designs.length ? 'Nothing matches these filters.<br><button type="button" data-clear>Show all designs</button>' : 'Designs saved in ERP › Production › Design Master appear here.'}</div>`;
+      return;
+    }
+    draw(want);
+  }
+  function draw(n) {
+    const next = shown.slice(drawn, drawn + n);
+    if (!next.length) return;
+    $('list').insertAdjacentHTML('beforeend', next.map((d, i) => cardHtml(d, drawn + i + 1)).join(''));
+    drawn += next.length;
+    edits.forEach((e, key) => { const [id, col] = key.split('|'); paintState(id, col, e.state, e.value); });
+  }
+  new IntersectionObserver(x => { if (x[0].isIntersecting) draw(CHUNK); }, { rootMargin: '900px' }).observe($('more'));
+
+  /* ── editing: one column of one design, saved a moment after the last change ── */
+  function rowOf(id, col) { const c = $('list').querySelector('[data-id="' + id + '"]'); return c && c.querySelector('[data-col="' + col + '"]'); }
+  function paintState(id, col, state, value) {
+    const row = rowOf(id, col); if (!row) return;
+    row.className = 'size ' + (state || '');
+    row.querySelector('.state').textContent = state === 'saving' ? 'Saving' : state === 'saved' ? '✓' : state === 'error' ? 'Retry' : '';
+    if (value !== undefined && document.activeElement !== row.querySelector('input')) row.querySelector('input').value = value;
+  }
+  function changed(id, col, value, now) {
+    const d = byId.get(String(id)); if (!d) return;
+    const key = d.id + '|' + col, old = edits.get(key);
+    if (old) clearTimeout(old.timer);
+    if (!old && value === num(d[col])) return;
+    const e = { value, state: 'saving', timer: 0 };
+    edits.set(key, e);
+    paintState(d.id, col, 'saving');
+    const card = $('list').querySelector('[data-id="' + d.id + '"]');
+    if (card) {
+      card.querySelector('.total').textContent = SIZES.reduce((s, [c]) => s + num(c === col ? value : (edits.get(d.id + '|' + c) || {}).value ?? d[c]), 0);
+      rowOf(d.id, col).querySelector('[data-step="-1"]').disabled = value <= 0;
+    }
+    e.timer = setTimeout(() => save(d, col, key, e), now ? 0 : SAVE_WAIT);
+  }
+  // one write at a time per box, so a slow older figure can never land after a newer one
+  const queue = new Map();
+  function save(d, col, key, e) {
+    queue.set(key, (queue.get(key) || Promise.resolve()).then(() => send(d, col, key, e)));
+  }
+  async function send(d, col, key, e) {
+    if (edits.get(key) !== e) return;   // changed again before its turn
+    try {
+      if (navigator.onLine === false) throw new Error('No internet');
+      const { data, error } = await SB.from('design_master').update({ [col]: e.value }).eq('id', d.id).select('id,' + col);
+      if (error) throw error;
+      // a refused write (login no longer valid) answers with no row and no error
+      if (!data || !data.length) throw new Error('Not saved. Log in again from the Apps page.');
+      if (edits.get(key) !== e) return;   // changed again meanwhile: the newer save reports
+      const cur = byId.get(String(d.id)) || d;   // the list may have been read again meanwhile
+      cur[col] = e.value;
+      edits.delete(key);
+      keepCopy();
+      paintCard(cur);
+      paintState(d.id, col, 'saved');
+      setTimeout(() => { if (!edits.has(key)) paintState(d.id, col, ''); }, 1800);
+      if (channel) channel.send({ type: 'broadcast', event: 'frames', payload: { id: d.id } });
+    } catch (err) {
+      if (edits.get(key) !== e) return;
+      e.state = 'error';
+      paintState(d.id, col, 'error');
+      toast('Design ' + d.design_no + ': ' + (/fetch|network/i.test(err.message || '') ? 'no internet, tap Retry' : (err.message || err)), true);
+    }
+  }
+
+  $('list').addEventListener('click', ev => {
+    if (ev.target.closest('[data-clear]')) { unit = ''; write(UNIT_KEY, unit); $('q').value = ''; return render(); }
+    const card = ev.target.closest('.item'); if (!card) return;
+    const row = ev.target.closest('.size');
+    if (row) {
+      const box = row.querySelector('input'), step = ev.target.closest('[data-step]');
+      if (step) {
+        box.value = Math.min(MAX, Math.max(0, num(box.value) + Number(step.dataset.step)));
+        changed(card.dataset.id, row.dataset.col, num(box.value));
+        if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) { }
+      } else if (ev.target.closest('.state') && row.classList.contains('error')) {
+        ev.preventDefault();
+        changed(card.dataset.id, row.dataset.col, num(box.value), true);
+      }
+      return;
+    }
+    const d = byId.get(card.dataset.id), p = d && photos.get(d.id);
+    if (!p || !p.url) return;
+    if (ev.target.closest('[data-view]')) openViewer(p.url, d.design_no);
+    else if (ev.target.closest('[data-dl]')) download(d, p, ev.target.closest('[data-dl]'));
+  });
+  $('list').addEventListener('input', ev => {
+    const box = ev.target.closest('.step input'); if (!box || box.value === '') return;
+    if (num(box.value) > MAX) box.value = MAX;
+    changed(box.closest('.item').dataset.id, box.closest('.size').dataset.col, num(box.value));
+  });
+  $('list').addEventListener('focusin', ev => { if (ev.target.matches('.step input')) ev.target.select(); });
+  $('list').addEventListener('focusout', ev => {
+    const box = ev.target.closest && ev.target.closest('.step input'); if (!box) return;
+    box.value = num(box.value);
+    changed(box.closest('.item').dataset.id, box.closest('.size').dataset.col, num(box.value), true);
+  });
+  $('list').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('.step input')) ev.target.blur(); });
+  addEventListener('beforeunload', ev => { if (edits.size) { ev.preventDefault(); ev.returnValue = ''; } });
+
+  $('unitSeg').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-unit]'); if (!b) return;
+    unit = b.dataset.unit; write(UNIT_KEY, unit); scrollTo(0, 0); render();
+  });
+  let qTimer = 0;
+  $('q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => render(), 150); });
+
+  /* ── photo: full screen + download ({Design No}-{Matching}-{SKU}.jpg, as the Design Master names it) ── */
+  function openViewer(url, no) { const v = $('viewer'); v.querySelector('img').src = url; v.querySelector('img').alt = 'Design ' + no; v.classList.add('open'); v.querySelector('button').focus(); }
+  const closeViewer = () => $('viewer').classList.remove('open');
+  $('viewer').addEventListener('click', ev => { if (ev.target.tagName !== 'IMG') closeViewer(); });
+  addEventListener('keydown', ev => { if (ev.key === 'Escape') closeViewer(); });
+  async function download(d, p, btn) {
+    const name = [d.design_no, p.name, p.sku].map(v => String(v || '').replace(/[\\/:*?"<>|]+/g, '-').trim()).filter(Boolean).join('-') || 'design';
+    const label = btn.querySelector('span');
+    btn.disabled = true; label.textContent = 'Wait…';
+    try {
+      const res = await fetch(p.url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      const ext = /png/.test(blob.type) ? '.png' : /webp/.test(blob.type) ? '.webp' : '.jpg';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name + ext;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      toast('Downloaded ' + name + ext);
+    } catch (e) { toast('Could not download the photo. Check the internet and try again.', true); }
+    finally { btn.disabled = false; label.textContent = 'Download'; }
+  }
+
+  /* ── start ── */
+  (async function start() {
+    try {
+      const user = await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'Design Frames' });
+      if (!user) return;
+    } catch (e) { console.error('[Design Frames] gate', e); return; }
+    SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: false } });
+    const copy = read(CACHE);
+    if (copy && Array.isArray(copy.designs)) {
+      designs = copy.designs; byId = new Map(designs.map(d => [String(d.id), d])); photos = new Map(copy.photos || []);
+      render();
+    }
+    if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
+    try {
+      await loadAll();
+      if (!typing()) render(true);
+      setLive(true, 'Live');
+    } catch (e) {
+      console.error('[Design Frames] load', e);
+      setLive(false, 'Offline');
+      if (!designs.length) { $('count').textContent = ''; $('list').innerHTML = '<div class="empty"><b>Could not load the designs</b>Check the internet.<br><button type="button" onclick="location.reload()">Try again</button></div>'; }
+    }
+    channel = SB.channel('design-frames')
+      .on('broadcast', { event: 'frames' }, async msg => {
+        const id = msg && msg.payload && msg.payload.id;
+        if (!id || !byId.has(String(id))) return;
+        const { data } = await SB.from('design_master').select(COLS).eq('id', id);
+        if (data && data[0] && apply(data[0])) keepCopy();
+      })
+      .subscribe();
+    setInterval(refresh, window.sarvSyncMs ? window.sarvSyncMs('design_frames', 10000) : 10000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+    addEventListener('online', refresh);
+    addEventListener('offline', () => setLive(false, 'Offline'));
+  })();
+})();
+</script>
+</body>
+</html>

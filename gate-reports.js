@@ -59,7 +59,8 @@
     { k: 'approval', h: 'Host Approval', v: function (e) { return e.needApproval ? (visAprStatus(e) || 'PENDING') : ''; } },
     { k: 'decidedBy', h: 'Approved / Decided By', v: function (e) { return (visApr(e) || {}).decidedBy || ''; } },
     { k: 'decidedAt', h: 'Decided At', v: function (e) { return (visApr(e) || {}).decidedAt ? fmt(visApr(e).decidedAt) : ''; } },
-    { k: 'outRemarks', h: 'Out Remarks', v: function (e) { return e.outRemarks; } }
+    { k: 'outRemarks', h: 'Out Remarks', v: function (e) { return e.outRemarks; } },
+    { k: 'persons', h: 'No. of Persons', v: function (e) { return e.persons || ''; } }
   ];
   /* ── Dispatch Outward ───────────────────────────────────────────────── */
   var DL = {};   // Dharam Kanta slip id -> { at, data }: the ERP slips on that tempo (gate_dk_loaded), kept 10 minutes

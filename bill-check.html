@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -1541,7 +1541,12 @@ function consentStepHtml(r, store){
     + (canV && !done ? '<button class="btn sm" style="margin-top:8px" data-debit="verify">Fill Party Consent</button>' : '') + '</div></div>';
 }
 function debitHtml(r, store, d){
-  const old = (rowOf(r) || {}).debit, canR = canDo('DEBIT_RAISE', store) && !r.cancelled, canV = canDo('DEBIT_VERIFY', store) && !r.cancelled;
+  const old = (rowOf(r) || {}).debit, canMd = canDo('DEBIT_RAISE', store) && !r.cancelled, canV = canDo('DEBIT_VERIFY', store) && !r.cancelled;
+  /* The EA raises too, once the bill has reached EA, and withdraws only their own (sql/BILL_CHECK_EA_DEBIT_RAISE.sql;
+     MD-1 / MD-2 any time and any Debit Note). */
+  const isEaUser = canDo('EA', store) && !r.cancelled, eaTurn = isEaUser && prevOk(r, 'EA').ok;
+  const canR = canMd || eaTurn;
+  const canW = canMd || (isEaUser && !!d && meIs({ by:d.raisedBy, emp:d.raisedEmp }));
   let h = '<div class="sec"><h3>Debit Note</h3><div class="grp">';
   const proofs = () => {
     if (!d || !d.proofs) return '<div class="kv"><span>Proof</span><span style="color:var(--label2)">None attached yet</span></div>';
@@ -1552,7 +1557,7 @@ function debitHtml(r, store, d){
   if (!d) {
     if (old && old.status === 'WITHDRAWN') h += '<div class="kv"><span>Earlier</span><span>Withdrawn by ' + esc(old.withdrawnBy || '') + (old.withdrawReason ? ': “' + esc(old.withdrawReason) + '”' : '') + '</span></div>';
     h += '<div class="kv"><span>Status</span><span style="color:var(--label2)">No Debit Note</span></div></div>';
-    if (canR) h += '<div class="gap"></div><button class="btn gray" data-debit="raise">Raise a Debit Note</button>'; else h += '<div class="foot">Only MD-1 / MD-2 can raise a Debit Note.</div>';
+    if (canR) h += '<div class="gap"></div><button class="btn gray" data-debit="raise">Raise a Debit Note</button>'; else h += '<div class="foot">' + (isEaUser ? 'You can raise a Debit Note once the bill reaches EA Bill Check.' : 'Only the EA Bill Check and MD-1 / MD-2 can raise a Debit Note.') + '</div>';
     return h + '</div>';
   }
   h += '<div class="kv"><span>Status</span><span><span class="pill ' + (d.status === 'VERIFIED' ? 'ok' : 'red') + '">' + (d.status === 'VERIFIED' ? 'Verified' : 'Raised · waiting for Accountant') + '</span></span></div>'
@@ -1564,7 +1569,7 @@ function debitHtml(r, store, d){
   if (d.status === 'RAISED') {
     if (canV) h += '<div class="gap"></div><button class="btn green" data-debit="verify">Fill Party Consent</button>';
     else h += '<div class="foot">The Accountant fills the Party Consent: consent person, mobile, approval document, Debit No. and amount.</div>';
-    if (canR) h += '<div class="gap"></div><button class="btn gray" style="color:var(--red)" data-debit="withdraw">Withdraw Debit Note</button>';
+    if (canW) h += '<div class="gap"></div><button class="btn gray" style="color:var(--red)" data-debit="withdraw">Withdraw Debit Note</button>';
   }
   return h + '</div>';
 }

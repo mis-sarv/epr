@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
@@ -1103,6 +1103,15 @@
                 </div>
 
                 <form id="entryForm" class="space-y-3.5">
+                    <!-- Visitor Sequence No.: the entry's number, its own series VSN-0001 (taken when the pass is saved) -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="visSeqNo" class="block text-[11px] font-bold text-gray-400 uppercase">Visitor Sequence No.</label>
+                            <span id="visSeqNoHint" class="text-[10px] font-semibold text-emerald-600">Auto · next serial</span>
+                        </div>
+                        <input type="text" id="visSeqNo" readonly tabindex="-1" class="w-full px-3.5 py-3 bg-emerald-50 border border-emerald-100 rounded-xl text-sm font-mono font-extrabold text-emerald-800 focus:outline-none">
+                    </div>
+
                     <!-- 1st Input: Mobile No (Strictly 10-Digit Numeric & Auto-loads previous visitor record) -->
                     <div>
                         <div class="flex items-center justify-between mb-1">
@@ -1144,6 +1153,16 @@
                                 <input type="text" id="visFirm" autocomplete="off" placeholder="Search the party..." class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
                                 <div id="visFirmList" class="gate-combo hidden"></div>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- No. of Persons on this pass (− / + or typed), 1 to 99 -->
+                    <div>
+                        <label for="visPersons" class="block text-[11px] font-bold text-gray-400 uppercase mb-1">No. of Persons *</label>
+                        <div class="flex items-stretch gap-2">
+                            <button type="button" onclick="visPersonsStep(-1)" aria-label="One person less" class="ios-btn w-14 shrink-0 rounded-xl bg-gray-100 border border-gray-200 text-xl font-extrabold text-gray-700">&minus;</button>
+                            <input type="number" id="visPersons" value="1" min="1" max="99" step="1" inputmode="numeric" onchange="visPersonsStep(0)" class="w-full min-w-0 px-3 py-3 text-center bg-gray-100/80 border border-gray-200/80 rounded-xl text-lg font-mono font-extrabold text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
+                            <button type="button" onclick="visPersonsStep(1)" aria-label="One person more" class="ios-btn w-14 shrink-0 rounded-xl bg-emerald-600 text-white text-xl font-extrabold">+</button>
                         </div>
                     </div>
 
@@ -2367,10 +2386,12 @@
            number. p_min = this phone's own next number, so a number saved offline and not
            sent yet is never handed out again. Offline / before the migration the phone
            continues from the highest number in its own copy of the register (newest
-           synced data + its own entries). Visitor / Hydra numbers are not a typed series
-           and stay as they were (genGateId). Keep GATE_SERIES = gate_series_prefix_(). */
+           synced data + its own entries). VIS = the Visitor Sequence No. (VSN-0001,
+           sql/GATE_VISITOR_SERIES_MIGRATION.sql; its own prefix because older visitor
+           passes are random VIS-1234). Hydra numbers are not a typed series and stay as
+           they were (genGateId). Keep GATE_SERIES = gate_series_prefix_(). */
         // INNB = the Inward NB No. (IN-NB-0001), its own series beside IN (sql/GATE_INWARD_NB_SERIES_MIGRATION.sql)
-        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', DK: GATE_PFX + 'DK-' };
+        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', DK: GATE_PFX + 'DK-', VIS: GATE_PFX + 'VSN-' };
         // the server's series name (= gate_series_prefix_): Gate-2 IN / OUT ..., Gate-1 G1IN / G1OUT ...
         const gateSeriesName = s => (GATE_ID === 'G1' ? 'G1' : '') + s;
         let gateSeriesOn = null;   // false = the server has no gate_next_no yet
@@ -5267,6 +5288,7 @@
             form.reset();
             tempPhotos.visPerson = null;
             tempPhotos.visVehicle = null;
+            gateFillNo('VIS', 'visSeqNo', 'visSeqNoHint');
 
             const badge = document.getElementById('visLookupBadge');
             badge.textContent = 'Auto-fill on 10 digits';
@@ -5319,7 +5341,7 @@
                 document.getElementById('vehicleNo').value = (prevEntry.vehicle && prevEntry.vehicle !== 'N/A') ? prevEntry.vehicle : '';
                 // Whom to Meet (the approver) is NOT taken from the earlier visit: chosen by hand every time
                 if (GATE_COMBOS.hostName) GATE_COMBOS.hostName.set('', true);
-                const cleanPurpose = (prevEntry.purpose || '').split('•')[0].trim();
+                const cleanPurpose = (prevEntry.purpose || '').split('•')[0].trim().replace(/^\d+ Persons? · /, '');   // this visit has its own count
                 document.getElementById('purpose').value = cleanPurpose;
                 document.getElementById('visType').value = prevEntry.visitorType || '';
                 visTypeChanged();
@@ -5357,8 +5379,17 @@
             }
         }
 
-        document.getElementById('entryForm').addEventListener('submit', function(e) {
+        // No. of Persons: − / + (d = ±1) or typed (d = 0); always a whole number from 1 to 99
+        function visPersonsStep(d) {
+            const el = document.getElementById('visPersons');
+            const n = Math.min(99, Math.max(1, (parseInt(el.value, 10) || 1) + d));
+            el.value = n;
+            return n;
+        }
+
+        document.getElementById('entryForm').addEventListener('submit', async function(e) {
             e.preventDefault();
+            if (gateSaving.VIS) return;
             const mobile = document.getElementById('mobileNo').value.replace(/\D/g, '');
             if (!/^\d{10}$/.test(mobile)) {
                 showIosBanner('Please enter a valid 10-digit numeric mobile number!', 'error');
@@ -5391,16 +5422,26 @@
             const photoTags = [];
             if (tempPhotos.visPerson) photoTags.push('Visitor Photo ✓');
             if (tempPhotos.visVehicle) photoTags.push('Vehicle Photo ✓');
+            const persons = visPersonsStep(0);
+            // the first part (before •) is what the lists, the pass and the approver's card show: the count goes there
+            const purposeText = `${persons} Person${persons > 1 ? 's' : ''} · ${purpose}`;
+
+            // Everything checked: now TAKE the Visitor Sequence No.
+            gateSaving.VIS = true;
+            let visNo;
+            try { visNo = await gateTakeNo('VIS', 'visSeqNo'); } finally { gateSaving.VIS = false; }
+            if (!visNo) { showIosBanner('Could not get a Visitor Sequence No. Try again.', 'error'); return; }
 
             const newVisitor = {
-                id: genGateId('VIS-'),
+                id: visNo,
+                persons,
                 category: 'VISITOR',
                 name,
                 mobile,
                 vehicle,
                 host,
                 visitorType, firm,   // VISITOR TYPE: a WORKING visitor's firm is booked in the ERP Inward by this entry's number
-                purpose: photoTags.length ? `${purpose} • ${photoTags.join(' | ')}` : purpose,
+                purpose: photoTags.length ? `${purposeText} • ${photoTags.join(' | ')}` : purposeText,
                 visitorPhoto: tempPhotos.visPerson,
                 vehiclePhoto: tempPhotos.visVehicle,
                 guard: `${appSettings.guardName} (${appSettings.shiftName})`,
@@ -5426,7 +5467,7 @@
             visTypeChanged();   // the reset cleared the type: the Firm Name row hides again
 
             showView('visitorPending');
-            showIosBanner(`Sent to ${host} for approval`, 'success');
+            showIosBanner(`${visNo} sent to ${host} for approval`, 'success');
         });
 
         /* ── VISITOR TYPE (2026-11-24) ──
@@ -8641,7 +8682,7 @@
                 showIosBanner('No records to export', 'info');
                 return;
             }
-            const headers = ['Pass ID', 'Category', 'In Entry Type', 'Name/Party', 'Details/Ref', 'Vehicle', 'Purpose', 'In Time', 'Out Time', 'Status', 'Guard', 'Host Approval', 'Approved / Decided By', 'Decided At', 'Out Remarks'];
+            const headers = ['Pass ID', 'Category', 'In Entry Type', 'Name/Party', 'Details/Ref', 'Vehicle', 'Purpose', 'In Time', 'Out Time', 'Status', 'Guard', 'Host Approval', 'Approved / Decided By', 'Decided At', 'Out Remarks', 'No. of Persons'];
             const rows = gateEntries.map(e => [
                 e.id,
                 e.category,
@@ -8657,7 +8698,8 @@
                 e.needApproval ? (visAprStatus(e) || 'PENDING') : '',
                 `"${((visApr(e) || {}).decidedBy || '').replace(/"/g, '""')}"`,
                 (visApr(e) || {}).decidedAt ? formatDateTimeShort(visApr(e).decidedAt) : '',
-                `"${(e.outRemarks || '').replace(/"/g, '""')}"`
+                `"${(e.outRemarks || '').replace(/"/g, '""')}"`,
+                e.persons || ''
             ]);
 
             const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -8752,8 +8794,8 @@
         })();
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
-    <script src="gate-link.js?v=20261127a"></script>
-    <script src="gate-reports.js?v=20261201h"></script>
+    <script src="gate-link.js?v=20261202a"></script>
+    <script src="gate-reports.js?v=20261202a"></script>
     <script src="app-back.js"></script>
 </body>
 </html>

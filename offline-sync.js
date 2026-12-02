@@ -634,6 +634,111 @@
   };
 })();
 
+/* ═══ AUTOFILL GUARD (2026-12-02) ═══
+   The browser's password manager reads any page with a PIN box as a login form: when the box appears (Bill Check OKAY,
+   a signing PIN, an approval) it fills the saved "username" into the nearest text box, usually a search box, which then
+   filtered the whole list until the user cleared it by hand. It ignores autocomplete="off" on password boxes. This
+   file is the first script of every app page, so the rule lives here once:
+     a) every PIN / password box gets autocomplete="new-password" (also over "off"), the one value Chrome obeys;
+        other boxes without their own value get "off";
+     b) a value that arrives by itself in a box WITHOUT the cursor is thrown back before the page sees it (a user
+        types only into the focused box; a script's own events are not "trusted" and pass);
+     c) a box the browser marks :autofill is put back too, also while Chrome only previews the value.
+   Nothing typed or set by the page is touched. Opt out per box or container: data-allow-autofill (the launcher's
+   login card, where the saved login is wanted). */
+(function () {
+  if (typeof document === 'undefined' || window.__sarvAutofill) return;
+  window.__sarvAutofill = true;
+
+  var TYPED = { '': 1, text: 1, search: 1, tel: 1, number: 1, url: 1, email: 1, password: 1 };
+  var inValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  var taValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+  var last = new WeakMap();      // what each box held before the browser touched it
+  var dropped = new WeakSet();   // boxes whose browser-made "change" must be swallowed too
+
+  function type(el) { return el.tagName === 'TEXTAREA' ? '' : String(el.getAttribute('type') || '').toLowerCase(); }
+  function guarded(el) {
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return false;
+    if (!TYPED[type(el)] && type(el) !== 'date') return false;
+    return !el.closest('[data-allow-autofill]');
+  }
+  // the element's own prototype getter / setter: date-dmy.js boxes override .value, React tracks it
+  function accessor(el) { return el.tagName === 'TEXTAREA' ? taValue : inValue; }
+  function raw(el) { return accessor(el).get.call(el); }
+  function autofilled(el) {
+    try { return el.matches(':autofill'); }
+    catch (e) { try { return el.matches(':-webkit-autofill'); } catch (e2) { return false; } }
+  }
+  function keep(el) { if (guarded(el) && !autofilled(el)) last.set(el, raw(el)); }
+  function putBack(el) { accessor(el).set.call(el, last.has(el) ? last.get(el) : (el.defaultValue || '')); }
+  function each(root, fn) {
+    if (!root || !root.querySelectorAll) return;
+    if (root.tagName === 'INPUT' || root.tagName === 'TEXTAREA') fn(root);
+    var list = root.querySelectorAll('input,textarea');
+    for (var i = 0; i < list.length; i++) fn(list[i]);
+  }
+  function attr(el) {
+    if (!guarded(el)) return;
+    var ac = el.getAttribute('autocomplete');
+    if (type(el) === 'password') { if (!ac || ac === 'off' || ac === 'on') el.setAttribute('autocomplete', 'new-password'); }
+    else if (!ac) el.setAttribute('autocomplete', 'off');
+  }
+  function wipe(el) {
+    if (!guarded(el) || !autofilled(el)) return;
+    var shown = raw(el);   // '' while Chrome only previews the value: setting it still removes the preview
+    putBack(el);
+    if (raw(el) !== shown) el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  // window + capture, registered before any page script: runs before every other listener
+  window.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!guarded(el) || type(el) === 'date') return;   // a phone's date picker is the user's own
+    // an emptied box is never autofill (the search box's own clear button)
+    if (ev.isTrusted && document.activeElement !== el && raw(el) !== '') {
+      putBack(el);
+      dropped.add(el);
+      ev.stopImmediatePropagation();
+      return;
+    }
+    dropped.delete(el);
+    last.set(el, raw(el));
+  }, true);
+  window.addEventListener('change', function (ev) {
+    if (ev.isTrusted && dropped.has(ev.target)) { dropped.delete(ev.target); ev.stopImmediatePropagation(); }
+  }, true);
+  window.addEventListener('focus', function (ev) {
+    var el = ev.target;
+    if (!guarded(el)) return;
+    attr(el);
+    // a PIN box about to be used: remember what every box holds now
+    if (type(el) === 'password') each(document, keep); else keep(el);
+  }, true);
+  window.addEventListener('focusout', function (ev) { keep(ev.target); }, true);
+  document.addEventListener('animationstart', function (ev) {
+    if (ev.animationName === 'sarvAfDetect') wipe(ev.target);
+  }, true);
+
+  var style = document.createElement('style');
+  style.textContent = 'input:-webkit-autofill{animation-name:sarvAfDetect;animation-duration:1ms}@keyframes sarvAfDetect{from{opacity:1}to{opacity:1}}';
+  (document.head || document.documentElement).appendChild(style);
+
+  function added(node) {
+    if (node.nodeType !== 1) return;
+    var pin = false;
+    each(node, function (el) { attr(el); if (type(el) === 'password') pin = true; });
+    if (pin) each(document, keep);   // this is the moment before the browser fills "the login"
+  }
+  new MutationObserver(function (muts) {
+    for (var i = 0; i < muts.length; i++) for (var j = 0; j < muts[i].addedNodes.length; j++) added(muts[i].addedNodes[j]);
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  each(document, attr);
+
+  // fills that come late after the page opens
+  function scan() { each(document, wipe); }
+  document.addEventListener('DOMContentLoaded', function () { each(document, attr); [0, 300, 1000, 2500, 5000].forEach(function (ms) { setTimeout(scan, ms); }); });
+})();
+
 /* ═══ APP SWITCH (2026-11-28) ═══
    ERP › Admin Panel › App Switch turns a whole app OFF / ON (app_settings 'app_off' = {KEY: {off, at, by, reason,
    jobs}}, written by app_switch_set in sql/APP_SWITCH_MIGRATION.sql with the Admin PIN; that RPC also pauses the
@@ -680,6 +785,7 @@
     ['HOME_AMAZON_BARCODE', 'Amazon Barcode', 'barcode.html'],
     ['HOME_WASTE_SALE', 'Waste Sale Entry', 'wasteentry.html'],
     ['HOME_FMS_TRACKING', 'FMS Tracking', 'fms-tracking.html'],
+    ['HOME_DESIGN_FRAMES', 'Design Frames', 'design-frames.html'],
     ['HOME_PRICE_LIST', 'Price List', 'price_list_generator.html'],
     ['HOME_SOP_MASTER', 'SOP Master', 'sop.html#master'],
     ['APP_MY_SOPS', 'My SOPs', 'sop.html'],
