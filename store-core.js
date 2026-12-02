@@ -15669,12 +15669,12 @@ const SARV_DROPDOWNS=[
      ERP login for the launcher approval (gate_vis_host_). Empty = the gate offers every ERP user. */
   {group:'Security Gate (gate_1.html / gate_2.html)'},
   {key:'erp_gate1InwApprover',label:'Gate-1 (Unit-1) › Inward › Whom to Approve',empPick:true,
-   hint:'Gate-1 › Inward › New Inward Entry › Whom to Approve (Unit-1 only; Gate-2 has its own list): only the people in this list can be chosen. Add them from the Employee Master below; the person approves on the launcher (Gate Approvals) with their own PIN, so they need an ERP login with the same Emp Code (without one, the Admin approves). While this list is empty the gate offers every ERP user.',
-   where:'gate_1.html › Inward › New Inward Entry',
+   hint:'Gate-1 › Inward › New Inward Entry and Sample & Other › New Entry › Whom to Approve (Unit-1 only; Gate-2 has its own list): only the people in this list can be chosen. Add them from the Employee Master below; the person approves on the launcher (Gate Approvals) with their own PIN, so they need an ERP login with the same Emp Code (without one, the Admin approves). While this list is empty the gate offers every ERP user.',
+   where:'gate_1.html › Inward › New Inward Entry, Sample & Other › New Entry',
    def:[]},
   {key:'erp_gate2InwApprover',label:'Gate-2 (Unit-2) › Inward › Whom to Approve',empPick:true,
-   hint:'Gate-2 › Inward › New Inward Entry › Whom to Approve (Unit-2 only; Gate-1 has its own list): only the people in this list can be chosen. Add them from the Employee Master below; the person approves on the launcher (Gate Approvals) with their own PIN, so they need an ERP login with the same Emp Code (without one, the Admin approves). While this list is empty the gate offers every ERP user.',
-   where:'gate_2.html › Inward › New Inward Entry',
+   hint:'Gate-2 › Inward › New Inward Entry and Sample & Other › New Entry › Whom to Approve (Unit-2 only; Gate-1 has its own list): only the people in this list can be chosen. Add them from the Employee Master below; the person approves on the launcher (Gate Approvals) with their own PIN, so they need an ERP login with the same Emp Code (without one, the Admin approves). While this list is empty the gate offers every ERP user.',
+   where:'gate_2.html › Inward › New Inward Entry, Sample & Other › New Entry',
    def:[]},
 
   /* ITEM ADD APPROVAL (sql/ITEM_ADD_APPROVAL_MIGRATION.sql, launcher-itemreq.js). A NEW item is not written to the Item

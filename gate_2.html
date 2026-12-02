@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261201c"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261202a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
@@ -14,7 +14,7 @@
     <!-- QRCode.js for Digital Gate Pass QR Generation -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <!-- One login for every app: the launcher session (sso-preboot hides the page until sso-gate has checked it) -->
-    <script src="caps-input.js"></script><script src="hover-tip.js"></script>
+    <script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
     <script src="sso-preboot.js"></script>
     <script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -586,18 +586,6 @@
                                     <img id="inDkPreviewImg" class="gp-fit" alt="Inward Weighbridge Vehicle">
                                 </div>
                             </div>
-                        </div>
-                    </div>
-
-                    <!-- Whom to Approve: an ERP user approves the inward on the launcher with his PIN (8D INWARD APPROVAL) -->
-                    <div>
-                        <div class="flex items-center justify-between mb-1">
-                            <label class="block text-[11px] font-bold text-gray-400 uppercase">Whom to Approve *</label>
-                            <span id="inApHint" class="text-[10px] font-semibold text-blue-600">Approves with his PIN</span>
-                        </div>
-                        <div class="relative">
-                            <input type="text" id="inApprover" autocomplete="off" placeholder="Type to search the person..." class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
-                            <div id="inApproverList" class="gate-combo hidden"></div>
                         </div>
                     </div>
 
@@ -1490,18 +1478,6 @@
                             </div>
                         </div>
 
-                        <!-- Whom to Approve: only an ERP user (gateCombo over visHostOptions), he approves it on the launcher with his PIN -->
-                        <div>
-                            <div class="flex items-center justify-between mb-1">
-                                <label class="block text-[11px] font-bold text-gray-400 uppercase">Whom to Approve *</label>
-                                <span class="text-[10px] font-semibold text-rose-600">Approves with his PIN</span>
-                            </div>
-                            <div class="relative">
-                                <input type="text" id="smpApprover" autocomplete="off" placeholder="Type to search the person..." class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rose-500 focus:bg-white">
-                                <div id="smpApproverList" class="gate-combo hidden"></div>
-                            </div>
-                        </div>
-
                         <button type="submit" class="ios-btn w-full bg-rose-500 text-white font-bold py-3.5 rounded-2xl shadow-lg shadow-rose-500/30 flex items-center justify-center gap-2 text-sm mt-2">
                             <i class="fa-solid fa-paper-plane"></i> Send for Approval
                         </button>
@@ -2041,6 +2017,27 @@
         <div class="shrink-0 px-5 pt-3 space-y-3 bg-white border-t border-gray-100" style="padding-bottom: max(20px, env(safe-area-inset-bottom));">
             <button type="button" id="dkAskYes" onclick="dkAskAnswer('yes')" class="ios-btn w-full h-[68px] rounded-[22px] bg-emerald-600 text-white text-xl font-extrabold shadow-md flex items-center justify-center gap-3"><i class="fa-solid fa-check"></i> Yes <span class="text-sm font-bold opacity-90">· Dharam Kanta karna hai</span></button>
             <button type="button" id="dkAskNo" onclick="dkAskAnswer('no')" class="ios-btn w-full h-[68px] rounded-[22px] bg-gray-100 border border-gray-200 text-gray-800 text-xl font-extrabold flex items-center justify-center gap-3"><i class="fa-solid fa-xmark"></i> No <span class="text-sm font-bold text-gray-500">· bina Dharam Kanta bhejo</span></button>
+        </div>
+    </div>
+
+    <!-- WHOM TO APPROVE: asked after Send for Approval of an Inward / Sample & Other entry (apPickAsk); the forms have no approver box -->
+    <div id="apPickModal" class="fixed inset-0 z-[70] hidden flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="apPickTitle">
+        <div class="absolute inset-0 bg-black/40 backdrop-blur-sm ios-backdrop" onclick="apPickClose(false)"></div>
+        <div class="bg-white rounded-t-[28px] sm:rounded-[28px] w-full max-w-md max-h-[86vh] flex flex-col overflow-hidden relative z-10 ios-sheet shadow-2xl">
+            <div class="px-5 py-3.5 border-b border-gray-100 shrink-0 flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <h3 id="apPickTitle" class="text-base font-bold text-gray-900">Whom to Approve</h3>
+                    <p id="apPickSub" class="text-[11px] font-semibold text-gray-500"></p>
+                </div>
+                <button type="button" onclick="apPickClose(false)" aria-label="Close" class="ios-btn w-7 h-7 rounded-full bg-gray-100 text-gray-500 flex items-center justify-center text-xs shrink-0"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div id="apPickSearch" class="hidden px-3 pt-3 shrink-0">
+                <input id="apPickQ" type="search" autocomplete="off" oninput="apPickPaint()" placeholder="Search name, Emp Code, department..." class="w-full px-3.5 py-2.5 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
+            </div>
+            <div id="apPickList" class="overflow-y-auto p-3 space-y-2" onclick="apPickTap(event)"></div>
+            <div class="p-3 border-t border-gray-100 shrink-0" style="padding-bottom: max(12px, env(safe-area-inset-bottom));">
+                <button type="button" id="apPickSend" onclick="apPickClose(true)" class="ios-btn w-full py-3 bg-blue-600 text-white font-extrabold text-sm rounded-2xl shadow-md disabled:opacity-40"></button>
+            </div>
         </div>
     </div>
 
@@ -3318,9 +3315,7 @@
             gateCombo({ inputId: 'hydraSupplierName', listId: 'hydraSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
             gsInit();   // 1E UNIVERSAL SEARCH
             gateCombo({ inputId: 'hydraApprover', listId: 'hydraApproverList', options: visHostOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve a Hydra / JCB.' });
-            gateCombo({ inputId: 'inApprover', listId: 'inApproverList', options: inwApOptions, emptyText: 'Not in the Whom to Approve list. The Admin adds people in ERP › Dropdown Master › Inward › Whom to Approve.' });
             gateCombo({ inputId: 'smpSupplier', listId: 'smpSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
-            gateCombo({ inputId: 'smpApprover', listId: 'smpApproverList', options: visHostOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve it.' });
             const rn = document.getElementById('inRefNo'), rt = document.getElementById('inRefType');
             if (rn) { rn.addEventListener('input', refDetailSoon); rn.addEventListener('change', loadRefDetail); }
             if (rt) rt.addEventListener('change', () => { document.getElementById('inRefNo').value = ''; clearRefDetail(); });
@@ -3669,8 +3664,7 @@
             }
 
             if (viewId === 'inwardForm') {
-                inwApLoad(false); inwApHint();
-                // (2026-11-26) Whom to Approve is never filled by itself (no "last approver"): the guard picks it every time
+                inwApLoad(false);   // ready for the Whom to Approve popup after Send
                 // Inward No. of the chosen In Entry Type (an NB never without its PIN); the Store ref follows its digits
                 if (INW_ENTRY_TYPE === 'INWARD NB' && !INW_NB_AUTH) INW_ENTRY_TYPE = 'INWARD';
                 inwSetType(INW_ENTRY_TYPE);
@@ -4152,9 +4146,6 @@
                 const bad = refNosInvalid();
                 if (bad.length) { showIosBanner(rt0 + ' ' + bad.join(', ') + ' is not in the pending list of this party. Choose from the list.', 'error'); openRefPicker(); return; }
             }
-            // Whom to Approve (an ERP user, from the list only)
-            const inAp = GATE_COMBOS.inApprover ? GATE_COMBOS.inApprover.match(document.getElementById('inApprover').value) : null;
-            if (!inAp) { showIosBanner('Choose Whom to Approve from the list (an ERP user)', 'error'); document.getElementById('inApprover').focus(); return; }
             const inwardType = document.querySelector('input[name="inwardType"]:checked').value;
             const inEntryType = INW_ENTRY_TYPE, nbAuth = inEntryType === 'INWARD NB' ? INW_NB_AUTH : null;
             if (inEntryType === 'INWARD NB' && !nbAuth) { showView('inwardMenu'); showIosBanner('Inward NB needs your PIN: choose New Inward Entry › Inward NB again', 'error'); return; }
@@ -4188,6 +4179,11 @@
                 finally { gateSaving.IN = false; }
                 if (opened) return;
             }
+            // WHOM TO APPROVE: the last question, in a popup; closed without a choice = nothing is sent, no number taken
+            gateSaving.IN = true;
+            let inAp = null;
+            try { inAp = await apPickAsk(); } finally { gateSaving.IN = false; }
+            if (!inAp) return;
             // Everything checked: now TAKE the Inward No. of the type's series (the Store ref follows its digits) and the DK Slip No.
             gateSaving.IN = true;
             let customInwardNo;
@@ -6390,7 +6386,7 @@
                 if (error) return;
                 INW_AP = { at: new Date().toISOString(), values: (data || []).map(r => String(r.value || '').trim()).filter(Boolean) };
                 writeLS(INW_AP_KEY, INW_AP);
-                inwApHint();
+                apPickPaint();
             } catch (e) { /* offline / no table: the last list (or every ERP user) stays */ }
         }
         function inwApOptions() {
@@ -6411,10 +6407,58 @@
                 };
             });
         }
-        function inwApHint() {
-            const h = document.getElementById('inApHint'); if (!h) return;
-            const n = inwApList().length;
-            h.textContent = n ? n + ' in the list (ERP Dropdown Master)' : 'Every ERP user (list not set in the ERP)';
+        /* WHOM TO APPROVE popup (#apPickModal): asked by the Inward and the Sample & Other forms once every other check has
+           passed. A tap chooses a person, the button below sends; nobody is chosen beforehand. Resolves with the option of
+           inwApOptions, or null when closed (✕, outside, Esc): then nothing is sent and the form stays as filled. */
+        var AP_PICK;   // {p, done, sel} while open; var: inwApLoad may repaint before this line ran
+        function apPickAsk() {
+            if (AP_PICK) return AP_PICK.p;
+            const m = document.getElementById('apPickModal');
+            let done;
+            const p = new Promise(r => { done = r; });
+            AP_PICK = { p, done, sel: '' };
+            if (document.activeElement) document.activeElement.blur();   // the phone keyboard must not cover the list
+            document.getElementById('apPickQ').value = '';
+            document.getElementById('apPickList').scrollTop = 0;
+            m.classList.remove('hidden');
+            document.addEventListener('keydown', apPickKey, true);
+            apPickPaint();
+            inwApLoad(false);   // repaints when a newer list arrives
+            return p;
+        }
+        function apPickPaint() {
+            if (!AP_PICK) return;
+            const all = inwApOptions(), n = inwApList().length;
+            const words = document.getElementById('apPickQ').value.trim().toUpperCase().split(/\s+/).filter(Boolean);
+            const rows = all.filter(o => words.every(w => (o.value + ' ' + (o.sub || '') + ' ' + (o.hay || '')).toUpperCase().indexOf(w) >= 0));
+            document.getElementById('apPickSub').textContent = n ? n + ' in the list (ERP Dropdown Master). Approves with their PIN.' : 'Every ERP user (list not set in the ERP). Approves with their PIN.';
+            document.getElementById('apPickSearch').classList.toggle('hidden', all.length <= 6);
+            document.getElementById('apPickList').innerHTML = rows.length ? rows.map(o => {
+                const on = o.value === AP_PICK.sel;
+                return `<button type="button" data-v="${esc(o.value)}" aria-pressed="${on}" class="w-full flex items-center gap-3 text-left px-3.5 py-3 rounded-2xl border ${on ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white'}">
+                    <i class="${on ? 'fa-solid fa-circle-check text-blue-600' : 'fa-regular fa-circle text-gray-300'} text-xl shrink-0"></i>
+                    <span class="min-w-0"><span class="block text-sm font-bold text-gray-900">${esc(o.value)}</span>${o.sub ? `<span class="block text-[11px] font-semibold text-gray-500">${esc(o.sub)}</span>` : ''}</span></button>`;
+            }).join('') : `<p class="text-center text-xs font-semibold text-gray-400 py-8">${all.length ? 'Nothing matches.' : 'No user to show yet. Connect to the internet and try again.'}</p>`;
+            const hit = all.find(o => o.value === AP_PICK.sel), b = document.getElementById('apPickSend');
+            b.disabled = !hit;
+            b.textContent = hit ? 'Send to ' + (hit.apName || hit.value) : 'Select a person';
+        }
+        function apPickTap(ev) {
+            const row = ev.target.closest('[data-v]');
+            if (!row || !AP_PICK) return;
+            AP_PICK.sel = row.dataset.v;
+            apPickPaint();
+        }
+        function apPickKey(e) { if (e.key === 'Escape') { e.preventDefault(); apPickClose(false); } }
+        function apPickClose(send) {
+            if (!AP_PICK) return;
+            // looked up again: the ERP logins may have arrived since the list was drawn
+            const hit = send ? inwApOptions().find(o => o.value === AP_PICK.sel) : null;
+            if (send && !hit) { apPickPaint(); return; }
+            const a = AP_PICK; AP_PICK = null;
+            document.getElementById('apPickModal').classList.add('hidden');
+            document.removeEventListener('keydown', apPickKey, true);
+            a.done(hit || null);
         }
         const inwRef = e => (e.refType && e.refNo) ? e.refType + ': ' + e.refNo : String(e.host || '').split('|')[0].trim() || '-';
         function inwThumb(e, cls) {
@@ -7392,8 +7436,7 @@
             smpResetForm();
             refreshMasterDropdowns();
             gateFillNo('IN', 'smpInwardNo', 'smpInwardNoHint');
-            // Whom to Approve is never filled by itself: picked by hand every time
-            if (GATE_COMBOS.smpApprover) GATE_COMBOS.smpApprover.set('', true);
+            inwApLoad(false);   // ready for the Whom to Approve popup after Send
         }
 
         document.getElementById('formSample').addEventListener('submit', async function(e) {
@@ -7408,8 +7451,6 @@
             const mobile = document.getElementById('smpMobile').value.replace(/\D/g, '');
             if (!/^\d{10}$/.test(mobile)) { showIosBanner('Enter a valid 10-digit Mobile No', 'error'); document.getElementById('smpMobile').focus(); return; }
             if (!tempPhotos.smpBill || !tempPhotos.smpItem) { showIosBanner('Both the Bill Photo and the Item Photo are required!', 'error'); return; }
-            const apOpt = GATE_COMBOS.smpApprover ? GATE_COMBOS.smpApprover.match(document.getElementById('smpApprover').value) : null;
-            if (!apOpt) { showIosBanner('Choose Whom to Approve from the list (an ERP user)', 'error'); document.getElementById('smpApprover').focus(); return; }
             const item = document.getElementById('smpItem').value.trim() || 'Sample / Other';
             // DHARAM KANTA ASK: no weighbridge slip on this entry yet
             if (!SMP_DK) {
@@ -7429,6 +7470,12 @@
                 dkVeh = vb.value;
                 dk = { slip: '', auto: true, gross: +gross.toFixed(2), tare: null, net: null };
             }
+
+            // WHOM TO APPROVE: the last question, in a popup; closed without a choice = nothing is sent, no number taken
+            gateSaving.SMP = true;
+            let apOpt = null;
+            try { apOpt = await apPickAsk(); } finally { gateSaving.SMP = false; }
+            if (!apOpt) return;
 
             // Everything checked: now TAKE the Inward No. (the entry is an inward of the IN series) and the DK Slip No.
             gateSaving.SMP = true;
@@ -7451,8 +7498,8 @@
                 personName: person,
                 mobile,
                 vehicle: dkVeh,
-                approver: apOpt.value,
-                host: `Approver: ${apOpt.value} • Approval Pending`,
+                approver: apOpt.apName || apOpt.value,   // list values are "NAME (EMP CODE)": the name is kept, the code goes in hostEmpCode
+                host: `Approver: ${apOpt.apName || apOpt.value} • Approval Pending`,
                 purpose: `${item} • ${typeLbl} • Bill & Item Photo Attached${dk ? inwDkSummary(dk) : ''}`,
                 dk: dk,   // 8C DHARAM KANTA (inwDkOf reads it like an Inward's)
                 vehiclePhoto: dk ? tempPhotos.smpDkVehicle : null,
@@ -7472,7 +7519,7 @@
             commitEntry(entry);
             smpResetForm();
             showView('samplePending');
-            showIosBanner(`Inward ${inNo} (${typeLbl}) sent to ${apOpt.value} for approval`, 'success');
+            showIosBanner(`Inward ${inNo} (${typeLbl}) sent to ${apOpt.apName || apOpt.value} for approval`, 'success');
         });
 
         // ── Approval Pending ──
