@@ -475,12 +475,22 @@ function sarvSaveKey_(kind){return SARV_SAVE_KEYS[kind]||(SARV_SAVE_KEYS[kind]=s
 function sarvSaveKeyDrop_(kind){delete SARV_SAVE_KEYS[kind];delete SARV_SAVE_LOST[kind];}
 function sarvSaveNoReply_(e){return !!e&&!e.code;}   // every answer of the database carries a code; none = it never answered
 function sarvSaveFail_(text){const e=new Error(escText(text));e.sarvSave=true;return e;}
-function sarvSaveErrorText_(e){
+function sarvSaveErrorText_(e,fn){
   const m=String((e&&e.message)||e||''), d=String((e&&e.details)||'');
-  if((e&&(e.code==='PGRST202'||e.code==='42883'))||/could not find the function|function public\.(store_inward_save|store_outward_save|pr_save)[^ ]* does not exist/i.test(m))
-    return 'Nothing was saved. The server save function is missing: the Admin must run sql/ATOMIC_SAVE_MIGRATION.sql in Supabase.';
+  if((e&&(e.code==='PGRST202'||e.code==='42883'))||/could not find the function|function public\.(store_inward_save|store_outward_save|pr_save|po_save_batch|po_edit_save|store_cancel|store_transfer)[^ ]* does not exist/i.test(m))
+    return 'Nothing was saved. The server save function is missing: the Admin must run sql/'+(/^(po_|store_cancel|store_transfer)/.test(fn||'')?'ATOMIC_SAVE_PHASE2_MIGRATION':'ATOMIC_SAVE_MIGRATION')+'.sql in Supabase.';
+  if(/PO_OVER_PR/.test(m)){
+    let list=[];try{list=JSON.parse(d)||[];}catch(x){}
+    return 'No PO was saved. This would order more than the PR asks: '+list.map(x=>x.pr+' '+x.name+' (PR '+nNum_(x.asked)+', already on PO '+nNum_(x.ordered)+', now '+nNum_(x.now)+')').join('; ')+'. Refresh the list: a PO may have been made meanwhile.';
+  }
+  if(/PO_LOCKED/.test(m))return 'Nothing was saved. This PO is now "'+d+'": only a PO still "Generated" can be edited. Refresh the list.';
+  if(/PO_RECEIVED/.test(m))return 'Nothing was saved. Material has already been received against this PO, so it cannot be edited.';
+  if(/ALREADY_CANCELLED/.test(m))return 'This record has already been cancelled. Refresh the list.';
+  if(/REPAIR_RETURNED/.test(m))return 'Not cancelled: a Repair Return ('+d+') was made against it. Cancel that inward first.';
+  if(/HAS_ISSUE_RETURN/.test(m))return 'Not cancelled: Issue Return '+d+' was made against it. Cancel the Issue Return first.';
   if(/STOCK_SHORT/.test(m)){
     let list=[];try{list=JSON.parse(d)||[];}catch(x){}
+    if(fn==='store_cancel')return 'Not cancelled: material from this inward has already been issued / sent out: '+list.map(x=>x.name+' (stock now '+nNum_(x.stock)+', after cancel '+nNum_(x.after)+')').join('; ')+'.';
     return 'Nothing was saved. Not enough stock: '+list.map(x=>x.name+' (stock now '+nNum_(x.stock)+', after this save '+nNum_(x.after)+')').join('; ')+'. Inward the material first.';
   }
   if(/KEY_USED/.test(m))return 'This form was already saved as '+d+' (that reply had not reached this screen). The values are different now, so nothing more was saved: open '+d+' from Print History to change it, or press Clear for a new entry.';
@@ -492,11 +502,10 @@ function sarvSaveErrorText_(e){
   if(/(document_no|req_no)_key|duplicate key/i.test(m))return 'Nothing was saved. That record number has just been taken: press Submit again.';
   return 'Nothing was saved: '+m+(d?' ('+d+')':'');
 }
-// {no, id, row, already}; throws an Error whose message says what happened
-async function sarvAtomicSave_(fn,kind,editId,prefix,head,lines){
-  const args={p_key:sarvSaveKey_(kind),p_edit_id:editId||null,p_prefix:prefix||null,p_head:head,p_lines:lines};
+/* One atomic server call. No reply = asked again with the SAME arguments (every function recognises a repeat), so it is
+   never done twice. Returns the function's answer; throws an Error whose message says what happened. */
+async function sarvAtomicCall_(fn,args){
   let r;
-  // no reply = ask again with the SAME key: saved already it returns that record, else it saves now
   for(let i=0;i<3;i++){
     try{r=await SB.rpc(fn,args);}catch(e){r={error:e};}
     if(!r.error||!sarvSaveNoReply_(r.error))break;
@@ -504,13 +513,21 @@ async function sarvAtomicSave_(fn,kind,editId,prefix,head,lines){
   }
   if(r.error){
     if(sarvSaveNoReply_(r.error)){
-      SARV_SAVE_LOST[kind]=true;
-      throw sarvSaveFail_('No reply from the server (internet?). It may or may not be saved: press Submit again with the same values once the internet is back, it will not be saved twice.');
+      const e=sarvSaveFail_('No reply from the server (internet?). It may or may not be saved: press the button again with the same values once the internet is back, it will not be saved twice.');
+      e.sarvNoReply=true;throw e;
     }
-    throw sarvSaveFail_(sarvSaveErrorText_(r.error));
+    throw sarvSaveFail_(sarvSaveErrorText_(r.error,fn));
   }
   const d=r.data||{};
-  if(d.success!==true||!d.row)throw sarvSaveFail_('The server did not confirm the save. Press Submit again: it will not be saved twice.');
+  if(d.success!==true)throw sarvSaveFail_('The server did not confirm the save. Press the button again: it will not be saved twice.');
+  return d;
+}
+// Inward / Outward / PR: {no, id, row, already}
+async function sarvAtomicSave_(fn,kind,editId,prefix,head,lines){
+  let d;
+  try{d=await sarvAtomicCall_(fn,{p_key:sarvSaveKey_(kind),p_edit_id:editId||null,p_prefix:prefix||null,p_head:head,p_lines:lines});}
+  catch(e){if(e.sarvNoReply)SARV_SAVE_LOST[kind]=true;throw e;}
+  if(!d.row)throw sarvSaveFail_('The server did not confirm the save. Press Submit again: it will not be saved twice.');
   delete SARV_SAVE_LOST[kind];
   return d;
 }
@@ -579,7 +596,7 @@ async function sarvOpenStoreTransfer(){
   m.style.display='flex';
   await sarvXferFromChanged();
 }
-function sarvCloseStoreTransfer(){const m=byId('sarvXferModal');if(m)m.style.display='none';}
+function sarvCloseStoreTransfer(){sarvSaveKeyDrop_('XFER');const m=byId('sarvXferModal');if(m)m.style.display='none';}
 let sarvXferStock={};
 // Balance of every item in the giving store (its Inward − Outward lines).
 async function sarvXferFromChanged(){
@@ -634,32 +651,233 @@ async function sarvSaveStoreTransfer(){
   const sign=await sarvSubmitPinGate_('Store Transfer '+sarvStoreLabel(from)+' → '+sarvStoreLabel(to));
   if(!sign)return;
   const btn=byId('xferSaveBtn');btn.disabled=true;btn.textContent='Saving…';
-  let outId=null;
   try{
-    const outNo=await nextNo('OUTWARD',from);
     const note='Store Transfer '+sarvStoreLabel(from)+' → '+sarvStoreLabel(to)+(rem?' · '+rem:'')+' · by '+(sign.name||'');
-    const oh=await SB.from('outward_entries').insert({document_no:outNo,entry_type:'OUTWARD',outward_date:date,party_name:sarvStoreLabel(to).toUpperCase(),
-      receiver_name:who||null,notes:note,nature_of_dispatch:SARV_TRANSFER_NATURE,store:from}).select().single();
-    if(oh.error)throw oh.error;
-    outId=oh.data.id;
-    const ol=await SB.from('outward_lines').insert([...want.values()].map(x=>({outward_id:outId,item_id:x.it.id,qty:x.qty,uom:x.it.uom||null})));
-    if(ol.error)throw ol.error;
-    const inNo=await nextNo('NB',to);
-    const ih=await SB.from('inward_entries').insert({document_no:inNo,entry_type:'INWARD NB',receiving_date:date,supplier_name:sarvStoreLabel(from).toUpperCase(),
-      gate_pass_no:outNo,notes:note,nature_of_inward:SARV_TRANSFER_NATURE,store:to}).select().single();
-    if(ih.error)throw ih.error;
-    const il=await SB.from('inward_lines').insert([...want.values()].map(x=>({inward_id:ih.data.id,item_id:x.it.id,qty:x.qty,uom:x.it.uom||null,rate:0,gst_pct:0,line_total:0})));
-    if(il.error){await SB.from('inward_entries').delete().eq('id',ih.data.id);throw il.error;}
-    outId=null;   // both sides written: nothing to undo
+    const items=[...want.values()];
+    // the Outward and the Inward NB are written together by the server (store_transfer): both, or neither
+    const d=await sarvAtomicCall_('store_transfer',{p_key:sarvSaveKey_('XFER'),
+      p_prefix_out:SARV_DOC_NO_CFG.OUTWARD.prefix(from),p_prefix_in:SARV_DOC_NO_CFG.NB.prefix(to),
+      p_head_out:{entry_type:'OUTWARD',outward_date:date,party_name:sarvStoreLabel(to).toUpperCase(),receiver_name:who||null,notes:note,nature_of_dispatch:SARV_TRANSFER_NATURE,store:from},
+      p_head_in:{entry_type:'INWARD NB',receiving_date:date,supplier_name:sarvStoreLabel(from).toUpperCase(),notes:note,nature_of_inward:SARV_TRANSFER_NATURE,store:to},
+      p_lines_out:items.map(x=>({item_id:x.it.id,qty:x.qty,uom:x.it.uom||null})),
+      p_lines_in:items.map(x=>({item_id:x.it.id,qty:x.qty,uom:x.it.uom||null,rate:0,gst_pct:0,line_total:0}))});
+    sarvSaveKeyDrop_('XFER');
     sarvCloseStoreTransfer();
-    showToast('Transferred '+want.size+' item(s): '+outNo+' ('+sarvStoreLabel(from)+') → '+inNo+' ('+sarvStoreLabel(to)+').');
+    showToast('Transferred '+want.size+' item(s): '+d.no+' ('+sarvStoreLabel(from)+') → '+d.inNo+' ('+sarvStoreLabel(to)+').');
   }catch(e){
-    // Undo the Outward, so stock never leaves one store without reaching the other.
-    if(outId){try{await SB.from('outward_lines').delete().eq('outward_id',outId);await SB.from('outward_entries').delete().eq('id',outId);}catch(_){}}
-    err.textContent='Not saved: '+(e.message||e);
+    err.textContent=e.sarvSave?e.message.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&#39;/g,"'").replace(/&quot;/g,'"'):'Not saved: '+(e.message||e);
   }finally{btn.disabled=false;btn.textContent='Save Transfer';}
 }
 window.sarvOpenStoreTransfer=sarvOpenStoreTransfer;
+
+/* ══ DUPLICATE APPROVAL  (sql/DUPLICATE_APPROVAL_MIGRATION.sql, 2026-12-02) ══════════════════════════
+   A Store entry that repeats a saved one (or an Issue still with the Issue Supervisor) is not refused any more: the
+   reason is asked at once, every usual step of Submit still runs, and at the end the finished entry (header, lines,
+   PDF data, photos, sign) goes to the Admin, who decides on the launcher. Approving saves it on the server at once
+   (an Issue that needs a supervisor goes to the supervisor instead). The PDF and the Inward follow-ups are then made
+   by whichever ERP is open (sarvDupWorker_), one desk per entry. The form button "Duplicate Requests" shows the
+   user's own. No migration = the repeat is refused as before. */
+var sarvDupHit=null;      // {existing, remarks} of THIS Submit
+var sarvDupNoMig=false;
+var sarvDupBusy=false, sarvDupMine=[], sarvDupSeen=null;
+const DUP_ERR={REMARKS_REQUIRED:'Write the reason (at least 5 letters).',TOO_MANY_PHOTOS:'At most 20 photos can be sent.',PHOTO_INVALID:'One of the photos is too big or not a photo. Remove it and attach it again.',
+  NO_SESSION:'Your login has ended: log in again.',NOT_ALLOWED:'You are not allowed to do that.',ALREADY_DONE:'It has already been decided.'};
+async function dupRpc_(fn,args){
+  let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+  const r=await SB.rpc(fn,Object.assign({p_token:tok},args||{}));
+  if(r.error){
+    if(r.error.code==='PGRST202'||r.error.code==='42883'){sarvDupNoMig=true;const e=new Error('NO_MIGRATION');e.code='NO_MIGRATION';throw e;}
+    throw r.error;
+  }
+  const d=r.data||{};
+  if(d.success===false){const e=sarvSaveFail_(DUP_ERR[d.error]||('Not done: '+d.error));e.code=d.error;throw e;}
+  return d;
+}
+function dupRows_(kind,rows){return (rows||[]).map(r=>({itemName:kind==='INWARD'?r.name:r.itemName,qty:pNum(r.qty),weight:pNum(r.weight)}));}
+// the same entry sent again while it waits = the same request
+function dupSignature_(kind,rows){
+  const head=kind==='INWARD'
+    ?[sarvStore,pVal('entryTypeSelect'),pVal('supplierName'),pVal('invoiceNumber'),pVal('invoiceDate'),pVal('receivingDate')]
+    :[sarvStore,pVal('outEntryTypeSelect'),pVal('outPartyName'),pVal('outDate'),pVal('outGatePassNo'),pVal('outReceiverEmpCode'),pVal('outLotNo')];
+  const lines=(rows||[]).map(r=>[kind==='INWARD'?r.name:r.itemName,pNum(r.qty),pNum(r.weight),r.machineName||'',r.machineNo||''].join(':')).sort().join(';');
+  return (head.map(v=>String(v||'').trim()).join('|')+'#'+lines).toUpperCase();
+}
+function dupItemsText_(kind,rows){return dupRows_(kind,rows).map(r=>r.itemName+' x '+r.qty).join(', ').slice(0,600);}
+// true = go on (it will go to the Admin), false = stop, null = no migration (the caller refuses as before)
+async function sarvDupFlag_(kind,existing,rows){
+  let c;
+  try{c=await dupRpc_('dup_check',{p_store:sarvStore,p_signature:dupSignature_(kind,rows),p_issue_date:null,p_rows:[]});}
+  catch(e){
+    if(e.code==='NO_MIGRATION')return null;
+    showToast('This entry repeats '+escText(existing)+', and the approval could not be checked ('+escText(e.message||e)+'). Nothing was saved.','error');
+    return false;
+  }
+  if(c.pending){alert('This same entry is already waiting for the Admin ('+c.pending+').\n\nNothing was sent twice.');return false;}
+  const why=await sarvAskText_({title:'Repeat entry: Admin approval needed',
+    message:'Ye entry '+existing+' jaisi hai.\n\nBaaki saare step pehle jaise honge. Aakhir me ye Admin ke paas jayegi; Approve hote hi apne aap save ho jayegi.',
+    label:'Wajah (Admin ko dikhegi)',placeholder:'e.g. SAME DAY SECOND LOT',okText:'Continue',required:true,minLen:5});
+  if(why===null||String(why).trim().length<5){showToast('Nothing was saved.','warn');return false;}
+  sarvDupHit={existing,remarks:String(why).trim()};
+  return true;
+}
+// what has to happen after an Inward is saved, kept with the request
+function inwDupAfter_(rows){
+  const poNos=inwardPoRefList_(rows),prNos=inwardPrRefList_(rows);
+  return {poLineIds:rows.map(r=>r.poLineId).filter(Boolean),poNos,prNos,sig:inwardApprovalSignature_(rows,poNos,prNos),
+    unload:sarvInwUnloadActive||null,gateEntry:sarvInwGateChosen||null,gateRef:sarvInwGateRef||null,bp:SARV_BP.pending||{}};
+}
+function dupPhotos_(key){return (window.getPhotos?window.getPhotos(key):[]).map(p=>({name:p.name||'',dataUrl:p.dataUrl}));}
+function dupSent_(res){
+  sarvDupHit=null;
+  showToast(res.existing?('Ye entry pehle se Admin ke paas hai (<b>'+escText(res.requestNo||'')+'</b>). Dobara nahi bheji.')
+    :('Admin ke paas bhej di (<b>'+escText(res.requestNo||'')+'</b>). Approve hote hi apne aap save hogi. Status: <b>Duplicate Requests</b> button.'),res.existing?'warn':'success');
+  sarvDupRefresh_().catch(()=>{});
+}
+async function sarvDupSend_(kind,o){
+  const res=await dupRpc_('dup_request_create',{
+    p_req:{kind,store:sarvStore,signature:dupSignature_(kind,o.rows),party:o.party||'',date:o.date||'',items:dupItemsText_(kind,o.rows),
+      existing:sarvDupHit.existing,remarks:sarvDupHit.remarks,
+      payload:{key:sarvUuid_(),prefix:o.prefix,head:o.head,lines:o.lines,rows:o.itemRows,d:Object.assign({},o.d,{store:sarvStore}),after:o.after}},
+    p_photos:dupPhotos_(kind==='INWARD'?'inward':'outward'),p_sign:{name:o.sign.name||'',dataUrl:o.sign.dataUrl||''}});
+  dupSent_(res);
+}
+// an Issue that needs the Issue Supervisor: the Admin first, then (by the server) the supervisor
+async function sarvDupSendIssue_(rows,sign,sup){
+  const btn=byId('outSubmitBtn');if(btn)btn.disabled=true;
+  try{
+    const sendRows=[];
+    for(const r of rows){const it=await ensureItem(r.itemName,r.itemDesc,r.make,r.category,r.qtyUom,r.itemId);sendRows.push({...r,itemId:it.id,qtyUom:r.qtyUom||it.uom||''});}
+    const header=issHeaderFromForm_(),d=collectOutwardData('(Auto on approval)');d.store=sarvStore;
+    const res=await dupRpc_('dup_request_create',{
+      p_req:{kind:'ISSUE_SUP',store:sarvStore,signature:dupSignature_('OUTWARD',rows),party:header.party_name||'',date:pVal('outDate')||today(),
+        items:dupItemsText_('OUTWARD',rows),existing:sarvDupHit.existing,remarks:sarvDupHit.remarks,
+        payload:{issSignature:issSignature_(header,sendRows),supervisorUid:sup.id||'',replacesId:sarvIssReplaces?sarvIssReplaces.id:null,iss:{header,d,rows:sendRows}}},
+      p_photos:dupPhotos_('outward'),p_sign:{name:sign.name||'',dataUrl:sign.dataUrl||''}});
+    sarvIssReplaces=null;
+    dupSent_(res);
+    sarvOutwardTypePinned=true;clearOutwardForm();
+  }catch(e){showToast(e.code==='NO_MIGRATION'?'Not sent: the approval is not set up on the server.':(e.sarvSave?e.message:'Not sent: '+escText(e.message||e)),'error');}
+  finally{if(btn)btn.disabled=false;}
+}
+/* ── after the Admin's approval: follow-ups and PDF, by whichever ERP is open ── */
+async function dupInwardAfter_(a,no,recId){
+  const quiet=async(what,f)=>{try{await f();}catch(e){console.warn('[SARV] Approved duplicate: '+what+' skipped:',e.message||e);}};
+  await quiet('PO receipts',()=>syncPoReceiptsForLines(a.poLineIds||[]));
+  const u=a.unload;
+  if(u)await quiet('Unloader mark',async()=>{
+    if(u.viaGate){
+      const r=await SB.from('inward_entries').update({unload_info:{name:u.name,emp_code:u.empCode,contact_no:u.contact,designation:u.designation,department:u.department,at:u.at,request_no:u.requestNo,approval_id:null,photo_count:u.photoCount,remarks:u.remarks,via:u.viaBypass?'BYPASS':'GATE'}}).eq('id',recId);
+      if(r.error)throw r.error;
+    }else await ulRpc_('ul_mark_used',{p_signature:a.sig,p_doc_no:no,p_inward_id:recId});
+  });
+  await quiet('PR status',async()=>prSyncStatusForNos_(await inwardTouchedReqNos_(a.poNos||[],a.prNos||[])));
+  await quiet('MD approval mark',()=>SB.from(INWARD_APPROVAL_TABLE).update({used_on:no,used_at:new Date().toISOString()}).eq('signature',a.sig).eq('status','Approved'));
+  if(a.gateEntry)await quiet('gate entry',async()=>{sarvInwGateRef=a.gateRef||null;await inwGateRefSync_(a.gateEntry,recId);});
+}
+async function dupBpFlush_(kind,recId,bp){
+  if(!bp||!Object.keys(bp).length)return;
+  const keep=SARV_BP.pending;SARV_BP.pending=bp;
+  try{await sarvBpFlush_(kind,recId);}catch(e){console.warn('[SARV] By-pass write-off skipped:',e.message||e);}
+  SARV_BP.pending=keep;
+}
+async function sarvDupBuild_(id){
+  const j=(await dupRpc_('dup_pdf_claim',{p_id:id})).job||{},p=j.payload||{},a=p.after||{},no=j.docNo,isIn=j.kind==='INWARD';
+  try{
+    if(isIn)await dupInwardAfter_(a,no,j.recId);
+    await dupBpFlush_(isIn?'IN':'OUT',j.recId,a.bp);
+    const d=Object.assign({},p.d||{},{store:j.store||'STORE 2'},isIn?{inwardNo:no}:{outwardNo:no});
+    const images=(j.photos||[]).filter(x=>String(x.dataUrl||'').startsWith('data:image')).map(x=>({name:x.name||'DOCUMENT PHOTO',type:'image/jpeg',dataUrl:x.dataUrl}));
+    const g=j.sign||{};
+    const res=await generateStorePdfs(isIn?'INWARD':'OUTWARD',d,p.rows||[],j.recId,null,
+      {images,sign:(g.name||g.dataUrl)?{name:g.name||'',dataUrl:g.dataUrl||null}:null,background:true});
+    const ok=!!(res.SINGLE&&res.SINGLE.blob)||!!(res.TWO_PAGE&&res.TWO_PAGE.blob);
+    if(sarvStorePdfJobs[no])await sarvStorePdfJobs[no].catch(()=>0);
+    await dupRpc_('dup_pdf_done',{p_id:id,p_ok:ok,p_error:ok?'':'The PDF builder failed'});
+    showToast('Admin-approved entry <b>'+escText(no)+'</b>: its PDF is made.');
+  }catch(e){
+    try{await dupRpc_('dup_pdf_done',{p_id:id,p_ok:false,p_error:String(e.message||e)});}catch(x){}
+    throw e;
+  }
+}
+async function sarvDupWorker_(){
+  if(sarvDupBusy||sarvDupNoMig||!SB_READY||document.visibilityState!=='visible')return;
+  if(Object.keys(sarvSaveLocks).length||!jspdfNativeReady_())return;
+  let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+  if(!tok)return;
+  sarvDupBusy=true;
+  try{
+    const q=await dupRpc_('dup_pdf_queue',{});
+    for(const id of (q.ids||[])){
+      if(Object.keys(sarvSaveLocks).length)break;
+      try{await sarvDupBuild_(id);}catch(e){if(e.code!=='NOT_CLAIMABLE')console.warn('[SARV] Approved duplicate '+id+' PDF failed:',e.message||e);}
+    }
+    await sarvDupRefresh_();
+  }catch(e){if(e.code!=='NO_MIGRATION')console.warn('[SARV] Duplicate approval queue skipped:',e.message||e);}
+  finally{sarvDupBusy=false;}
+}
+/* ── the requester's own list ───────────────────────────────── */
+// why an approved request could not be saved, in plain words (the server stores its error text)
+function dupWhy_(d){
+  d=String(d||'');
+  if(/STOCK_SHORT/.test(d)){
+    let list=[];try{list=JSON.parse(d.slice(d.indexOf('[')));}catch(e){}
+    return 'stock kam hai: '+list.map(x=>x.name+' (stock '+x.stock+', entry ke baad '+x.after+')').join('; ');
+  }
+  if(/gate/i.test(d))return 'Gate Entry No. kisi aur Inward me lag chuka hai';
+  if(/yarn/i.test(d))return 'Yarn Unloading No. kisi aur Inward me lag chuka hai';
+  if(/SUPERVISOR_NOT_FOUND/.test(d))return 'chuna hua Issue Supervisor ab active nahi hai';
+  return d;
+}
+const DUP_ST={PENDING:'Admin ke paas pending',SAVED:'Saved',TO_SUPERVISOR:'Issue Supervisor ko bheji',REJECTED:'Rejected',WITHDRAWN:'Withdrawn'};
+async function sarvDupRefresh_(){
+  if(sarvDupNoMig||!SB_READY)return;
+  const d=await dupRpc_('dup_list',{});
+  sarvDupMine=d.mine||[];
+  const now={};sarvDupMine.forEach(r=>{now[r.id]=r.status+'|'+(r.error||'');});
+  if(sarvDupSeen)sarvDupMine.forEach(r=>{
+    if(sarvDupSeen[r.id]===undefined||sarvDupSeen[r.id]===now[r.id])return;
+    if(r.status==='SAVED')showToast('<b>'+escText(r.requestNo)+'</b> approved: saved as <b>'+escText(r.docNo||'')+'</b>');
+    else if(r.status==='TO_SUPERVISOR')showToast('<b>'+escText(r.requestNo)+'</b> approved: Issue Supervisor ko bheji ('+escText(r.issNo||'')+')');
+    else if(r.status==='REJECTED')showToast('<b>'+escText(r.requestNo)+'</b> rejected: '+escText(r.reason||''),'warn');
+    else if(r.status==='PENDING'&&r.error)showToast('<b>'+escText(r.requestNo)+'</b> save nahi ho saki: '+escText(dupWhy_(r.error)),'warn');
+  });
+  sarvDupSeen=now;
+  sarvDupButtons_();
+}
+function sarvDupButtons_(){
+  const open=sarvDupMine.filter(r=>r.status==='PENDING').length;
+  ['submitBtn','outSubmitBtn'].forEach(id=>{
+    const sub=byId(id);if(!sub||!sub.parentNode)return;
+    let b=byId(id+'_dup');
+    if(!sarvDupMine.length){if(b)b.remove();return;}
+    if(!b){b=document.createElement('button');b.type='button';b.id=id+'_dup';b.className='btn btn-neutral';b.style.marginLeft='8px';b.onclick=sarvDupOpen_;sub.parentNode.insertBefore(b,sub.nextSibling);}
+    b.textContent='Duplicate Requests'+(open?' ('+open+')':'');
+  });
+}
+function sarvDupOpen_(){
+  let ov=byId('sarvDupOv');if(ov)ov.remove();
+  ov=document.createElement('div');ov.id='sarvDupOv';ov.className='sarv-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
+  ov.innerHTML='<div role="dialog" aria-modal="true" style="background:#fff;border-radius:10px;width:min(620px,100%);max-height:86vh;display:flex;flex-direction:column;font-size:13px;color:#0f172a;">'
+    +'<div style="padding:12px 14px;border-bottom:1px solid #e2e8f0;font-weight:800;">Meri Duplicate Requests (pichhle 3 din aur pending)</div><div style="padding:10px 14px;overflow:auto;">'
+    +(sarvDupMine.length?sarvDupMine.map(r=>'<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-bottom:8px;">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>'+escText(r.requestNo)+'</b><b>'+escText(DUP_ST[r.status]||r.status)+(r.docNo?' · '+escText(r.docNo):r.issNo?' · '+escText(r.issNo):'')+'</b></div>'
+      +'<div>'+escText(r.items||'')+'</div><div style="color:#475569">Repeats: '+escText(r.existing||'-')+' · Wajah: '+escText(r.remarks||'')+'</div>'
+      +(r.reason?'<div style="color:#b91c1c">Rejected: '+escText(r.reason)+'</div>':'')+(r.error?'<div style="color:#b91c1c">Save nahi ho saki: '+escText(dupWhy_(r.error))+'</div>':'')
+      +(r.status==='PENDING'?'<button type="button" class="btn btn-neutral btn-sm" data-wd="'+escText(r.id)+'" style="margin-top:6px">Withdraw</button>':'')+'</div>').join(''):'Koi request nahi.')
+    +'</div><div style="padding:10px 14px;border-top:1px solid #e2e8f0;text-align:right"><button type="button" class="btn btn-neutral" data-x>Close</button></div></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('[data-x]').onclick=()=>ov.remove();
+  ov.querySelectorAll('[data-wd]').forEach(b=>{b.onclick=async()=>{
+    b.disabled=true;
+    try{await dupRpc_('dup_cancel',{p_id:Number(b.dataset.wd)});showToast('Request withdrawn');}
+    catch(e){showToast(escText(e.message||e),'warn');}
+    ov.remove();await sarvDupRefresh_().catch(()=>{});
+  };});
+}
+setTimeout(()=>{sarvDupRefresh_().catch(()=>{});},6000);
+setInterval(()=>{sarvDupWorker_();},(window.sarvSyncMs?sarvSyncMs('dup',20000):20000));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sarvDupWorker_();});
 
 /* ══ ISSUE RETURN (sql/ISSUE_RETURN_MIGRATION.sql) ══════════════════════
    Store 1 / Store 2 › Issue Return: material ISSUED from a store that comes
@@ -19005,20 +19223,9 @@ window.cancelStoreRecord=async function(kind,id,no){
   // who cancelled and who approved it (RECORD CHANGE APPROVAL); without the approval flow it was always "Admin"
   const cxAp=SARV_RCR.act[sarvRcrKey_(kind,id)+'|CANCEL']||null;
   const stamp=SARV_CANCEL_MARK+' on '+pStamp()+' by '+(cxAp?(cxAp.requestedBy||'user')+' (approved by '+(cxAp.decidedBy||'MD')+', request #'+cxAp.id+')':'Admin')+' — Reason: '+reason.trim()+' | Items: '+(itemsTxt||'—')+(h.data.notes?' | Earlier notes: '+h.data.notes:'');
-  const u=await SB.from(hTable).update({notes:stamp}).eq('id',id);
-  if(u.error)throw u.error;
-  // A cancelled Inward frees its Yarn Unloading No. for the right receipt (no column yet = nothing to free)
-  if(hTable==='inward_entries'){try{await SB.from('inward_entries').update({yarn_ul_no:null}).eq('id',id);}catch(e){}}
-  // ... and its Gate Entry No. (GATE ENTRY LINK; a separate call: no column yet = nothing to free)
-  if(hTable==='inward_entries'){try{await SB.from('inward_entries').update({gate_entry_no:null}).eq('id',id);}catch(e){}}
-  // ... and the Payable unloading it billed (UNLOADING BILL, GATE_INWARD_UL_PAYABLE_MIGRATION.sql)
-  if(hTable==='inward_entries'){try{await SB.from('inward_entries').update({gate_ul_no:null}).eq('id',id);}catch(e){}}
-  const del=await SB.from(lTable).delete().eq(fk,id);
-  if(del.error){
-    // Put the notes back so the record doesn't read cancelled with its stock still counted.
-    await SB.from(hTable).update({notes:h.data.notes||null}).eq('id',id);
-    throw del.error;
-  }
+  /* The stamp, the freed Yarn Unloading / Gate Entry / unloading bill numbers and the line delete in ONE server call
+     (store_cancel), which also re-checks the stock and the returns made against it. */
+  await sarvAtomicCall_('store_cancel',{p_kind:kind,p_id:id,p_stamp:stamp});
   // PO receipts are recomputed from the inward lines that remain.
   if(isIn){
     try{await syncPoReceiptsForLines(lines.map(l=>l.po_line_id));}
@@ -24713,15 +24920,28 @@ let PR_TEAL=[13,92,83];
  }
  /* The gate. Returns true when it is safe to carry on creating a NEW record. */
  async function guardStoreDuplicate_(kind,rows,excludeId){
+   sarvDupHit=null;   // DUPLICATE APPROVAL: set again below when this Submit repeats an entry
    // An edit writes back onto its own row by primary key, so there is no second
    // record to create and nothing to check.
    if(excludeId)return true;
    const dup=await findDuplicateStoreEntry_(kind,rows,excludeId);
-   if(!dup)return true;
-   if(dup.exact){
+   // an Issue still waiting with the Issue Supervisor is not saved yet, but it is the same Issue
+   let pendingIss='';
+   if(kind==='OUTWARD'&&!(dup&&dup.exact)&&pVal('outEntryTypeSelect')==='ISSUE'){
+     try{
+       const c=await dupRpc_('dup_check',{p_store:sarvStore,p_signature:dupSignature_(kind,rows),p_issue_date:pVal('outDate')||today(),p_rows:dupRows_(kind,rows)});
+       if(c.pendingIssue)pendingIss=c.pendingIssue+' (Issue Supervisor ke paas pending)';
+     }catch(e){console.warn('[SARV] Pending Issue repeat check skipped:',e.message||e);}
+   }
+   if(!dup&&!pendingIss)return true;
+   const same=(dup&&dup.exact)?dup.documentNo:pendingIss;
+   if(same){
+     const r=await sarvDupFlag_(kind,same,rows);
+     if(r!==null)return r;
+     // sql/DUPLICATE_APPROVAL_MIGRATION.sql not run: refused as before
      showToast('This exact entry is already saved as <b>'+escText(dup.documentNo)+'</b>; no duplicate will be created.<br>'
        +'To make changes, edit <b>'+escText(dup.documentNo)+'</b> with in Print History / Reports.','error');
-     alert('Duplicate entry\n\nThis same data is already saved under this Record No.:\n  '+dup.documentNo
+     alert('Duplicate entry\n\nThis same data is already saved under this Record No.:\n  '+same
        +'\n\nNo new Record No. will be created. To make changes, edit that entry from Print History / Reports.');
      return false;
    }
@@ -24913,6 +25133,12 @@ let PR_TEAL=[13,92,83];
         item is "COST ON YARN" (created in the Item Master the first time). */
      if(coyRow){const it=await ensureItem(coyRow.name,coyRow.desc,'',coyRow.cat,coyRow.uom,'');
        ls.push({item_id:it.id,qty:0,uom:coyRow.uom||it.uom,weight:0,rate:coyRow.rate,gst_pct:coyRow.tax,line_total:coyRow.total,bill_basis:coyRow.billBasis||'QTY',po_line_id:null,repair_outward_no:null,req_no:null});}
+     // DUPLICATE APPROVAL: every step is done; instead of saving, the finished entry goes to the Admin
+     if(sarvDupHit&&!editId){
+       await sarvDupSend_('INWARD',{rows,itemRows:rowsP,prefix:SARV_DOC_NO_CFG[kind].prefix(),head,lines:ls,
+         d:collectInwardData(pend?pend.no:'(Auto on approval)',rowsP),sign:inwSign,party:head.supplier_name,date:head.receiving_date,after:inwDupAfter_(rows)});
+       sarvInwardTypePinned=true;clearInwardForm();return;
+     }
      const saved=await sarvAtomicSave_('store_inward_save','IN',editId,SARV_DOC_NO_CFG[kind].prefix(),head,ls);
      const h={data:saved.row}, no=saved.no;
      // what follows a saved header (nothing here can undo the save)
@@ -25191,7 +25417,7 @@ let PR_TEAL=[13,92,83];
    // The submitter's own PIN, every time — it is also what signs the PDF. Cancel = nothing saved.
    const outSign=await sarvSubmitPinGate_(outEditId?('Update '+outEditNo):issSup?'Send Issue for approval':('Submit '+(pVal('outEntryTypeSelect')||'Outward')));
    if(!outSign)return;
-   if(issSup)return issSendForApproval_(rows,outSign,issSup);
+   if(issSup)return sarvDupHit?sarvDupSendIssue_(rows,outSign,issSup):issSendForApproval_(rows,outSign,issSup);
    sarvPendingStoreSign=outSign;
    if(btn){btn.disabled=true;btn.dataset.origLabel=btn.textContent;btn.textContent=outEditId?'Updating...':'Saving...';}
    if(overlay){if(msgEl)msgEl.textContent=outEditId?('Updating '+outEditNo+'…'):'Saving Outward entry…';overlay.classList.add('active');}
@@ -25209,6 +25435,11 @@ let PR_TEAL=[13,92,83];
         issued to: without these an edit lost them. */
      const ls=[];for(const r of rows){const it=await ensureItem(r.itemName,r.itemDesc,r.make,r.category,r.qtyUom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.qtyUom||it.uom,weight:r.weight,lot_no:r.issueLotNo||pVal('outLotNo')||null,machine_name:r.machineName||null,machine_no:r.machineNo||null,weight_unit:r.wUnit||null})}
      const prefix=SARV_DOC_NO_CFG[pVal('outEntryTypeSelect')==='ISSUE'?'ISSUE':'OUTWARD'].prefix();
+     if(sarvDupHit&&!outEditId){   // DUPLICATE APPROVAL
+       await sarvDupSend_('OUTWARD',{rows,itemRows:rows,prefix,head,lines:ls,d:collectOutwardData('(Auto on approval)'),sign:outSign,
+         party:head.party_name,date:head.outward_date,after:{bp:SARV_BP.pending||{}}});
+       sarvOutwardTypePinned=true;clearOutwardForm();return;
+     }
      const saved=await sarvAtomicSave_('store_outward_save','OUT',outEditId,prefix,head,ls);
      const h={data:saved.row}, no=saved.no;
      if(!outEditId)await sarvBpFlush_('OUT',h.data.id);   // BY-PASS: the waiver of this Submit is written off against this record
@@ -29658,6 +29889,7 @@ let PR_TEAL=[13,92,83];
    // the last PO, and the yellow read-only "approved vendor" lock — so an Edit
    // showed a mix of this PO's data and the last one's.
    resetPoBuildForm();
+   sarvEditingPo={id:po.id,no:po.po_no};
    const set=(id,v)=>{const e=byId(id);if(e)e.value=v??''};
    set('p_poNoField',po.po_no);set('p_poDateField',po.po_date);set('p_poDeliveryField',po.delivery_date);
    // An edited PO is measured against its OWN date, not today's.
@@ -29745,57 +29977,21 @@ let PR_TEAL=[13,92,83];
    if(dropped.length)console.warn('[SARV] Saved without column(s) this database does not have:',dropped.join(', '));
    return res;
  }
- async function persistPurchaseOrder(d){
-   if(!SB_READY)return null;
-   // Avoid relying on a DB-level UNIQUE constraint on po_no for upsert's
-   // ON CONFLICT — if that constraint isn't present, upsert() silently
-   // fails to match the existing row, so edits never reach the database
-   // and the Generated POs list keeps showing stale PDF/details. Look the
-   // row up explicitly and update-or-insert instead.
-   const existing=await SB.from('purchase_orders').select('id,approvals,status').eq('po_no',d.poNo).maybeSingle();
-   // Store Incharge's own pad lives in the same shared `approvals` column
-   // mobile.html's GM/CEO -> MD -> Vendor Verified chain writes to, so a
-   // PDF regenerated from either side always has every signature captured
-   // so far. Editing an existing PO must not reset a status the approval
-   // chain has already advanced past.
-   const mergedApprovals={...(existing.data?.approvals||{}),store:d.signatures?.store};
-   /* A Purchaser's signature carried over from the source PR goes into the
-      GM/CEO slot — see purchaserSignForReqs_(). It is only written on a NEW
-      PO and only when that slot is still empty, so it can never overwrite a
-      real GM/CEO approval already recorded by the chain.
-
-      The status then starts at "GM/CEO Approved" rather than "Generated",
-      which is exactly what puts the PO in MD's pending list on mobile.html
-      (fetchList: md -> status = 'GM/CEO Approved') and keeps it out of the
-      GM/CEO list. That is the whole point — the Purchaser already approved
-      this purchase on the PR, so the PO should not wait for a second one. */
-   const carriedPurchaser=d.signatures?.gmCeo;
-   const purchaserCarried=!!(carriedPurchaser&&String(carriedPurchaser.signedBy||'').trim()&&!mergedApprovals.gmCeo);
-   if(purchaserCarried)mergedApprovals.gmCeo={...carriedPurchaser};
-   const nextStatus=existing.data?.status||(purchaserCarried?'GM/CEO Approved':'Generated');
-   const payload={po_no:d.poNo,po_date:d.poDate||null,vendor_name:d.vendorName||null,vendor_mail:d.vendorMail||null,vendor_address:d.vendorAddress||null,vendor_contact:d.vendorContact||null,delivery_date:d.deliveryDate||null,payment_terms:d.paymentTerms||null,location_contact:d.locationContact||null,total_items:d.items.length,total_qty:d.items.reduce((s,x)=>s+pNum(x.qty),0),subtotal:d.subtotal||0,gst_percent:d.gstPercent||0,gst_amount:d.gstAmount||0,freight:d.freight||0,other_expense:d.otherExpense||0,other_expense_label:d.otherExpenseLabel||null,grand_total:d.grandTotal||0,important_notes:d.importantNotes||null,status:nextStatus,approvals:mergedApprovals,linked_req_nos:[...new Set(d.items.map(x=>x.reqNo).filter(Boolean))].join(', ')};
-   // location_contact is what the PO PDF's "Contact For Location & query" box
-   // prints. Persisting it is what lets mobile.html reprint that box after an
-   // approval; a DB without the column just has it dropped by the retry helper
-   // and falls back to the SARV_PO_LOCATION_CONTACT default.
-   let row;
-   if(existing.data?.id){
-     const u=await sbSaveDroppingMissingColumns_(payload,p=>SB.from('purchase_orders').update(p).eq('id',existing.data.id).select().single(),['po_no']);
-     if(u.error){console.warn('[SARV] PO database update skipped:',u.error.message);return null}
-     row=u.data;
-   }else{
-     const ins=await sbSaveDroppingMissingColumns_(payload,p=>SB.from('purchase_orders').insert(p).select().single(),['po_no']);
-     if(ins.error){console.warn('[SARV] PO database save skipped:',ins.error.message);return null}
-     row=ins.data;
-   }
-   await SB.from('purchase_order_lines').delete().eq('purchase_order_id',row.id);
-   let lines=d.items.map((x,i)=>({purchase_order_id:row.id,line_no:i+1,req_no:x.reqNo||null,item_id:x.itemId||null,item_name:x.itemName||x.name||'Item',item_description:x.itemDesc||x.description||null,make:x.make||null,department:x.department||null,ordered_qty:pNum(x.qty),received_qty:0,uom:x.uom||null,unit_price:pNum(x.unitPrice),discount_pct:pNum(x.discountPercent||x.discPct||0),tax_pct:pNum(x.taxPct||x.tax),line_total:pNum(x.total),gross_weight:(x.grossWeight!=null&&x.grossWeight!=='')?pNum(x.grossWeight):null,bill_basis:x.billBasis||'QTY',item_size:x.itemSize||null,material_type:x.materialType||null}));
-   // Drops only the columns this database genuinely lacks (see
-   // sbSaveDroppingMissingColumns_) instead of guessing at bill_basis /
-   // gross_weight / discount_pct in a fixed order.
-   const ins2=await sbSaveDroppingMissingColumns_(lines,rows=>SB.from('purchase_order_lines').insert(rows),['purchase_order_id','item_name','ordered_qty']);
-   if(ins2.error)console.warn('[SARV] PO line save skipped:',ins2.error.message);return row;
+ /* The header and lines of one PO as the server writes them. `existing` = the row being edited (its approvals are kept). */
+ function sarvPoPayload_(d,existing){
+   // Store Incharge's own pad lives in the same shared `approvals` column the mobile GM/CEO -> MD chain writes to.
+   const approvals={...(existing?.approvals||{}),store:d.signatures?.store};
+   /* A Purchaser's signature carried over from the source PR goes into the GM/CEO slot (purchaserSignForReqs_), only
+      while that slot is empty. A NEW PO then starts at "GM/CEO Approved", which puts it in the MD's list. */
+   const carried=d.signatures?.gmCeo;
+   const purchaserCarried=!!(carried&&String(carried.signedBy||'').trim()&&!approvals.gmCeo);
+   if(purchaserCarried)approvals.gmCeo={...carried};
+   const head={po_date:d.poDate||null,vendor_name:d.vendorName||null,vendor_mail:d.vendorMail||null,vendor_address:d.vendorAddress||null,vendor_contact:d.vendorContact||null,delivery_date:d.deliveryDate||null,payment_terms:d.paymentTerms||null,location_contact:d.locationContact||null,total_items:d.items.length,total_qty:d.items.reduce((s,x)=>s+pNum(x.qty),0),subtotal:d.subtotal||0,gst_percent:d.gstPercent||0,gst_amount:d.gstAmount||0,freight:d.freight||0,other_expense:d.otherExpense||0,other_expense_label:d.otherExpenseLabel||null,grand_total:d.grandTotal||0,important_notes:d.importantNotes||null,approvals,linked_req_nos:[...new Set(d.items.map(x=>x.reqNo).filter(Boolean))].join(', ')};
+   if(!existing)head.status=purchaserCarried?'GM/CEO Approved':'Generated';
+   const lines=d.items.map((x,i)=>({line_no:i+1,req_no:x.reqNo||null,item_id:x.itemId||null,item_name:x.itemName||x.name||'Item',item_description:x.itemDesc||x.description||null,make:x.make||null,department:x.department||null,ordered_qty:pNum(x.qty),received_qty:0,uom:x.uom||null,unit_price:pNum(x.unitPrice),discount_pct:pNum(x.discountPercent||x.discPct||0),tax_pct:pNum(x.taxPct||x.tax),line_total:pNum(x.total),gross_weight:(x.grossWeight!=null&&x.grossWeight!=='')?pNum(x.grossWeight):null,bill_basis:x.billBasis||'QTY',item_size:x.itemSize||null,material_type:x.materialType||null}));
+   return {head,lines};
  }
+ var sarvEditingPo=null;   // {id, no} while a saved PO is open in the Build PO window
  /* Outward panel: picking a Party fills Location from that supplier's saved
     City in the Supplier Master — the same source the PO's Vendor Address uses.
     Location stays editable (a dispatch can go somewhere other than the party's
@@ -30171,6 +30367,7 @@ let PR_TEAL=[13,92,83];
  }
 
  function resetPoBuildForm(){
+   sarvEditingPo=null;sarvSaveKeyDrop_('PO');
    ['p_poNoField','p_poDeliveryField','p_poVendorField','p_poVendorMailField','p_poVendorContactField','p_poVendorAddressField'].forEach(id=>{const e=byId(id);if(e)e.value='';});
    if(byId('p_poDateField'))byId('p_poDateField').value=today();
    // The picker greys out anything before the PO Date.
@@ -30200,7 +30397,7 @@ let PR_TEAL=[13,92,83];
      const billUnits=billBasis==='WEIGHT'?grossWeight:qty;
      // itemId / department are not columns in the build table — they are carried
      // on the row's dataset (appendPoBuildRow, openPoEditor) precisely so they
-     // reach the saved PO line. persistPurchaseOrder reads them as item_id and
+     // reach the saved PO line. sarvPoPayload_ reads them as item_id and
      // department.
      return {reqNo:q('.po-req-no')?.value||'',itemId:r.dataset.itemId||'',department:r.dataset.department||'',itemName:q('.po-item-name')?.value||'',itemDesc:q('.po-item-desc')?.value||'',make:q('.po-make')?.value||'',qty,uom:q('.po-uom')?.value||'',unitPrice:price,discountPercent:disc,netUnitPrice,billBasis,taxPct,total:pRound(billUnits*netUnitPrice),grossWeight,itemSize:r.dataset.itemSize||'',materialType:r.dataset.materialType||''};
    }
@@ -30232,12 +30429,11 @@ let PR_TEAL=[13,92,83];
    return null;
  }
 
- /* Builds, persists, renders and uploads ONE purchase order for one vendor.
-    Returns {artifact, blob, html, d, record}. */
- async function generateOnePo_(vendor,items,opts,setMsg){
-   const {poNo,carryCharges,images}=opts;
+ /* The data of one PO for one vendor (nothing is saved here). */
+ function sarvPoData_(vendor,items,opts){
+   const {carryCharges}=opts;
    const d={
-     poNo,
+     poNo:'',
      poDate:pVal('p_poDateField')||today(),
      deliveryDate:pVal('p_poDeliveryField'),
      vendorName:vendor.name||pVal('p_poVendorField'),
@@ -30257,20 +30453,17 @@ let PR_TEAL=[13,92,83];
      items,
      signatures:{store:{name:byId('p_poStoreSignCanvas')?.toDataURL('image/png'),time:pStamp()}}
    };
-   // The Purchaser who released the source PR signs in the GM/CEO position,
-   // so the PO goes straight to MD (see purchaserSignForReqs_ and
-   // persistPurchaseOrder's status rule).
+   // The Purchaser who released the source PR signs in the GM/CEO position, so the PO goes straight to MD.
    if(opts.purchaserSign)d.signatures.gmCeo={...opts.purchaserSign};
    // GST on items is per-line (x.taxPct); d.gstPercent only covers freight + other.
    d.subtotal=items.reduce((s,x)=>s+pNum(x.total),0);
    d.gstAmount=items.reduce((s,x)=>s+pNum(x.total)*pNum(x.taxPct||0)/100,0)+(d.freight+d.otherExpense)*d.gstPercent/100;
    d.grandTotal=d.subtotal+d.freight+d.otherExpense+d.gstAmount;
-
-   const record=await persistPurchaseOrder(d);
-   // GM/CEO -> MD -> Vendor Verified come from the approval chain (captured
-   // via mobile.html or desktop); the Store Incharge pad is always this
-   // session's own signature, and the Purchaser's stays whatever was just
-   // written rather than being reset by a record with no approvals yet.
+   return d;
+ }
+ /* Renders and uploads the PDF of a PO that is already saved. Returns {artifact, blob, html, d, record}. */
+ async function sarvPoFinish_(d,record,images,setMsg){
+   // GM/CEO -> MD -> Vendor Verified come from the approval chain; the Store pad is this session's own signature.
    if(record?.approvals)d.signatures={...d.signatures,...record.approvals,store:d.signatures.store};
    const html=buildPoPdfHtml(d,images);
    let blob;
@@ -30282,11 +30475,8 @@ let PR_TEAL=[13,92,83];
    await indexPdfArtifact('PO',record?.id||null,d.poNo,'PO',artifact);
    if(record&&artifact.url)await SB.from('purchase_orders').update({pdf_url:artifact.url,updated_at:new Date().toISOString()}).eq('id',record.id);
    flushPdfLinkQueue_().catch(e=>console.warn('[SARV PDF] link queue flush skipped:',e.message||e));
-   // With the Purchaser's sign the PO is in the MD's mobile list the moment its
-   // row is saved, while this PDF is still uploading. If the MD signed in that
-   // gap, this upload has just overwritten the MD-signed file with an unsigned
-   // one, so the PDF is rebuilt from the record (same check as mobile-core.js
-   // poPdfRecheck_).
+   // With the Purchaser's sign the PO is in the MD's mobile list the moment it is saved. If the MD signed while this
+   // PDF was uploading, the upload has just overwritten the MD-signed file, so it is rebuilt from the record.
    if(record&&record.id){
      try{
        const q=await SB.from('purchase_orders').select('approvals').eq('id',record.id).maybeSingle();
@@ -30298,16 +30488,31 @@ let PR_TEAL=[13,92,83];
    }
    return {artifact,blob,html,d,record};
  }
+ /* Saves every PO of this Generate in ONE server call: all of them or none, numbers given by the server (an edit keeps
+    its number). Returns the datas with their poNo, and the saved rows. */
+ async function sarvPoSave_(datas){
+   if(sarvEditingPo){
+     if(datas.length!==1)throw sarvSaveFail_('Nothing was saved. Editing changes one PO ('+sarvEditingPo.no+') only: remove the items of other vendors and make a new PO for them.');
+     const ex=await SB.from('purchase_orders').select('approvals,status').eq('id',sarvEditingPo.id).maybeSingle();
+     if(ex.error||!ex.data)throw sarvSaveFail_('Nothing was saved. PO '+sarvEditingPo.no+' could not be read: '+((ex.error&&ex.error.message)||'it no longer exists')+'.');
+     const p=sarvPoPayload_(datas[0],ex.data);
+     const r=await sarvAtomicCall_('po_edit_save',{p_key:sarvSaveKey_('PO'),p_po_id:sarvEditingPo.id,p_head:p.head,p_lines:p.lines});
+     datas[0].poNo=r.no;
+     return [r.row];
+   }
+   const r=await sarvAtomicCall_('po_save_batch',{p_key:sarvSaveKey_('PO'),p_prefix:SARV_DOC_NO_CFG.PO.prefix(),p_pos:datas.map(d=>sarvPoPayload_(d,null))});
+   const made=r.made||[];
+   if(made.length!==datas.length)throw sarvSaveFail_('The server did not confirm every PO. Press Generate again: nothing is made twice.');
+   datas.forEach((d,i)=>{d.poNo=made[i].no;});
+   return made.map(m=>m.row);
+ }
 
- /* Locked like the Store saves, and for the same reason: nextNo('PO') is a
-    client-side scan, so two taps on Generate while the first run is still
-    inside its awaits produce PO/…/001 and PO/…/002 carrying the same items, the
-    same vendor and the same PR — two orders, two PDFs, one purchase. The button
-    was disabled only AFTER the Delivery Date checks, which await. */
+ /* Locked: two taps on Generate must not run twice side by side. */
  async function generateCurrentPoPdf(){
    return withStoreSaveLock_('PO',generateCurrentPoPdf_);
  }
  async function generateCurrentPoPdf_(){
+   if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
    // Rows are kept WITH their element so each can be grouped by the vendor
    // its item was approved against — one PO per vendor, generated in one go.
    const rows=pRows('#p_poBuildBody tr')
@@ -30347,15 +30552,18 @@ let PR_TEAL=[13,92,83];
    try{
      const images=window.getPoAttachDataUrls?window.getPoAttachDataUrls():await readPdfImages('p_poAttachFileInput');
      const purchaserSign=await purchaserSignForReqs_(rows.map(x=>x.item.reqNo));
-     const made=[];
-     for(let i=0;i<groupList.length;i++){
-       const g=groupList[i];
-       setMsg('Generating PO '+(i+1)+' of '+groupList.length+' — '+(g.vendor.name||'Vendor')+'...');
-       // The form's PO number is used for the first order; the rest draw their
-       // own, so a split never reuses one number across vendors.
-       const poNo=(i===0&&pVal('p_poNoField'))?pVal('p_poNoField'):await nextNo('PO');
-       made.push(await generateOnePo_(g.vendor,g.items,{poNo,carryCharges:i===0,images,purchaserSign},setMsg));
+     const datas=groupList.map((g,i)=>sarvPoData_(g.vendor,g.items,{carryCharges:i===0,purchaserSign}));
+     setMsg(datas.length>1?('Saving '+datas.length+' POs...'):'Saving Purchase Order...');
+     const rows_=await sarvPoSave_(datas);
+     // saved: from here a failure only concerns a PDF, and one PDF failing does not stop the others
+     const made=[],noPdf=[];
+     for(let i=0;i<datas.length;i++){
+       setMsg('PDF '+(i+1)+' of '+datas.length+' — '+(datas[i].vendorName||'Vendor')+'...');
+       try{made.push(await sarvPoFinish_(datas[i],rows_[i],images,setMsg));}
+       catch(e){console.warn('[SARV PO] PDF failed:',e);noPdf.push(datas[i].poNo);}
      }
+     if(noPdf.length)showToast('Saved, but the PDF of '+pEsc(noPdf.join(', '))+' could not be made. Open the PO again to rebuild it.','warn');
+     if(!made.length){await refreshGeneratedPoList();await refreshPendingRequirements();resetPoBuildForm();return;}
      await loadOpenPoDropdown();
      // Every PO is downloaded; the preview shows the first, which is the one
      // the vendor fields on screen still describe.
@@ -36199,6 +36407,8 @@ async function inwFocDuplicate_(rows){
     const want=storeLineFp_(rows.map(r=>({name:r.name,qty:r.qty,weight:r.weight,rate:r.rate})));
     const same=live.find(r=>storeLineFp_(by[r.id]||[])===want);
     if(!same)return true;
+    const r=await sarvDupFlag_('INWARD',same.document_no,rows);   // DUPLICATE APPROVAL: the Admin decides
+    if(r!==null)return r;
     return confirm('Same supplier, same date and same items are already saved as '+same.document_no+'.\n\nSave this FOC entry again under a new Record No.?');
   }catch(e){
     console.warn('[SARV] FOC duplicate check skipped:',e.message||e);
@@ -36719,6 +36929,7 @@ async function gbAfterOpen_(it){
 const SARV_SYNC_APPS=[
   {k:'erp_lists',l:'ERP lists (Store, PR, PO, Reports screens)',d:5},
   {k:'erp_issue_bar',l:'ERP Issue form · supervisor bar',d:5},
+  {k:'dup',l:'ERP · duplicate entry approvals (PDF of approved ones)',d:20},
   {k:'gate_board',l:'ERP Gate Entry Board',d:15},
   {k:'live_assist',l:'Live Assist presence (every open tab of every user)',d:5},
   {k:'launcher_approvals',l:'Launcher · Gate Approvals tile',d:5},

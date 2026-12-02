@@ -651,7 +651,7 @@ function renderList() {
       ? `<div class="eta ${e.d < new Date(new Date().toDateString()) ? 'late' : ''}">Expected by ${fDate(e.d)}${e.revised ? ` · vendor revised ${e.revised}×` : ''}${e.d < new Date(new Date().toDateString()) ? ' · overdue' : ''}</div>` : '';
     const fb = isFb(pr) || String(pr.purchaser || '').trim().toUpperCase() === 'FIELD BOY';
     return `<div class="card ${act ? 'act' : ''} ${fb ? 'fb' : ''}" onclick="openDetail('${esc(pr.reqNo)}')">
-      <div class="row"><div class="grow"><div class="prno">${esc(shortNo(pr.reqNo, 'PR'))} <span class="muted" style="font-size:11px;font-weight:600">${esc(pr.reqNo)}</span>${fb ? '<span class="fbtag">Field Boy</span>' : ''}</div>
+      <div class="row"><div class="grow"><div class="prno">${esc(shortNo(pr.reqNo, 'PR'))} <span class="muted" style="font-size:11px;font-weight:600">${esc(pr.reqNo)}</span>${fb ? '<span class="fbtag">Field Boy</span>' : ''}${pr.behalf ? '<span class="fbtag">For ' + esc((pr.behalfOf || {}).name || '-') + '</span>' : ''}</div>
       <div class="meta">${esc(fD(pr.requestDate || pr.createdAt))}${pr.department ? ' · ' + esc(pr.department) : ''}${(pr.pos || []).length ? ' · ' + (pr.pos || []).map(p => esc(shortNo(p.poNo, 'PO'))).join(', ') : ''}</div></div>
       <span style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="chip ${st.chip}">${esc(lab)}</span>${pr.canEdit ? `<button class="cedit" onclick="event.stopPropagation();openPrForm('${esc(pr.reqNo)}')">${pr.state === 'REJECTED' ? 'Edit &amp; resend' : 'Edit PR'}</button>` : ''}</span></div>
       <div class="items">${itemsSummary(pr)}</div>
@@ -670,7 +670,7 @@ function openDetail(reqNo) {
   $('dTitle').textContent = shortNo(pr.reqNo, 'PR') + '  ·  ' + pr.reqNo;
   $('dSub').textContent = [fD(pr.requestDate || pr.createdAt), pr.department, pr.priority].filter(Boolean).join(' · ');
   $('dChip').innerHTML = `<span class="chip ${st.chip}">${esc(st.label)}</span>`;
-  $('dBody').innerHTML = actionBox(pr) + editBox(pr) + `<div class="sec"><h3>Progress</h3><div style="padding:4px 12px 12px">${progHtml(pr)}</div></div>`
+  $('dBody').innerHTML = behalfNote(pr) + actionBox(pr) + editBox(pr) + `<div class="sec"><h3>Progress</h3><div style="padding:4px 12px 12px">${progHtml(pr)}</div></div>`
     + itemsSec(pr) + `<div class="sec"><h3><span>Tracking</span><span class="muted" style="text-transform:none;letter-spacing:0">newest at the bottom</span></h3><ul class="tl">${timeline(pr)}</ul></div>` + infoSec(pr);
   $('panel').classList.add('open'); $('panel').scrollTop = 0;
   try { history.replaceState(null, '', '#' + encodeURIComponent(reqNo)); } catch (e) {}
@@ -771,7 +771,7 @@ function fbItemsSec(pr) {
    A qty change on an item waiting for approval sends it back to the Field Boy. */
 let FBI = null;   // {req, line, act}
 function fbItemEditable(pr) {
-  return isFb(pr) && !pr.field.legacyDone && !pr.field.confirm && !(pr.confirmations || []).length
+  return isFb(pr) && !pr.behalf && !pr.field.legacyDone && !pr.field.confirm && !(pr.confirmations || []).length
     && !['FB_DONE', 'CONFIRMED', 'ISSUE', 'REJECTED'].includes(pr.state);
 }
 function openFbItem(id, act) {
@@ -1286,17 +1286,33 @@ function editEvents(pr, add, q) {
 
 /* ── Load / boot ──────────────────────────────────────────────────────── */
 let LOAD_SIG = '';
+/* ON BEHALF: requests whose requester has no app login, for the Store Incharge / Admin (the server decides who gets
+   any; sql/REMINDERS_BEHALF_MIGRATION.sql). Read at most once a minute, the list is heavier than the own one. */
+let BEHALF = [], BEHALF_AT = 0;
+async function loadBehalf(auto) {
+  if (auto && Date.now() - BEHALF_AT < 60000) return BEHALF;
+  const res = await rpc('mr_behalf_list');
+  BEHALF_AT = Date.now();
+  if (res.ok) BEHALF = res.data.requests || [];
+  else if (!auto) BEHALF = [];   // no migration / failed: the own requests work as before
+  return BEHALF;
+}
+const behalfNote = pr => pr && pr.behalf
+  ? `<div class="note n-warn"><b>Aap ${esc((pr.behalfOf || {}).name || 'requester')}${(pr.behalfOf || {}).empCode ? ' (' + esc(pr.behalfOf.empCode) + ')' : ''} ki taraf se kar rahe hain.</b> Unka app login nahi hai. Photo dekh kar hi approve karein; record me aapka naam aur unka naam dono likhe jayenge.</div>`
+  : '';
 // auto = the 5-second data sync: silent, and the list is redrawn only when something changed
 async function load(showSkel, auto) {
   if (showSkel) $('list').innerHTML = '<div class="skel"></div><div class="skel"></div>';
   const res = await rpc('mr_my_requests');
   if (auto && !res.ok) return;   // a failed background read keeps the list on screen
+  const behalf = res.ok ? await loadBehalf(auto) : [];
   if (!res.ok) { $('banner').innerHTML = `<div class="note n-bad">${errText(res)}</div>`; $('list').innerHTML = ''; $('tabs').innerHTML = ''; return; }
-  const sig = JSON.stringify(res.data);
+  const sig = JSON.stringify([res.data, behalf]);
   if (auto && sig === LOAD_SIG) return;
   LOAD_SIG = sig;
   $('banner').innerHTML = '';
-  DATA = res.data.requests || [];
+  const own = res.data.requests || [], mine = new Set(own.map(p => p.reqNo));
+  DATA = own.concat(behalf.filter(p => !mine.has(p.reqNo)));
   ME = res.data.me || null;
   FBDEC = { req: null, d: {} };   // fresh data, fresh choices (an item may have changed meanwhile)
   $('who').textContent = (res.data.me.name || '') + ' · ' + (res.data.me.empCode || '');

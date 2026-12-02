@@ -24,6 +24,7 @@
     { id: 'lvTile' },                                      // Leave Approval
     { id: 'irTile' },                                      // Item Requests
     { id: 'rcTile' },                                      // Edit / Cancel Requests
+    { id: 'duTile' },                                      // Duplicate Entry Requests
     { id: 'dfTile' }                                       // Frame Approvals
   ];
   var ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.6-3.2 7.8-8 9-4.8-1.2-8-4.4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';

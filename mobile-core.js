@@ -8103,7 +8103,7 @@
        the PR line is not already on a live PO. The Purchaser's signature goes
        in the PO's gmCeo slot with their own name (signedBy), and the PO starts
        at "GM/CEO Approved" — i.e. straight into MD's pending list. Saved in
-       the same shape persistPurchaseOrder() in STORE.html writes, so both apps
+       the same shape sarvPoPayload_() in STORE.html writes, so both apps
        read, edit and receive these POs identically. */
     function prApprovalMakesPo(){
         return currentModule === 'PR' && myStage === 'gmCeo' && !!myPurchaserName;
@@ -8116,19 +8116,6 @@
     const SARV_DEFAULT_GST = 18;               // same fallback as STORE.html's itemGst_()
     const SARV_PO_PAYMENT_TERMS = 'Payment terms 90 days after receipt of bill'; // STORE.html's fixed Payment Terms
     const SARV_PO_PREFIX = 'PO/U-2/';          // STORE.html's SARV_DOC_NO_CFG.PO
-    // Next PO number — same scan-the-prefix rule as STORE.html's nextNo('PO').
-    async function nextPoNo_(){
-        const q = await SB.from('purchase_orders').select('po_no').ilike('po_no', SARV_PO_PREFIX + '%').limit(5000);
-        if(q.error) throw q.error;
-        let maxSeq = 0;
-        (q.data||[]).forEach(r => {
-            const v = String(r.po_no||'');
-            if(!v.startsWith(SARV_PO_PREFIX)) return;
-            const m = v.slice(SARV_PO_PREFIX.length).match(/^(\d+)/);
-            if(m) maxSeq = Math.max(maxSeq, parseInt(m[1],10));
-        });
-        return SARV_PO_PREFIX + String(maxSeq + 1).padStart(3,'0');
-    }
     // Ported from STORE.html: retry a save without whichever column this
     // database doesn't have, never dropping a `required` one.
     function sbMissingColumn_(err){
@@ -8158,6 +8145,30 @@
        'WEIGHT' per line, which decides whether the amount is priced on Qty or
        on Gross Weight (defaults to QTY, the only behaviour there used to be);
        freight, other, chargesGst — PO charges and the GST % they carry. */
+    // po_save_batch with the same key on a lost reply, so nothing is made twice. Returns [{id, no, row}].
+    async function poSaveBatch_(pos){
+        const args = {p_key: prmUuid_(), p_prefix: SARV_PO_PREFIX, p_pos: pos};
+        let r;
+        for(let i = 0; i < 3; i++){
+            try{ r = await SB.rpc('po_save_batch', args); }catch(x){ r = {error: x}; }
+            if(!r.error || r.error.code) break;
+            if(i < 2) await new Promise(ok => setTimeout(ok, i ? 2000 : 700));
+        }
+        if(r.error){
+            const m = String(r.error.message || r.error);
+            if(r.error.code === 'PGRST202' || r.error.code === '42883' || /could not find the function/i.test(m))
+                throw new Error('The server save function is missing: the Admin must run sql/ATOMIC_SAVE_PHASE2_MIGRATION.sql.');
+            if(!r.error.code) throw new Error('No reply from the server (internet?). Check the PO list before raising it again.');
+            if(/PO_OVER_PR/.test(m)){
+                let list = []; try{ list = JSON.parse(r.error.details) || []; }catch(x){}
+                throw new Error('It would order more than the PR asks (a PO may already exist): ' + list.map(x => x.pr + ' ' + x.name + ' (PR ' + x.asked + ', already on PO ' + x.ordered + ', now ' + x.now + ')').join('; '));
+            }
+            throw new Error('No PO was saved: ' + m);
+        }
+        const made = (r.data && r.data.success === true && r.data.made) || [];
+        if(made.length !== pos.length) throw new Error('The server did not confirm every PO. Check the PO list before raising it again.');
+        return made;
+    }
     async function autoGeneratePosFromPr(req, snap, deliveryDate, purchaserSig, opts = {}){
         const lq = await SB.from('purchase_requirement_lines').select('*').eq('requirement_id', req.id).order('id');
         if(lq.error) throw lq.error;
@@ -8265,11 +8276,10 @@
 
         const storeSig = snap && snap.signatures && snap.signatures.store;
         const gmSig = {...purchaserSig, signedBy: myPurchaserName, signedAs: 'Purchaser'};
-        const made = [];
+        const made = [], pos = [];
         let first = true;
         const planUsed = new Set();   // a vendor's freight / charges go on ONE of its POs, not on each type's
         for(const g of groups.values()){
-            const poNo = await nextPoNo_();
             /* This vendor's own PO plan, if the quote sheet wrote one per vendor.
                If NOT (old PR, flat poPlan), the old behaviour exactly: charges
                on the FIRST PO only. This fallback matters; applying the flat
@@ -8279,7 +8289,7 @@
             const vpFirst = !planUsed.has(g.vendor.name.toUpperCase()); planUsed.add(g.vendor.name.toUpperCase());
             const vpC = vp ? (vpFirst ? vp : {...vp, freight: 0, otherExp: 0}) : null;
             const d = {
-                poNo, poDate: localIsoDate_(),
+                poNo: '', poDate: localIsoDate_(),   // the number is given by the server (po_save_batch)
                 // Delivery Date is per PO too; each vendor gives its own date.
                 deliveryDate: (vp && vp.deliveryDate) || deliveryDate,
                 vendorName: g.vendor.name, vendorMail: g.vendor.email, vendorContact: g.vendor.contact, vendorAddress: g.vendor.address,
@@ -8300,36 +8310,32 @@
             };
             d.subtotal = g.items.reduce((s,x) => s + pNum(x.total), 0);
             // GST: each line at its own rate, plus the charges at theirs —
-            // same maths as STORE.html's generateOnePo_().
+            // same maths as STORE.html's sarvPoData_().
             d.gstAmount = g.items.reduce((s,x) => s + pNum(x.total) * pNum(x.taxPct) / 100, 0)
                 + (d.freight + d.otherExpense) * d.gstPercent / 100;
             d.grandTotal = d.subtotal + d.freight + d.otherExpense + d.gstAmount;
             first = false;
 
-            const payload = {po_no:d.poNo, po_date:d.poDate, vendor_name:d.vendorName||null, vendor_mail:d.vendorMail||null, vendor_address:d.vendorAddress||null, vendor_contact:d.vendorContact||null, delivery_date:d.deliveryDate||null, payment_terms:d.paymentTerms, location_contact:d.locationContact||null, total_items:d.items.length, total_qty:d.items.reduce((s,x)=>s+pNum(x.qty),0), subtotal:d.subtotal, gst_percent:d.gstPercent, gst_amount:d.gstAmount, freight:d.freight, other_expense:d.otherExpense, other_expense_label:d.otherExpenseLabel||null, grand_total:d.grandTotal, important_notes:d.importantNotes||null, status:'GM/CEO Approved', approvals:d.signatures, linked_req_nos:req.req_no};
-            const ins = await sbSaveDroppingMissingColumns_(payload, p => SB.from('purchase_orders').insert(p).select().single(), ['po_no']);
-            if(ins.error) throw ins.error;
-            const row = ins.data;
-            // bill_basis MUST carry the line's own basis, not a hardcoded 'QTY':
-            // the amount was priced on it, and every later reader — the PDF
-            // rebuilt from the DB, STORE.html's PO editor and its Inward receipt
-            // — takes this column as the word on how the line is billed. Saving
-            // QTY on a WEIGHT-priced line makes line_total unexplainable.
-            const poLines = d.items.map((x,i) => ({purchase_order_id:row.id, line_no:i+1, req_no:x.reqNo, item_id:x.itemId, item_name:x.itemName||'Item', item_description:x.itemDesc||null, make:x.make||null, department:req.department||null, ordered_qty:pNum(x.qty), received_qty:0, uom:x.uom||null, unit_price:pNum(x.unitPrice), discount_pct:pNum(x.discountPercent), tax_pct:pNum(x.taxPct), line_total:pNum(x.total), gross_weight:x.grossWeight||null, bill_basis:x.billBasis||'QTY', item_size:x.itemSize||null, material_type:x.materialType||null}));
-            const li = await sbSaveDroppingMissingColumns_(poLines, rows => SB.from('purchase_order_lines').insert(rows), ['purchase_order_id','item_name','ordered_qty']);
-            if(li.error){
-                // A PO header with no lines would reach MD empty — take it back out.
-                await SB.from('purchase_orders').delete().eq('id', row.id);
-                throw li.error;
-            }
+            const head = {po_date:d.poDate, vendor_name:d.vendorName||null, vendor_mail:d.vendorMail||null, vendor_address:d.vendorAddress||null, vendor_contact:d.vendorContact||null, delivery_date:d.deliveryDate||null, payment_terms:d.paymentTerms, location_contact:d.locationContact||null, total_items:d.items.length, total_qty:d.items.reduce((s,x)=>s+pNum(x.qty),0), subtotal:d.subtotal, gst_percent:d.gstPercent, gst_amount:d.gstAmount, freight:d.freight, other_expense:d.otherExpense, other_expense_label:d.otherExpenseLabel||null, grand_total:d.grandTotal, important_notes:d.importantNotes||null, status:'GM/CEO Approved', approvals:d.signatures, linked_req_nos:req.req_no};
+            // bill_basis MUST carry the line's own basis: the amount was priced on it.
+            const poLines = d.items.map((x,i) => ({line_no:i+1, req_no:x.reqNo, item_id:x.itemId, item_name:x.itemName||'Item', item_description:x.itemDesc||null, make:x.make||null, department:req.department||null, ordered_qty:pNum(x.qty), received_qty:0, uom:x.uom||null, unit_price:pNum(x.unitPrice), discount_pct:pNum(x.discountPercent), tax_pct:pNum(x.taxPct), line_total:pNum(x.total), gross_weight:x.grossWeight||null, bill_basis:x.billBasis||'QTY', item_size:x.itemSize||null, material_type:x.materialType||null}));
+            pos.push({d, vendorName: g.vendor.name, poType: g.poType, head, lines: poLines});
+        }
+        if(!pos.length) return made;
+
+        // Every PO of this PR in ONE call: all made, or none (sql/ATOMIC_SAVE_PHASE2_MIGRATION.sql)
+        const saved = await poSaveBatch_(pos.map(p => ({head: p.head, lines: p.lines})));
+        for(let i = 0; i < pos.length; i++){
+            const p = pos[i], d = p.d, m = saved[i];
+            d.poNo = m.no;
             try{
                 const blob = await buildPoNativePdfBlob(d, []);
                 const artifact = await uploadPdfArtifact(blob,'PO',d.poNo,'PO');
-                await indexPdfArtifact('PO', row.id, d.poNo, 'PO', artifact);
+                await indexPdfArtifact('PO', m.id, d.poNo, 'PO', artifact);
                 // The MD may have signed while this was uploading.
-                await poPdfRecheck_(row.id, d.signatures);
+                await poPdfRecheck_(m.id, d.signatures);
             }catch(e){ console.warn('[MOBILE] PO PDF build failed (PO still saved):', e); }
-            made.push({poNo: d.poNo, vendorName: d.vendorName, poType: g.poType});
+            made.push({poNo: d.poNo, vendorName: p.vendorName, poType: p.poType});
         }
         return made;
     }

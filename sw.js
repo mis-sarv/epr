@@ -32,15 +32,24 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  // A push may name the page it is about (reminders send "my-requests.html" / "launcher.html"); only our own site
+  let url = APP_URL;
+  if (data.url) {
+    try {
+      const u = new URL(data.url, self.registration.scope);
+      if (u.origin === self.location.origin) url = u.href;
+    } catch (e) { /* keep the default */ }
+  }
+
   const options = {
     body: data.body,
     icon: '/favicon.ico',
     badge: '/favicon.ico',
-    tag: data.taskId ? `task-${data.taskId}` : 'sarv-push',
+    tag: data.taskId ? `task-${data.taskId}` : (data.url ? 'sarv-' + data.title : 'sarv-push'),
     renotify: true,
     requireInteraction: true,   // stays until user taps
     vibrate: [300, 150, 300, 150, 300, 150, 300],
-    data: { url: APP_URL, taskId: data.taskId },
+    data: { url: url, taskId: data.taskId },
     actions: [
       { action: 'open', title: 'Open App' },
       { action: 'dismiss', title: 'Dismiss' }
@@ -66,8 +75,9 @@ self.addEventListener('notificationclick', (event) => {
       // Matched on complaint.html, not index.html: this worker's scope is the
       // whole project root, so an open ERP tab would otherwise be focused
       // instead — and the complaint the notification is about never shown.
+      const page = new URL(url).pathname;
       for (const client of windowClients) {
-        if (client.url.includes('complaint.html') && 'focus' in client) {
+        if (new URL(client.url).pathname === page && 'focus' in client) {
           return client.focus();
         }
       }

@@ -1858,6 +1858,8 @@ function renderHome(user){
   if (window.itemReqTile) itemReqTile();
   // Edit / Cancel Requests (launcher-changereq.js): a user's request to edit / cancel a saved Store bill, decided here by the MD
   if (window.changeReqTile) changeReqTile();
+  // Duplicate Entry Requests (launcher-dupreq.js): a repeated Store entry waiting for an Admin
+  if (window.dupReqTile) dupReqTile();
   // Frame Approvals (launcher-framereq.js): a Design Frames change waiting for this user's approval
   if (window.frameReqTile) frameReqTile();
   appSwitchTiles();   // APP SWITCH: the tiles of switched-off apps out (keys of the session list too)
@@ -2261,14 +2263,19 @@ async function fillEmpDatalist(){
 <script src="launcher-lock.js?v=20261118a"></script>
 <script src="launcher-login.js?v=20261118a"></script>
 <script src="launcher-visitor.js?v=20261202a"></script>
+<!-- Pending counts on the tiles and browser notifications for the reminders (sql/REMINDERS_BEHALF_MIGRATION.sql) -->
+<script src="launcher-reminders.js?v=20261202a"></script>
+<script src="web-push.js?v=20261202a"></script>
 <!-- Item Requests (launcher-itemreq.js, sql/ITEM_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new Item Master item -->
 <script src="launcher-itemreq.js?v=20261201a"></script>
 <!-- Edit / Cancel Requests (launcher-changereq.js, sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql): the MD approves / rejects a request to edit or cancel a saved Store bill -->
 <script src="launcher-changereq.js?v=20261201a"></script>
 <!-- Frame Approvals (launcher-framereq.js, sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql): approve / reject a Design Frames change -->
 <script src="launcher-framereq.js?v=20261202a"></script>
+<!-- Duplicate Entry Requests (launcher-dupreq.js, sql/DUPLICATE_APPROVAL_MIGRATION.sql) -->
+<script src="launcher-dupreq.js?v=20261202a"></script>
 <!-- All Approvals (launcher-approvals.js): one home button for every approval tile; after the scripts that make them -->
-<script src="launcher-approvals.js?v=20261202b"></script>
+<script src="launcher-approvals.js?v=20261202c"></script>
 <!-- Data Recovery (launcher-recovery.js, 2026-11-28): sends this device's saved ERP / app data to public.recovery_uploads after the accidental restore; gone after 05-12-2026 -->
 <script src="launcher-recovery.js?v=20261128b"></script>
 <!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->
