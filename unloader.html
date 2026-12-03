@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<head><script src="offline-sync.js?v=20261202p"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -564,8 +564,10 @@ async function submitDecision(){
   const b = $('pinBtn'), old = b.textContent; b.disabled = true; b.textContent = 'Saving…';
   busy(true, ACTION === 'APPROVE' ? 'Uploading ' + PHOTOS.length + ' photo(s)…' : 'Saving…');
   try {
-    const d = await rpc('ul_decide', { p_pin: pin, p_id: OPEN.id, p_action: ACTION,
-      p_photos: ACTION === 'APPROVE' ? phOrdered().map(p => p.src) : [], p_remarks: $('mRemarks').value.trim() });
+    // PHOTOS IN THE BUCKET: uploaded first, the links sent (offline-sync.js sarvPhotoSend)
+    const send = list => rpc('ul_decide', { p_pin: pin, p_id: OPEN.id, p_action: ACTION, p_photos: list, p_remarks: $('mRemarks').value.trim() });
+    const d = ACTION === 'APPROVE' && window.sarvPhotoSend ? await sarvPhotoSend(phOrdered(), 'inward_unload_photos', send)
+      : await send(ACTION === 'APPROVE' ? phOrdered().map(p => p.src) : []);
     closePin(); PHOTOS = []; closeModal();
     flash((d.status === 'Approved' ? 'Approved ' : 'Rejected ') + (d.request_no || ''));
     await load();
@@ -809,10 +811,15 @@ async function submitGateUpload(){
   const b = $('pinBtn'), old = b.textContent; b.disabled = true; b.textContent = 'Uploading…';
   busy(true, 'Uploading ' + GPHOTOS.length + ' photo(s)…');
   try {
-    const args = { p_pin: pin, p_uid: GOPEN.uid, p_photos: gPhOrdered().map(p => p.src), p_remarks: $('gRemarks').value.trim() };
-    // with the Unloading charge in the same call (one transaction); an older server = the photos only
-    if (CHG_ON) await rpc('gate_ul_upload_charge', Object.assign(args, { p_charge: GCHG.type, p_supplier: GCHG.type === 'PAYABLE' ? GCHG.sup : null }));
-    else await rpc('gate_ul_upload', args);
+    const send = list => {
+      const args = { p_pin: pin, p_uid: GOPEN.uid, p_photos: list, p_remarks: $('gRemarks').value.trim() };
+      // with the Unloading charge in the same call (one transaction); an older server = the photos only
+      return CHG_ON ? rpc('gate_ul_upload_charge', Object.assign(args, { p_charge: GCHG.type, p_supplier: GCHG.type === 'PAYABLE' ? GCHG.sup : null }))
+        : rpc('gate_ul_upload', args);
+    };
+    // PHOTOS IN THE BUCKET: uploaded first, the links sent
+    if (window.sarvPhotoSend) await sarvPhotoSend(gPhOrdered(), 'gate_inward_unload_photos', send);
+    else await send(gPhOrdered().map(p => p.src));
     const no = GOPEN.entryId, chg = CHG_ON ? ' · Unloading ' + CHG_TXT[GCHG.type] + (GCHG.type === 'PAYABLE' ? ' (' + GCHG.sup + ')' : '') : '';
     closePin(); closeGate(true);
     flash('Photos of ' + no + ' uploaded' + chg + '. The Store sees them on the Inward form.');

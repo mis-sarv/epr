@@ -6801,6 +6801,70 @@
         return true;
     }
 
+    /* ══ PO GENERATE → EDIT VENDOR INFO (2026-12-02) ════════════════════
+       Quotes saved in Vendor Info show locked in PO Generate. Until the PR is approved there (which makes the POs) the
+       Purchaser can take it back: the PR is marked the way a returned PO marks it (vendorInfoReopened + reworkPending),
+       so it moves to Vendor Info ▸ Pending with every quote still filled in, and saving there brings it back. */
+    function viEditBackAllowed_(entry){
+        return !!entry && currentModule === 'PR' && modalTab === 'POGEN' && !modalViewOnly && myStage === 'gmCeo' && !isFieldBoy()
+            && canActIn('VI') && !PR_DEAD(entry) && !PR_HELD(entry) && prVendorInfoFilled(entry) && !((entry.approvals || {}).gmCeo);
+    }
+    function renderViEditBack_(entry){
+        let bar = document.getElementById('viEditBackBar');
+        if(!bar){
+            const after = document.getElementById('modalModeNote');
+            if(!after) return;
+            bar = document.createElement('div');
+            bar.id = 'viEditBackBar';
+            bar.style.cssText = 'margin:0 0 12px;';
+            bar.innerHTML = '<button type="button" class="btn" id="viEditBackBtn" style="background:#1d4ed8;">&#9998; Edit Vendor Info</button>'
+                + '<div style="font-size:0.7rem;color:#6b7280;margin-top:5px;">Change a rate, vendor, quantity, GST or PO term. The PR goes back to Vendor Info with everything filled in, and returns here when you save.</div>';
+            after.parentNode.insertBefore(bar, after.nextSibling);
+            document.getElementById('viEditBackBtn').addEventListener('click', viEditBack_);
+        }
+        bar.style.display = viEditBackAllowed_(entry) ? 'block' : 'none';
+    }
+    async function viEditBack_(){
+        const req = currentEntry;
+        if(!viEditBackAllowed_(req)) return;
+        if(!confirm('Edit Vendor Info of ' + req.req_no + '?\n\nThe quotes stay filled in. Correct them and press Save: the PR then comes back to PO Generate.')) return;
+        setBusy(true, 'Opening Vendor Info...');
+        try{
+            // read again: it may have been approved, held or rejected from another phone meanwhile
+            const fresh = await SB.from('purchase_requirements').select('*').eq('id', req.id).single();
+            if(fresh.error) throw fresh.error;
+            const row = fresh.data;
+            if(PR_DEAD(row) || PR_HELD(row)) throw new Error('This PR is now ' + (row.status || '') + '.');
+            if((row.approvals || {}).gmCeo) throw new Error('This PR is already approved (its PO may be made). Use Cancel My Approval first.');
+            const d = {...(row.pdf_snapshot || {}), vendorInfoReopened: true, reworkPending: true,
+                reopenedForEdit: {by: myPurchaserName || '', at: pStamp()}};
+            const upd = await SB.from('purchase_requirements').update({pdf_snapshot: d}).eq('id', req.id);
+            if(upd.error) throw upd.error;
+            Object.assign(req, {pdf_snapshot: d, approvals: row.approvals, status: row.status});
+            dashDirty = true;
+        }catch(e){
+            setBusy(false);
+            alert('Vendor Info could not be opened: ' + (e.message || e));
+            return;
+        }
+        setBusy(false);
+        await openPrInVendorInfo_(req);
+    }
+    // The same PR, opened in Vendor Info (the lists move with it)
+    async function openPrInVendorInfo_(req){
+        await loadDashboard();
+        dashDirty = false;
+        const pr = ((dash && dash.prs) || []).find(r => String(r.id) === String(req.id)) || req;
+        document.getElementById('approvalModal').style.display = 'none';
+        currentEntry = null;
+        currentStageTab = 'VI';
+        currentModule = STAGE_TABS.VI.module;
+        currentView = 'pending';
+        document.getElementById('list').scrollTop = 0;
+        paintList();
+        await openModal(pr, {viewOnly: false, tab: 'VI'});
+    }
+
     async function saveVendorInfoMobile(){
         if(!currentEntry) return;
         const err = document.getElementById('viError');
@@ -7967,6 +8031,8 @@
         } else {
             modeNote.style.display = 'none';
         }
+
+        renderViEditBack_(entry);   // PO GENERATE → EDIT VENDOR INFO
 
         document.getElementById('remarksInput').value = '';
         // MD's rejection reasons: only for the MD, cleared for every record.

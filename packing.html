@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261202p"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -9778,6 +9778,12 @@ async function pkGatePhoto_(dispatchNo) {
         var d = (r && r.data) || {};
         if (!r.error && d.success !== false && d.dispatch && d.dispatch.dkPhoto) url = String(d.dispatch.dkPhoto);
         else if (r.error) return '';   // not cached: tried again next time
+        // PHOTOS IN THE BUCKET: a moved photo comes back as a link; it is made a File below, so read its bytes
+        if (url && !/^data:/.test(url)) {
+            var b = window.sarvPhotoData ? await window.sarvPhotoData(url) : null;
+            if (!b) return '';   // not cached: tried again next time
+            url = b;
+        }
     } catch (e) { return ''; }
     _pkGatePh[dispatchNo] = url;
     return url;

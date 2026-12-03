@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
+<head><script src="offline-sync.js?v=20261202p"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -387,6 +387,19 @@ function subjectSearch(c, D){
 // "Not triaged yet" has to read as a real state, not an empty cell.
 const typeLabel = c => c.complaint_type || "Type pending";
 const isDataImage = v => typeof v === "string" && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
+/* PHOTOS IN THE BUCKET (offline-sync.js): a photo is uploaded to the private bucket first and only its link is saved.
+   photosUp_ = for a plain table insert (anything is stored); sendPhotos_ = for a server function that checks the photo:
+   a server that still wants a data URL (error mentioning PHOTO) is asked again with the data URLs. Without the helper
+   (an old offline-sync.js) both behave as before. */
+const photosUp_ = async (list, folder) => (window.sarvPhotoUploadAll ? await window.sarvPhotoUploadAll(list, folder) : list);
+const sendPhotos_ = (list, folder, call) => window.sarvPhotoSend
+  ? window.sarvPhotoSend(list.map(src => ({ src })), folder, async l => {
+      const r = await call(l);
+      const er = r && (r.error ? (r.error.message || "") : (r.data && r.data.success === false ? String(r.data.error || "") : ""));
+      if (/photo/i.test(er) && l.some(window.sarvIsPhotoLink)) throw { code: er };
+      return r;
+    })
+  : call(list);
 
 // Turn a Supabase/Postgres error into something an operator can act on.
 function friendlyError(e){
@@ -1526,8 +1539,12 @@ function NewComplaintModal({profile, machines: allMachines, processes, fabricQua
 
     let photoOk = true;
     if (photos.length){
-      const { error: pErr } = await sb.from(D.photoTable)
-        .insert(photos.map(p => ({ complaint_id: data.id, image_data: p, mime: "image/jpeg" })));
+      const ups = await photosUp_(photos, D.photoTable);
+      let { error: pErr } = await sb.from(D.photoTable)
+        .insert(ups.map(p => ({ complaint_id: data.id, image_data: p, mime: "image/jpeg" })));
+      // a table that still refuses a link (server not updated): the data URLs, as before
+      if (pErr && ups.some((p, i) => p !== photos[i]))
+        ({ error: pErr } = await sb.from(D.photoTable).insert(photos.map(p => ({ complaint_id: data.id, image_data: p, mime: "image/jpeg" }))));
       if (pErr) photoOk = false;
     }
 
@@ -1737,8 +1754,8 @@ function ItemRequestModal({c, D, onClose, onDone, toast, onView}){
     if (!(n > 0) || Math.abs(Math.round(n * 1000) - n * 1000) > 1e-6) return setErr("Enter a quantity more than 0 (at most 3 decimals).");
     if (!photos.length) return setErr("Attach at least one photo of the item.");
     setBusy(true); setErr("");
-    const { data, error } = await sb.rpc("cmp_item_request_create",
-      { p_domain: D.key, p_complaint_id: c.id, p_item_text: t, p_qty: n, p_photos: photos });
+    const { data, error } = await sendPhotos_(photos, "cmp_item_request_photos", l => sb.rpc("cmp_item_request_create",
+      { p_domain: D.key, p_complaint_id: c.id, p_item_text: t, p_qty: n, p_photos: l }));
     setBusy(false);
     if (error) return setErr(friendlyError(error));
     if (!data || !data.success) return setErr(friendlyError((data && data.error) || "The request was not saved."));
@@ -2263,10 +2280,10 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
     }
     if (!miPhoto) return setErr("The live photo is required.");
     setBusy(true);
-    const { data, error } = await sb.rpc("cmp_maint_info_save", {
+    const { data, error } = await sendPhotos_([miPhoto], "cmp_maint_info", l => sb.rpc("cmp_maint_info_save", {
       p_domain: D.key, p_complaint_id: String(c.id), p_action_type: miAction,
-      p_item_id: optional ? null : String(miItem.id), p_qty: optional ? null : qty, p_photo: miPhoto,
-    });
+      p_item_id: optional ? null : String(miItem.id), p_qty: optional ? null : qty, p_photo: l[0],
+    }));
     setBusy(false);
     if (error) return setErr(/cmp_maint_info_save|schema cache|does not exist/i.test(error.message || "")
       ? "The Maintenance Info step is not set up yet. Ask the Admin to run CMP_MAINT_INFO_MIGRATION.sql."
@@ -2312,8 +2329,12 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
 
   const savePhotos = async (photoArr, type) => {
     if (!photoArr.length) return true;
-    const { error } = await sb.from(D.photoTable)
-      .insert(photoArr.map(p => ({ complaint_id: c.id, image_data: p, mime:"image/jpeg", photo_type: type })));
+    const ups = await photosUp_(photoArr, D.photoTable);
+    let { error } = await sb.from(D.photoTable)
+      .insert(ups.map(p => ({ complaint_id: c.id, image_data: p, mime:"image/jpeg", photo_type: type })));
+    // a table that still refuses a link (server not updated): the data URLs, as before
+    if (error && ups.some((p, i) => p !== photoArr[i]))
+      ({ error } = await sb.from(D.photoTable).insert(photoArr.map(p => ({ complaint_id: c.id, image_data: p, mime:"image/jpeg", photo_type: type }))));
     if (error){ toast("The photo did not upload.", true); return false; }
     return true;
   };
@@ -3334,7 +3355,7 @@ function MachineFormModal({editing, allList, onClose, onSaved, toast}){
     const id = (saved && saved.id) || (editing && editing.id);
     let photoMsg = "";
     if (photo && id){
-      const { data: pr, error: pe } = await sb.rpc("cmp_machine_photo_save", { p_machine_id: id, p_image: photo });
+      const { data: pr, error: pe } = await sendPhotos_([photo], "cmp_machine_photos", l => sb.rpc("cmp_machine_photo_save", { p_machine_id: id, p_image: l[0] }));
       if (pe || !pr || !pr.success) photoMsg = " But the photo was NOT saved: " + friendlyError(pe || (pr && pr.error) || "unknown") + ". Open Edit and take it again.";
     } else if (photoOk === false){
       photoMsg = " (Machine photos need CMP_PREVENTIVE_MIGRATION.sql; the photo was not saved.)";

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261202p"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script>
@@ -393,6 +393,7 @@ const SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { p
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[<>&"']/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));
 let USER = null, DATA = [], TAB = 'action', OPEN = null, PHOTO = null;
+let PHOTO_UP = null;   // {src, link}: the confirm photo once uploaded to the bucket (PHOTOS IN THE BUCKET)
 
 /* ── Dates ─────────────────────────────────────────────────────────────
    The apps store times two ways: ISO ("2026-10-25T11:53:52Z") and the
@@ -1003,7 +1004,14 @@ async function submitConfirm() {
   const pin = $('pinIn').value.trim();
   if (!/^\d{4,8}$/.test(pin)) return $('pinErr').textContent = 'Enter your 4 to 8 digit PIN.';
   const b = $('pinBtn'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Submitting';
-  const res = await rpc('mr_confirm_receipt', { p_pin: pin, p_req_no: OPEN, p_quality_ok: $('cfQuality').checked, p_quantity_ok: $('cfQuantity').checked, p_photo: PHOTO, p_remarks: $('cfRemarks').value.trim() });
+  const send = async list => {
+    const r = await rpc('mr_confirm_receipt', { p_pin: pin, p_req_no: OPEN, p_quality_ok: $('cfQuality').checked, p_quantity_ok: $('cfQuantity').checked, p_photo: list[0], p_remarks: $('cfRemarks').value.trim() });
+    if (!r.ok && /PHOTO/.test(r.error || '') && window.sarvIsPhotoLink && sarvIsPhotoLink(list[0])) throw { code: r.error };   // sarvPhotoSend retries with the data URL
+    return r;
+  };
+  // PHOTOS IN THE BUCKET: uploaded first (once: PHOTO_UP keeps the link over a wrong PIN), the link sent
+  if (!PHOTO_UP || PHOTO_UP.src !== PHOTO) PHOTO_UP = { src: PHOTO };
+  const res = PHOTO && window.sarvPhotoSend ? await sarvPhotoSend([PHOTO_UP], 'mr_receipt_photos', send) : await send([PHOTO]);
   b.disabled = false; b.textContent = 'Submit';
   if (!res.ok) {
     if (res.error === 'PIN_INVALID' || res.error === 'TOO_MANY_ATTEMPTS') { $('pinErr').innerHTML = errText(res); $('pinIn').value = ''; return; }

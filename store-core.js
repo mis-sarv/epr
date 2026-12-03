@@ -2017,7 +2017,11 @@ function inwPrFieldOn_(){
   if(sarvEditingInwardId)return !inwardEditPoNumber_();
   return !sarvSelectedPoNos.length;
 }
+var sarvInwSavedNoRef=false;   // the record open for edit was saved with neither a PO nor a PR
 function inwPrRequired_(){
+  /* An older receipt saved without both could never be updated again: the Update asked for a PR it never had (and any
+     PR ticked to get past it would be the wrong one). New receipts are as before. */
+  if(sarvEditingInwardId&&sarvInwSavedNoRef)return false;
   return inwPrFieldOn_() && (byId('inwNatureOfInward')?.value||'Purchase')==='Purchase';
 }
 function lookupPr_(no){
@@ -4752,13 +4756,32 @@ async function unloadMarkUsed_(rows,docNo,inwardId){
     showToast('Saved, but the Unloader approval could not be marked as used ('+escText(e.message||e)+').','warn');
   }
 }
+/* PHOTOS IN THE BUCKET (2026-12-02, sql/PHOTOS_TO_BUCKET_MIGRATION.sql): a photo column holds a data URL (as
+   before) or a link of the private bucket sarv-photos (offline-sync.js: sarvIsPhotoLink / sarvPhotoData, and its
+   PRIVATE FILES block signs the link wherever an <img> shows it). Anything that needs the BYTES (jsPDF, pdf-lib,
+   canvas) goes through sarvPhotoBytes_. */
+function sarvIsPhoto_(v){
+  const s=String(v||'');
+  return s.startsWith('data:image')||!!(window.sarvIsPhotoLink&&window.sarvIsPhotoLink(s));
+}
+async function sarvPhotoBytes_(v){
+  const s=String(v||'');
+  if(s.startsWith('data:image'))return s;
+  if(window.sarvPhotoData&&window.sarvIsPhotoLink&&window.sarvIsPhotoLink(s)){
+    try{return await window.sarvPhotoData(s);}catch(e){return null;}
+  }
+  return null;
+}
 /* The supervisor's photos, as images for the Original Invoice PDF. */
 async function unloadPhotosForPdf_(u){
   if(!u||!u.approvalId||!SB_READY)return [];
   try{
     const q=await SB.from('inward_unload_photos').select('seq,image_data').eq('approval_id',u.approvalId).order('seq');
     if(q.error)throw q.error;
-    const list=(q.data||[]).filter(p=>String(p.image_data||'').startsWith('data:image'));
+    // a photo moved to the bucket (PHOTOS IN THE BUCKET) is read back as a data URL: the PDF needs the bytes
+    const raw=(q.data||[]).filter(p=>sarvIsPhoto_(p.image_data));
+    const list=[];
+    for(const p of raw){const d=await sarvPhotoBytes_(p.image_data);if(d)list.push({image_data:d});}
     return list.map((p,i)=>({name:'UNLOADING PHOTO '+(i+1)+' of '+list.length+' - verified by '+u.name+(u.empCode?' ('+u.empCode+')':''),
       type:'image/jpeg',dataUrl:p.image_data}));
   }catch(e){
@@ -4980,12 +5003,15 @@ async function issSendForApproval_(rows,sign,sup){
     }
     const header=issHeaderFromForm_();
     const d=collectOutwardData('(Auto on approval)');d.store=sarvStore;
-    const photos=(window.getPhotos?window.getPhotos('outward'):[]).map(p=>({name:p.name||'',dataUrl:p.dataUrl}));
+    const photos=(window.getPhotos?window.getPhotos('outward'):[]).map(p=>({name:p.name||'',dataUrl:p.dataUrl,src:p.dataUrl}));
     const rep=sarvIssReplaces;
-    const res=await issRpc_('iss_request_create',{
+    // PHOTOS IN THE BUCKET: the photos go to the bucket first and only their links are sent
+    // (an upload that fails sends the data URL as before; an older server that wants a data URL gets it again)
+    const sendIt=vals=>issRpc_('iss_request_create',{
       p_req:{store:sarvStore,signature:issSignature_(header,sendRows),assigned_to_uid:sup.id||'',
         replaces_id:rep?rep.id:null,payload:{header,d,rows:sendRows}},
-      p_photos:photos,p_sign:{name:sign.name||'',dataUrl:sign.dataUrl||''}});
+      p_photos:photos.map((p,i)=>({name:p.name,dataUrl:vals[i]})),p_sign:{name:sign.name||'',dataUrl:sign.dataUrl||''}});
+    const res=window.sarvPhotoSend?await window.sarvPhotoSend(photos,'issue_approval_photos',sendIt):await sendIt(photos.map(p=>p.src));
     const mine=issMine_();mine[res.id]={no:res.request_no,store:sarvStore};issMineSet_(mine);
     sarvIssReplaces=null;
     showToast(res.existing
@@ -5331,9 +5357,16 @@ async function issBuildPdf_(id,force){
   try{
     const d=Object.assign({},p.d||{},{outwardNo:no,entryType:'ISSUE',store:job.store||'STORE 2',
       date:job.outward_date||(p.d&&p.d.date)||today(),issuer:issInfoFrom_(job.approver)});
-    const ph=job.photos||[],sup=ph.filter(x=>x.kind!=='STORE').length,u=d.issuer||{};
+    // photos moved to the bucket come back as links: the PDF needs their bytes (sarvPhotoBytes_)
+    const ph=[];
+    for(const x of (job.photos||[])){
+      if(!sarvIsPhoto_(x.dataUrl))continue;
+      const b=await sarvPhotoBytes_(x.dataUrl);
+      if(b)ph.push(Object.assign({},x,{dataUrl:b}));
+    }
+    const sup=ph.filter(x=>x.kind!=='STORE').length,u=d.issuer||{};
     let si=0;
-    const images=ph.filter(x=>String(x.dataUrl||'').startsWith('data:image')).map(x=>x.kind==='STORE'
+    const images=ph.map(x=>x.kind==='STORE'
       ?{name:x.name||'DOCUMENT PHOTO',type:'image/jpeg',dataUrl:x.dataUrl}
       :{name:'ISSUE PHOTO '+(++si)+' of '+sup+' - verified by '+(u.name||'')+(u.empCode?' ('+u.empCode+')':''),type:'image/jpeg',dataUrl:x.dataUrl});
     const s=job.sign||{};
@@ -5458,7 +5491,9 @@ function inwardDocOverrides(rows){
        counts what earlier receipts brought in. Anything past the limit, at a
        different rate, against a PR, or for an item not on the PO, still goes
        to the MD exactly as before. The excess still shows on the strip / PDF. */
-    const sameRate=!(r.poLineId&&r.poUnitPrice!=null&&r.poUnitPrice!==''&&Math.abs(pNum(r.rate)-pNum(r.poUnitPrice))>0.001);
+    /* An edit that leaves a saved line's rate as it was is not a new rate: it was judged when first saved. */
+    const keptRate=r.savedRate!=null&&r.savedRate!==''&&Math.abs(pNum(r.rate)-pNum(r.savedRate))<=0.001;
+    const sameRate=keptRate||!(r.poLineId&&r.poUnitPrice!=null&&r.poUnitPrice!==''&&Math.abs(pNum(r.rate)-pNum(r.poUnitPrice))>0.001);
     const tolPct=(p&&p.kind==='PO'&&sameRate)?itemExcessTol_(itemForInwardRow_(r)):0;
     const withinTol=(excess,ordered)=>tolPct>0&&ordered>0&&excess<=ordered*tolPct/100+0.0005;
     /* RETURN strips are deliberately NOT a reason to ask anybody. A repair
@@ -5494,7 +5529,7 @@ function inwardDocOverrides(rows){
     }
     // Both sides NET of discount: the row's List Price − Disc% against the PO
     // line's unit price − its Disc% (poUnitPrice, see loadPoIntoInward).
-    if(r.poLineId&&r.poUnitPrice!=null&&r.poUnitPrice!==''&&Math.abs(pNum(r.rate)-pNum(r.poUnitPrice))>0.001)
+    if(!keptRate&&r.poLineId&&r.poUnitPrice!=null&&r.poUnitPrice!==''&&Math.abs(pNum(r.rate)-pNum(r.poUnitPrice))>0.001)
       out.push(r.name+': rate (after disc) '+nNum_(r.rate)+' ≠ PO rate (after disc) '+nNum_(r.poUnitPrice));
     /* An ITEM THAT IS NOT ON THE PO. Rows loaded from the PO carry its line's
        id; a row typed in with + Add Row carries nothing. Receiving something
@@ -19533,16 +19568,19 @@ function sarvStoreFormBusy_(kind){
     ||!!(window.getPhotos&&window.getPhotos('outward').length);
 }
 let sarvMakingPdf=false;
-async function sarvMakePdf_(kind,id,no){
+async function sarvMakePdf_(kind,id,no,opts){
   if(sarvMakingPdf||!SB_READY)return;
   const inw=kind==='inward';
+  /* REBUILD (from the Preview): the entry has a PDF already and it is made again from what is saved, e.g. one that
+     printed "no rate on the PO" after an edit. */
+  const rebuild=!!(opts&&opts.rebuild);
   if(sarvStoreFormBusy_(kind))return showToast('The '+(inw?'Inward':'Outward')+' form has an unsaved entry open. Save it or press Clear, then press Make PDF again.','warn');
   sarvMakingPdf=true;
   const overlay=byId('syncOverlay'),msgEl=byId('syncOverlayText');
   try{
     const have=await SB.from('pdf_documents').select('variant').eq('document_no',no).in('variant',['SINGLE','TWO_PAGE']).limit(1);
     if(have.error)throw have.error;
-    if((have.data||[]).length){showToast(escText(no)+' already has its PDF. The list is being read again.');return await window.loadReports();}
+    if(!rebuild&&(have.data||[]).length){showToast(escText(no)+' already has its PDF. The list is being read again.');return await window.loadReports();}
     const h=await SB.from(inw?'inward_entries':'outward_entries').select('*').eq('id',id).maybeSingle();
     if(h.error)throw h.error;
     const e=h.data;
@@ -19550,8 +19588,14 @@ async function sarvMakePdf_(kind,id,no){
     const lc=await SB.from(inw?'inward_lines':'outward_lines').select('id').eq(inw?'inward_id':'outward_id',e.id).limit(1);
     if(lc.error)throw lc.error;
     if(!(lc.data||[]).length)return showToast(escText(no)+' has no items saved, so there is nothing to print. The entry has to be made again.','warn');
-    const sign=await sarvSubmitPinGate_('Make PDF of '+no);
+    /* A signed Account Copy is not touched: its base stays, so what the checkers signed stays what it was. */
+    let signed=false;
+    try{const a=await srsRpc_('acc_get',{p_kind:kind,p_record_id:String(e.id)});signed=!!(a.row&&a.row.stamps&&Object.keys(a.row.stamps).length);}
+    catch(x){if(!/acc_get|store_account_copy|schema cache|could not find|does not exist/i.test(x.message||''))throw x;}
+    const sign=await sarvSubmitPinGate_((rebuild?'Rebuild PDF of ':'Make PDF of ')+no);
     if(!sign)return;
+    // the store sign already saved on the entry is kept (else the person making the PDF signs)
+    const useSign=e.store_checks&&e.store_checks.store?null:sign;
     if(overlay){if(msgEl)msgEl.textContent='Making the PDF of '+no+'…';overlay.classList.add('active');}
     let made=null;
     try{
@@ -19575,7 +19619,7 @@ async function sarvMakePdf_(kind,id,no){
       }
       if(!items.length)throw new Error('no item row could be read');
       d.store=e.store||sarvStore;
-      const pdfs=await generateStorePdfs(inw?'INWARD':'OUTWARD',d,items,e.id,null,{images:[],sign,isEdit:true});
+      const pdfs=await generateStorePdfs(inw?'INWARD':'OUTWARD',d,items,e.id,null,{images:[],sign:useSign,isEdit:true,noAccBase:signed});
       const b=pdfs.SINGLE&&pdfs.SINGLE.blob;
       if(!b)throw new Error('the PDF could not be built');
       made={d,blob:b,name:pdfs.SINGLE.name};
@@ -19592,7 +19636,8 @@ async function sarvMakePdf_(kind,id,no){
     if(!made)return;
     const party=inw?made.d.supplier:made.d.partyName;
     showSarvPdfPreview(made.blob,made.name,'',{docNo:no,party,receiver:inw?'':made.d.receiverName,pdfUrl:'',text:no+' — '+(party||'-')});
-    showToast('PDF of <b>'+escText(no)+'</b> made. The Original Invoice photos are not part of this: add them with Edit if they are missing.','success');
+    showToast(rebuild?'PDF of <b>'+escText(no)+'</b> rebuilt.'+(signed?' The already signed Account Copy stays as it was.':'')
+      :'PDF of <b>'+escText(no)+'</b> made. The Original Invoice photos are not part of this: add them with Edit if they are missing.','success');
     await sarvStorePdfJobs[no];   // the upload, then the list shows it
     await window.loadReports();
   }catch(e){showToast('The PDF of '+escText(no)+' could not be made: '+escText(e.message||e)+'. Nothing in the entry was changed.','error');}
@@ -19621,8 +19666,12 @@ async function loadInwardForEdit(id,no,opts){
   clearInwardForm(true);                   // also clears any previous edit state
   sarvEditingInwardId=e.id;
   sarvEditingInwardNo=e.document_no||no||'';
+  sarvInwSavedNoRef=!String(e.po_number||'').trim()&&!String(e.req_no||'').trim();
   // YARN UNLOADING LINK: the number it carries, in the record's own store's list
   sarvInwYarnUl.want=e.yarn_ul_no||'';sarvInwYarnUl.editHad=!!e.yarn_ul_no;sarvInwYarnUl.editStore=e.store||'';sarvInwYarnUl.sig='';
+  /* A saved Yarn Unloading No. whose items are no longer WEAVING YARN (the category was changed in the Item Master):
+     the box does not show, so it must be carried, not silently cleared. */
+  sarvInwYarnUl.keepNo=e.yarn_ul_no&&!lines.some(l=>yulNorm_(l.items&&l.items.category)===SARV_YUL_CAT)?e.yarn_ul_no:'';
   setTimeout(()=>inwYarnUlRefresh_(true),600);
   // GATE ENTRY LINK: the gate Inward entry it was booked against, in the record's own store's gate
   sarvInwGate.want=e.gate_entry_no||(e.gate_ul_no?INW_UL_PFX+e.gate_ul_no:'');sarvInwGate.editHad=!!e.gate_entry_no;sarvInwGate.editUlHad=!!e.gate_ul_no;sarvInwGate.editStore=e.store||'';
@@ -19811,6 +19860,7 @@ async function loadInwardForEdit(id,no,opts){
        marker every edit of such an old record would demand a password for
        items nobody touched. */
     tr.dataset.savedLine='1';
+    tr.dataset.savedRate=pNum(line.rate);   // as saved: only a CHANGED rate is compared with the PO again
     if(line.po_line_id){tr.dataset.poLineId=line.po_line_id;inwAttachRecvTick_(tr);}
     const pi=line.po_line_id?poLineInfo[line.po_line_id]:null;
     if(pi){
@@ -19824,9 +19874,9 @@ async function loadInwardForEdit(id,no,opts){
       tr.dataset.poReceivedQty=Math.max(0,pi.received-pNum(line.qty));
       tr.dataset.poReceivedWeight=Math.max(0,pi.recWt-pNum(line.weight));
       if(pi.poNo)tr.dataset.poNo=pi.poNo;
-      /* MAKE PDF only: the strip prints the PO's rate. Not set on an edit, where it would make every saved rate
-         difference ask for the MD again (inwardDocOverrides). */
-      if(opts&&opts.forPdf&&pi.rate!=null)tr.dataset.poUnitPrice=pi.rate;
+      /* The PO's own rate (after its discount): without it a rebuilt PDF printed "no rate on the PO" and lost the
+         "rate higher" warning. A saved difference does not ask the MD again: dataset.savedRate below. */
+      if(pi.rate!=null)tr.dataset.poUnitPrice=pi.rate;
     }
     // Falls back to the header's single PO for a line saved before po_line_id
     // was recorded.
@@ -24826,7 +24876,7 @@ let PR_TEAL=[13,92,83];
       const r=result[v];
       if(r&&r.blob)jobs.push({type:'pdf',key:'pdf|'+no+'|'+v,kind,recordId:recordId||null,recordNo:no,variant:v,filename:r.name,blob:r.blob,at});
     });
-    if(accBase&&accBase.blob&&recordId)
+    if(accBase&&accBase.blob&&recordId&&!opts.noAccBase)
       jobs.push({type:'accbase',key:'accbase|'+no,kind,recordId,recordNo:no,filename:accBase.name,blob:accBase.blob,layout:accBase.layout,store:d.store||'STORE 2',at});
     if(recordId&&(storeSign||Object.keys(sigLayouts).length))
       jobs.push({type:'checks',key:'checks|'+no,table:sigTable,recordId,recordNo:no,store:storeSign,sigDataUrl:(me&&me.dataUrl)||'',pdfLayout:sigLayouts,at});
@@ -24904,7 +24954,7 @@ let PR_TEAL=[13,92,83];
      // PO / PR sub-rows on the Supplier Copy too (storeStripOnCopy_); chosen on Submit.
      supplierRef:sarvInwSupplierRef,
      // YARN UNLOADING LINK: the report of a WEAVING YARN receipt, printed in the details
-     yarnUlNo:sarvInwYarnUlChosen||(inwYarnUlNeeded_()?pVal('inwYarnUlNo'):''),
+     yarnUlNo:sarvInwYarnUlChosen||(inwYarnUlNeeded_()?pVal('inwYarnUlNo'):'')||sarvInwYarnUl.keepNo||'',
      // GATE ENTRY LINK: printed under the copy tag ("Gate Entry No.")
      gateEntryNo:sarvInwGateChosen||inwGateVal_(),
      // CHALLAN ENTRY: "Against Challan · Bill due" / the old Challan No. once its bill is in
@@ -24944,7 +24994,7 @@ let PR_TEAL=[13,92,83];
    flushPdfLinkQueue_().catch(e=>console.warn('[SARV PDF] link queue flush skipped:',e.message||e));
    return artifact;
  }
- function rowDataInward(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:r.querySelector('.item-desc')?.value||'',make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY', poLineId:r.dataset.poLineId||'',prLineId:r.dataset.prLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||''})).filter(x=>x.name&&x.qty>0).map(x=>{
+ function rowDataInward(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:r.querySelector('.item-desc')?.value||'',make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY', poLineId:r.dataset.poLineId||'',prLineId:r.dataset.prLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||'',savedRate:r.dataset.savedRate})).filter(x=>x.name&&x.qty>0).map(x=>{
     /* The saved record and the PDF must match the entry form's Final Amount to
        the paisa, so nothing is pre-rounded here. `.rate-field` only ever holds
        the net rate rounded to 2dp for display, and pRound() clipped each line
@@ -25731,7 +25781,80 @@ let PR_TEAL=[13,92,83];
      refreshStoreEditUi();
    }
  }
- async function saveRequirementWithPdf(){
+ /* ══ PR EDIT KEEPS THE SNAPSHOT (2026-12-02) ═══════════════════════════
+   pdf_snapshot holds far more than the form: vendor quotes, signatures, the complaint link, histories. An edit used to
+   replace it with the form's fields alone and all of that was gone. Now the old snapshot is the base and the form's
+   fields go over it. QUOTES stay with an item only when it is the SAME item with the same Qty and UOM (rates, discounts,
+   vendors, chosen vendor, Bill On, GST %, PO type); a changed or new item loses them and the PR is opened again in
+   Vendor Info (vendorInfoReopened + reworkPending), as it is when a Rejected / Hold PR is corrected.
+   order = the d.items indexes in the order of the saved lines' ids (screens match quotes to lines by position). When
+   that order cannot be read (opts.noOrder) no quote is placed by guess: the old items are kept in quoteBackup and the
+   Purchaser fills them again. */
+const PR_QUOTE_KEYS=['rates','discounts','vendors','approvedVendorIndex','billBasis','gstPct','poType'];
+const prNamed_=list=>Array.isArray(list)&&list.some(v=>v&&String(v.name||'').trim());
+function sarvPrHasQuotes_(snap){return !!snap&&(prNamed_(snap.vendors)||(snap.items||[]).some(it=>it&&prNamed_(it.vendors)));}
+function sarvPrSnapshotMerge_(old,d,order,opts){
+  old=old&&typeof old==='object'?old:{};opts=opts||{};
+  const snap=Object.assign({},old,d);
+  const key=it=>[String((it&&it.name)||'').trim().toUpperCase(),pNum(it&&it.qty),String((it&&it.uom)||'').trim().toUpperCase()].join('|');
+  const mach=it=>String((it&&it.machine)||'').trim().toUpperCase();
+  const quoted=sarvPrHasQuotes_(old),pool=(old.items||[]).map(it=>({it,used:false}));
+  const lost=[],fresh=[];
+  const items=(order&&order.length===(d.items||[]).length?order.map(i=>d.items[i]):(d.items||[])).map(now=>{
+    const same=pool.filter(p=>!p.used&&key(p.it)===key(now));
+    const hit=same.find(p=>mach(p.it)===mach(now))||same[0];
+    const out=Object.assign({},now);
+    if(hit){hit.used=true;if(opts.noOrder){if(quoted)fresh.push(now.name);}else PR_QUOTE_KEYS.forEach(k=>{if(hit.it&&hit.it[k]!==undefined)out[k]=hit.it[k];});}
+    else if(quoted)fresh.push(now.name);
+    return out;
+  });
+  snap.items=items;
+  if(quoted&&opts.noOrder){snap.quoteBackup={at:new Date().toISOString(),items:old.items||[],vendors:old.vendors||[]};snap.vendors=[];}
+  if(quoted){
+    pool.filter(p=>!p.used&&p.it&&prNamed_(p.it.vendors)).forEach(p=>lost.push(p.it.name));
+    // the PR-level list is the roll-up of the vendors the items are chosen against (as Vendor Info saves it)
+    if(!opts.noOrder&&(old.items||[]).some(it=>it&&prNamed_(it.vendors))){
+      const seen=new Set(),roll=[];
+      items.forEach(it=>{const i=it.approvedVendorIndex!=null?pNum(it.approvedVendorIndex):-1,v=(it.vendors||[])[i];
+        const k=v&&String(v.name||'').trim().toUpperCase();if(i>=0&&k&&!seen.has(k)){seen.add(k);roll.push(Object.assign({},v));}});
+      const any=items.find(it=>prNamed_(it.vendors));
+      if(!roll.length&&any)roll.push(...any.vendors.filter(v=>v&&String(v.name||'').trim()).map(v=>Object.assign({},v)));
+      while(roll.length&&roll.length<4)roll.push({name:'',mail:'',address:'',contact:''});
+      snap.vendors=roll.slice(0,4);
+    }
+    if(opts.reopened||fresh.length){snap.vendorInfoReopened=true;snap.reworkPending=true;}
+  }
+  snap.status=opts.status||old.status||d.status;
+  // approvals given = a Rejected / Hold PR corrected: the signatures follow the cleared approval chain
+  if(opts.approvals){snap.signatures=Object.assign({},opts.approvals);if('hold' in old)snap.hold=null;}
+  const log=Array.isArray(old.erpEdits)?old.erpEdits.slice(-49):[];
+  log.push({at:new Date().toISOString(),by:opts.by||'',quotesRemovedFor:lost,newItems:fresh});
+  snap.erpEdits=log;
+  return {snap,lost,fresh,noOrder:!!(quoted&&opts.noOrder),reopened:!!(quoted&&(opts.reopened||fresh.length))};
+}
+// the saved lines' id order, as indexes into the lines just sent (null = could not be read)
+async function sarvPrLineOrder_(reqId,sent){
+  try{
+    let q;
+    for(let n=0;n<3;n++){
+      q=await SB.from('purchase_requirement_lines').select('id,item_id,requested_qty,uom,machine,specification').eq('requirement_id',reqId).order('id');
+      if(!q.error&&(q.data||[]).length)break;
+      if(n<2)await new Promise(ok=>setTimeout(ok,n?2000:700));
+    }
+    if(q.error||!(q.data||[]).length)return null;
+    const used=new Set(),t=v=>String(v==null?'':v).trim();
+    const order=q.data.map(l=>{
+      const fits=i=>!used.has(i)&&String(sent[i].item_id)===String(l.item_id)&&pNum(sent[i].requested_qty)===pNum(l.requested_qty);
+      const idx=sent.map((_,i)=>i);
+      const i=idx.find(i=>fits(i)&&t(sent[i].machine)===t(l.machine)&&t(sent[i].specification)===t(l.specification));
+      const j=i!==undefined?i:idx.find(fits);
+      if(j!==undefined)used.add(j);
+      return j;
+    });
+    return order.length===sent.length&&order.every(i=>i!==undefined)?order:null;
+  }catch(e){return null;}
+}
+async function saveRequirementWithPdf(){
    return withStoreSaveLock_('REQUIREMENT',saveRequirementWithPdf_);
  }
  async function saveRequirementWithPdf_(){
@@ -25826,7 +25949,7 @@ let PR_TEAL=[13,92,83];
      // Same last guard for the Employee Code (checked at the top of this function).
      if(!pVal('p_reqEmpCode').trim())throw new Error('Requested By Employee Code is empty, so the PR cannot be saved. Please enter it in the form.');
      const payload={request_date:pVal('p_reqDate')||today(),required_by:requiredBy,requested_by:pVal('p_reqPersonName')||pVal('p_reqGeneratedBy')||'Unknown',purchaser_name:pVal('p_reqGeneratedBy')||null,employee_code:pVal('p_reqEmpCode')||null,department:pVal('p_reqDepartment')||null,purpose:'Purchase requirement',priority:pVal('p_priority'),notes:pVal('p_overallRemarks')||null};
-     let h,no,reopenedFrom='';
+     let h,no,reopenedFrom='',oldSnap=null,reopenApprovals=null;
      /* Read NOW, because sarvEditingRequirementId is set to null after the PDF
         is built; that flag wouldn't survive until "was this an edit or new?" is
         asked below. */
@@ -25841,6 +25964,7 @@ let PR_TEAL=[13,92,83];
        // The Field Boy may have sent the items for approval while this sat open.
        if(prFieldLocked_(cur.data))throw new Error(prEditDeniedMsg_(cur.data));
        if(!canEditPr_(cur.data))throw new Error('This PR is now "'+(cur.data.status||'')+'"; only Pending / Rejected / Hold PRs can be edited. Update it with an Admin login.');
+       oldSnap=cur.data.pdf_snapshot||null;   // PR EDIT KEEPS THE SNAPSHOT
        // The original preparer's sign survives the edit (see the gate above).
        if(cur.data.pdf_snapshot&&cur.data.pdf_snapshot.preparedBy)preparedBy=cur.data.pdf_snapshot.preparedBy;
        /* A corrected Rejected PR goes back into the flow as Pending, with the
@@ -25863,6 +25987,7 @@ let PR_TEAL=[13,92,83];
          if(prev.followup)keep.followup=prev.followup;
          payload.status='Pending';
          payload.approvals=keep;
+         reopenApprovals=keep;
          if(curStatus==='Hold'&&cur.data.pdf_snapshot&&typeof cur.data.pdf_snapshot==='object'){
            payload.pdf_snapshot={...cur.data.pdf_snapshot,hold:null,status:'Pending'};
          }
@@ -25882,8 +26007,15 @@ let PR_TEAL=[13,92,83];
      const saved=await sarvAtomicSave_('pr_save','PR',sarvEditingRequirementId,SARV_DOC_NO_CFG.REQ.prefix(),payload,ls);
      h={data:saved.row};no=saved.no;
      setMsg('Generating PR PDF...');
-     const d=collectRequirementData(no,rows);
+     let d=collectRequirementData(no,rows),merged=null;
      if(preparedBy)d.preparedBy=preparedBy;
+     if(wasEdit&&oldSnap){
+       // quotes are matched to lines by position: put the items in the saved lines' order when there are quotes
+       const order=sarvPrHasQuotes_(oldSnap)?await sarvPrLineOrder_(h.data.id,ls):null;
+       merged=sarvPrSnapshotMerge_(oldSnap,d,order,{reopened:!!reopenedFrom,noOrder:sarvPrHasQuotes_(oldSnap)&&!order,
+         approvals:reopenApprovals,status:payload.status,by:(sarvCurrentUser&&sarvCurrentUser.name)||SARV_ROLE_LABEL[sarvCurrentRole]||''});
+       d=merged.snap;
+     }
      /* The PR's store rides in the snapshot (pdf_snapshot), so every rebuild of
         this PDF, here or on mobile, prints UNIT-1 / UNIT-2 from it (sarvPdfUnit_). */
      if(h.data&&h.data.store)d.store=h.data.store;
@@ -25896,6 +26028,11 @@ let PR_TEAL=[13,92,83];
         on Edit: the PR No is already there. BEFORE clearPrForm(), because that
         clears the pending state. */
      if(!wasEdit)sarvTrimsPrNotify_(no);
+     if(merged&&merged.reopened){
+       const names=[...new Set(merged.lost.concat(merged.fresh))];
+       alert('PR '+no+': '+(merged.noOrder?'the vendor quotes could not be placed back on the items (internet?). A copy is kept in the record.':'the vendor quotes are kept.')+(names.length?'\n\nChanged or new item(s) need quotes again: '+names.join(', '):'')
+         +'\n\nThe PR is open again in Vendor Info for the Purchaser to check and save.');
+     }
      await refreshPendingRequirements();
      // ── Clear form after save ──────────────────────────────────
      clearPrForm();
@@ -26975,6 +27112,8 @@ let PR_TEAL=[13,92,83];
        // (mobile.html / desktop), Store Incharge is this popup's own pad.
        // `approvals` is the single shared column both surfaces read/write.
        signatures:{...(state.req.approvals||{}),store:storeSignature},
+       // saved now: no longer waiting for the Purchaser's correction (PR EDIT KEEPS THE SNAPSHOT)
+       ...(base.reworkPending||base.vendorInfoReopened?{reworkPending:false,vendorInfoReopened:false}:{}),
      };
      /* Vendor Info's own timestamp: purchase_requirements.vendor_info_saved_at.
         created_at is when the PR was created; this is when the rates/vendors
@@ -34130,7 +34269,7 @@ window.srvOpen=async function(key){
   $v('t').textContent=r.type+' · '+(r.no||'—');
   $v('s').textContent=[r.party,r.invoice&&r.invoice!=='—'?(r.kind==='inward'?'Invoice ':'Gate Pass ')+r.invoice:'',r.date?pDate(r.date):'',sarvStoreLabel()].filter(Boolean).join(' · ');
   $v('chip').innerHTML=scsCellHtml_(r,true);
-  $v('dl').innerHTML=srvDownloadsHtml_(r);
+  $v('dl').innerHTML=srvDownloadsHtml_(r)+srvRebuildHtml_(r);
   $v('chips').innerHTML='';$v('n').textContent='';
   $v('slide').innerHTML='<div class="msg"><b>Loading…</b>Collecting the PDF, bill and photos of this record.</div>';
   $v('g').textContent='';$v('cap').textContent='';$v('act').innerHTML='';
@@ -34187,6 +34326,10 @@ function srvDownloadsHtml_(r){
   if(!have.length)return '<span>No PDF in the index yet</span>';
   return have.map(d=>'<button type="button" data-dl="'+d.v+'" title="Download: '+escText(d.hint)+'">↓ '+escText(d.l)+'</button>').join('');
 }
+function srvRebuildHtml_(r){
+  if(!r||r.cancelled||r.type==='ISSUE RETURN'||!(r.pdfSingle||r.pdfTwoPage))return '';
+  return '<button type="button" data-rebuild="1" title="Make the entry PDF again from what is saved (own PIN). Nothing in the entry changes; the invoice photos stay.">↻ Rebuild PDF</button>';
+}
 async function srvDownload_(variant,btn){
   const r=SRV.row,d=SRV_DL.find(x=>x.v===variant);if(!r||!d||!r[d.f])return;
   const url=r[d.f];
@@ -34220,6 +34363,7 @@ function srvBind_(v){
     const t=e.target;
     if(t.closest('[data-v="close"]'))return srvClose_();
     const dl=t.closest('[data-dl]');if(dl)return srvDownload_(dl.dataset.dl,dl);
+    if(t.closest('[data-rebuild]')){const r=SRV.row;if(!r)return;srvClose_();return sarvMakePdf_(r.kind,r.id,r.no,{rebuild:true});}
     if(t.closest('[data-v="mode"]'))return srvSetMode_(SRV.mode==='grid'?'slide':'grid');
     if(SRV.mode==='grid'&&srvGridClick_(t))return;
     if(t.closest('[data-v="prev"]'))return srvGo_(SRV.i-1);
@@ -34654,7 +34798,7 @@ async function srvSrcUnload_(r,ctx){
     try{
       const q=await SB.from('inward_unload_photos').select('seq,image_data').eq('approval_id',u.approvalId).order('seq');
       if(q.error)throw q.error;
-      photos=(q.data||[]).filter(p=>String(p.image_data||'').startsWith('data:image'));
+      photos=(q.data||[]).filter(p=>sarvIsPhoto_(p.image_data));
     }catch(e){
       console.warn('[SARV] Preview: Unloader photos not read:',e.message||e);
       if(ctx.invUnloadPages.length)return {slides:ctx.invUnloadPages};
@@ -35349,6 +35493,7 @@ async function inwYarnUlGate_(rows){
 // the Yarn Unloading No. as header columns (an edit that cleared it writes null)
 function inwYarnUlHead_(){
   const v=sarvInwYarnUlChosen||null;
+  if(!v&&sarvInwYarnUl.keepNo)return {};   // the saved number stays as it is
   return (!v&&!sarvInwYarnUl.editHad)?{}:{yarn_ul_no:v};
 }
 function inwYarnUlAfter_(){sarvInwYarnUl.at=0;}   // the list changes now
@@ -36000,8 +36145,8 @@ async function inwGatePhotosLoad_(r){
     const d=q.data||{};if(d.success===false)throw new Error(String(d.error||'NOT_FOUND'));
     if(S.uid!==uid)return;   // another entry picked meanwhile
     const g=d.gate||{}, list=[];
-    ['visitorPhoto','billPhoto','itemPhoto','vehiclePhoto','outPhoto'].forEach(k=>{if(/^data:image\//.test(String(g[k]||'')))list.push({src:g[k],label:GATE_PH_LABEL[k],who:'gate'});});
-    const u=(d.unloader||[]).filter(x=>/^data:image\//.test(String(x||''))), by=((d.ul||{}).doneBy)||'';
+    ['visitorPhoto','billPhoto','itemPhoto','vehiclePhoto','outPhoto'].forEach(k=>{if(sarvIsPhoto_(g[k]))list.push({src:g[k],label:GATE_PH_LABEL[k],who:'gate'});});
+    const u=(d.unloader||[]).filter(x=>sarvIsPhoto_(x)), by=((d.ul||{}).doneBy)||'';
     u.forEach((src,i)=>list.push({src,label:'Unloader · Photo '+(i+1)+' of '+u.length+(by?' · '+by:''),who:'ul'}));
     S.list=list;
   }catch(e){
@@ -36248,7 +36393,10 @@ async function inwGateUlApply_(r){
     if(q.error)throw q.error;
     const d=q.data||{};if(d.success===false)throw new Error(String(d.error||'NOT_FOUND'));
     if(S.no!==no)return;                          // another entry picked meanwhile
-    const list=(d.photos||[]).filter(src=>/^data:image\//.test(String(src||'')));
+    // a photo moved to the bucket is read back as a data URL: these pages go into the Original Invoice PDF
+    const list=[];
+    for(const src of (d.photos||[])){if(!sarvIsPhoto_(src))continue;const b=await sarvPhotoBytes_(src);if(b)list.push(b);}
+    if(S.no!==no)return;
     const by=((d.unloader||ul).doneBy)||'';
     // named for what they are (the invoice pages), not "UNLOADING PHOTO": Preview files those under Unloader
     const files=list.map((src,i)=>({name:no+' · PHOTO '+(i+1)+' of '+list.length+(by?' · uploaded by '+by:''),type:'image/jpeg',dataUrl:src,gateNo:no}));
@@ -36306,7 +36454,7 @@ async function inwGateUlGate_(){
 }
 function inwYarnUlReset_(){
   if(!sarvInwYarnUl)return;
-  const S=sarvInwYarnUl;S.want='';S.editHad=false;S.editStore='';S.sig='';sarvInwYarnUlChosen='';
+  const S=sarvInwYarnUl;S.want='';S.editHad=false;S.editStore='';S.sig='';S.keepNo='';sarvInwYarnUlChosen='';
   const sel=byId('inwYarnUlNo');if(sel)sel.value='';
   const g=byId('inwYarnUlGroup');if(g)g.style.display='none';
 }

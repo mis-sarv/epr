@@ -166,7 +166,8 @@
   window.__sarvFiles = true;
   var HOST = 'jdlzgjgxxjkjejkhvdij.supabase.co', BASE = 'https://' + HOST + '/storage/v1';
   var ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
-  var PRIV = { 'sarv-pdfs': 1, 'packing-slips': 1, 'sales-orders': 1, 'printing-lot': 1 };
+  // sarv-photos: the photos moved out of the database (PHOTOS IN THE BUCKET below)
+  var PRIV = { 'sarv-pdfs': 1, 'packing-slips': 1, 'sales-orders': 1, 'printing-lot': 1, 'sarv-photos': 1 };
   var VIEW_SEC = 3600, LINK_SEC = 86400, SHARE_SEC = 30 * 86400;
   var fetch0 = window.fetch.bind(window);
   var ls = function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
@@ -393,6 +394,109 @@
   };
 })();
 
+/* ═══ PHOTOS IN THE BUCKET (2026-12-02, sql/PHOTOS_TO_BUCKET_MIGRATION.sql) ═══
+   Photos are kept as files in the PRIVATE bucket sarv-photos; a database column holds only the link
+   https://<project>/storage/v1/object/public/sarv-photos/ph/<folder>/<yyyy-mm>/<name>.<ext>, which the PRIVATE FILES
+   block above signs wherever a page shows it.
+     sarvPhotoUpload(dataUrl | Blob, folder)  → the link, or null (offline / not logged in / refused): the caller then
+                                                sends the data URL as before, and the server's mover uploads it later
+     sarvPhotoUploadAll([...], folder)        → the same list, each a link where the upload worked, else as it was
+     sarvPhotoData(link | dataUrl)            → a data URL (for jsPDF / canvas / anything that needs the bytes), or null
+     sarvIsPhotoLink(v)                       → true for a link of ours
+   SARV_PHOTO_VER is reported to the server (sarv_photo_ready_ping, once per device every 12 h): the move of the old
+   photos waits until a page of this version has been opened, because older pages cannot show a link. */
+(function () {
+  'use strict';
+  if (window.sarvPhotoUpload || !window.fetch) return;
+  var HOST = 'jdlzgjgxxjkjejkhvdij.supabase.co', BASE = 'https://' + HOST + '/storage/v1';
+  var ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
+  var PREFIX = BASE + '/object/public/sarv-photos/';
+  var EXT = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+  var ls = function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+  window.SARV_PHOTO_VER = 1;
+  window.sarvIsPhotoLink = function (v) {
+    return typeof v === 'string' && v.indexOf(PREFIX + 'ph/') === 0 && /\.(jpg|jpeg|png|webp)$/i.test(v);
+  };
+  var uid = function () {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+  };
+  function toBlob(src) {
+    if (typeof Blob !== 'undefined' && src instanceof Blob) return src;
+    var m = /^data:(image\/[a-z0-9.+-]+);base64,(.*)$/i.exec(String(src || ''));
+    if (!m) return null;
+    try {
+      var bin = atob(m[2].replace(/\s+/g, '')), a = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+      return new Blob([a], { type: m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase() });
+    } catch (e) { return null; }
+  }
+  window.sarvPhotoUpload = function (src, folder) {
+    try {
+      if (window.sarvIsPhotoLink(src)) return Promise.resolve(src);   // already ours
+      var tok = ls('sarv_sso_token'), b = toBlob(src), ext = b && EXT[b.type];
+      if (!tok || !b || !ext || !b.size) return Promise.resolve(null);
+      var f = String(folder || 'misc').replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 40) || 'misc';
+      var path = 'ph/' + f + '/' + new Date().toISOString().slice(0, 7) + '/' + uid() + '.' + ext;
+      return window.fetch(BASE + '/object/sarv-photos/' + path, {
+        method: 'POST', body: b,
+        headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'x-sarv-token': tok, 'Content-Type': b.type, 'cache-control': 'max-age=31536000' }
+      }).then(function (r) { return r.ok ? PREFIX + path : null; }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  };
+  /* sarvPhotoSend(items, folder, send): the one way a page saves photos.
+       items  [{src: dataUrl}, …] (the page's own photo objects: the link found is kept on them as .link, so a second try
+              after a wrong PIN uploads nothing again)
+       send   (values) => Promise, the page's own server call, given the links (or a data URL where an upload failed)
+     A server that still demands a data URL (an old function: error with PHOTO in its code / text) gets the same call
+     again with the data URLs, so a save never fails because of the bucket. Any other error is passed on unchanged. */
+  window.sarvPhotoSend = function (items, folder, send) {
+    items = (items || []).filter(Boolean);
+    return Promise.all(items.map(function (it) {
+      if (it.link || !it.src) return null;
+      return window.sarvPhotoUpload(it.src, folder).then(function (l) { if (l) it.link = l; });
+    })).then(function () {
+      var use = items.map(function (it) { return it.link || it.src; });
+      return Promise.resolve().then(function () { return send(use); }).catch(function (e) {
+        var why = String((e && (e.code || '')) + ' ' + (e && e.message || e));
+        if (!use.some(window.sarvIsPhotoLink) || !/PHOTO/i.test(why)) throw e;
+        return send(items.map(function (it) { return it.src; }));
+      });
+    });
+  };
+  window.sarvPhotoUploadAll = function (list, folder) {
+    return Promise.all((list || []).map(function (x) {
+      return window.sarvPhotoUpload(x, folder).then(function (l) { return l || x; });
+    }));
+  };
+  window.sarvPhotoData = function (v) {
+    if (typeof v !== 'string' || !v) return Promise.resolve(null);
+    if (/^data:image\//i.test(v)) return Promise.resolve(v);
+    if (!window.sarvIsPhotoLink(v)) return Promise.resolve(null);
+    return window.fetch(v).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {
+      if (!b || !b.size) return null;
+      return new Promise(function (res) {
+        var fr = new FileReader();
+        fr.onload = function () { res(String(fr.result || '') || null); };
+        fr.onerror = function () { res(null); };
+        fr.readAsDataURL(b);
+      });
+    }).catch(function () { return null; });
+  };
+  // "the new pages are live": once per device every 12 h, only when logged in
+  try {
+    var KP = 'sarv_photo_ping_at', tok0 = ls('sarv_sso_token');
+    if (tok0 && Date.now() - Number(ls(KP) || 0) > 12 * 3600e3) {
+      setTimeout(function () {
+        window.fetch('https://' + HOST + '/rest/v1/rpc/sarv_photo_ready_ping', {
+          method: 'POST', body: JSON.stringify({ p_ver: window.SARV_PHOTO_VER }),
+          headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json', 'x-sarv-token': tok0 }
+        }).then(function (r) { if (r.ok) { try { localStorage.setItem(KP, String(Date.now())); } catch (e) {} } }).catch(function () {});
+      }, 4000);
+    }
+  } catch (e) {}
+})();
+
 (function () {
   'use strict';
   if (window.__sarvNet) return; // loaded twice on one page
@@ -412,7 +516,7 @@
   /* RPC names that CHANGE something (or must be live, like logins / PIN
      checks). These are never answered from the cache. Anything else that
      is an RPC is treated as a read. */
-  var WRITE_RPC = /(save|delete|decide|done|undo|mark|^set_|_set_|_set$|patch|insert|update|create|login|logout|_ack|^ack|sync|claim|change|approve|reject|upload|import|lock|post_|grant|link|reset|signup|forgot|touch|activate|learn|add_|next_|verify|confirm|resolve|compute|_test|fetch_days|_done|_queue|send|register|notify|remind|cancel|release|_apply)/i;
+  var WRITE_RPC = /(save|delete|decide|done|undo|mark|^set_|_set_|_set$|patch|insert|update|create|login|logout|_ack|^ack|sync|claim|change|approve|reject|upload|import|lock|post_|grant|link|reset|signup|forgot|touch|activate|learn|add_|next_|verify|confirm|resolve|compute|_test|fetch_days|_done|_queue|send|register|notify|remind|cancel|release|_apply|ping)/i;
 
   /* ── IndexedDB (tiny promise wrapper) ───────────────────────────────── */
   var dbP = null;

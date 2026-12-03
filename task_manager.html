@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261202p"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <meta charset="UTF-8">
     <script src="date-dmy.js"></script>
@@ -6102,8 +6102,8 @@
         }
         /* Details & Photos (scr_request_track): where the complaint is now, the host's completion remarks + photos,
            the Maintenance Info (with its photo), what the Store issued (Item Master lines), the PRs, every photo of
-           the request / issue / complaint, and the complaint's tab history. Photos are data:image URLs the server
-           checked; they are still escaped into the attribute. Tap a photo for the full size. */
+           the request / issue / complaint, and the complaint's tab history. Photos are data:image URLs or links of our
+           photo bucket (signed by offline-sync.js); escaped into the attribute either way. Tap a photo for the full size. */
         const SQ_TAB = { 'Pending': 'Pending', 'In Progress': 'In-progress', MatPending: 'Pending for Material', MatReceived: 'Material Received',
                          MaintInfo: 'Maintenance Info', Awaiting: 'Awaiting OK', Completed: 'Closed' };
         const sqWhen = s => s ? new Date(s).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: '2-digit', hour: 'numeric', minute: '2-digit' }) : '';
@@ -6244,8 +6244,15 @@
             if (!(qty > 0)) { sqClose(); sqBoot(); return showCustomModal('Not saved', 'This request has nothing left to supply. The list has been refreshed.', true); }
             if (!SQ.photo) return showCustomModal('Photo proof', 'Take the photo of the item being issued.', true);
             setBusy('sqIssBtn', true);
-            const res = await tmRpc('scr_issue_save', { p_request_id: id, p_qty: qty, p_remarks: document.getElementById('sqIssRem').value.trim(), p_photo: SQ.photo,
-                                                        p_items: lines.map(l => ({ itemId: l.it.id, qty: l.q })) });
+            const send = async list => {
+                const x = await tmRpc('scr_issue_save', { p_request_id: id, p_qty: qty, p_remarks: document.getElementById('sqIssRem').value.trim(), p_photo: list[0],
+                                                          p_items: lines.map(l => ({ itemId: l.it.id, qty: l.q })) });
+                if (!x.ok && /PHOTO/.test(x.error || '') && window.sarvIsPhotoLink && sarvIsPhotoLink(list[0])) throw { code: x.error };   // retried with the data URL
+                return x;
+            };
+            // PHOTOS IN THE BUCKET: uploaded first (once), the link sent
+            if (!SQ.photoUp || SQ.photoUp.src !== SQ.photo) SQ.photoUp = { src: SQ.photo };
+            const res = window.sarvPhotoSend ? await sarvPhotoSend([SQ.photoUp], 'cmp_item_request_photos', send) : await send([SQ.photo]);
             setBusy('sqIssBtn', false, 'Save issue');
             if (!res.ok) { if (/^(ALREADY_DONE|NOT_FOUND)/.test(res.error || '')) { sqClose(); sqBoot(); } return showCustomModal('Not saved', esc(sqMsg(res)), true); }
             sqClose(); await sqBoot();

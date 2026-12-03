@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261202p"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -998,13 +998,15 @@ function gatePhotos_(r, ctx){
   return (ctx.gateP = rpc('bc_gate_photos', { p_kind:r.kind, p_doc_no:r.no, p_gate_no:gno || null })
     .catch(e => ({ _err:e.missing || /bc_gate_photos|schema cache/i.test(e.message || '') ? 'The gate photos need sql/BILL_CHECK_GATE_PHOTOS_MIGRATION.sql (Admin).' : e.message || String(e) })));
 }
+// a photo: a data URL as before, or a link of the photo bucket (PHOTOS IN THE BUCKET, offline-sync.js signs it)
+const isPhoto_ = v => /^data:image/.test(String(v || '')) || !!(window.sarvIsPhotoLink && window.sarvIsPhotoLink(v));
 const gateWho_ = d => { const g = ((d && d.entries) || [])[0]; return g ? ' · ' + (g.gate === 'G1' ? 'Gate-1' : 'Gate-2') + ' ' + g.no : ''; };
 async function attGateIn(r, ctx){
   if (r.kind !== 'inward') return null;
   const d = await gatePhotos_(r, ctx);
   if (!d) return null;
   if (d._err) return { slides:[], empty:d._err };
-  const list = (d.in || []).filter(p => /^data:image/.test(String(p.image || '')));
+  const list = (d.in || []).filter(p => isPhoto_(p.image));
   return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + gateWho_(d) })),
            empty:'Gate entry ' + String(ctx.rec.gate_entry_no || '') + ': no photo of it at In is on the server.' };
 }
@@ -1012,7 +1014,7 @@ async function attGateOut(r, ctx){
   const d = await gatePhotos_(r, ctx);
   if (!d) return null;
   if (d._err) return r.kind === 'inward' ? null : { slides:[], empty:d._err };   // one note per bill is enough (Gate Inward says it)
-  const list = (d.out || []).filter(p => /^data:image/.test(String(p.image || '')));
+  const list = (d.out || []).filter(p => isPhoto_(p.image));
   if (!list.length && r.kind === 'outward' && !(d.entries || []).length) return null;   // this Outward never went through a gate
   return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + (r.kind === 'inward' ? gateWho_(d) : '') })),
            empty:r.kind === 'inward' ? 'The vehicle has no Out photo at the gate yet.' : 'No photo of this Outward at the gate.' };
@@ -1023,7 +1025,7 @@ async function attUnload(r, ctx){
   const aid = src && (src.approval_id || (src.approver ? src.id : null));
   let photos = [];
   if (aid) {
-    try { photos = (await rest('inward_unload_photos?select=seq,image_data&approval_id=eq.' + encodeURIComponent(aid) + '&order=seq')).filter(p => String(p.image_data || '').startsWith('data:image')); }
+    try { photos = (await rest('inward_unload_photos?select=seq,image_data&approval_id=eq.' + encodeURIComponent(aid) + '&order=seq')).filter(p => isPhoto_(p.image_data)); }
     catch (e) { if (ctx.invUnload.length) return { slides:ctx.invUnload }; throw e; }
   }
   if (photos.length) return { slides:photos.map((p, i) => ({ type:'img', src:p.image_data, caption:'Unloading photo ' + (i + 1) + ' of ' + photos.length + (who ? ' · verified by ' + who : '') })) };
@@ -1134,6 +1136,8 @@ function dlSlide(r, s){
   if (!s) return;
   if (s.type === 'pipe') return dlPipeline(r);
   if (s.open) return dlUrl(s.open, fileBase(r) + '_' + String(s.label || 'attachment').replace(/[^\w.-]+/g, '_') + '.pdf');
+  // a bucket photo is fetched (signed) and saved like a PDF; a data URL is saved as it is
+  if (s.type === 'img' && s.src && window.sarvIsPhotoLink && window.sarvIsPhotoLink(s.src)) return dlUrl(s.src, fileBase(r) + '_' + String(s.label || 'photo').replace(/[^\w.-]+/g, '_') + '_' + s.pos + '.' + (String(s.src).split('.').pop() || 'jpg'));
   if (s.type === 'img' && s.src) { const aEl = document.createElement('a'); aEl.href = s.src; aEl.download = fileBase(r) + '_' + String(s.label || 'photo').replace(/[^\w.-]+/g, '_') + '_' + s.pos + '.jpg'; document.body.appendChild(aEl); aEl.click(); aEl.remove(); return; }
   toast('Nothing to download for this one', true);
 }

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<head><script src="offline-sync.js?v=20261202p"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -246,6 +246,7 @@ const initials = s => String(s || '?').trim().split(/\s+/).slice(0, 2).map(w => 
 const storeTag = s => s === 'STORE 1' ? '<span class="tag s1">Store 1</span>' : '<span class="tag s2">Store 2</span>';
 
 let TAB = 'PENDING', ROWS = { PENDING: [], DONE: [] }, STOCK = {}, ME = {}, OPEN = null, PHOTOS = [], TICKS = {}, ACTION = '';
+const PH_UP = new Map();   // data URL → {src, link}: a photo already uploaded to the bucket is not uploaded again
 
 /* ── Server calls: one door for every iss_* RPC ───────────────────────── */
 const SESSION_ERR = { NO_TOKEN: 1, NO_SESSION: 1, SESSION_REVOKED: 1, SESSION_EXPIRED: 1, USER_INACTIVE: 1 };
@@ -514,8 +515,12 @@ async function submitDecision(){
   const b = $('pinBtn'), old = b.textContent; b.disabled = true; b.textContent = 'Saving…';
   busy(true, ACTION === 'APPROVE' ? 'Saving the Issue with ' + PHOTOS.length + ' photo(s)…' : 'Saving…');
   try {
-    const d = await rpc('iss_decide', { p_pin: pin, p_id: OPEN.id, p_action: ACTION,
-      p_photos: ACTION === 'APPROVE' ? PHOTOS : [], p_remarks: ($('mRemarks') && $('mRemarks').value.trim()) || '' });
+    const send = list => rpc('iss_decide', { p_pin: pin, p_id: OPEN.id, p_action: ACTION,
+      p_photos: list, p_remarks: ($('mRemarks') && $('mRemarks').value.trim()) || '' });
+    // PHOTOS IN THE BUCKET: uploaded first (once per photo, PH_UP keeps the link over a wrong PIN), the links sent
+    const d = ACTION === 'APPROVE' && window.sarvPhotoSend
+      ? await sarvPhotoSend(PHOTOS.map(src => PH_UP.get(src) || (PH_UP.set(src, { src }), PH_UP.get(src))), 'issue_approval_photos', send)
+      : await send(ACTION === 'APPROVE' ? PHOTOS : []);
     closePin(); PHOTOS = [];
     showDone(d);
     load();
