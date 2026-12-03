@@ -1,6 +1,6 @@
-{
-    "version":  "1.0.6",
-    "notes":  "Photos in the bucket, bill check without PIN, PR / PO fixes (2026-12-02)",
-    "url":  "https://jdlzgjgxxjkjejkhvdij.supabase.co/storage/v1/object/public/app-updates/bundle-1.0.6.zip",
-    "checksum":  ""
+﻿{
+    "version":  "1.0.7",
+    "notes":  "Photos in the bucket, bill check without PIN, PR / PO fixes (2026-12-03, repack of 1.0.6)",
+    "url":  "https://jdlzgjgxxjkjejkhvdij.supabase.co/storage/v1/object/public/app-updates/bundle-1.0.7.zip",
+    "checksum":  "6b8c57bcaf9a0ae757e50b5287b7b6109ec4c159a9660c3d5ba63161dce39740"
 }
