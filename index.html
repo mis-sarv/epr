@@ -476,10 +476,15 @@
 
                 <!-- Cost on Yarn row (inwCostYarn_ in store-core.js): an amount-only last row, Qty / Weight = the
                      items' totals, List Price = Cost on Yarn / Kg. Never stock: it is saved with Qty 0 / Weight 0. -->
-                <label id="inwCostYarnWrap" style="display:inline-flex;align-items:center;gap:8px;margin:4px 0 6px;font-size:12px;font-weight:700;color:#047857;cursor:pointer;">
+                <div id="inwCoyExpBar" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:4px 0 6px;">
+                <label id="inwCostYarnWrap" style="display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#047857;cursor:pointer;">
                     <input type="checkbox" id="inwCostYarnChk" onchange="inwCostYarnToggle_(this.checked)" style="width:16px;height:16px;accent-color:#047857;">
                     Add <b>Cost on Yarn</b> row (List Price = Cost on Yarn / Kg; no stock entry)
                 </label>
+                <!-- RETURN EXPENSE ROWS (store-core.js): only while Nature of Inward = Return; an expense row in place of an item
+                     row, saved in its own table (inward_repair_expenses) with the same bill no., never stock -->
+                <button type="button" id="inwExpAddBtn" onclick="inwExpAdd_()" style="display:none;padding:6px 14px;border:1.5px solid #b45309;background:#fff7ed;color:#9a3412;border-radius:6px;font-size:12px;font-weight:800;cursor:pointer;" title="Add a repair expense (New part / Repair charge) against a Return item. Not stock.">+ ADD EXPENSE</button>
+                </div>
 
                 <div class="table-container">
                     <table>
@@ -503,6 +508,8 @@
                             </tr>
                         </thead>
                         <tbody id="itemTableBody"></tbody>
+                        <!-- Return form: the repair expense rows (RETURN EXPENSE ROWS in store-core.js), never items / stock -->
+                        <tbody id="inwExpBody"></tbody>
                         <!-- The Cost on Yarn row lives in its own body, always under the items, so nothing that walks
                              the item rows (stock, PO / PR checks, approvals) ever treats it as an item. -->
                         <tbody id="inwCostYarnBody"></tbody>
@@ -903,6 +910,8 @@
                     </select>
                     <button class="btn btn-primary" id="repairRefreshBtn" style="flex-shrink:0;">Refresh</button>
                     <button class="btn" onclick="exportTableCSV('repairTrackerBody','SARV_Repair_Tracker_'+today()+'.csv',0)" style="background:#16a34a; color:#fff; flex-shrink:0; border:none;">Download CSV</button>
+                    <!-- RETURN EXPENSE ROWS (store-core.js): every expense booked on a Return Inward, item-wise -->
+                    <button class="btn" type="button" onclick="sarvOpenRepairExpenses()" style="background:#9a3412; color:#fff; flex-shrink:0; border:none;" title="Expenses (New parts / Repair charges) booked on the Return Inwards, item-wise">Repair Expense Report</button>
                     <span id="repairStatusText" style="font-size:11px; color:#64748b; font-weight:600;"></span>
                 </div>
 
@@ -922,12 +931,13 @@
                                 <th style="width:7%;">Target Return</th>
                                 <th style="width:9%; text-align:center;">Status</th>
                                 <th style="width:14%;">Received Inward(s) &amp; PDF</th>
+                                <th style="width:8%; text-align:right;" title="Expenses booked on the Return Inwards of this outward (before GST)">Repair Expense (&#8377;)</th>
                                 <th style="width:9%; text-align:center;">Actions</th>
                             </tr>
                         </thead>
                         <tbody id="repairTrackerBody">
                             <tr>
-                                <td colspan="12" style="text-align:center; padding:30px; color:#94a3b8;">
+                                <td colspan="13" style="text-align:center; padding:30px; color:#94a3b8;">
                                     Click Refresh to load repair tracker data...
                                 </td>
                             </tr>
@@ -4280,7 +4290,7 @@
      </section>
 
 
-<script src="store-core.js?v=20261203c"></script>
+<script src="store-core.js?v=20261203g"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase

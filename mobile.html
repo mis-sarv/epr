@@ -27,7 +27,7 @@
          screen, or at once when a PDF is first needed (window.mobLoadPdfLibs, awaited before every PDF is built in mobile-core.js). -->
 
     <!-- Build stamp: see the note on mobile-core.js at the end of the page. -->
-    <link rel="stylesheet" href="mobile.css?v=20261201a">
+    <link rel="stylesheet" href="mobile.css?v=20261203a">
     <!-- iOS look, motion and phone / tablet / desktop fit. Loaded after mobile.css; only overrides it. -->
     <link rel="stylesheet" href="mobile-ios.css?v=20261118b">
     <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
@@ -117,10 +117,37 @@
                   title="Fill a new PERSONNEL ITEM REQUIREMENT FORM">+ New PR</span>
         </span>
         <span style="display:flex;align-items:center;gap:8px;">
+            <!-- FIELD BOY SCORE REPORT: Field Boy (own rounds), GM / MD / Admin (all); fbrScoreSync_ shows it -->
+            <span id="fbrScoreBtn" class="fbr-score-btn" onclick="fbrScoreOpen_()" style="display:none;" title="Field Boy purchase score">Score</span>
             <span id="searchToggle" onclick="toggleSearchBar()" title="Search">Search</span>
             <span id="roleBadge" onclick="logoutRole()">-</span>
         </span>
     </header>
+
+    <!-- FIELD BOY SCORE REPORT (mobile-core.js fbrScoreOpen_) -->
+    <div class="modal-overlay" id="fbrScoreModal" style="z-index:1150;">
+        <div class="modal-content">
+            <div class="modal-title">
+                <span>Field Boy Score</span>
+                <button class="close-btn" onclick="fbrScoreClose_()">×</button>
+            </div>
+            <div style="font-size:0.72rem; color:#6b7280; margin-bottom:8px;">Each purchase round starts at 100. 10 points go for every started hour the delivery date was set after the 2 free hours, and for every started hour past the delivery time while the item was with the Field Boy. Time with the requester never counts.</div>
+            <div class="pr-grid2">
+                <div class="form-group"><label>From</label><input type="date" id="fbrScFrom" class="form-select"></div>
+                <div class="form-group"><label>To</label><input type="date" id="fbrScTo" class="form-select"></div>
+            </div>
+            <div class="form-group" id="fbrScWhoWrap" style="display:none;">
+                <label>Field Boy</label>
+                <select id="fbrScWho" class="form-select"><option value="">All Field Boys</option></select>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button class="btn" style="flex:1; width:auto;" onclick="fbrScoreLoad_()">Show</button>
+                <button class="btn" style="flex:1; width:auto; background:#475569;" onclick="fbrScoreCsv_()">CSV</button>
+                <button class="btn" style="flex:1; width:auto; background:#475569;" onclick="fbrScorePdf_()">PDF</button>
+            </div>
+            <div id="fbrScOut" style="margin-top:10px;"></div>
+        </div>
+    </div>
 
     <!-- One search bar for PR no. / PO no. / Supplier / Vendor, plus a chip
          that narrows a PR list down to the ones Vendor Info is filled on. -->
@@ -252,6 +279,8 @@
                     </tbody>
                 </table>
             </div>
+            <!-- FIELD BOY ROUNDS (mobile-core.js): a new-flow Field Boy PR shows one card per item here, the table above is hidden -->
+            <div id="fbrWrap" class="fbr-wrap" style="display:none;"></div>
             <!-- Purchaser, Vendor Info: + Add Item, or why items cannot be changed (renderItemRows › viItemsLockReason_) -->
             <div id="prItemEditBar" style="display:none; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:6px 0 12px; padding:8px 10px; border:1px solid #bfdbfe; background:#eff6ff; border-radius:8px;">
                 <span id="prItemEditNote" style="flex:1; min-width:160px; font-size:0.72rem; font-weight:600; color:#1e3a8a;"></span>
@@ -973,7 +1002,7 @@
      running the OLD calculation code and show a different PO amount from the
      next. Change the stamp (here and on mobile.css above) whenever
      mobile-core.js or mobile.css changes. -->
-<script src="mobile-core.js?v=20261202c"></script>
+<script src="mobile-core.js?v=20261203a"></script>
 <!-- Sliding tabs, sheet animations, swipe to close, pull to refresh, lazy PDF libraries. Optional: the app works without it. -->
 <script src="mobile-ios.js?v=20261118b"></script>
 <!-- Every <select> / datalist list opens as an iOS-style popover (sheet on a phone). See ios-dropdown.js. -->

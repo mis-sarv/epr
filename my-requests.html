@@ -222,6 +222,15 @@
   .pfoot{position:sticky;bottom:0;z-index:5;background:#fff;border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;justify-content:space-between}
   .pfoot .tot{font-size:12px;font-weight:700;color:var(--mut)}
   .pfoot .tot b{color:var(--ink)}
+  /* FIELD BOY ROUNDS: one block per item (asked / bought / received), reference photos, rounds */
+  .fbr-mi{border-top:1px solid var(--line);padding:10px 12px}
+  .fbr-mi:first-of-type{border-top:0}
+  .fbr-mi-h{display:flex;flex-direction:column;gap:2px;font-size:13px}
+  .fbr-mi-h .muted{font-size:11.5px}
+  .fbr-mi-ref{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+  .fbr-rf{position:relative;display:inline-block}
+  .fbr-rf img{width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block}
+  .fbr-rf button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:1px solid #fecaca;background:#fff;color:#b91c1c;font-size:11px;line-height:1;cursor:pointer;padding:0}
 </style>
 <!-- iOS motion / touch / speed layer (ios-ui.css + ios-ui.js): optional, only changes how the page moves and is touched -->
 <link rel="stylesheet" href="ios-ui.css?v=20261118a">
@@ -507,7 +516,7 @@ const STATE = {
 };
 const isFb = pr => !!(pr && pr.fieldBoy && pr.field);
 const fbLines = pr => (isFb(pr) && pr.field.lines) || [];
-const fbCount = pr => (isFb(pr) && pr.field.counts) || { total: 0, photo: 0, sent: 0, approved: 0, back: 0 };
+const fbCount = pr => (isFb(pr) && pr.fbr ? fbrMrCount_(pr) : null) || (isFb(pr) && pr.field.counts) || { total: 0, photo: 0, sent: 0, approved: 0, back: 0 };
 const fbHist = (pr, ev) => ((isFb(pr) && pr.field.history) || []).filter(h => !ev || h.ev === ev);
 /* How far along, in the 6 steps a person cares about. Each step also carries
    WHEN it happened (`at`), who did it (`who`) and its remark (`rem`), taken
@@ -528,6 +537,7 @@ const whoOf = s => s ? [s.by, s.as && s.as !== s.by ? '(' + s.as + ')' : ''].fil
    Each step is read on its own, with its date, time and remark like the PO
    route's line. A PR finished under the old tick list shows all done. */
 function fbStage(pr) {
+  if (pr.fbr) return fbrMrStage_(pr);   // FIELD BOY ROUNDS
   const c = fbCount(pr), lines = fbLines(pr), legacy = !!pr.field.legacyDone;
   const lastAt = (list, key) => pickAt(list.map(x => ({ at: x[key || 'at'], x })), true);
   const pick = lastAt(lines.filter(l => l.photoAt), 'photoAt');
@@ -868,10 +878,173 @@ function fbTimeline(pr) {
        + next.map(t => `<li class="ev next"><span class="dot"></span><div class="t">${esc(t)}</div><div class="w">Pending</div></li>`).join('');
 }
 
+/* ══ FIELD BOY ROUNDS (2026-12-03, sql/FIELD_BOY_ROUNDS_MIGRATION.sql) ══
+   A Field Boy PR made after the migration is bought in ROUNDS: per item the
+   Field Boy fills the delivery date + time, supplier, qty, rate, GST and a
+   photo, and sends it here. You approve each round with your PIN, or send it
+   back with a reason; a partly bought item gets its next round by itself.
+   You may add 1-3 REFERENCE photos per item (what you want), until its first
+   purchase is approved. pr.fbr = this PR's rounds (mr_fbr_list); a PR without
+   it keeps the older photo / tick screens above. */
+let FBRD = null;   // the round being decided: {id, ok, remarks}
+const FBR_ST = { OPEN: ['c-mut', 'Field Boy is buying'], SENT: ['c-warn', 'Waiting for you'], APPROVED: ['c-ok', 'Approved'], REJECTED: ['c-bad', 'Sent back'] };
+const fbrMoney = v => '₹' + num(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fbrWithGst = r => num(r.amount) + num(r.gstAmount);
+const fbrWhen = v => { const p = parseAt(v); return p ? fFull(p) : ''; };
+if (typeof ERR !== 'undefined') Object.assign(ERR, {
+  TOO_MANY: 'An item can have at most 3 reference photos.',
+  LOCKED: 'A purchase of this item is already approved, so its reference photos cannot change now.',
+  NOT_NEW_FLOW: 'This request uses the older Field Boy screens.',
+  BAD_VALUE: 'That photo could not be used. Please try again.'
+});
+// One call for every Field Boy PR of the list; the answer is part of the auto-sync signature.
+async function fbrMrLoad_(list) {
+  const nos = (list || []).filter(p => p && p.fieldBoy).map(p => p.reqNo);
+  if (!nos.length) return '';
+  const res = await rpc('mr_fbr_list', { p_req_nos: nos });
+  if (!res.ok) return '';            // no migration / no network: the older screens stay
+  const prs = res.data.prs || {};
+  list.forEach(p => { if (prs[p.reqNo]) p.fbr = prs[p.reqNo]; });
+  return JSON.stringify(prs);
+}
+const fbrMrCur_ = (pr, lineId) => { const l = (pr.fbr.rounds || []).filter(r => r.lineId === lineId); return l[l.length - 1] || null; };
+function fbrMrCount_(pr) {
+  const lines = (pr.fbr && pr.fbr.lines) || [], rounds = (pr.fbr && pr.fbr.rounds) || [];
+  return {
+    total: lines.length,
+    photo: lines.filter(l => rounds.some(r => r.lineId === l.lineId && r.sentAt)).length,
+    sent: rounds.filter(r => r.status === 'SENT').length,
+    approved: lines.filter(l => num(l.purchased) > 0 && num(l.pending) <= 0).length,
+    back: lines.filter(l => { const c = fbrMrCur_(pr, l.lineId); return c && c.status === 'REJECTED'; }).length
+  };
+}
+function fbrMrRoundInfo_(r) {
+  return `${nfmt(r.qty)} ${esc(r.uom || '')} · ${esc(r.supplierName || '-')}${r.supplierTemp ? ' <span class="muted">(not in Supplier Master' + (r.supplierMobile ? ', ' + esc(r.supplierMobile) : '') + ')</span>' : ''}`
+    + `<br>Rate ${fbrMoney(r.listPrice)}${num(r.discountPct) ? ' − ' + nfmt(r.discountPct) + '%' : ''} · GST ${nfmt(r.gstPct)}% · ${esc(r.billBasis === 'WEIGHT' ? 'on weight ' + nfmt(r.weight) + ' kg' : 'on qty')}`
+    + `<br>Amount <b>${fbrMoney(fbrWithGst(r))}</b> incl. GST${r.dueAt ? ' · Delivery ' + esc(fbrWhen(r.dueAt)) : ''}`;
+}
+// The box at the top: the purchases waiting for you, each with Approve / Send back.
+function fbrMrBox_(pr) {
+  const c = fbrMrCount_(pr), sent = (pr.fbr.rounds || []).filter(r => r.status === 'SENT');
+  if (pr.state === 'FB_DONE') return `<div class="note n-ok"><b>Done.</b> Every item was bought, approved by you and confirmed by the Field Boy.</div>`;
+  if (!sent.length) {
+    return `<div class="note n-blue"><b>The Field Boy is buying your items.</b> ${c.approved}/${c.total} fully bought and approved${c.back ? ', <b>' + c.back + ' sent back by you</b>' : ''}. `
+      + `Each purchase comes here for your approval. You can add reference photos of what you want under <b>Items</b>.</div>`;
+  }
+  return `<div class="note n-warn" id="fbrDecBox"><b>The Field Boy has sent ${sent.length} purchase(s) for your approval.</b> Check each photo and figure: approve it, or send it back with the reason.`
+    + sent.map(r => `<div class="fbi">${r.photoUrl ? `<img class="fbp" src="${esc(r.photoUrl)}" alt="" onclick="window.open(this.src,'_blank')">` : '<div class="fbp none">No photo</div>'}
+        <div class="grow"><b style="color:var(--ink)">${esc(r.itemName || '-')}</b>${r.roundNo > 1 ? ' <span class="chip c-mut">Round ' + r.roundNo + '</span>' : ''}
+        <div class="muted" style="font-size:12px">${fbrMrRoundInfo_(r)}</div>
+        <textarea rows="2" id="fbrRem_${esc(r.id)}" placeholder="Reason, if you send it back"></textarea>
+        <div class="seg2"><button class="on ok" data-fbr-dec="${esc(r.id)}|1" onclick="fbrMrDec_(this)">Approve</button><button data-fbr-dec="${esc(r.id)}|0" onclick="fbrMrDec_(this)">Send back</button></div></div></div>`).join('')
+    + `</div>`;
+}
+function fbrMrDec_(btn) {
+  const [id, ok] = String(btn.dataset.fbrDec || '').split('|');
+  const ta = document.getElementById('fbrRem_' + id);
+  fbrMrStart_(id, ok === '1', ta ? ta.value : '');
+}
+function fbrMrStart_(id, ok, remarks) {
+  if (!ok && !String(remarks || '').trim()) return message('Reason needed', 'Write the reason for sending it back to the Field Boy.', true);
+  FBRD = { id, ok, remarks: String(remarks || '').trim() };
+  PIN_MODE = 'fbr';
+  const sub = $('pinSub'); if (sub) sub.textContent = (ok ? 'Approve this purchase' : 'Send this purchase back') + '. Your own login PIN signs this decision.';
+  const pi = $('pinIn'); if (pi) pi.value = ''; const pe = $('pinErr'); if (pe) pe.textContent = '';
+  openSheet('pinSheet'); setTimeout(() => { const x = $('pinIn'); if (x) x.focus(); }, 50);
+}
+async function submitFbrDecision_() {
+  if (!FBRD) return closeSheet('pinSheet');
+  const pin = $('pinIn').value.trim();
+  if (!/^\d{4,8}$/.test(pin)) return $('pinErr').textContent = 'Enter your 4 to 8 digit PIN.';
+  const b = $('pinBtn'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Submitting';
+  const res = await rpc('mr_fbr_decide', { p_pin: pin, p_round_id: FBRD.id, p_ok: FBRD.ok, p_remarks: FBRD.remarks || null });
+  b.disabled = false; b.textContent = 'Submit';
+  if (!res.ok) {
+    if (res.error === 'PIN_INVALID' || res.error === 'TOO_MANY_ATTEMPTS') { $('pinErr').innerHTML = errText(res); $('pinIn').value = ''; return; }
+    closeSheet('pinSheet'); return message('Not submitted', errText(res), true);
+  }
+  closeSheet('pinSheet');
+  const reqNo = OPEN, okd = FBRD.ok; FBRD = null;
+  await load(false); if (DATA.some(p => p.reqNo === reqNo)) openDetail(reqNo);
+  message('Saved', okd ? 'Approved. The Store can now receive it.' + (res.data.score != null ? ' Field Boy score for it: <b>' + esc(res.data.score) + '</b>.' : '')
+                       : 'Sent back to the Field Boy.', false);
+}
+// Items: per item what was asked / bought / received, your reference photos and every purchase round.
+function fbrMrItems_(pr) {
+  const rows = ((pr.fbr && pr.fbr.lines) || []).map(l => {
+    const refs = (pr.fbr.ref || {})[l.lineId] || [], can = !l.locked && !['FB_DONE', 'CONFIRMED', 'ISSUE', 'REJECTED'].includes(pr.state);
+    const rounds = (pr.fbr.rounds || []).filter(r => r.lineId === l.lineId);
+    return `<div class="fbr-mi"><div class="fbr-mi-h"><b>${esc(l.itemName || '-')}</b><span class="muted">Asked ${nfmt(l.ordered)} ${esc(l.uom || '')} · Bought ${nfmt(l.purchased)} · Received ${nfmt(l.received)} · Pending ${nfmt(l.pending)}</span></div>
+      <div class="fbr-mi-ref"><span class="muted" style="font-size:11.5px;font-weight:700">Your reference photos</span>
+        ${refs.map(p => `<span class="fbr-rf"><img src="${esc(p.url)}" alt="" onclick="window.open(this.src,'_blank')">${can ? `<button title="Delete" data-fbr-ref-del="${esc(p.id)}" onclick="fbrMrRefDel_('${esc(p.id)}')">✕</button>` : ''}</span>`).join('')}
+        ${can && refs.length < 3 ? `<button class="cedit" data-fbr-ref-add="${esc(l.lineId)}" onclick="fbrMrPick_('${esc(l.lineId)}')">+ Reference photo</button>` : ''}
+        ${!refs.length && !can ? '<span class="muted">None</span>' : ''}</div>
+      ${rounds.length ? `<div style="overflow-x:auto"><table class="it"><thead><tr><th>Round</th><th>Bought</th><th>Status</th><th class="n">Score</th><th>Photo</th></tr></thead><tbody>`
+        + rounds.map(r => { const s = FBR_ST[r.status] || ['c-mut', r.status];
+            return `<tr><td>${r.roundNo}</td><td style="font-size:12px">${r.qty != null ? fbrMrRoundInfo_(r) : '<span class="muted">Not filled yet' + (r.dueAt ? ' · delivery ' + esc(fbrWhen(r.dueAt)) : '') + '</span>'}</td>
+              <td><span class="chip ${s[0]}">${esc(s[1])}</span>${r.decisionRemarks ? `<div class="muted" style="font-size:11px">“${esc(r.decisionRemarks)}”</div>` : ''}</td>
+              <td class="n"><b>${esc(String(r.status === 'APPROVED' && r.score != null ? r.score : r.scoreNow))}</b></td>
+              <td>${r.photoUrl ? `<img class="fbthumb" src="${esc(r.photoUrl)}" alt="" onclick="window.open(this.src,'_blank')">` : '–'}</td></tr>`; }).join('')
+        + '</tbody></table></div>' : ''}</div>`;
+  }).join('');
+  return `<div class="sec"><h3>Items</h3>${rows || '<div class="muted" style="padding:12px">No items listed.</div>'}</div>`;
+}
+function fbrMrPick_(lineId) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*'; inp.dataset.up = 'mr-fb-ref-photo'; inp.style.display = 'none';
+  document.body.appendChild(inp);
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0]; inp.remove(); if (!f) return;
+    const rd = new FileReader();
+    rd.onload = e => { const img = new Image(); img.onload = () => {
+      const cv = document.createElement('canvas'); let w = img.width, h = img.height; const mx = 1280;
+      if (w > mx || h > mx) { if (w > h) { h *= mx / w; w = mx; } else { w *= mx / h; h = mx; } }
+      cv.width = w; cv.height = h; cv.getContext('2d').drawImage(img, 0, 0, w, h);
+      fbrMrRefAdd_(lineId, cv.toDataURL('image/jpeg', 0.75));
+    }; img.onerror = () => message('Not a photo', 'That file is not a photo.', true); img.src = e.target.result; };
+    rd.readAsDataURL(f);
+  };
+  inp.click();
+}
+async function fbrMrRefAdd_(lineId, dataUrl) {
+  const link = window.sarvPhotoUpload ? await window.sarvPhotoUpload(dataUrl, 'fb_ref_photos') : null;
+  if (!link) return message('Not saved', 'The photo could not be uploaded. Please check the internet and try again.', true);
+  const res = await rpc('mr_fbr_ref_save', { p_line_id: lineId, p_url: link, p_path: '' });
+  if (!res.ok) return message('Not saved', errText(res), true);
+  const reqNo = OPEN; await load(false); if (reqNo && DATA.some(p => p.reqNo === reqNo)) openDetail(reqNo);
+}
+async function fbrMrRefDel_(id) {
+  if (!confirm('Delete this reference photo?')) return;
+  const res = await rpc('mr_fbr_ref_delete', { p_photo_id: id });
+  if (!res.ok) return message('Not deleted', errText(res), true);
+  const reqNo = OPEN; await load(false); if (reqNo && DATA.some(p => p.reqNo === reqNo)) openDetail(reqNo);
+}
+// The five-step line of a rounds PR (same steps as fbStage).
+function fbrMrStage_(pr) {
+  const c = fbrMrCount_(pr), rounds = pr.fbr.rounds || [];
+  const last = (list, k) => pickAt(list.filter(r => r[k]).map(r => ({ at: r[k], r })), true);
+  const pick = last(rounds, 'sentAt'), dec = last(rounds.filter(r => r.decidedAt), 'decidedAt');
+  const store = pickAt((pr.looseInwards || []).map(w => ({ at: w.createdAt || w.date })), true);
+  const conf = (pr.confirmations || []).slice(-1)[0];
+  const cnf = conf && ['CONFIRMED', 'ISSUE'].includes(pr.state) ? { p: parseAt(conf.at) } : null;
+  const nIn = (pr.looseInwards || []).length, full = (pr.fbr.lines || []).length > 0 && pr.fbr.lines.every(l => num(l.received) >= num(l.ordered));
+  const st = (t, s, x, rem, who) => Object.assign({ t, s }, x && x.p ? { at: x.p, rem: rem || '', who: who || '' } : {});
+  return [
+    st('Requested', 'done', { p: parseAt(pr.createdAt || pr.requestDate) }, pr.purpose || '', pr.requestedBy),
+    st('Pickup', c.photo ? 'done' : '', pick, c.total ? c.photo + '/' + c.total + ' items sent' : '', 'Field Boy'),
+    st('Approved', c.total && c.approved >= c.total ? 'done' : (c.back ? 'bad' : (c.approved || rounds.some(r => r.status === 'APPROVED') ? 'half' : '')), dec,
+       dec ? c.approved + '/' + c.total + ' fully approved' + (c.back ? ' · ' + c.back + ' sent back' : '') : '', dec && dec.r.decidedBy),
+    st('Received', full ? 'done' : (nIn ? 'half' : ''), store, nIn ? nIn + ' store entr' + (nIn > 1 ? 'ies' : 'y') + (full ? '' : ' · partly') : ''),
+    st('Confirmed', pr.state === 'CONFIRMED' ? 'done' : (pr.state === 'ISSUE' ? 'bad' : ''), cnf,
+       conf ? (conf.remarks || ('Quality ' + (conf.qualityOk ? 'OK' : 'not OK') + ', Qty ' + (conf.quantityOk ? 'OK' : 'not OK'))) : '', conf && conf.by)
+  ];
+}
+/* ══ END FIELD BOY ROUNDS ══ */
+
 // What the user can (or cannot yet) do, said plainly at the top.
 function actionBox(pr) {
   // Field Boy PR: its own boxes, except Confirm receipt (READY / ISSUE / CONFIRMED), which is the shared one below.
-  if (isFb(pr) && !['REJECTED', 'READY', 'ISSUE', 'CONFIRMED'].includes(pr.state)) return fbActionBox(pr);
+  if (isFb(pr) && !['REJECTED', 'READY', 'ISSUE', 'CONFIRMED'].includes(pr.state)) return pr.fbr ? fbrMrBox_(pr) : fbActionBox(pr);
   const live = (pr.pos || []).filter(LIVE);
   if (pr.state === 'READY') return `<div class="note n-warn"><b>Your material has arrived.</b> Please check it and confirm you received it (quality, quantity and a photo).<div class="cta" style="margin-top:10px"><span></span><button class="btn pri" onclick="openConfirm()">Confirm receipt</button></div></div>`;
   if (pr.state === 'ISSUE') { const c = (pr.confirmations || []).slice(-1)[0] || {}; return `<div class="note n-bad"><b>You reported a problem</b> on ${esc(fFull(parseAt(c.at)))}${c.remarks ? ': “' + esc(c.remarks) + '”' : ''}. When it is sorted out, confirm again.<div class="cta" style="margin-top:10px"><span></span><button class="btn pri" onclick="openConfirm()">Confirm again</button></div></div>`; }
@@ -888,7 +1061,7 @@ function actionBox(pr) {
   return `<div class="note n-blue"><b>On the way.</b>${e ? ' Expected by <b>' + fDate(e.d) + '</b>' + (e.revised ? ' (date revised ' + e.revised + '× by the vendor)' : '') + '.' : ''}</div>`;
 }
 function itemsSec(pr) {
-  if (isFb(pr)) return fbItemsSec(pr);
+  if (isFb(pr)) return pr.fbr ? fbrMrItems_(pr) : fbItemsSec(pr);
   // Requested → ordered → received per item (matched by item name across this PR's live POs).
   const recv = {}, ord = {};
   (pr.pos || []).filter(LIVE).forEach(p => (p.lines || []).forEach(l => {
@@ -999,7 +1172,7 @@ function toPin() {
   PIN_MODE = 'confirm'; $('pinSub').textContent = 'Your own login PIN. It signs this confirmation in your name.';
   closeSheet('confirmSheet'); $('pinIn').value = ''; $('pinErr').textContent = ''; openSheet('pinSheet'); setTimeout(() => $('pinIn').focus(), 50);
 }
-function pinSubmit() { return PIN_MODE === 'fb' ? submitFbDecision() : PIN_MODE === 'pr' ? submitPr() : PIN_MODE === 'fbitem' ? submitFbItem() : submitConfirm(); }
+function pinSubmit() { return PIN_MODE === 'fbr' ? submitFbrDecision_() : PIN_MODE === 'fb' ? submitFbDecision() : PIN_MODE === 'pr' ? submitPr() : PIN_MODE === 'fbitem' ? submitFbItem() : submitConfirm(); }
 async function submitConfirm() {
   const pin = $('pinIn').value.trim();
   if (!/^\d{4,8}$/.test(pin)) return $('pinErr').textContent = 'Enter your 4 to 8 digit PIN.';
@@ -1315,12 +1488,14 @@ async function load(showSkel, auto) {
   if (auto && !res.ok) return;   // a failed background read keeps the list on screen
   const behalf = res.ok ? await loadBehalf(auto) : [];
   if (!res.ok) { $('banner').innerHTML = `<div class="note n-bad">${errText(res)}</div>`; $('list').innerHTML = ''; $('tabs').innerHTML = ''; return; }
-  const sig = JSON.stringify([res.data, behalf]);
+  const own = res.data.requests || [], mine = new Set(own.map(p => p.reqNo));
+  const all = own.concat(behalf.filter(p => !mine.has(p.reqNo)));
+  const fbrSig = await fbrMrLoad_(all);   // FIELD BOY ROUNDS: the rounds of the Field Boy PRs, on each PR as pr.fbr
+  const sig = JSON.stringify([res.data, behalf, fbrSig]);
   if (auto && sig === LOAD_SIG) return;
   LOAD_SIG = sig;
   $('banner').innerHTML = '';
-  const own = res.data.requests || [], mine = new Set(own.map(p => p.reqNo));
-  DATA = own.concat(behalf.filter(p => !mine.has(p.reqNo)));
+  DATA = all;
   ME = res.data.me || null;
   FBDEC = { req: null, d: {} };   // fresh data, fresh choices (an item may have changed meanwhile)
   $('who').textContent = (res.data.me.name || '') + ' · ' + (res.data.me.empCode || '');

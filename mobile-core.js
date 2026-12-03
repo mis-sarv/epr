@@ -1350,6 +1350,7 @@
             fieldBoySet = new Set([FIELD_BOY_NAME].concat((r.data || []).map(n => String(n || '').trim().toUpperCase()).filter(Boolean)));
             try{ localStorage.setItem(FIELD_BOYS_KEY, JSON.stringify([...fieldBoySet])); }catch(e){}
             if(myStage && was !== isFieldBoy()){ applyPurchaserScope(); renderList().catch(() => {}); }
+            fbrScoreSync_();
         }catch(e){ console.warn('[MOBILE] Field Boy list not loaded (run sql/FIELD_BOY_PERSONS_MIGRATION.sql):', e.message || e); }
     }
     /* Done = every item approved by the requester and confirmed by the Field
@@ -6567,6 +6568,498 @@
         }catch(e){ b.disabled = false; alert('Not confirmed.\n' + (e.message || e)); }
     }
 
+    /* ══ FIELD BOY ROUNDS (2026-12-03, sql/FIELD_BOY_ROUNDS_MIGRATION.sql) ══
+       A Field Boy PR made after the migration (fbr_list says newFlow) opens as
+       one CARD per item instead of the photo / tick table above. The card is
+       the item's CURRENT purchase round: delivery date + time, countdown,
+       score, supplier (Supplier Master or Not in List = name + mobile),
+       purchasing qty, weight, bill basis, rate / disc / GST, amount (with GST),
+       the requester's reference photos and the item photo. Every change is
+       saved on the server at once (fbr_save, one save in flight per round);
+       Send for Approval sends every complete round (fbr_send); the requester
+       approves in My Requests, and a partly bought item gets its next round
+       (rate locked) by itself. The SCORE is worked out only by the server
+       (fb_score_): the page shows scoreNow and re-reads every minute; the
+       countdown is local. Old-flow PRs keep the table (fbrOpen_ returns false). */
+    const FBR = {req: null, data: null, tick: null, poll: null, popup: {}, timers: {}, inFlight: {}, pend: {}};
+    const FBR_GST = ['0', '0.25', '3', '5', '12', '18', '28', '40'];
+    const FBR_POPUP = 'Please Fill the Delivery date & time within 2 hours after PR generation. Thanks';
+    const FBR_FIELD = {dueAt: 'Delivery date & time', supplier: 'Supplier', supplierMobile: 'Supplier mobile (10 digits)', qty: 'Purchasing Qty',
+                       billBasis: 'Bill basis', weight: 'Weight', listPrice: 'Rate', gstPct: 'GST %', photo: 'Item photo'};
+    const FBR_ERR = {
+        NO_MIGRATION: 'Field Boy rounds are not set up on the server yet. Admin: run sql/FIELD_BOY_ROUNDS_MIGRATION.sql.',
+        ROUND_LOCKED: 'This purchase has been sent for approval (or approved), so it cannot be changed.',
+        QTY_OVER_PENDING: 'Purchasing Qty is more than the qty still pending.',
+        BAD_VALUE: 'That value is not allowed.',
+        NOTHING_TO_SEND: 'Nothing to send: fill every box of an item first.',
+        NOT_ALL_PURCHASED: 'Every item must be fully bought and approved before the PR can be confirmed.',
+        PR_CLOSED: 'This PR is cancelled or rejected.',
+        ALREADY_DONE: 'This PR is already confirmed and done.',
+        NOT_FIELD_BOY: 'Only a Field Boy can fill this.',
+        SUPPLIER_NOT_FOUND: 'That supplier is not in the Supplier Master any more. Please choose again.',
+        NOT_FOUND: 'Not found. Please close and reopen the PR.'
+    };
+    function fbrTok_(){ try{ return localStorage.getItem(SARV_SSO_KEY); }catch(e){ return null; } }
+    async function fbrRpc_(fn, args){
+        const r = await SB.rpc(fn, args);
+        if(r.error){
+            const c = r.error.code || '';
+            throw new Error((c === 'PGRST202' || c === '42883') ? FBR_ERR.NO_MIGRATION : (r.error.message || 'Not saved'));
+        }
+        const d = r.data || {};
+        if(!d.success){
+            let msg = FBR_ERR[d.error] || ('Not saved: ' + (d.error || 'unknown error'));
+            if(d.error === 'INCOMPLETE') msg = 'Fill ' + (FBR_FIELD[d.field] || d.field || 'every box') + ' first.';
+            if(d.error === 'QTY_OVER_PENDING' && d.pending != null) msg += ' Pending: ' + d.pending + '.';
+            if(d.error === 'BAD_VALUE' && d.field) msg = (FBR_FIELD[d.field] || d.field) + ': ' + FBR_ERR.BAD_VALUE;
+            const e = new Error(msg); e.code = d.error; e.data = d; throw e;
+        }
+        return d;
+    }
+    const fbrNum_ = v => { const n = Number(v); return isFinite(n) ? n : 0; };
+    const fbrFmt_ = v => (v == null || v === '') ? '' : String(Math.round(fbrNum_(v) * 1000) / 1000);
+    const fbrMoney_ = v => '₹' + fbrNum_(v).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    const fbrHm_ = ms => { const m = Math.max(0, Math.floor(ms / 60000)); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+    // A timestamp for a datetime-local box (local time, minutes).
+    function fbrLocalDt_(iso){
+        if(!iso) return '';
+        const d = new Date(iso); if(isNaN(d)) return '';
+        const p = n => String(n).padStart(2, '0');
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+    function fbrEditable_(r){
+        return !!r && !modalViewOnly && !(FBR.data && FBR.data.pr && FBR.data.pr.done) && (r.status === 'OPEN' || r.status === 'REJECTED');
+    }
+    /* Countdown of the clock that is running now: the 2 free hours to set the
+       date, else the delivery time; stopped while the round waits with the
+       requester (the score does not move then either). */
+    function fbrCountdown_(r, nowMs){
+        if(!r || r.status === 'APPROVED') return {label: 'Done', late: false, stopped: true};
+        if(r.status === 'SENT') return {label: 'With the requester', late: false, stopped: true};
+        if(!r.dueAt){
+            const left = new Date(r.clockStart).getTime() + 7200e3 - nowMs;
+            return left >= 0 ? {label: fbrHm_(left) + ' left to set the date', late: false}
+                             : {label: 'Date late by ' + fbrHm_(-left), late: true};
+        }
+        const left = new Date(r.dueAt).getTime() - nowMs;
+        return left >= 0 ? {label: fbrHm_(left) + ' left', late: false} : {label: 'Late by ' + fbrHm_(-left), late: true};
+    }
+    // Amount shown on the card = (rate − disc %) × qty or weight, + GST (the sheet's AMOUNT).
+    function fbrAmount_(r){
+        if(r.listPrice == null || r.listPrice === '') return null;
+        const rate = fbrNum_(r.listPrice) - fbrNum_(r.listPrice) * fbrNum_(r.discountPct) / 100;
+        const base = r.billBasis === 'WEIGHT' ? fbrNum_(r.weight) : fbrNum_(r.qty);
+        const amt = Math.round(rate * base * 100) / 100;
+        return Math.round((amt + amt * fbrNum_(r.gstPct) / 100) * 100) / 100;
+    }
+    // Rounds grouped by item (the server sends them in line order, round order).
+    function fbrLines_(){
+        const by = new Map();
+        ((FBR.data && FBR.data.rounds) || []).forEach(r => { if(!by.has(r.lineId)) by.set(r.lineId, []); by.get(r.lineId).push(r); });
+        return [...by.entries()].map(([lineId, list]) => ({lineId, cur: list[list.length - 1], hist: list.slice(0, -1)}));
+    }
+    // What a round still lacks before it can be sent (the server checks again).
+    function fbrMissing_(r){
+        if(!r.dueAt) return 'dueAt';
+        if(!r.supplierId && !(r.supplierTemp && r.supplierName)) return 'supplier';
+        if(r.supplierTemp && !/^[0-9]{10}$/.test(String(r.supplierMobile || ''))) return 'supplierMobile';
+        if(!(fbrNum_(r.qty) > 0)) return 'qty';
+        if(!r.billBasis) return 'billBasis';
+        if(r.billBasis === 'WEIGHT' && !(fbrNum_(r.weight) > 0)) return 'weight';
+        if(!(fbrNum_(r.listPrice) > 0)) return 'listPrice';
+        if(r.gstPct == null || r.gstPct === '') return 'gstPct';
+        if(!r.photoUrl) return 'photo';
+        return '';
+    }
+    function fbrShowOld_(show){
+        const tb = document.getElementById('modal-item-tbody');
+        const tc = tb && tb.closest('.table-container');
+        if(tc) tc.style.display = show ? '' : 'none';
+        ['fbChecklistBar', 'fbActionBar'].forEach(id => { const el = document.getElementById(id); if(el && !show) el.style.display = 'none'; });
+        if(!show){ const mn = document.getElementById('modalModeNote'); if(mn) mn.style.display = 'none'; }
+        const w = document.getElementById('fbrWrap'); if(w) w.style.display = show ? 'none' : 'block';
+    }
+    function fbrStop_(){
+        if(FBR.tick){ clearInterval(FBR.tick); FBR.tick = null; }
+        if(FBR.poll){ clearInterval(FBR.poll); FBR.poll = null; }
+        Object.values(FBR.timers).forEach(t => clearTimeout(t)); FBR.timers = {}; FBR.pend = {};
+        FBR.req = null; FBR.data = null;
+    }
+    /* Called by openModal after the rows are drawn. true = this PR is shown as
+       cards; false = old flow (or no server function yet): the table stays. */
+    async function fbrOpen_(entry){
+        fbrStop_();
+        const wrap = document.getElementById('fbrWrap');
+        const old = () => { const tb = document.getElementById('modal-item-tbody'), tc = tb && tb.closest('.table-container');
+                            if(tc) tc.style.display = ''; if(wrap){ wrap.style.display = 'none'; wrap.innerHTML = ''; } return false; };
+        if(!wrap || currentModule !== 'PR' || !entry || !isFieldBoy()) return old();
+        let d;
+        try{ d = await fbrRpc_('fbr_list', {p_token: fbrTok_(), p_req_no: entry.req_no}); }
+        catch(e){
+            if(e.message !== FBR_ERR.NO_MIGRATION) console.warn('[MOBILE] fbr_list:', e.message || e);
+            return old();
+        }
+        if(!d.newFlow) return old();
+        if(currentEntry !== entry) return false;          // another record opened meanwhile
+        FBR.req = entry; FBR.data = d;
+        try{ await loadViSuppliers(); }catch(e){}
+        fbrShowOld_(false);
+        fbrRender_();
+        FBR.tick = setInterval(fbrTick_, 30000);
+        FBR.poll = setInterval(fbrPoll_, (typeof sarvSyncMs === 'function') ? sarvSyncMs('fb_rounds', 60000) : 60000);
+        // The reminder: once per PR per page visit, while a current round has no date.
+        if(!modalViewOnly && !FBR.popup[entry.req_no] && fbrLines_().some(L => fbrEditable_(L.cur) && !L.cur.dueAt)){
+            FBR.popup[entry.req_no] = true;
+            if(window.IosDialog) IosDialog.alert(FBR_POPUP); else alert(FBR_POPUP);
+        }
+        return true;
+    }
+    async function fbrReload_(){
+        if(!FBR.req) return;
+        const req = FBR.req;
+        const d = await fbrRpc_('fbr_list', {p_token: fbrTok_(), p_req_no: req.req_no});
+        if(FBR.req !== req) return;
+        FBR.data = d; fbrRender_();
+    }
+    function fbrBusy_(){
+        const w = document.getElementById('fbrWrap');
+        return Object.keys(FBR.timers).length > 0 || Object.values(FBR.inFlight).some(Boolean)
+            || !!(w && document.activeElement && w.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName));
+    }
+    function fbrPoll_(){
+        if(!FBR.req || document.hidden || fbrBusy_()) return;
+        if(document.getElementById('approvalModal')?.style.display === 'none'){ fbrStop_(); return; }
+        fbrReload_().catch(e => console.warn('[MOBILE] fbr re-read:', e.message || e));
+    }
+    function fbrTick_(){
+        document.querySelectorAll('#fbrWrap [data-fbr-cd]').forEach(el => {
+            const r = ((FBR.data && FBR.data.rounds) || []).find(x => x.id === el.dataset.fbrCd);
+            if(!r) return;
+            const c = fbrCountdown_(r, Date.now());
+            el.textContent = c.label; el.classList.toggle('late', c.late);
+        });
+    }
+    function fbrSupplierOpts_(r){
+        let h = '<option value="">-- Select Supplier --</option><option value="__TEMP__"' + (r.supplierTemp ? ' selected' : '') + '>Not in List (temporary supplier)</option>';
+        h += (viSuppliers || []).map(s => {
+            const ph = String(s.phone || '').trim();
+            return `<option value="${escText(s.id)}"${!r.supplierTemp && r.supplierId === s.id ? ' selected' : ''}>${escText(s.supplier_name + (ph ? '  —  ' + ph : ''))}</option>`;
+        }).join('');
+        // A Master supplier picked before this list loaded: keep it visible.
+        if(r.supplierId && !r.supplierTemp && !(viSuppliers || []).some(s => s.id === r.supplierId)){
+            h += `<option value="${escText(r.supplierId)}" selected>${escText(r.supplierName || '')}</option>`;
+        }
+        return h;
+    }
+    const FBR_STATUS = {OPEN: ['Fill and send', 'open'], SENT: ['Waiting for the requester', 'sent'], APPROVED: ['Approved', 'ok'], REJECTED: ['Sent back', 'back']};
+    function fbrCardHtml_(L, sr){
+        const r = L.cur, ed = fbrEditable_(r), ro = ed ? '' : ' disabled';
+        const st = FBR_STATUS[r.status] || [r.status, 'open'];
+        const cd = fbrCountdown_(r, Date.now());
+        const score = r.status === 'APPROVED' && r.score != null ? r.score : r.scoreNow;
+        const uom = escText(r.uom || '');
+        const amt = fbrAmount_(r);
+        const refs = ((FBR.data && FBR.data.ref) || {})[r.lineId] || [];
+        const row = (lbl, val, cls) => `<div class="fbr-row${cls ? ' ' + cls : ''}"><div class="fbr-lbl">${lbl}</div><div class="fbr-val">${val}</div></div>`;
+        const num = (key, v, extra) => `<input type="number" inputmode="decimal" min="0" step="any" class="fbr-in" data-fbr-key="${key}" value="${escText(fbrFmt_(v))}"${ro}${extra || ''}>`;
+        let h = `<div class="fbr-card fbr-${st[1]}" data-fbr-round="${escText(r.id)}">`
+            + `<div class="fbr-head"><span class="fbr-sr">Sr. ${sr}</span><span class="fbr-name">${escText(r.itemName || 'Item')}</span>`
+            + (r.roundNo > 1 ? `<span class="fbr-chip">Round ${r.roundNo}</span>` : '')
+            + `<span class="fbr-chip fbr-st-${st[1]}">${escText(st[0])}</span></div>`;
+        if(r.status === 'REJECTED' && r.decisionRemarks) h += `<div class="fbr-back">Reason: ${escText(r.decisionRemarks)}${r.decidedBy ? ' (' + escText(r.decidedBy) + ')' : ''}</div>`;
+        h += row('Delivery date &amp; time <span class="req">*</span>', `<input type="datetime-local" class="fbr-in" data-fbr-key="dueAt" value="${escText(fbrLocalDt_(r.dueAt))}"${ro}>`)
+           + row('Countdown', `<span class="fbr-cd${cd.late ? ' late' : ''}" data-fbr-cd="${escText(r.id)}">${escText(cd.label)}</span>`)
+           + row('Score', `<span class="fbr-score${score < 100 ? ' low' : ''}">${escText(String(score == null ? 100 : score))} : 100</span>`)
+           + row('Supplier Name <span class="req">*</span>', `<select class="fbr-in" data-fbr-key="supplier"${ro}>${fbrSupplierOpts_(r)}</select>`
+                 + (r.supplierTemp ? `<input type="text" class="fbr-in fbr-sub" data-fbr-key="supplierName" placeholder="Supplier name" value="${escText(r.supplierName || '')}"${ro}>`
+                                   + `<input type="tel" inputmode="numeric" maxlength="14" class="fbr-in fbr-sub" data-fbr-key="supplierMobile" placeholder="Mobile No. (10 digits) *" value="${escText(r.supplierMobile || '')}"${ro}>`
+                                   + `<div class="fbr-note">Not saved in the Supplier Master. The Store picks the Master name on the Inward.</div>` : ''))
+           + row('Item Name', `<b>${escText(r.itemName || '')}</b>`)
+           + row('Order Qty / UOM', `${escText(fbrFmt_(r.ordered))} ${uom}`)
+           + (fbrNum_(r.received) > 0 ? row('Already Received Qty / UOM', `${escText(fbrFmt_(r.received))} ${uom}`) : '')
+           + (fbrNum_(r.purchased) > 0 ? row('Pending Qty / UOM', `${escText(fbrFmt_(r.pending))} ${uom}`) : '')
+           + row((r.roundNo > 1 ? 'Purchasing Pending Qty' : 'Purchasing Qty') + ' / UOM <span class="req">*</span>', num('qty', r.qty) + ` <span class="fbr-u">${uom}</span>`)
+           + row('Weight', num('weight', r.weight) + ' <span class="fbr-u">kg</span>')
+           + row('Bill basis <span class="req">*</span>', `<label class="fbr-ck"><input type="checkbox" data-fbr-basis="QTY"${r.billBasis === 'QTY' ? ' checked' : ''}${ro}> Qty</label>`
+                 + `<label class="fbr-ck"><input type="checkbox" data-fbr-basis="WEIGHT"${r.billBasis === 'WEIGHT' ? ' checked' : ''}${ro}> Weight</label>`)
+           + row('Rate <span class="req">*</span>', num('listPrice', r.listPrice, r.rateLocked ? ' readonly' : '') + (r.rateLocked ? `<div class="fbr-note">Locked: the rate of round ${r.roundNo - 1}.</div>` : ''))
+           + row('Disc %', num('discountPct', r.discountPct))
+           + row('GST % <span class="req">*</span>', `<select class="fbr-in" data-fbr-key="gstPct"${ro}><option value="">--</option>`
+                 + FBR_GST.map(g => `<option value="${g}"${r.gstPct != null && String(fbrNum_(r.gstPct)) === g ? ' selected' : ''}>${g}%</option>`).join('') + '</select>')
+           + row('Amount', `<b data-fbr-amt>${amt == null ? '—' : escText(fbrMoney_(amt))}</b> <span class="fbr-u">incl. GST</span>`)
+           + row('Requester Item Reference', refs.length ? refs.map(p => `<img class="fbr-ph" src="${escText(p.url)}" alt="" onclick="window.open(this.src,'_blank')">`).join('') : '<span class="fbr-u">No photo from the requester</span>', 'fbr-photos')
+           + row('Item Photo <span class="req">*</span>', (r.photoUrl ? `<img class="fbr-ph" src="${escText(r.photoUrl)}" alt="" onclick="window.open(this.src,'_blank')">` : '')
+                 + (ed ? `<button type="button" class="fbr-btn" data-fbr-photo="1">${r.photoUrl ? 'Retake' : 'Upload photo'}</button>` : (r.photoUrl ? '' : '<span class="fbr-u">—</span>')), 'fbr-photos');
+        if(L.hist.length){
+            h += '<div class="fbr-hist"><div class="fbr-hist-h">Earlier purchases</div>' + L.hist.map(x =>
+                `<div class="fbr-hist-r">Round ${x.roundNo} · ${escText(fbrFmt_(x.qty))} ${uom} · ₹${escText(fbrFmt_(x.rate))} · ${escText(x.supplierName || '')} · ${escText((FBR_STATUS[x.status] || [x.status])[0])}${x.score != null ? ' · Score ' + x.score : ''}${x.inwardNo ? ' · Store ' + escText(x.inwardNo) : ''}</div>`).join('') + '</div>';
+        }
+        return h + '</div>';
+    }
+    function fbrRender_(){
+        const w = document.getElementById('fbrWrap');
+        if(!w || !FBR.data) return;
+        const lines = fbrLines_();
+        let net = 0;
+        lines.forEach(L => { const a = fbrAmount_(L.cur); if(a != null && L.cur.status !== 'APPROVED') net += a; });
+        const sendable = lines.filter(L => fbrEditable_(L.cur) && !fbrMissing_(L.cur));
+        const todo = lines.filter(L => fbrEditable_(L.cur) && fbrMissing_(L.cur));
+        const allDone = lines.length > 0 && lines.every(L => L.cur.status === 'APPROVED' && fbrNum_(L.cur.pending) <= 0);
+        const done = !!(FBR.data.pr && FBR.data.pr.done);
+        let h = lines.map((L, i) => fbrCardHtml_(L, i + 1)).join('<div class="fbr-sep"></div>');
+        h += `<div class="fbr-net"><span>NET AMOUNT</span><b data-fbr-net>${escText(fbrMoney_(net))}</b></div>`;
+        if(!modalViewOnly && !done){
+            h += '<div class="fbr-actions">'
+              + (todo.length ? `<div class="fbr-hint">${todo.map(L => escText(L.cur.itemName || 'Item') + ': fill ' + escText(FBR_FIELD[fbrMissing_(L.cur)] || '')).join('<br>')}</div>` : '')
+              + (allDone ? `<button type="button" class="btn fbr-go" data-fbr-confirm="1">Confirm &amp; move to Done</button>`
+                         : `<button type="button" class="btn fbr-go" data-fbr-send="1"${sendable.length ? '' : ' disabled'}>Send for Approval${sendable.length ? ' (' + sendable.length + ')' : ''}</button>`)
+              + '</div>';
+        } else if(done){
+            h += '<div class="fbr-hint">This PR is confirmed and done.</div>';
+        }
+        w.innerHTML = h;
+    }
+    // One card's own bits after a save, without redrawing what has the cursor.
+    function fbrSoftPaint_(rid){
+        const card = [...document.querySelectorAll('#fbrWrap [data-fbr-round]')].find(c => c.dataset.fbrRound === rid);
+        const focused = card && document.activeElement && card.contains(document.activeElement);
+        if(!card || !focused){ fbrRender_(); return; }
+        const r = FBR.data.rounds.find(x => x.id === rid); if(!r) return;
+        const a = fbrAmount_(r), el = card.querySelector('[data-fbr-amt]');
+        if(el) el.textContent = a == null ? '—' : fbrMoney_(a);
+        let net = 0; fbrLines_().forEach(L => { const x = fbrAmount_(L.cur); if(x != null && L.cur.status !== 'APPROVED') net += x; });
+        const n = document.querySelector('#fbrWrap [data-fbr-net]'); if(n) n.textContent = fbrMoney_(net);
+    }
+    /* Field changes wait 600 ms (typing), then go as one fbr_save per round;
+       a save that finds another in flight waits for it, so the server always
+       gets them in order. A refused value is put back from the server. */
+    function fbrQueue_(rid, patch){
+        const r = FBR.data && FBR.data.rounds.find(x => x.id === rid);
+        if(!r || !fbrEditable_(r)) return;
+        Object.assign(r, patch.local || {});           // the card shows it at once
+        FBR.pend[rid] = Object.assign(FBR.pend[rid] || {}, patch.send);
+        fbrSoftPaint_(rid);
+        clearTimeout(FBR.timers[rid]);
+        FBR.timers[rid] = setTimeout(() => { delete FBR.timers[rid]; fbrFlush_(rid); }, patch.now ? 0 : 600);
+    }
+    async function fbrFlush_(rid){
+        if(FBR.inFlight[rid]){ FBR.timers[rid] = setTimeout(() => { delete FBR.timers[rid]; fbrFlush_(rid); }, 300); return; }
+        const send = FBR.pend[rid]; delete FBR.pend[rid];
+        if(!send || !Object.keys(send).length) return;
+        const req = FBR.req;
+        FBR.inFlight[rid] = true;
+        try{
+            const d = await fbrRpc_('fbr_save', {p_token: fbrTok_(), p_round_id: rid, p_data: send});
+            if(FBR.req !== req) return;
+            const i = FBR.data.rounds.findIndex(x => x.id === rid);
+            if(i >= 0) FBR.data.rounds[i] = Object.assign({}, FBR.data.rounds[i], d.round);
+            dashDirty = true;
+            fbrSoftPaint_(rid);
+        }catch(e){
+            alert('Not saved.\n' + (e.message || e));
+            FBR.inFlight[rid] = false;
+            fbrReload_().catch(() => {});
+            return;
+        }finally{ FBR.inFlight[rid] = false; }
+    }
+    function fbrInput_(el){
+        const card = el.closest('[data-fbr-round]'); if(!card) return;
+        const rid = card.dataset.fbrRound;
+        if(el.dataset.fbrBasis){
+            const want = el.checked ? el.dataset.fbrBasis : null;
+            card.querySelectorAll('[data-fbr-basis]').forEach(c => { c.checked = c === el && el.checked; });
+            return fbrQueue_(rid, {local: {billBasis: want}, send: {billBasis: want || ''}, now: true});
+        }
+        const k = el.dataset.fbrKey; if(!k) return;
+        const v = el.value;
+        if(k === 'dueAt'){
+            if(!v) return;
+            const iso = new Date(v).toISOString();
+            return fbrQueue_(rid, {local: {dueAt: iso}, send: {dueAt: iso}, now: true});
+        }
+        if(k === 'supplier'){
+            if(v === '__TEMP__') return fbrQueue_(rid, {local: {supplierTemp: true, supplierId: null}, send: {supplierTemp: true, supplierName: ''}, now: true});
+            const s = (viSuppliers || []).find(x => x.id === v);
+            return fbrQueue_(rid, {local: {supplierTemp: false, supplierId: v || null, supplierName: s ? s.supplier_name : null, supplierMobile: null},
+                                   send: {supplierId: v || null}, now: true});
+        }
+        if(k === 'supplierName') return fbrQueue_(rid, {local: {supplierName: v.toUpperCase()}, send: {supplierTemp: true, supplierName: v}});
+        if(k === 'supplierMobile') return fbrQueue_(rid, {local: {supplierMobile: v.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')}, send: {supplierMobile: v}});
+        if(k === 'gstPct') return fbrQueue_(rid, {local: {gstPct: v === '' ? null : Number(v)}, send: {gstPct: v}, now: true});
+        if(['qty', 'weight', 'listPrice', 'discountPct'].includes(k)){
+            if(v !== '' && !(Number(v) >= 0)) return;
+            return fbrQueue_(rid, {local: {[k]: v === '' ? null : Number(v)}, send: {[k]: v}});
+        }
+    }
+    async function fbrPhoto_(rid){
+        const r = FBR.data && FBR.data.rounds.find(x => x.id === rid);
+        if(!r || !fbrEditable_(r)) return;
+        const inp = document.createElement('input');
+        inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment');
+        inp.dataset.up = 'mob-fb-round-photo';
+        inp.style.display = 'none'; document.body.appendChild(inp);
+        inp.onchange = async () => {
+            const f = inp.files && inp.files[0]; inp.remove();
+            if(!f) return;
+            setBusy(true, 'Uploading the photo...');
+            try{
+                const blob = await fbCompress(f);
+                const safe = String(r.reqNo || 'PR').replace(/[^A-Za-z0-9._-]+/g, '-');
+                const path = 'field-boy/' + safe + '/' + r.lineId + '-r' + r.roundNo + '-' + Date.now() + '.jpg';
+                const up = await SB.storage.from(SARV_PDF_BUCKET).upload(path, blob, {upsert: true, contentType: 'image/jpeg', cacheControl: '31536000'});
+                if(up.error) throw up.error;
+                const url = (SB.storage.from(SARV_PDF_BUCKET).getPublicUrl(path).data || {}).publicUrl || '';
+                fbrQueue_(rid, {local: {photoUrl: url, photoPath: path}, send: {photoUrl: url, photoPath: path}, now: true});
+            }catch(e){ alert('The photo was not saved.\n' + (e.message || e)); }
+            finally{ setBusy(false); }
+        };
+        inp.click();
+    }
+    async function fbrSend_(){
+        const list = fbrLines_().filter(L => fbrEditable_(L.cur) && !fbrMissing_(L.cur)).map(L => L.cur);
+        if(!list.length) return alert(FBR_ERR.NOTHING_TO_SEND);
+        if(Object.keys(FBR.timers).length || Object.values(FBR.inFlight).some(Boolean)){
+            Object.keys(FBR.timers).forEach(rid => { clearTimeout(FBR.timers[rid]); delete FBR.timers[rid]; fbrFlush_(rid); });
+            await new Promise(res => { const t = setInterval(() => { if(!Object.values(FBR.inFlight).some(Boolean) && !Object.keys(FBR.timers).length){ clearInterval(t); res(); } }, 150); });
+        }
+        const who = (FBR.req && FBR.req.requested_by) || 'the requester';
+        const ok = window.IosDialog ? await IosDialog.confirm('Send ' + list.length + ' item(s) to ' + who + ' for approval?\n\nOnce sent they cannot be changed unless the requester sends them back.', {title: 'Send for Approval', ok: 'Send'})
+                                    : confirm('Send ' + list.length + ' item(s) to ' + who + ' for approval?');
+        if(!ok) return;
+        setBusy(true, 'Sending...');
+        try{
+            await fbrRpc_('fbr_send', {p_token: fbrTok_(), p_req_no: FBR.req.req_no, p_round_ids: list.map(r => r.id)});
+            dashDirty = true;
+            await fbrReload_();
+            alert('Sent for approval.\n\n' + who + ' will see it in Track My Store Request.');
+        }catch(e){ alert('Not sent.\n' + (e.message || e)); fbrReload_().catch(() => {}); }
+        finally{ setBusy(false); }
+    }
+    async function fbrConfirm_(){
+        const req = FBR.req; if(!req) return;
+        const ok = window.IosDialog ? await IosDialog.confirm('Every item is bought and approved.\n\nConfirm and move PR ' + (req.req_no || '') + ' to Done?', {title: 'Confirm', ok: 'Confirm'})
+                                    : confirm('Confirm and move PR ' + (req.req_no || '') + ' to Done?');
+        if(!ok) return;
+        setBusy(true, 'Confirming...');
+        try{
+            await fbrRpc_('fbr_confirm', {p_token: fbrTok_(), p_req_no: req.req_no});
+            dashDirty = true;
+            closeModal();
+            alert('PR ' + (req.req_no || '') + ' is confirmed and moved to Done.');
+        }catch(e){ alert('Not confirmed.\n' + (e.message || e)); }
+        finally{ setBusy(false); }
+    }
+    // One set of listeners on the wrapper (cards are redrawn often).
+    (function fbrWire_(){
+        const w = document.getElementById('fbrWrap'); if(!w) return;
+        w.addEventListener('change', e => { if(e.target.matches('input,select')) fbrInput_(e.target); });
+        w.addEventListener('input', e => { if(e.target.matches('input[type=number],input[type=text],input[type=tel]')) fbrInput_(e.target); });
+        w.addEventListener('click', e => {
+            const b = e.target.closest('button'); if(!b) return;
+            if(b.dataset.fbrPhoto){ const c = b.closest('[data-fbr-round]'); if(c) fbrPhoto_(c.dataset.fbrRound); }
+            else if(b.dataset.fbrSend) fbrSend_();
+            else if(b.dataset.fbrConfirm) fbrConfirm_();
+        });
+    })();
+
+    /* ── FIELD BOY SCORE REPORT (header button "Score"): a Field Boy sees his own
+       rounds, the GM / MD / Admin every Field Boy's (fbr_score_report decides). ── */
+    function fbrScoreCanSee_(stage, fb){ return !!fb || stage === 'gm' || stage === 'md'; }
+    function fbrScoreSync_(){
+        const b = document.getElementById('fbrScoreBtn');
+        if(b) b.style.display = fbrScoreCanSee_(myStage, isFieldBoy()) ? '' : 'none';
+    }
+    const fbrWhen_ = r => r.decidedAt || r.sentAt || r.dueAt || '';
+    function fbrDt_(iso){
+        if(!iso) return '';
+        const d = new Date(iso); if(isNaN(d)) return '';
+        const p = n => String(n).padStart(2, '0');
+        return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+    // Rows by Field Boy (A-Z), each with its average score (1 decimal).
+    function fbrScoreGroups_(rows){
+        const m = new Map();
+        (rows || []).forEach(r => { const k = String(r.fbName || '-').toUpperCase(); if(!m.has(k)) m.set(k, []); m.get(k).push(r); });
+        return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, list]) => ({
+            name, rows: list,
+            avg: Math.round(list.reduce((s, r) => s + fbrNum_(r.score), 0) / list.length * 10) / 10
+        }));
+    }
+    const FBR_SC_HEAD = ['Field Boy', 'PR No', 'Item', 'Round', 'Status', 'Due', 'Sent', 'Approved', 'Score'];
+    const fbrScCells_ = r => [r.fbName || '', r.reqNo || '', r.itemName || '', r.roundNo, (FBR_STATUS[r.status] || [r.status])[0],
+                              fbrDt_(r.dueAt), fbrDt_(r.sentAt), fbrDt_(r.decidedAt), r.score];
+    function fbrScoreCsvText_(rows){
+        const q = v => { let s = String(v == null ? '' : v); if(/^[=+@]/.test(s) || /^-[^0-9]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+        return '﻿' + [FBR_SC_HEAD].concat((rows || []).map(fbrScCells_)).map(r => r.map(q).join(',')).join('\r\n');
+    }
+    function fbrScoreOpen_(){
+        const m = document.getElementById('fbrScoreModal'); if(!m) return;
+        const f = document.getElementById('fbrScFrom'), t = document.getElementById('fbrScTo');
+        const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        if(!t.value) t.value = iso(new Date());
+        if(!f.value) f.value = iso(new Date(Date.now() - 30 * 864e5));
+        m.style.display = 'flex';
+        fbrScoreLoad_();
+    }
+    function fbrScoreClose_(){ const m = document.getElementById('fbrScoreModal'); if(m) m.style.display = 'none'; }
+    async function fbrScoreLoad_(){
+        const out = document.getElementById('fbrScOut'); if(!out) return;
+        const from = document.getElementById('fbrScFrom').value, to = document.getElementById('fbrScTo').value;
+        const who = document.getElementById('fbrScWho').value || null;
+        out.innerHTML = '<div class="fbr-u" style="padding:8px;">Loading...</div>';
+        try{
+            const d = await fbrRpc_('fbr_score_report', {p_token: fbrTok_(), p_from: from, p_to: to, p_field_boy: who});
+            FBR.sc = {rows: d.rows || [], from, to};
+            const ww = document.getElementById('fbrScWhoWrap'), sel = document.getElementById('fbrScWho');
+            if(d.all && ww){
+                ww.style.display = '';
+                if(!who){
+                    const names = [...new Set((d.rows || []).map(r => String(r.fbName || '').toUpperCase()).filter(Boolean))].sort();
+                    sel.innerHTML = '<option value="">All Field Boys</option>' + names.map(n => `<option value="${escText(n)}">${escText(n)}</option>`).join('');
+                }
+            }
+            const g = fbrScoreGroups_(FBR.sc.rows);
+            out.innerHTML = !g.length ? '<div class="fbr-hint">No purchase rounds in these dates.</div>'
+                : g.map(x => `<div class="fbr-sc-h"><b>${escText(x.name)}</b><span>Average ${escText(String(x.avg))} · ${x.rows.length} round${x.rows.length > 1 ? 's' : ''}</span></div>`
+                    + `<div class="table-container"><table class="item-table"><thead><tr><th>PR</th><th>Item</th><th>Rnd</th><th>Status</th><th>Due</th><th>Approved</th><th>Score</th></tr></thead><tbody>`
+                    + x.rows.map(r => `<tr><td>${escText(r.reqNo || '')}</td><td>${escText(r.itemName || '')}</td><td>${escText(String(r.roundNo))}</td>`
+                        + `<td>${escText((FBR_STATUS[r.status] || [r.status])[0])}</td><td>${escText(fbrDt_(r.dueAt))}</td><td>${escText(fbrDt_(r.decidedAt))}</td>`
+                        + `<td><b>${escText(String(r.score))}</b>${r.final ? '' : ' <span class="fbr-u">live</span>'}</td></tr>`).join('')
+                    + '</tbody></table></div>').join('');
+        }catch(e){ out.innerHTML = `<div class="fbr-hint">${escText(e.message || e)}</div>`; FBR.sc = null; }
+    }
+    function fbrScoreFile_(blob, name){
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+        document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    }
+    function fbrScoreCsv_(){
+        if(!FBR.sc || !FBR.sc.rows.length) return alert('Nothing to download: press Show first.');
+        fbrScoreFile_(new Blob([fbrScoreCsvText_(FBR.sc.rows)], {type: 'text/csv;charset=utf-8'}), 'Field-Boy-Score_' + FBR.sc.from + '_' + FBR.sc.to + '.csv');
+    }
+    async function fbrScorePdf_(){
+        if(!FBR.sc || !FBR.sc.rows.length) return alert('Nothing to download: press Show first.');
+        setBusy(true, 'Making the PDF...');
+        try{
+            if(typeof window.mobLoadPdfLibs === 'function') await window.mobLoadPdfLibs();
+            const {jsPDF} = window.jspdf;
+            const doc = new jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4'});
+            const body = [];
+            fbrScoreGroups_(FBR.sc.rows).forEach(g => {
+                body.push([{content: g.name + '   ·   Average ' + g.avg + '   ·   ' + g.rows.length + ' round(s)', colSpan: FBR_SC_HEAD.length, styles: {fillColor: [236, 252, 203], fontStyle: 'bold'}}]);
+                g.rows.forEach(r => body.push(fbrScCells_(r).map(v => String(v == null ? '' : v))));
+            });
+            doc.setFontSize(13); doc.text('Field Boy Score', 10, 12);
+            doc.setFontSize(9); doc.text('From ' + FBR.sc.from.split('-').reverse().join('/') + ' to ' + FBR.sc.to.split('-').reverse().join('/'), 10, 18);
+            doc.autoTable({head: [FBR_SC_HEAD], body, startY: 22, margin: {left: 10, right: 10, top: 14, bottom: 12},
+                           styles: {fontSize: 8, cellPadding: 1.6}, headStyles: {fillColor: [37, 99, 235]}});
+            const n = doc.getNumberOfPages();
+            for(let i = 1; i <= n; i++){ doc.setPage(i); doc.setFontSize(8); doc.text('Page ' + i + ' of ' + n, doc.internal.pageSize.getWidth() - 10, doc.internal.pageSize.getHeight() - 5, {align: 'right'}); }
+            fbrScoreFile_(doc.output('blob'), 'Field-Boy-Score_' + FBR.sc.from + '_' + FBR.sc.to + '.pdf');
+        }catch(e){ alert('The PDF could not be made.\n' + (e.message || e)); }
+        finally{ setBusy(false); }
+    }
+    /* ══ END FIELD BOY ROUNDS ══ */
+
     /* ── MD Rejection Remark, in the open record ──────────────────────
        What the MD wrote when they sent a PO back. Shown on EVERY tab, not only
        in PO Generate ▸ Rejected PO: the same PR is also opened from Vendor Info
@@ -8049,6 +8542,8 @@
         // Saved sign → no pad, just the PIN on Approve. Asked fresh each time, so a
         // sign the Admin saved a minute ago already counts.
         if(showApproval){ await refreshMySignSaved(); applySignPadMode(); }
+        // FIELD BOY ROUNDS: a new-flow Field Boy PR shows item cards instead of the table
+        await fbrOpen_(entry);
         document.getElementById('approvalModal').style.display = 'flex';
         // PR / PO PREVIEW: what must be seen before Approve (loads in the background)
         mpvOpenFor(entry, showApproval);
@@ -8065,6 +8560,7 @@
     function closeModal() {
         document.getElementById('approvalModal').style.display = 'none';
         currentEntry = null;
+        fbrStop_();
         mpvReset_();
         // Something was saved from the modal (e.g. Vendor Info) — reload so the
         // record moves to the tab it now belongs in.
@@ -9932,6 +10428,7 @@
     function syncNewPrBtn(){
         const b = document.getElementById('newPrBtn');
         if(b) b.style.display = myStage ? '' : 'none';
+        fbrScoreSync_();   // FIELD BOY SCORE REPORT button follows the login too
     }
 
     function prmMachineCombo_(m){

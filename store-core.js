@@ -2125,6 +2125,16 @@ async function prPendingByReq_(prs,excludeInwardId){
     const short=Math.max(0,pNum(l.requested_qty)-pNum(got));
     if(short>0){out[no].qty+=short;out[no].items++;}
   });
+  // FIELD BOY ROUNDS: a rounds PR is owed exactly what its approved, not yet booked purchases hold
+  try{
+    const fb=list.filter(prIsFieldBoy_);
+    const f=fb.length?await sarvFbrStoreRounds_(fb.map(p=>p.req_no)):null;
+    if(f)f.newFlow.forEach(no=>{
+      const p=list.find(x=>String(x.req_no||'').trim().toUpperCase()===no);if(!p)return;
+      const rs=f.rounds.filter(r=>String(r.reqNo||'').trim().toUpperCase()===no);
+      out[p.req_no]={qty:rs.reduce((s,r)=>s+pNum(r.qty),0),items:rs.length};
+    });
+  }catch(e){console.warn('[SARV] Field Boy purchases not read for the PR list:',e.message||e);}
   return out;
 }
 /* Checkbox list, same shape and behaviour as the PO Number picker — one receipt
@@ -2575,8 +2585,68 @@ async function prSyncStatusForNos_(prNos){
      back against, so item names stay editable.
    What it DOES share with the PO loader is the per-row status strip: Required /
    Pending / Received / Excess against the requirement line. */
+/* ══ FIELD BOY ROUNDS · INWARD (2026-12-03, sql/FIELD_BOY_ROUNDS_MIGRATION.sql) ══
+   A Field Boy PR made after the migration is bought in ROUNDS (mobile.html):
+   each round = what the Field Boy bought (supplier, qty, weight, bill basis,
+   rate, disc, GST, photo), approved by the requester in My Requests. Such a PR
+   is received HERE from those rounds: one row per approved, not yet booked
+   round (fbr_store_rounds), every figure locked (the server trigger
+   inward_lines_fbr_guard_ refuses anything else, and one round is booked by one
+   live Inward only). One bill = one supplier, so rounds from several suppliers
+   are taken one supplier at a time. A temporary ("Not in List") supplier leaves
+   Supplier Name open for the Store to choose the Supplier Master name.
+   The line carries inward_lines.fb_round_id (rowDataInward fbRoundId). */
+let sarvFbr={newFlow:new Set(),key:null};
+async function sarvFbrStoreRounds_(nos){
+  nos=(nos||[]).filter(Boolean);if(!nos.length||!SB_READY)return null;
+  let tok=null;try{tok=localStorage.getItem('sarv_sso_token');}catch(e){}
+  const r=await SB.rpc('fbr_store_rounds',{p_token:tok,p_req_nos:nos,p_inward_id:sarvEditingInwardId||null});
+  if(r.error){const c=r.error.code||'';if(c==='PGRST202'||c==='42883')return null;throw r.error;}   // no migration: the older Field Boy route
+  const d=r.data||{};if(!d.success)throw new Error(d.error||'Field Boy purchases could not be read');
+  return {newFlow:new Set((d.newFlow||[]).map(x=>String(x).trim().toUpperCase())),rounds:d.rounds||[]};
+}
+const sarvFbrSupKey_=r=>(r.supplierTemp?'T|':'M|')+String(r.supplierName||'').trim().toUpperCase()+(r.supplierTemp?'|'+String(r.supplierMobile||''):'');
+const sarvFbrSupLabel_=r=>String(r.supplierName||'-')+(r.supplierTemp?' (not in Supplier Master'+(r.supplierMobile?', '+r.supplierMobile:'')+')':'');
+/* Which supplier's rounds this bill is for. One supplier = no question. null = cancelled. */
+async function sarvFbrPickSupplier_(rounds){
+  const groups=new Map();(rounds||[]).forEach(r=>{const k=sarvFbrSupKey_(r);if(!groups.has(k))groups.set(k,{r,n:0});groups.get(k).n++;});
+  if(groups.size<=1)return groups.size?[...groups.keys()][0]:null;
+  const opts=[...groups.entries()].map(([k,g])=>({label:sarvFbrSupLabel_(g.r)+' · '+g.n+' item'+(g.n>1?'s':''),value:k}));
+  const msg='The Field Boy bought these items from '+groups.size+' suppliers. One Inward bill is for one supplier: choose the supplier of this bill. The others are booked in a separate entry.';
+  if(window.IosDialog&&IosDialog.choose)return await IosDialog.choose(msg,opts.concat([{label:'Cancel',value:null,cancel:true}]),{title:'Field Boy purchases'});
+  for(const o of opts){if(confirm(msg+'\n\nBook '+o.label+' now?'))return o.value;}
+  return null;
+}
+function sarvFbrLockRow_(tr){
+  if(!tr)return;
+  ['.item-name','.qty-field','.weight-field','.list-price-field','.discount-field','.item-gst-field'].forEach(s=>{const e=tr.querySelector(s);if(!e)return;
+    e.readOnly=true;e.dataset.fbrLock='1';e.style.background='#f1f5f9';e.title='Bought by the Field Boy and approved by the requester: cannot be changed here';});
+  const bb=tr.querySelector('.bill-basis-field');if(bb){bb.disabled=true;bb.dataset.fbrLock='1';}
+}
+/* Supplier Name follows the round: filled + locked for a Supplier Master supplier,
+   left open (with the temporary name + mobile under it) for a Not in List one. */
+function sarvFbrSupplierLock_(r){
+  const el=byId('supplierName');if(!el)return;
+  let note=byId('inwFbrSupNote');
+  if(!r){
+    if(el.dataset.fbrLock){el.readOnly=false;el.style.background='';el.style.cursor='';el.title='';delete el.dataset.fbrLock;}
+    if(note)note.remove();return;
+  }
+  if(!note){note=document.createElement('div');note.id='inwFbrSupNote';note.style.cssText='font-size:11px;font-weight:700;margin-top:4px;';el.insertAdjacentElement('afterend',note);}
+  if(!r.supplierTemp){
+    el.value=r.supplierName||'';el.readOnly=true;el.dataset.fbrLock='1';el.style.background='#f1f5f9';el.style.cursor='not-allowed';
+    el.title='The supplier the Field Boy bought from';
+    note.style.color='#166534';note.textContent='Field Boy bought from this supplier (Supplier Master).';
+  }else{
+    if(el.dataset.fbrLock){el.readOnly=false;el.style.background='';el.style.cursor='';delete el.dataset.fbrLock;}
+    note.style.color='#b45309';
+    note.textContent='Field Boy bought from a supplier not in the Supplier Master: '+String(r.supplierName||'-')+(r.supplierMobile?' · '+r.supplierMobile:'')+'. Choose its Supplier Master name here.';
+  }
+}
+/* ══ END FIELD BOY ROUNDS · INWARD (helpers) ══ */
 async function loadPrsIntoInward(){
   const selectedNos=getSelectedPrNos();
+  sarvFbrSupplierLock_(null);   // FIELD BOY ROUNDS: the last PR's supplier lock goes; set again below when rounds load
   let prs=[];
   if(selectedNos.length){
     const live=await SB.from('purchase_requirements')
@@ -2615,11 +2685,53 @@ async function loadPrsIntoInward(){
   // What has already come in against these PRs — the "Received" figure on each
   // row's strip. Fetched once for all ticked PRs rather than per line.
   const already=await prReceivedQtys_(prs.map(p=>p.req_no),sarvEditingInwardId);
+  // FIELD BOY ROUNDS: a rounds PR is received from its approved, not yet booked purchases (one supplier per bill)
+  let fbr=null,fbrRows=[],fbrLeft=[];
+  try{ await sarvLoadFieldBoys_(); fbr=await sarvFbrStoreRounds_(prs.filter(prIsFieldBoy_).map(p=>p.req_no)); }
+  catch(e){ showToast('The Field Boy purchases could not be read: '+escText(e.message||e),'error'); return; }
+  sarvFbr={newFlow:fbr?fbr.newFlow:new Set(),key:null};
+  if(fbr&&fbr.rounds.length){
+    const key=await sarvFbrPickSupplier_(fbr.rounds);
+    if(key!=null){ sarvFbr.key=key; fbrRows=fbr.rounds.filter(r=>sarvFbrSupKey_(r)===key); fbrLeft=fbr.rounds.filter(r=>sarvFbrSupKey_(r)!==key); }
+    else fbrLeft=fbr.rounds;
+  }
   const unresolved=[];
   let total=0,notApproved=0;
   prs.forEach(pr=>{
     const lines=byReq.get(String(pr.id))||[];
     const snap=pr.pdf_snapshot||{};
+    if(sarvFbr.newFlow.has(String(pr.req_no||'').trim().toUpperCase())){
+      fbrRows.filter(r=>r.reqNo===pr.req_no).forEach(r=>{
+        const line=lines.find(l=>String(l.id)===String(r.lineId));if(!line)return;
+        addNewRow();const tr=tb?.lastElementChild;if(!tr)return;
+        total++;
+        const it=itemOf(line);
+        if(it.id||line.item_id)tr.dataset.itemId=r.itemId||it.id||line.item_id;
+        tr.dataset.reqNo=pr.req_no||'';
+        tr.dataset.prLineId=line.id||'';
+        tr.dataset.fbRoundId=r.roundId;
+        tr.dataset.prRequiredQty=pNum(line.requested_qty);
+        tr.dataset.prRequiredWeight=pNum(line.gross_weight);
+        { const k=String(pr.req_no||'').toUpperCase()+'|'+(it.id||line.item_id||'');
+          const a=already[k]||{qty:0,weight:0};
+          tr.dataset.prReceivedQty=a.qty; tr.dataset.prReceivedWeight=a.weight; }
+        const set=(s,v)=>{const e=tr.querySelector(s);if(e)e.value=v??''};
+        set('.item-name',line.item_name||r.itemName||it.name||'');
+        set('.item-desc',it.description||'');
+        set('.item-make',it.make||'');
+        set('.item-cat',it.category||'');
+        set('.qty-field',pNum(r.qty));
+        set('.item-uom',r.uom||line.uom||it.uom||'');
+        set('.weight-field',pNum(r.weight));
+        set('.bill-basis-field',r.billBasis==='WEIGHT'?'WEIGHT':'QTY');
+        set('.list-price-field',pNum(r.listPrice));
+        set('.discount-field',pNum(r.discountPct));
+        set('.rate-field',pNum(r.rate));
+        set('.item-gst-field',pNum(r.gstPct));
+        if(tb&&pNum(line.requested_qty)>0)appendPoInfoRow(tr,tb);
+      });
+      return;
+    }
     lines.forEach((line,i)=>{
       // FIELD BOY: only the items the requester approved (fbApproval_). `i`
       // still counts every line, so snap.items[i] below stays paired right.
@@ -2671,6 +2783,13 @@ async function loadPrsIntoInward(){
   // receipt on this form may have left it on.
   setInwardPoLock(false);
   applyInwardNbGstLock();
+  // FIELD BOY ROUNDS: locked rows + the supplier the Field Boy bought from (after the unlock above)
+  pRows('#itemTableBody tr:not(.po-info-row)').forEach(tr=>{if(tr.dataset.fbRoundId)sarvFbrLockRow_(tr);});
+  if(fbrRows.length)sarvFbrSupplierLock_(fbrRows[0]);
+  if(fbrLeft.length)showToast(fbrLeft.length+' Field Boy purchase(s) from another supplier are not on this bill: book them in a separate Inward ('
+    +[...new Set(fbrLeft.map(sarvFbrSupLabel_))].slice(0,3).map(escText).join(', ')+').','warn');
+  if(sarvFbr.newFlow.size&&!fbrRows.length&&!fbrLeft.length)
+    showToast('No approved Field Boy purchase is waiting to be received on '+[...sarvFbr.newFlow].join(', ')+'.','warn');
   updateStoreTotals();
   if(unresolved.length){
     const names=[...new Set(unresolved)];
@@ -2692,6 +2811,10 @@ async function fbInwardBlock_(){
   if(q.error)throw q.error;
   await sarvLoadFieldBoys_();
   const prs=(q.data||[]).filter(prIsFieldBoy_);if(!prs.length)return '';
+  /* FIELD BOY ROUNDS: a rounds PR is received ONLY through its purchase rows (fbRoundId; the server trigger
+     checks each one again). A row typed by hand against such a PR is refused here. */
+  let fbrNew=new Set();
+  {const f=await sarvFbrStoreRounds_(prs.map(p=>p.req_no));if(f)fbrNew=f.newFlow;}
   // BY-PASS (IN_FB_APPROVAL): a PR waived in the By-Pass app is received in full; read fresh, the waiver may be new
   await sarvBpLoadPr_();
   if(prs.some(sarvBpFb_))await sarvBpHas_('IN_FB_APPROVAL',prs.map(p=>p.req_no),true);   // notes the waiver for bp_grant_use
@@ -2715,6 +2838,10 @@ async function fbInwardBlock_(){
   pRows('#itemTableBody tr:not(.po-info-row)').forEach(tr=>{
     const name=(tr.querySelector('.item-name')?.value||'').trim();
     if(!name||!(pNum(tr.querySelector('.qty-field')?.value)>0))return;
+    if(tr.dataset.fbRoundId)return;   // FIELD BOY ROUNDS: a purchase row, checked by the server
+    if(fbrNew.size&&(fbrNew.has(String(tr.dataset.reqNo||'').trim().toUpperCase())||(!tr.dataset.reqNo&&prs.every(p=>fbrNew.has(String(p.req_no).trim().toUpperCase()))))){
+      bad.push(name+' (receive it from the Field Boy\'s approved purchase rows: tick the PR again)');return;
+    }
     let pr=byNo.get(String(tr.dataset.reqNo||'').trim().toUpperCase());
     let matches=pr?(linesByReq.get(String(pr.id))||[]).filter(line=>rowMatchesLine(tr,line))
       :[...linesByReq.entries()].flatMap(([id,lines])=>lines.filter(line=>rowMatchesLine(tr,line))
@@ -3831,9 +3958,9 @@ let sarvRepairTrackerRows=[];
 window.loadRepairTracker=async function(){
   const tb=byId('repairTrackerBody');
   if(!tb)return;
-  if(!SB_READY){tb.innerHTML='<tr><td colspan="12" style="text-align:center;padding:24px;color:#f59e0b;">Supabase not configured</td></tr>';return;}
+  if(!SB_READY){tb.innerHTML='<tr><td colspan="13" style="text-align:center;padding:24px;color:#f59e0b;">Supabase not configured</td></tr>';return;}
   const statusText=byId('repairStatusText');
-  tb.innerHTML='<tr><td colspan="12" style="text-align:center;padding:24px;color:#94a3b8;">Loading repair tracker...</td></tr>';
+  tb.innerHTML='<tr><td colspan="13" style="text-align:center;padding:24px;color:#94a3b8;">Loading repair tracker...</td></tr>';
   if(statusText)statusText.textContent='Loading...';
   try{
     await sarvCheckStoreCol_();
@@ -3854,6 +3981,8 @@ window.loadRepairTracker=async function(){
     const inwardIds=inwards.map(e=>e.id);
     await probeRepairLineLink();
     const trackerRecv=await repairReceivedByDoc_(inwardIds,inwardsByDoc,docNos);
+    // RETURN EXPENSE ROWS: the expenses booked on the Return Inwards, per outward (best-effort: no table = no figure)
+    const expByOut=await rexSumsByOutward_(docNos);
     // Best-effort PDF links for the outward itself + any linked repair-return inward(s)
     const allDocNos=[...docNos,...inwards.map(e=>e.document_no)];
     const pdfMap={};
@@ -3877,12 +4006,12 @@ window.loadRepairTracker=async function(){
       const received=trackerRecv.byDoc[o.document_no]||0;
       const balance=Math.max(0,sent-received);
       const status=(sent>0&&balance<=0)?'COMPLETE':(received>0?'PARTIAL':'PENDING');
-      return {o,itemNames,sent,received,balance,status,recvEntries,pdfMap};
+      return {o,itemNames,sent,received,balance,status,recvEntries,pdfMap,exp:expByOut?expByOut[String(o.document_no||'').trim().toUpperCase()]||null:undefined};
     });
     renderRepairTrackerTable();
   }catch(e){
     dbError(e);
-    tb.innerHTML='<tr><td colspan="12" style="text-align:center;padding:16px;color:#ef4444;">Error loading repair tracker</td></tr>';
+    tb.innerHTML='<tr><td colspan="13" style="text-align:center;padding:16px;color:#ef4444;">Error loading repair tracker</td></tr>';
   }
 };
 window.renderRepairTrackerTable=function(){
@@ -3906,11 +4035,11 @@ window.renderRepairTrackerTable=function(){
   set('rtTotalBalance',sarvRepairTrackerRows.reduce((s,r)=>s+r.balance,0));
   if(statusText)statusText.textContent=(total?`${rows.length} of ${total} shown`:'');
   if(!total){
-    tb.innerHTML='<tr><td colspan="12" style="text-align:center;padding:30px;color:#94a3b8;">No repair outward entries yet — items sent with Nature of Dispatch = Repair will show up here.</td></tr>';
+    tb.innerHTML='<tr><td colspan="13" style="text-align:center;padding:30px;color:#94a3b8;">No repair outward entries yet — items sent with Nature of Dispatch = Repair will show up here.</td></tr>';
     return;
   }
   if(!rows.length){
-    tb.innerHTML='<tr><td colspan="12" style="text-align:center;padding:24px;color:#94a3b8;">No entries match this search / status filter.</td></tr>';
+    tb.innerHTML='<tr><td colspan="13" style="text-align:center;padding:24px;color:#94a3b8;">No entries match this search / status filter.</td></tr>';
     return;
   }
   const statusBadge=s=>{
@@ -3934,6 +4063,8 @@ window.renderRepairTrackerTable=function(){
         <td style="padding:5px 6px;">${escText(o.target_return_date||'—')}</td>
         <td style="padding:5px 6px;text-align:center;">${statusBadge(r.status)}</td>
         <td style="padding:5px 6px;">${inwardLinks}</td>
+        <td style="padding:5px 6px;text-align:right;white-space:nowrap;">${r.exp===undefined?'<span style="color:#cbd5e1;" title="Run sql/INWARD_REPAIR_EXPENSE_MIGRATION.sql">—</span>'
+          :r.exp?`<a href="javascript:void(0)" onclick="sarvOpenRepairExpenses('${escText(String(o.document_no||'').replace(/'/g,''))}')" style="color:#9a3412;font-weight:800;text-decoration:none;" title="${r.exp.n} expense row(s) · with GST ₹${r.exp.withGst.toFixed(2)}">₹${r.exp.amt.toFixed(2)}</a>`:'<span style="color:#cbd5e1;">—</span>'}</td>
         <td style="padding:5px 6px;text-align:center;">${outPdf}</td>
       </tr>`;
   }).join('');
@@ -4528,7 +4659,9 @@ function unloadInfoFrom_(src){
 function inwardDraftExtra_(){
   return {gatePassNo:pVal('gatePassNo'),lotNo:pVal('lotNo'),inwMachineName:pVal('inwMachineName'),
     freightExp:pVal('freightExp'),roundOffInput:pVal('roundOffInput'),
-    calcGrossWeight:pVal('calcGrossWeight'),calcFreightRate:pVal('calcFreightRate')};
+    calcGrossWeight:pVal('calcGrossWeight'),calcFreightRate:pVal('calcFreightRate'),
+    // RETURN EXPENSE ROWS: kept with the request, put back by inwDraftLoad_ (no box has this id, so the loop there skips it)
+    inwExpRows:typeof inwExpJson_==='function'?inwExpJson_():[]};
 }
 /* ── Which supervisor gets the request ────────────────────────────────
    The store picks ONE supervisor on Submit; only that person sees the
@@ -6006,6 +6139,8 @@ async function inwDraftLoad_(id,given){
   if(!items.length)addNewRow();
   applyInwardNbGstLock();
   setInwardPoLock(poNos.length>0);
+  // RETURN EXPENSE ROWS sent with the request come back after the items (their Against Item list is made from them)
+  if(Array.isArray(ex.inwExpRows)&&ex.inwExpRows.length)inwExpLoad_(ex.inwExpRows,false);
   updateStoreTotals();
   // ── Locked, and announced ──────────────────────────────────────
   // a rejected Store Inward No. entry opens for correction: no lock, no approved signature to keep
@@ -6388,6 +6523,8 @@ function applyInwardNbGstLock(){
 function updateStoreTotals(){
   const rows=[...document.querySelectorAll('#itemTableBody tr:not(.po-info-row)')];
   let qty=0, base=0, weightedGst=0, totalGstWt=0, netWt=0;
+  // RETURN EXPENSE ROWS: a Return's item rows are always worth 0 (List Price locked at 0); the + Add Expense button follows the Nature
+  if(typeof inwExpFormSync_==='function')inwExpFormSync_(rows);
   rows.forEach(r=>{
     const rowQty=+r.querySelector('.qty-field')?.value||0;
     const listP=+r.querySelector('.list-price-field')?.value||0;
@@ -6410,6 +6547,9 @@ function updateStoreTotals(){
      → Taxable → GST → Final), at the items' GST. */
   {const cy=inwCostYarnUpdate_(rows,qty,netWt,weightedGst,totalGstWt);
    if(cy){base+=cy.total;weightedGst+=cy.tax*cy.total;totalGstWt+=cy.total;}}
+  // RETURN EXPENSE ROWS: their amounts are part of the bill (each at its own GST); their Qty / Weight are not items
+  {const ex=typeof inwExpUpdate_==='function'?inwExpUpdate_():null;
+   if(ex&&ex.total){base+=ex.total;weightedGst+=ex.gstW;totalGstWt+=ex.total;}}
   const avgGst=totalGstWt>0?weightedGst/totalGstWt:0;
   const freight=+byId('freightExp')?.value||0;
   const roundOff=+byId('roundOffInput')?.value||0;
@@ -19114,6 +19254,8 @@ window.loadReports=async function(){
         const lines=e.inward_lines||[];
         results.push({type:e.entry_type||'INWARD',kind:'inward',no:e.document_no,invoice:e.invoice_no||'—',date:e.receiving_date||e.created_at?.slice(0,10)||'',party:e.supplier_name||e.po_number||'—',receiver:'—',amount:lines.reduce((s,l)=>s+(+l.line_total||0),0),qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>l.items?.name||'').filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
       });
+      // RETURN EXPENSE ROWS: a Return bill's amount is its expense rows (its items are 0). Best-effort: no table = items only.
+      await rexAddToAmounts_(results.filter(r=>r.kind==='inward'));
     }
     // ── Outward entries ───────────────────────────────────────
     const fetchOutward=['ALL','OUTWARD','OUTWARD_ONLY','ISSUE'].includes(typeF);
@@ -19604,10 +19746,10 @@ async function sarvMakePdf_(kind,id,no,opts){
       if(inw){
         await loadInwardForEdit(e.id,no,{forPdf:true});
         if(sarvEditingInwardId!==e.id)return;
-        await new Promise(ok=>setTimeout(ok,80));   // the Cost on Yarn row is put back on the next tick
+        await new Promise(ok=>setTimeout(ok,80));   // the Cost on Yarn row (and a Return's expense rows) are put back on the next tick
         updateStoreTotals();
         const rows=rowDataInward(),coy=inwCostYarn_();
-        items=coy?rows.concat([coy]):rows;
+        items=inwExpMerge_(rows,inwExpRows_()).concat(coy?[coy]:[]);   // RETURN EXPENSE ROWS: sub-rows under their items, as on Submit
         d=collectInwardData(no,items);
         // what the form fills by itself later, or only on Submit, is taken from the record
         const g=pNum(e.gross_weight),rate=pNum(e.freight_rate);
@@ -19850,6 +19992,8 @@ async function loadInwardForEdit(id,no,opts){
   else sarvCoyRound=true;
   if(hadCoy)lines.splice(coyAt,1);
   setTimeout(()=>inwCostYarnToggle_(hadCoy),0);
+  // RETURN EXPENSE ROWS: the bill's expense rows come back after its item rows (their Against Item list is made from them)
+  {const exSaved=Array.isArray(e.repair_expenses)?e.repair_expenses:null;setTimeout(()=>inwExpLoad_(exSaved,true),0);}
   const tb=byId('itemTableBody');if(tb)tb.innerHTML='';
   lines.forEach(line=>{
     addNewRow();
@@ -19928,6 +20072,8 @@ async function loadInwardForEdit(id,no,opts){
     const rate=pNum(line.rate),tot=pNum(line.line_total);
     const byQty=Math.abs(rate*pNum(line.qty)-tot), byWt=Math.abs(rate*pNum(line.weight)-tot);
     sr('.bill-basis-field',line.bill_basis||((pNum(line.weight)>0&&byWt<byQty)?'WEIGHT':'QTY'));
+    // FIELD BOY ROUNDS: a line that booked a Field Boy purchase stays locked to it
+    if(line.fb_round_id){tr.dataset.fbRoundId=line.fb_round_id;sarvFbrLockRow_(tr);}
     /* The PR figures behind this line, when the receipt was booked without a
        PO. Set after the fields above so the strip's first render already sees
        the restored qty / weight. inward_lines.req_no is preferred where the
@@ -20919,8 +21065,27 @@ window.addEventListener('DOMContentLoaded',()=>{
  function docStripLines_(p){
    if(!p)return [];
    const lines=docStripLinesColoured_(p);
+   // The Inward bill PDF (stripForPdf_ sets p.pdf) has its own scheme for PO / PR sub-rows: docStripPdfColours_.
+   if(p.pdf&&(p.kind==='PO'||p.kind==='PR'))return docStripPdfColours_(p,lines);
    // p.plain (set by stripForPdf_): everything black, no highlight, captions too.
    return p.plain?lines.map(segs=>segs.map(s=>({lbl:s.lbl,t:s.t,c:STRIP_COLOR.black,bold:s.bold}))):lines;
+ }
+ /* ── PO / PR sub-row colours on the Inward BILL PDF (2026-12-03, the user's scheme) ──
+    Used by both PDF renderers (HTML copy / preview and the native jsPDF copy); the on-screen strip is not touched.
+      every caption (PO / PR tag, Order Qty, Pending Qty, Received Qty, Excess Qty and their Wt twins)  BLACK
+      Order Qty / Wt and Received Qty / Wt figures                                                       always BLACK
+      Pending Qty / Wt figure      > 0 = GREEN (material still to come), 0 = BLACK
+      Excess Qty / Wt figure       BLACK; PURPLE on a YELLOW highlight only on a row that needed the MD's approval
+                                   (excess past the PO's allowed %, or a rate other than the PO's: stripColorNeeded_)
+    The rate line under a PO strip keeps docStripRateColor_ (red only when that row went past the PO). */
+ function docStripPdfColours_(p,lines){
+   const B=STRIP_COLOR.black,need=!p.plain;
+   return lines.map(segs=>segs.map(s=>{
+     let c=B,bg=null;
+     if(s.k==='pend'&&pNum(s.n)>0)c=STRIP_COLOR.pendLeft;
+     else if(s.k==='exc'&&need&&pNum(s.n)>0){c=STRIP_COLOR.excess;bg=STRIP_COLOR.excessBg;}
+     return {lbl:s.lbl,t:s.t,c,bg,lc:B,bold:s.bold};
+   }));
  }
  /* ── PR / PO sub-row on the printed In / Out PDF: black unless needed ──
     The coloured figures (red / green Pending, purple + yellow Excess, blue / green
@@ -20944,7 +21109,10 @@ window.addEventListener('DOMContentLoaded',()=>{
  }
  function stripForPdf_(it){
    const p=docStripParts_(it);
-   if(p&&(p.kind==='PO'||p.kind==='PR')&&!stripColorNeeded_(it,p))p.plain=true;
+   if(p&&(p.kind==='PO'||p.kind==='PR')){
+     if(!stripColorNeeded_(it,p))p.plain=true;
+     p.pdf=true;   // the bill PDF's own PO / PR colours (docStripPdfColours_)
+   }
    return p;
  }
  function docStripRateColor_(p){
@@ -20953,18 +21121,19 @@ window.addEventListener('DOMContentLoaded',()=>{
  function docStripLinesColoured_(p){
    const accent=docStripAccent_(p);
    const lines=[[
-     {t:p.tag,c:accent,bold:true},
-     {lbl:p.ordLabel,  t:String(p.ordered),  c:STRIP_COLOR.plain},
-     {lbl:p.pendLabel||'Pending Qty',  t:String(p.pending),  c:stripPendColor_(p.pending)},
-     {lbl:p.recLabel ||'Received Qty', t:String(p.received), c:STRIP_COLOR.received},
-     {lbl:p.excLabel ||'Excess Qty',   t:String(p.excess),   c:stripExcColor_(p.excess), bg:stripExcBg_(p.excess), lc:STRIP_COLOR.excess},
+     // k / n: which figure and its number, for the bill PDF's scheme (docStripPdfColours_)
+     {k:'tag',t:p.tag,c:accent,bold:true},
+     {k:'ord', lbl:p.ordLabel,  t:String(p.ordered),  n:p.ordered,  c:STRIP_COLOR.plain},
+     {k:'pend',lbl:p.pendLabel||'Pending Qty',  t:String(p.pending),  n:p.pending,  c:stripPendColor_(p.pending)},
+     {k:'rec', lbl:p.recLabel ||'Received Qty', t:String(p.received), n:p.received, c:STRIP_COLOR.received},
+     {k:'exc', lbl:p.excLabel ||'Excess Qty',   t:String(p.excess),   n:p.excess,   c:stripExcColor_(p.excess), bg:stripExcBg_(p.excess), lc:STRIP_COLOR.excess},
    ]];
    if(p.hasWeight)lines.push([
-     {t:'Weight (KGS)',c:accent,bold:true},
-     {lbl:p.ordWtLabel,t:nWt_(p.ordWt), c:STRIP_COLOR.plain},
-     {lbl:p.pendWtLabel||'Pending Wt', t:nWt_(p.pendWt), c:stripPendColor_(p.pendWt)},
-     {lbl:p.recWtLabel ||'Received Wt',t:nWt_(p.recWt),  c:STRIP_COLOR.received},
-     {lbl:p.excWtLabel ||'Excess Wt',  t:nWt_(p.excWt),  c:stripExcColor_(p.excWt), bg:stripExcBg_(p.excWt)},
+     {k:'tag',t:'Weight (KGS)',c:accent,bold:true},
+     {k:'ord', lbl:p.ordWtLabel,t:nWt_(p.ordWt), n:p.ordWt, c:STRIP_COLOR.plain},
+     {k:'pend',lbl:p.pendWtLabel||'Pending Wt', t:nWt_(p.pendWt), n:p.pendWt, c:stripPendColor_(p.pendWt)},
+     {k:'rec', lbl:p.recWtLabel ||'Received Wt',t:nWt_(p.recWt),  n:p.recWt,  c:STRIP_COLOR.received},
+     {k:'exc', lbl:p.excWtLabel ||'Excess Wt',  t:nWt_(p.excWt),  n:p.excWt,  c:stripExcColor_(p.excWt), bg:stripExcBg_(p.excWt)},
    ]);
    return lines;
  }
@@ -21275,12 +21444,12 @@ window.addEventListener('DOMContentLoaded',()=>{
    if(!items.length){
      itemRows='<tr><td colspan="7" style="text-align:center;color:#64748b;padding:14px;">No items.</td></tr>';
    } else {
-     const inLines=items.filter(x=>!x.isCostYarn).length;   // TOTAL counts the real items only
+     const inLines=items.filter(x=>!sarvAmtOnly_(x)).length;   // TOTAL counts the real items only
      items.forEach(function(it){
        /* The Cost on Yarn row repeats the items' Qty / Weight, so only its
           amount goes into the TOTAL row (as in the native PDF), else Qty and
           Weight print twice over. */
-       if(!it.isCostYarn){
+       if(!sarvAmtOnly_(it)){
          inTotQty    += pNum(it.qty);
          inTotWeight += pNum(it.weight);
        }
@@ -21288,7 +21457,11 @@ window.addEventListener('DOMContentLoaded',()=>{
        const itDiscPct=pNum(it.discountPct);
        if(itDiscPct>0) inTotDiscount+=(pNum(it.listPrice)-pNum(it.rate))*pNum(it.billBasis==='WEIGHT'?it.weight:it.qty);
        const fmtDisc=itDiscPct>0?(itDiscPct%1===0?String(parseInt(itDiscPct))+'%':itDiscPct.toFixed(2)+'%'):'-';
-       itemRows+='<tr><td><strong>'+pEsc(it.name||it.itemName||'-')+'</strong><br><small style="color:#555">'+pEsc(it.desc||it.itemDesc||'')+'</small>'+(it.isCostYarn?'':'<br><small style="color:#555">MAKE: '+pEsc(it.make||'-')+' | Cat: '+pEsc(it.cat||it.category||'-')+'</small>')+'</td><td style="text-align:center;">'+pEsc(it.qty||0)+' '+pEsc(it.uom||'')+'</td><td style="text-align:center;">'+nWt_(it.weight)+' '+pEsc(it.wunit||it.wUnit||'KGS')+'</td><td style="text-align:right;">'+pMoneyX(it.listPrice)+'</td><td style="text-align:center;font-size:8px;">'+fmtDisc+'</td><td style="text-align:right;">'+pMoneyX(it.rate)+'</td><td style="text-align:right;font-weight:700;">'+pMoneyX(it.total||it.line_total)+'</td></tr>';
+       /* RETURN EXPENSE ROWS: an expense prints as a SUB-ROW right under its Against Item (inwExpMerge_ put it there):
+          indented, shaded, "↳ EXPENSE · TYPE" + its description; one whose item is not on the bill keeps "AGAINST ..." */
+       if(it.isExpense)itemRows+='<tr style="background:#fff7ed;"><td style="padding-left:16px;"><span style="color:#9a3412;font-weight:700;">&#8627; '+pEsc(it.name||'EXPENSE')+'</span><br><small style="color:#555">'+pEsc(it.desc||'')+(it.make?' · MAKE: '+pEsc(it.make):'')+'</small></td><td style="text-align:center;">';
+       else itemRows+='<tr><td><strong>'+pEsc(it.name||it.itemName||'-')+'</strong><br><small style="color:#555">'+pEsc(it.desc||it.itemDesc||'')+'</small>'+(it.isCostYarn?'':'<br><small style="color:#555">MAKE: '+pEsc(it.make||'-')+' | Cat: '+pEsc(it.cat||it.category||'-')+'</small>')+'</td><td style="text-align:center;">';
+       itemRows+=''+pEsc(it.qty||0)+' '+pEsc(it.uom||'')+'</td><td style="text-align:center;">'+nWt_(it.weight)+' '+pEsc(it.wunit||it.wUnit||'KGS')+'</td><td style="text-align:right;">'+pMoneyX(it.listPrice)+'</td><td style="text-align:center;font-size:8px;">'+fmtDisc+'</td><td style="text-align:right;">'+pMoneyX(it.rate)+'</td><td style="text-align:right;font-weight:700;">'+pMoneyX(it.total||it.line_total)+'</td></tr>';
        /* Against a PO / PR: right under the item, the same strip the entry form
           shows. docStripParts_ gives both the same shape, so only the label and
           colour change here; the layout is the same. Left off the Supplier
@@ -21775,6 +21948,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       The PO / PR / Return strip on Inward, the LOT strip on Outward: both are
       collected here, so there is a single hook. */
    const stripRows={};
+   const expRows={};   // RETURN EXPENSE ROWS: body row index → an expense sub-row (keeps its own shading)
    if(isRet){
      // Issued = what the Issue gave out of this item (when known), Returned = this document's qty (what goes back into stock).
      head=[['Item Name / Description','Make / Category','Issued Qty','Returned Qty','Weight']];
@@ -21790,6 +21964,16 @@ window.addEventListener('DOMContentLoaded',()=>{
      head=[['Material Configuration / Specs','Qty','Weight','List Price','Disc%','Rate','Total']];
      body=[];
      items.forEach(it=>{
+       /* RETURN EXPENSE ROWS: a SUB-ROW right under its Against Item (inwExpMerge_ put it there): indented, shaded,
+          "» EXPENSE · TYPE" + its description; the figures in their usual columns. */
+       if(it.isExpense){
+         // plain texts (the widths are measured on them); the shading / indent is put on in didParseCell (expRows)
+         const dp=pNum(it.discountPct);
+         expRows[body.length]=1;
+         body.push(['» '+(it.name||'EXPENSE')+(it.desc?'\n'+it.desc:'')+(it.make?' | MAKE: '+it.make:''),
+           pNum(it.qty)+' '+(it.uom||''),pNum(it.weight)?nWt_(it.weight)+' '+(it.wunit||'KGS'):'-',nNumX_(it.listPrice),dp>0?dp+'%':'-',nNumX_(it.rate),nNumX_(it.total)]);
+         return;
+       }
        // The Cost on Yarn row prints as it is on the form (name + what it is); it has no make / category.
        const spec=it.isCostYarn?((it.name||'COST ON YARN')+(it.desc?'\n'+it.desc:''))
          :(it.name||'-')+(it.desc?'\n'+it.desc:'')+'\nMAKE: '+(it.make||'-')+' | Cat: '+(it.cat||it.category||'-');
@@ -21826,7 +22010,7 @@ window.addEventListener('DOMContentLoaded',()=>{
        }
      });
      // TOTAL: Qty / Weight of the items only (the Cost on Yarn row repeats their totals); the amount includes it.
-     const realIt=items.filter(x=>!x.isCostYarn);
+     const realIt=items.filter(x=>!sarvAmtOnly_(x));
      const totQty=realIt.reduce((s,x)=>s+pNum(x.qty),0),totWt=realIt.reduce((s,x)=>s+pNum(x.weight),0),totAmt=items.reduce((s,x)=>s+pNum(x.total),0);
      foot=[['TOTAL — '+realIt.length+' item(s)',String(totQty),nWt_(totWt),'','','',nNumX_(totAmt)]];
    } else {
@@ -21911,7 +22095,12 @@ window.addEventListener('DOMContentLoaded',()=>{
      // Background colour of the heading / item rows / TOTAL row (PDF Settings), as the cell's own fill; strip rows keep theirs.
      didParseCell:data=>{
        const e=EL['tbl.'+data.section];
-       if(e&&e.bg&&!(data.section==='body'&&stripRows[data.row.index]))data.cell.styles.fillColor=hexRgb_(e.bg);
+       if(e&&e.bg&&!(data.section==='body'&&(stripRows[data.row.index]||expRows[data.row.index])))data.cell.styles.fillColor=hexRgb_(e.bg);
+       // RETURN EXPENSE ROWS: a shaded, smaller sub-row; its first cell indented, in the expense colour
+       if(data.section==='body'&&expRows[data.row.index]){
+         const s=data.cell.styles;s.fillColor=[255,247,237];s.fontSize=(s.fontSize||tfs*tk.body)*0.92;
+         if(data.column.index===0){s.textColor=[124,45,18];const p=typeof s.cellPadding==='number'?s.cellPadding:pad;s.cellPadding={top:p,bottom:p,left:p+3.5,right:p};}
+       }
      },
      // A page this table moved on to gets the copy's "(contd.)" tag.
      didDrawPage:()=>{if(pageNo()!==startPage&&!contdDone[pageNo()]){contdDone[pageNo()]=1;contdTop();}},
@@ -22184,7 +22373,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     store, type, party, date and the references the gate form fills in; first item + total qty for the
     gate's card. Kept short (every key is printed into the code). */
  function sarvStoreGateQr_(kind,d,items){
-   const real=(items||[]).filter(it=>it&&!it.isCostYarn&&(it.name||it.itemName));
+   const real=(items||[]).filter(it=>it&&!sarvAmtOnly_(it)&&(it.name||it.itemName));
    const first=real[0]?String(real[0].name||real[0].itemName):'';
    const q=real.reduce((s,it)=>s+(Number(it.qty)||0),0);
    const it=first?(first+(real.length>1?' +'+(real.length-1)+' more':'')):'';
@@ -24933,7 +25122,7 @@ let PR_TEAL=[13,92,83];
       is the sum of the item rows, Freight Amt is Gross Weight x Rate, and the
       per-kg cost spreads that over the net weight. */
    // The Cost on Yarn row's weight is the items' total again, so it is left out of Net Weight.
-   const netWeight=rows.filter(x=>!x.isCostYarn).reduce((s,x)=>s+pNum(x.weight),0);
+   const netWeight=rows.filter(x=>!sarvAmtOnly_(x)).reduce((s,x)=>s+pNum(x.weight),0);
    const grossWeight=pNum(pVal('calcGrossWeight')), freightRate=pNum(pVal('calcFreightRate'));
    const freightAmt=grossWeight*freightRate;
    const costOnYarn=netWeight>0?Math.round(freightAmt/netWeight*100)/100:0;   // 2 decimals, as the Cost on Yarn row uses it
@@ -24995,7 +25184,7 @@ let PR_TEAL=[13,92,83];
    flushPdfLinkQueue_().catch(e=>console.warn('[SARV PDF] link queue flush skipped:',e.message||e));
    return artifact;
  }
- function rowDataInward(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:r.querySelector('.item-desc')?.value||'',make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY', poLineId:r.dataset.poLineId||'',prLineId:r.dataset.prLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||'',savedRate:r.dataset.savedRate})).filter(x=>x.name&&x.qty>0).map(x=>{
+ function rowDataInward(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:r.querySelector('.item-desc')?.value||'',make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY', poLineId:r.dataset.poLineId||'',prLineId:r.dataset.prLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',fbRoundId:r.dataset.fbRoundId||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||'',savedRate:r.dataset.savedRate})).filter(x=>x.name&&x.qty>0).map(x=>{
     /* The saved record and the PDF must match the entry form's Final Amount to
        the paisa, so nothing is pre-rounded here. `.rate-field` only ever holds
        the net rate rounded to 2dp for display, and pRound() clipped each line
@@ -25257,7 +25446,8 @@ let PR_TEAL=[13,92,83];
    SARV_BP.pending={};   // BY-PASS: only the waivers THIS Submit relies on are written off after the save
    // FOC ENTRY: an item total of 0 = FOC (no bill) / Challan (bill later) / go back. Asked before the invoice fields.
    if(!await inwFocGate_())return;
-   if(!validateRequiredFields((inwFocActive_()?[]:[{id:'invoiceNumber',label:'Invoice Number'},{id:'invoiceDate',label:'Invoice Date'}]).concat([{id:'supplierName',label:'Supplier Name'}])))return;
+   // RETURN EXPENSE ROWS: a Return with no expense row has no bill (Invoice No. / Date / photo not asked); with one, the repairer's bill is
+   if(!validateRequiredFields((inwFocActive_()||inwRetNoBill_()?[]:[{id:'invoiceNumber',label:'Invoice Number'},{id:'invoiceDate',label:'Invoice Date'}]).concat([{id:'supplierName',label:'Supplier Name'}])))return;
    // CHALLAN ENTRY: the bill of a challan entry is being booked: its Invoice No. + Original Invoice first
    if(!await inwChallanBillGate_())return;
    /* Without PO, a Purchase receipt has to say which requirement it met —
@@ -25273,6 +25463,8 @@ let PR_TEAL=[13,92,83];
    const rows=rowDataInward();if(!rows.length)return showToast('At least one inward item required','warn');
    // VALUE CHECKS: what is never right is refused before any approval request goes out
    if(!sarvBadValueStop_('INWARD',rows))return;
+   // RETURN EXPENSE ROWS: every expense row complete (Type, Description, Against Item, Qty, amount), and the server set up for them
+   if(!await inwExpGate_(rows))return;
    /* BY-PASS (IN_PR_NO_PO): a PR that is not a Field Boy PR is on this form only because the By-Pass app waived the
       "PR before its PO" rule for it. Checked again here, so a waiver revoked meanwhile stops the Submit. */
    if(!sarvEditingInwardId){
@@ -25364,7 +25556,7 @@ let PR_TEAL=[13,92,83];
      if(!ulOk||!mdOk){await inpAfterSend_(rows,overrides.length>0,!(sarvEditingInwardId||gul===true||sarvUnloadTableMissing));return;}
    }
    // The original invoice photo is mandatory — it becomes the Original Invoice PDF.
-   if(!inwFocActive_()&&!await ensureStorePhotos_('inward',sarvEditingInwardId?sarvEditingInwardNo:''))return;   // FOC ENTRY: no bill, no photo
+   if(!inwFocActive_()&&!inwRetNoBill_()&&!await ensureStorePhotos_('inward',sarvEditingInwardId?sarvEditingInwardNo:''))return;   // FOC ENTRY / a Return without expenses: no bill, no photo
    // A taxable INWARD with a 0% line needs authorisation — it usually means a
    // mis-keyed GST rather than a genuinely exempt receipt. INWARD NB is exempt
    // by definition (its GST is pinned to 0 and locked), so it never asks.
@@ -25373,7 +25565,7 @@ let PR_TEAL=[13,92,83];
    // internal movements, not purchases — whatever the GST%, they save straight
    // through without the Edit Password.
    if(pVal('entryTypeSelect')==='INWARD'&&!isSarvOwnUnitSupplier(pVal('supplierName'))){
-     const zeroGst=rows.filter(r=>pNum(r.tax)===0&&!inwFocZero_(r)).map(r=>r.name);   // a row worth 0 carries no GST either way
+     const zeroGst=rows.concat(inwExpRows_()).filter(r=>pNum(r.tax)===0&&!inwFocZero_(r)).map(r=>r.name);   // a row worth 0 carries no GST either way (expense rows count)
      if(zeroGst.length&&!await verifyEditPassword('GST% = 0 par item(s):\n• '+zeroGst.join('\n• ')))
        return showToast('An INWARD entry with GST = 0 cannot be saved without the Edit Password','warn');
    }
@@ -25393,7 +25585,8 @@ let PR_TEAL=[13,92,83];
    /* rowsP = the item rows + the Cost on Yarn row (if ticked) — for the preview,
       the PDF and the totals printed. `rows` (items only) stays what every check,
       approval and stock line works on. */
-   const coyRow=inwCostYarn_(),rowsP=coyRow?rows.concat([coyRow]):rows;
+   // RETURN EXPENSE ROWS: each printed as a sub-row under its Against Item (inwExpMerge_), never in `rows`
+   const coyRow=inwCostYarn_(),rowsP=inwExpMerge_(rows,inwExpRows_()).concat(coyRow?[coyRow]:[]);
    const okToSave=await confirmStoreEntryPreview('INWARD',collectInwardData(editId?editNo:((inpForSave_(rows)||{}).no||'(Auto on Submit)'),rowsP),rowsP);
    if(btn)btn.disabled=false;
    if(!okToSave)return;
@@ -25427,10 +25620,10 @@ let PR_TEAL=[13,92,83];
      }
      // Yarn Unloading No., Gate Entry No. / unloading bill, challan and FOC: written with the header, in the same save
      const challan=inwChallanHead_(editId);
-     Object.assign(head,inwYarnUlHead_(),inwGateHead_(),challan?{challan_info:challan}:{},inwFocHead_(),valueNote);
+     Object.assign(head,inwYarnUlHead_(),inwGateHead_(),challan?{challan_info:challan}:{},inwFocHead_(),valueNote,inwExpHead_());
      /* req_no on the LINE too: a receipt covering two requirements has no other way to say which of them a given item
         belongs to. list_price / discount_pct / weight_unit are what an edit puts back. */
-     const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.desc,r.make,r.cat,r.uom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.uom||it.uom,weight:r.weight,rate:r.rate,gst_pct:r.tax,line_total:r.total,bill_basis:r.billBasis||'QTY',po_line_id:r.poLineId||null,repair_outward_no:r.repairOutNo||null,req_no:r.prNo||null,list_price:r.listPrice,discount_pct:r.discountPct,weight_unit:r.wunit||null})}
+     const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.desc,r.make,r.cat,r.uom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.uom||it.uom,weight:r.weight,rate:r.rate,gst_pct:r.tax,line_total:r.total,bill_basis:r.billBasis||'QTY',po_line_id:r.poLineId||null,repair_outward_no:r.repairOutNo||null,req_no:r.prNo||null,list_price:r.listPrice,discount_pct:r.discountPct,weight_unit:r.wunit||null,...(r.fbRoundId?{fb_round_id:r.fbRoundId}:{})})}   // FIELD BOY ROUNDS: only a round row sends the column, so a database without the migration still saves
      /* The Cost on Yarn row is stored as an AMOUNT ONLY: Qty 0 and Weight 0, so
         no stock, PO or PR figure ever moves because of it, while Rate / GST /
         Item Total keep the money for the Reports and the Expenses report. Its
@@ -26101,6 +26294,8 @@ async function saveRequirementWithPdf(){
    sarvSaveKeyDrop_('IN');
    sarvCoyRound=true;            // ROUND OFF: a new entry starts with the rate rounded, as before
    inwCostYarnToggle_(false);   // the Cost on Yarn row belongs to the entry just left
+   if(typeof inwExpClear_==='function')inwExpClear_();   // so do its Return expense rows (RETURN EXPENSE ROWS)
+   sarvFbrSupplierLock_(null);  // and the Field Boy supplier lock (FIELD BOY ROUNDS)
    inwYarnUlReset_();           // so does its Yarn Unloading No.
    inwGateReset_();             // and its Gate Entry No.
    // A cleared form is by definition no longer editing anything — this is also
@@ -36750,6 +36945,9 @@ async function inwFocGate_(){
   }
   const rows=rowDataInward(), zero=rows.filter(inwFocZero_);
   if(!zero.length)return true;
+  /* RETURN EXPENSE ROWS: a Return's items are the repaired material coming back, worth 0 by nature (List Price locked at 0):
+     never FOC / Challan. Its charges, if any, are the expense rows (with the repairer's bill). */
+  if(inwIsRetForm_())return true;
   if(sarvEditingInwardId){sarvInwFocKeep=!!sarvInwFocLoaded;return true;}
   const items=zero.map(r=>({name:r.name,cause:inwFocCause_(r)}));
   const paid=rows.reduce((s,r)=>s+(inwFocZero_(r)?0:pNum(r.total)),0);
@@ -36881,7 +37079,8 @@ function inwChallanDue_(r){
 // Submit of a NEW entry: true = go on (not a challan, or a challan with its bill date), false = stop
 async function inwChallanAsk_(rows){
   sarvInwChallanNew=null;
-  if(sarvEditingInwardId||inwFocActive_())return true;
+  // RETURN EXPENSE ROWS: a Return's 0 items are never a challan entry
+  if(sarvEditingInwardId||inwFocActive_()||inwIsRetForm_())return true;
   const zeroRate=(rows||[]).some(r=>pNum(r.rate)<=0), amt=inwChallanFinal_();
   /* FOC ENTRY: "Challan" was already chosen there (the 0 total may come from weight 0 with a rate above 0, so the
      test below must not skip it): straight to the bill date. */
@@ -38255,5 +38454,477 @@ async function sbgPdf_(head,rows){
     doc.text(lat('Generated '+stamp+(who?' by '+who:'')),M,PH-5);
     doc.text('Page '+p+' of '+n,PW-M,PH-5,{align:'right'});
   }
+  return doc.output('blob');
+}
+
+/* ════ RETURN EXPENSE ROWS (2026-12-03, sql/INWARD_REPAIR_EXPENSE_MIGRATION.sql) ═══════════════════════════════════════
+   Material Inward / Inward (NB) with Nature of Inward = Return ("Repaired"): the repaired material comes back against
+   its Repair Outward and is worth 0 (List Price locked at 0 on every item row; no FOC / Challan popup for it). What the
+   repairer charged is entered with "+ ADD EXPENSE" (right of the Cost on Yarn checkbox, shown only on a Return form):
+   an EXPENSE row in its own table body (#inwExpBody), so nothing that walks the item rows (stock, PO / PR, approvals)
+   sees it. A row = Item Name / Category fixed "EXPENSE", Type NEW / REPAIR (compulsory, nothing pre-chosen), Item Name /
+   Description (free text, compulsory), Against Item (compulsory: one of this form's Return items = Repair Outward No. +
+   item), MAKE, Qty, UOM, Weight, W.Unit, Bill Basis, List Price, Disc %, Rate, GST %, Item Total: the item row's maths.
+     • Its amount is part of the bill (Items Total → Taxable → GST → Final), printed on the PDF after the items; its Qty /
+       Weight are not items (sarvAmtOnly_, like the Cost on Yarn row).
+     • Saved with the bill in the same transaction: head.repair_expenses (inwExpHead_) → store_inward_save → the trigger
+       inward_rexp_sync_ copies every row into public.inward_repair_expenses with the bill's no. (checks, amounts again).
+     • A Return with NO expense row has no bill: Invoice No. / Date / Original Invoice photo are not asked (inwRetNoBill_);
+       with one, the repairer's bill is compulsory as on any Inward.
+     • Edit brings the rows back (loadInwardForEdit), an Unloader / MD request keeps them in payload.extra.inwExpRows.
+     • Repair Challans: "Repair Expense (₹)" per outward (rexSumsByOutward_) and the Repair Expense Report
+       (sarvOpenRepairExpenses: rows or item-wise, filters, CSV / Excel / PDF).
+   No migration = Submit with an expense row is refused with a note (nothing saved); everything else as before. */
+var sarvInwExpLoaded=false;       // the record opened for edit had expense rows (so an empty list must clear them)
+var sarvInwExpColOk=null;         // inward_entries.repair_expenses exists (null = not asked yet)
+var INW_EXP_GST=['18','12','5','28','0'];
+var inwExpSig_='';
+function sarvAmtOnly_(x){return !!(x&&(x.isCostYarn||x.isExpense));}
+function inwExpTrs_(){return [...document.querySelectorAll('#inwExpBody tr.inw-exp-row')];}
+function inwRetNoBill_(){return inwIsRetForm_()&&!inwExpTrs_().length;}
+// The Return items on this form: [{v:'<outward no>|<ITEM>', l:'<outward no> · <item>'}]
+function inwExpAgainstList_(){
+  const seen=new Set(),out=[];
+  document.querySelectorAll('#itemTableBody tr:not(.po-info-row)').forEach(tr=>{
+    const name=String(tr.querySelector('.item-name')?.value||'').trim().toUpperCase();if(!name)return;
+    const no=String(tr.dataset.repairOutNo||'').trim(),v=no+'|'+name;
+    if(seen.has(v))return;seen.add(v);out.push({v,l:(no?no+' · ':'')+name});
+  });
+  return out;
+}
+function inwExpFillAgainst_(sel,list){
+  if(!sel)return;
+  const cur=sel.value||sel.dataset.want||'';
+  let h='<option value="">— Against Item * —</option>'+list.map(o=>'<option value="'+escText(o.v)+'">'+escText(o.l)+'</option>').join('');
+  if(cur&&!list.some(o=>o.v===cur)){const p=cur.split('|');h+='<option value="'+escText(cur)+'">'+escText((p[0]?p[0]+' · ':'')+(p.slice(1).join('|')))+' (not on this form)</option>';}
+  sel.innerHTML=h;sel.value=cur;
+  if(sel.value===cur)delete sel.dataset.want;
+}
+// Called by updateStoreTotals: button, item List Price lock, expense rows only on a Return, Against Item lists, NB GST
+function inwExpFormSync_(rows){
+  const ret=inwIsRetForm_(),btn=byId('inwExpAddBtn');
+  if(btn)btn.style.display=ret?'':'none';
+  (rows||[]).forEach(tr=>{
+    const lp=tr.querySelector('.list-price-field');if(!lp)return;
+    if(ret){
+      if(pNum(lp.value)!==0)lp.value='0';
+      if(lp.dataset.retLock!=='1'){lp.dataset.retLock='1';lp.dataset.retRo=lp.readOnly?'1':'';lp.readOnly=true;lp.style.background='#f1f5f9';lp.style.cursor='not-allowed';
+        lp.title='Return: the repaired material is not billed (List Price 0). Its charges go in + ADD EXPENSE rows.';}
+    }else if(lp.dataset.retLock==='1'){
+      lp.readOnly=lp.dataset.retRo==='1';lp.style.background='';lp.style.cursor='';lp.title='';delete lp.dataset.retLock;delete lp.dataset.retRo;
+    }
+  });
+  const trs=inwExpTrs_();if(!trs.length){inwExpSig_='';return;}
+  if(!ret){
+    byId('inwExpBody').innerHTML='';inwExpSig_='';
+    showToast('Expense rows are only for Nature of Inward = Return: they were removed.','warn');
+    return;
+  }
+  const list=inwExpAgainstList_(),sig=list.map(o=>o.v).join('\n');
+  if(sig!==inwExpSig_){inwExpSig_=sig;trs.forEach(tr=>inwExpFillAgainst_(tr.querySelector('.exp-against'),list));}
+  const nb=(byId('entryTypeSelect')?.value||'')==='INWARD NB';
+  trs.forEach(tr=>{const g=tr.querySelector('.exp-gst');if(!g)return;if(nb)g.value='0';g.disabled=nb;});
+}
+// UOM: only the units the Item Master uses (sarvItemCatalog, as the item rows' UOM); nothing pre-chosen
+function inwExpUoms_(){
+  const cat=(typeof sarvItemCatalog!=='undefined'&&Array.isArray(sarvItemCatalog))?sarvItemCatalog:[];
+  return [...new Set(cat.map(i=>String((i&&i.uom)||'').trim().toUpperCase()).filter(Boolean))].sort();
+}
+function inwExpFillUom_(sel,want){
+  if(!sel)return;
+  const list=inwExpUoms_(),cur=want!=null&&want!==''?want:(sel.value||'');
+  let h='<option value="">'+(list.length?'— UOM * —':'— Item Master not loaded —')+'</option>'+list.map(u=>'<option value="'+escText(u)+'">'+escText(u)+'</option>').join('');
+  if(cur&&!list.includes(cur))h+='<option value="'+escText(cur)+'">'+escText(cur)+' (not in Item Master)</option>';
+  sel.innerHTML=h;sel.value=cur;
+}
+/* The PDF order: every expense right after its Against Item (and that item's strip), as a sub-row; an expense whose
+   item is not on the bill comes after the items with its "AGAINST ..." text. rows = rowDataInward(), exps = inwExpRows_(). */
+function inwExpMerge_(rows,exps){
+  if(!exps||!exps.length)return rows.slice();
+  const left=exps.slice(),out=[];
+  rows.forEach(r=>{
+    out.push(r);
+    const no=String(r.repairOutNo||'').trim(),nm=String(r.name||'').trim().toUpperCase();
+    for(let i=0;i<left.length;){
+      const x=left[i];
+      if(x.expItem===nm&&String(x.expOutNo||'')===no){out.push(Object.assign({},x,{desc:x.expDesc,sub:true}));left.splice(i,1);}else i++;
+    }
+  });
+  return out.concat(left);
+}
+// + ADD EXPENSE (afterTr = add below that row; d = a saved row to put back)
+function inwExpAdd_(afterTr,d){
+  if(!inwIsRetForm_()){showToast('+ ADD EXPENSE is only for Nature of Inward = Return.','warn');return null;}
+  const list=inwExpAgainstList_();
+  if(!d&&!list.length){showToast('Select the Repair Outward first: its items come into the item rows, and every expense is booked against one of them.','warn');return null;}
+  const body=byId('inwExpBody');if(!body)return null;
+  const tr=document.createElement('tr');tr.className='inw-exp-row';tr.style.background='#fff7ed';
+  const ro='readonly tabindex="-1" style="background:#ffedd5;color:#9a3412;font-weight:800;cursor:default;"';
+  tr.innerHTML='<td><input type="text" class="table-input exp-name" value="EXPENSE" '+ro+'>'
+      +'<select class="table-input chip-select exp-type" title="New part / Repair charge (compulsory)" style="margin-top:4px;"><option value="">— Type * —</option><option value="NEW">NEW</option><option value="REPAIR">REPAIR</option></select></td>'
+    +'<td><input type="text" class="table-input exp-desc" placeholder="Item Name / Description *" maxlength="300" title="What was bought / repaired (compulsory)">'
+      +'<select class="table-input chip-select exp-against" title="The Return item this expense is for (compulsory)" style="margin-top:4px;"></select></td>'
+    +'<td><input type="text" class="table-input exp-make" placeholder="Make" maxlength="120"></td>'
+    +'<td><input type="text" class="table-input exp-cat" value="EXPENSE" '+ro+'></td>'
+    +'<td><input type="number" class="table-input exp-qty" value="1" min="0" step="any"></td>'
+    +'<td><select class="table-input chip-select exp-uom" title="UOM from the Item Master (compulsory)"></select></td>'
+    +'<td><input type="number" class="table-input exp-wt" value="0" min="0" step="any"></td>'
+    +'<td><select class="table-input chip-select exp-wunit"><option>KGS</option><option>LBS</option></select></td>'
+    +'<td><select class="table-input chip-select exp-basis"><option value="QTY">QTY</option><option value="WEIGHT">WEIGHT</option></select></td>'
+    +'<td><input type="number" class="table-input exp-lp" value="0" min="0" step="any"></td>'
+    +'<td><input type="number" class="table-input exp-disc" value="0" min="0" max="100" step=".01"></td>'
+    +'<td><input type="number" class="table-input exp-rate" value="0" disabled></td>'
+    +'<td><select class="table-input chip-select exp-gst">'+INW_EXP_GST.map(g=>'<option>'+g+'</option>').join('')+'</select></td>'
+    +'<td class="exp-total" style="font-weight:800;color:#9a3412;">₹0.00</td>'
+    +'<td class="row-actions"><button type="button" class="add-row-btn" title="Add an expense row below this one">+</button><button type="button" class="delete-btn" title="Remove this expense row">✕</button></td>';
+  tr.title='Expense: not an item, no stock. Saved with this bill in the repair expense table.';
+  if(afterTr&&afterTr.parentNode===body)afterTr.insertAdjacentElement('afterend',tr);else body.appendChild(tr);
+  const sel=tr.querySelector('.exp-against');
+  inwExpFillUom_(tr.querySelector('.exp-uom'),d?String(d.uom||'').trim().toUpperCase():'');
+  if(d){
+    const set=(c,v)=>{const e=tr.querySelector('.'+c);if(e&&v!=null&&v!=='')e.value=v;};
+    set('exp-type',String(d.type||'').toUpperCase());set('exp-desc',d.desc);set('exp-make',d.make);set('exp-qty',pNum(d.qty));
+    set('exp-wt',pNum(d.weight));set('exp-wunit',d.wunit);set('exp-basis',String(d.basis||'QTY').toUpperCase()==='WEIGHT'?'WEIGHT':'QTY');
+    set('exp-lp',pNum(d.listPrice));set('exp-disc',pNum(d.discountPct));set('exp-gst',String(pNum(d.gst)));
+    if(d.item)sel.dataset.want=String(d.outNo||'').trim()+'|'+String(d.item).trim().toUpperCase();
+  }
+  inwExpFillAgainst_(sel,list);
+  tr.querySelector('.delete-btn').onclick=()=>{tr.remove();updateStoreTotals();};
+  tr.querySelector('.add-row-btn').onclick=()=>{const nr=inwExpAdd_(tr);if(nr)nr.querySelector('.exp-type')?.focus();};
+  tr.querySelectorAll('input,select').forEach(x=>{x.addEventListener('input',()=>updateStoreTotals());x.addEventListener('change',()=>{x.style.outline='';updateStoreTotals();});});
+  // the Against Item list is read again when it is opened (items may have been changed meanwhile)
+  sel.addEventListener('focus',()=>inwExpFillAgainst_(sel,inwExpAgainstList_()));
+  // the UOM list too (the Item Master may finish loading after the row was added)
+  {const u=tr.querySelector('.exp-uom');u.addEventListener('focus',()=>inwExpFillUom_(u));}
+  inwExpSig_='';updateStoreTotals();
+  return tr;
+}
+// The figures of every expense row (called by updateStoreTotals): {total, gstW} = amount before GST and its GST weight
+function inwExpUpdate_(){
+  let total=0,gstW=0;
+  inwExpTrs_().forEach(tr=>{
+    const v=c=>tr.querySelector('.'+c)?.value;
+    const lp=pNum(v('exp-lp')),disc=pNum(v('exp-disc')),gst=pNum(v('exp-gst')),basis=v('exp-basis')||'QTY';
+    const rate=lp-lp*disc/100,tot=rate*(basis==='WEIGHT'?pNum(v('exp-wt')):pNum(v('exp-qty')));
+    const r=tr.querySelector('.exp-rate');if(r)r.value=rate.toFixed(2);
+    const c=tr.querySelector('.exp-total');if(c)c.textContent='₹'+tot.toFixed(2);
+    total+=tot;gstW+=gst*tot;
+  });
+  return {total,gstW};
+}
+// One row as saved in head.repair_expenses
+function inwExpObj_(tr){
+  const v=c=>tr.querySelector('.'+c)?.value||'';
+  const ag=v('exp-against'),i=ag.indexOf('|');
+  const lp=pNum(v('exp-lp')),disc=pNum(v('exp-disc')),basis=v('exp-basis')==='WEIGHT'?'WEIGHT':'QTY',rate=lp-lp*disc/100;
+  return {type:v('exp-type'),desc:String(v('exp-desc')).replace(/\s+/g,' ').trim(),make:String(v('exp-make')).trim(),
+    qty:pNum(v('exp-qty')),uom:String(v('exp-uom')).trim(),weight:pNum(v('exp-wt')),wunit:v('exp-wunit')||'KGS',basis,
+    listPrice:lp,discountPct:disc,rate,gst:pNum(v('exp-gst')),total:Math.round(rate*(basis==='WEIGHT'?pNum(v('exp-wt')):pNum(v('exp-qty')))*100)/100,
+    outNo:i>=0?ag.slice(0,i):'',item:i>=0?ag.slice(i+1):''};
+}
+function inwExpJson_(){return inwExpTrs_().map(inwExpObj_);}
+// As rows for the preview / PDF (rowDataInward's shape + isExpense); not in `rows`, so never stock / approvals
+function inwExpRows_(){
+  updateStoreTotals();
+  return inwExpTrs_().map(tr=>{
+    const o=inwExpObj_(tr);
+    return {isExpense:true,name:'EXPENSE · '+(o.type||'-'),desc:o.desc+(o.item?' · AGAINST '+(o.outNo?o.outNo+' · ':'')+o.item:''),make:o.make,cat:'EXPENSE',category:'EXPENSE',
+      qty:o.qty,uom:o.uom,weight:o.weight,wunit:o.wunit,listPrice:o.listPrice,discountPct:o.discountPct,rate:o.rate,tax:o.gst,billBasis:o.basis,
+      total:o.rate*(o.basis==='WEIGHT'?o.weight:o.qty),itemId:'',expType:o.type,expOutNo:o.outNo,expItem:o.item,expDesc:o.desc};
+  });
+}
+// For the save: {} when there is nothing to say (no rows, nothing saved before), else {repair_expenses: [...] | null}
+function inwExpHead_(){
+  const list=inwExpJson_();
+  if(!list.length&&!(sarvEditingInwardId&&sarvInwExpLoaded))return {};
+  return {repair_expenses:list.length?list:null};
+}
+async function inwExpColumnOk_(){
+  if(sarvInwExpColOk===true)return true;
+  try{const r=await SB.from('inward_entries').select('repair_expenses').limit(1);sarvInwExpColOk=!r.error;}catch(e){sarvInwExpColOk=null;return false;}
+  return sarvInwExpColOk;
+}
+// Submit: every expense row complete; the server set up for them. false = stop (said why)
+async function inwExpGate_(rows){
+  const trs=inwExpTrs_();
+  if(!trs.length){
+    if(sarvEditingInwardId&&sarvInwExpLoaded&&!await inwExpColumnOk_()){showToast('The expense rows of this bill cannot be removed yet: run <code>sql/INWARD_REPAIR_EXPENSE_MIGRATION.sql</code> (Admin). Nothing was saved.','error');return false;}
+    return true;
+  }
+  if(!inwIsRetForm_()){showToast('Expense rows are only for Nature of Inward = Return. Remove them, or set the Nature to Return.','warn');return false;}
+  const okAg=new Set(inwExpAgainstList_().map(o=>o.v));
+  for(let i=0;i<trs.length;i++){
+    const tr=trs[i],o=inwExpObj_(tr),n='Expense row '+(i+1)+': ';
+    const bad=(cls,msg)=>{inwFocMark_(tr,'.'+cls);showToast(n+msg+'. Nothing was saved.','warn');return false;};
+    if(!o.type)return bad('exp-type','choose the Type (NEW / REPAIR)');
+    if(!o.desc)return bad('exp-desc','write the Item Name / Description');
+    if(!o.item)return bad('exp-against','choose the Return item it is for (Against Item)');
+    if(!okAg.has(o.outNo+'|'+o.item))return bad('exp-against','its Return item is no longer on this form; choose it again');
+    if(!(o.qty>0))return bad('exp-qty','Qty must be more than 0');
+    if(!o.uom)return bad('exp-uom','choose the UOM (from the Item Master)');
+    if(!inwExpUoms_().includes(o.uom.toUpperCase()))return bad('exp-uom','UOM '+o.uom+' is not in the Item Master; choose one from the list');
+    if(o.basis==='WEIGHT'&&!(o.weight>0))return bad('exp-wt','billed on WEIGHT: fill the Weight');
+    if(o.discountPct<0||o.discountPct>100)return bad('exp-disc','Discount must be between 0 and 100');
+    if(!(o.total>0))return bad('exp-lp','the amount is 0: fill the List Price');
+  }
+  if(!await inwExpColumnOk_()){
+    showToast('Expense rows cannot be saved yet: the Admin must run <code>sql/INWARD_REPAIR_EXPENSE_MIGRATION.sql</code> in the Supabase SQL Editor (or check the internet). Nothing was saved.','error');
+    return false;
+  }
+  return true;
+}
+// Rows back onto the form (fromEdit = the record opened for edit: an emptied list must then clear its saved rows)
+function inwExpLoad_(arr,fromEdit){
+  const body=byId('inwExpBody');if(!body)return;
+  body.innerHTML='';inwExpSig_='';
+  if(fromEdit)sarvInwExpLoaded=Array.isArray(arr)&&arr.length>0;
+  (Array.isArray(arr)?arr:[]).forEach(d=>{if(d&&typeof d==='object')inwExpAdd_(null,d);});
+  updateStoreTotals();
+}
+function inwExpClear_(){const b=byId('inwExpBody');if(b)b.innerHTML='';inwExpSig_='';sarvInwExpLoaded=false;}
+// The Nature box: the button / lock follow it at once (a change event of a draft load does not bubble, so bound directly)
+(function(){const n=byId('inwNatureOfInward');if(n)n.addEventListener('change',()=>{try{updateStoreTotals();}catch(e){}});})();
+
+/* ── Reading the saved expenses (inward_repair_expenses) ── */
+async function rexFetchAll_(build){
+  const out=[];
+  for(let from=0;;from+=1000){
+    const r=await build(SB.from('inward_repair_expenses').select('*')).order('id').range(from,from+999);
+    if(r.error)throw r.error;
+    out.push(...(r.data||[]));
+    if(!r.data||r.data.length<1000)break;
+  }
+  return out;
+}
+// Repair Tracker: {OUTWARD NO: {amt, withGst, n}} of the live bills; null = the table is not there / not readable
+async function rexSumsByOutward_(docNos){
+  if(!SB_READY||!docNos||!docNos.length)return {};
+  try{
+    const map={};
+    for(let i=0;i<docNos.length;i+=150){
+      const part=docNos.slice(i,i+150);
+      const rows=await rexFetchAll_(q=>q.in('outward_no',part).eq('cancelled',false));
+      rows.forEach(r=>{const k=String(r.outward_no||'').trim().toUpperCase(),m=map[k]=map[k]||{amt:0,withGst:0,n:0};
+        m.amt+=pNum(r.line_total);m.withGst+=pNum(r.amount_with_gst);m.n++;});
+    }
+    return map;
+  }catch(e){console.warn('[SARV] Repair expenses not read:',e.message||e);return null;}
+}
+// Print History: a bill's expense rows add to its amount
+async function rexAddToAmounts_(list){
+  if(!SB_READY||!list||!list.length)return;
+  try{
+    const by={};list.forEach(r=>{by[r.id]=r;});
+    const ids=Object.keys(by);
+    for(let i=0;i<ids.length;i+=150){
+      const q=await SB.from('inward_repair_expenses').select('inward_id,line_total').in('inward_id',ids.slice(i,i+150)).limit(5000);
+      if(q.error)return;
+      (q.data||[]).forEach(x=>{const r=by[x.inward_id];if(r){r.amount=pNum(r.amount)+pNum(x.line_total);r.expAmt=pNum(r.expAmt)+pNum(x.line_total);}});
+    }
+  }catch(e){/* best-effort: the list shows the items' amount */}
+}
+
+/* ── Repair Expense Report (Repair Challans tab) ──
+   Every expense row of the store's Return Inwards: Rows (one per expense) or Item-wise (one per Repair Outward + item:
+   New / Repair / total). Filters: dates (Inward date), Type, Outward No., Item, search, cancelled bills. CSV / Excel / PDF
+   of what is on screen. Opened from the tracker's figure = filtered to that outward. */
+var REX={rows:[],outInfo:{},busy:false,view:'ROWS',f:{from:'',to:'',type:'ALL',out:'ALL',item:'ALL',q:'',cancelled:false},at:null};
+function rexCss_(){
+  if(byId('rexCss'))return;
+  sbgCss_();
+  const src=(byId('sbgCss')||{}).textContent||'';
+  const s=document.createElement('style');s.id='rexCss';
+  s.textContent=src.replace(/#sbgOv/g,'#rexOv').replace(/\.sbg-/g,'.rex-').replace('linear-gradient(135deg,#0f172a,#7f1d1d)','linear-gradient(135deg,#0f172a,#9a3412)')
+    +'\n#rexOv .rex-d{border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;font-size:12px;min-height:32px;background:#fff;}'
+    +'\n#rexOv td.n,#rexOv th.n{text-align:right;white-space:nowrap;}#rexOv tfoot td{position:sticky;bottom:0;background:#fff7ed;font-weight:800;border-top:2px solid #fdba74;}'
+    +'\n#rexOv .rex-lbl{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:#475569;}';
+  document.head.appendChild(s);
+}
+window.sarvOpenRepairExpenses=async function(outNo){
+  rexCss_();
+  let ov=byId('rexOv');
+  if(!ov){
+    ov=document.createElement('div');ov.id='rexOv';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');
+    ov.innerHTML='<div class="rex-card"><div class="rex-hd"><h3>Repair Expense Report<small id="rexSub"></small></h3>'
+      +'<button type="button" class="rex-btn" data-rex="view" id="rexViewBtn" title="One row per expense / one row per repaired item"></button>'
+      +'<button type="button" class="rex-btn" data-rex="refresh" title="Read again">↻ Refresh</button>'
+      +'<button type="button" class="rex-btn g" data-rex="csv">Download CSV</button>'
+      +'<button type="button" class="rex-btn e" data-rex="xlsx">Download Excel</button>'
+      +'<button type="button" class="rex-btn p" data-rex="pdf">Download PDF</button>'
+      +'<button type="button" class="rex-btn rex-x" data-rex="close" aria-label="Close" title="Close (Esc)">✕</button></div>'
+      +'<div class="rex-bar" id="rexBar"></div><div class="rex-sum" id="rexSum"></div><div class="rex-wrap" id="rexWrap"></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click',e=>{
+      if(e.target===ov)return rexClose_();
+      const b=e.target.closest('[data-rex]');if(!b)return;
+      const a=b.dataset.rex;
+      if(a==='close')rexClose_();else if(a==='refresh')rexLoad_();else if(a==='view'){REX.view=REX.view==='ROWS'?'ITEM':'ROWS';rexPaint_();}
+      else if(a==='csv'||a==='xlsx'||a==='pdf')rexDownload_(a);
+      else if(a==='type'){REX.f.type=b.dataset.v;rexPaint_();}
+    });
+    ov.addEventListener('change',e=>{
+      const t=e.target,f=REX.f;
+      if(t.id==='rexFrom')f.from=t.value;else if(t.id==='rexTo')f.to=t.value;else if(t.id==='rexOut')f.out=t.value;
+      else if(t.id==='rexItem')f.item=t.value;else if(t.id==='rexCan')f.cancelled=t.checked;else return;
+      rexPaint_();
+    });
+    ov.addEventListener('input',e=>{if(e.target.id==='rexQ'){REX.f.q=e.target.value;rexPaintRows_();}});
+    ov.addEventListener('keydown',e=>{if(e.key==='Escape')rexClose_();});
+  }
+  ov.style.display='flex';
+  REX.f={from:'',to:'',type:'ALL',out:outNo?String(outNo):'ALL',item:'ALL',q:'',cancelled:false};
+  if(outNo)REX.view='ROWS';
+  await rexLoad_();
+};
+function rexClose_(){const ov=byId('rexOv');if(ov)ov.style.display='none';}
+async function rexLoad_(){
+  if(REX.busy)return;REX.busy=true;
+  byId('rexSub').textContent=sarvStoreLabel()+' · reading...';
+  byId('rexWrap').innerHTML='<div class="rex-empty">Reading the repair expenses of '+escText(sarvStoreLabel())+'...</div>';
+  try{
+    if(!SB_READY)throw new Error('No connection to the database.');
+    await sarvCheckStoreCol_();
+    const rows=await rexFetchAll_(q=>(sarvHasStoreCol?q.eq('store',sarvStore):q));
+    // the outwards' date / party (the tracker has them when it is loaded; else read)
+    const info={};
+    (typeof sarvRepairTrackerRows!=='undefined'?sarvRepairTrackerRows:[]).forEach(r=>{info[String(r.o.document_no||'').trim().toUpperCase()]={date:r.o.outward_date||'',party:r.o.party_name||''};});
+    const miss=[...new Set(rows.map(r=>String(r.outward_no||'').trim()).filter(n=>n&&!info[n.toUpperCase()]))];
+    for(let i=0;i<miss.length;i+=150){
+      const q=await SB.from('outward_entries').select('document_no,outward_date,party_name').in('document_no',miss.slice(i,i+150));
+      if(!q.error)(q.data||[]).forEach(o=>{info[String(o.document_no||'').trim().toUpperCase()]={date:o.outward_date||'',party:o.party_name||''};});
+    }
+    REX.rows=rows;REX.outInfo=info;REX.at=new Date();
+  }catch(e){
+    REX.rows=[];
+    const m=String((e&&e.message)||e),noTab=/inward_repair_expenses|relation|schema cache|does not exist|42P01|PGRST20/i.test(m+' '+((e&&e.code)||''));
+    byId('rexBar').innerHTML='';byId('rexSum').textContent='';
+    byId('rexWrap').innerHTML='<div class="rex-warn">'+(noTab?'The server is not set up for repair expenses yet: the Admin must run sql/INWARD_REPAIR_EXPENSE_MIGRATION.sql in the Supabase SQL Editor.'
+      :'The report could not be read: '+escText(m))+'</div>';
+    byId('rexSub').textContent=sarvStoreLabel();
+    return;
+  }finally{REX.busy=false;}
+  rexPaint_();
+}
+function rexOutOf_(r){return String(r.outward_no||'').trim();}
+function rexPass_(r,skip){
+  const f=REX.f;
+  if(!f.cancelled&&r.cancelled)return false;
+  if(f.from&&String(r.receiving_date||'')<f.from)return false;
+  if(f.to&&String(r.receiving_date||'')>f.to)return false;
+  if(skip!=='type'&&f.type!=='ALL'&&r.expense_type!==f.type)return false;
+  if(f.out!=='ALL'&&rexOutOf_(r).toUpperCase()!==f.out.toUpperCase())return false;
+  if(f.item!=='ALL'&&String(r.item_name||'')!==f.item)return false;
+  if(f.q&&!sarvSearchMatch([r.document_no,r.supplier_name,r.invoice_no,r.outward_no,r.item_name,r.expense_type,r.description,r.make],f.q))return false;
+  return true;
+}
+function rexShown_(){return REX.rows.filter(r=>rexPass_(r)).sort((a,b)=>String(a.receiving_date||'').localeCompare(String(b.receiving_date||''))||String(a.document_no||'').localeCompare(String(b.document_no||''))||(a.sr-b.sr));}
+function rexPaint_(){
+  const all=REX.rows,f=REX.f;
+  byId('rexSub').textContent=sarvStoreLabel()+' · '+all.filter(r=>!r.cancelled).length+' expense row(s) on live bills · read '+(REX.at?REX.at.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'');
+  byId('rexViewBtn').textContent=REX.view==='ROWS'?'View: Rows ▸ Item-wise':'View: Item-wise ▸ Rows';
+  const uniq=a=>[...new Set(a.filter(Boolean))].sort((x,y)=>String(x).localeCompare(String(y)));
+  const opt=(list,cur,lbl)=>'<option value="ALL">'+lbl+'</option>'+list.map(v=>'<option value="'+escText(v)+'"'+(String(v).toUpperCase()===String(cur).toUpperCase()?' selected':'')+'>'+escText(v)+'</option>').join('');
+  const cnt=k=>all.filter(r=>rexPass_(r,'type')&&(k==='ALL'||r.expense_type===k)).length;
+  const outs=uniq(all.map(rexOutOf_));if(f.out!=='ALL'&&!outs.some(o=>o.toUpperCase()===f.out.toUpperCase()))outs.push(f.out);
+  byId('rexBar').innerHTML=['ALL','NEW','REPAIR'].map(k=>'<button type="button" class="rex-chip'+(f.type===k?' on':'')+'" data-rex="type" data-v="'+k+'">'+(k==='ALL'?'All':k==='NEW'?'New':'Repair')+' · '+cnt(k)+'</button>').join('')
+    +'<label class="rex-lbl">From <input type="date" class="rex-d" id="rexFrom" value="'+escText(f.from)+'"></label>'
+    +'<label class="rex-lbl">To <input type="date" class="rex-d" id="rexTo" value="'+escText(f.to)+'"></label>'
+    +'<select class="rex-sel" id="rexOut" title="Repair Outward No.">'+opt(outs,f.out,'All Repair Outwards')+'</select>'
+    +'<select class="rex-sel" id="rexItem" title="Repaired item">'+opt(uniq(all.map(r=>r.item_name)),f.item,'All items')+'</select>'
+    +'<input class="rex-q" id="rexQ" type="search" placeholder="Search bill no., repairer, item, description..." value="'+escText(f.q)+'" data-no-caps>'
+    +'<label class="rex-lbl" title="Show the rows of cancelled bills too"><input type="checkbox" id="rexCan"'+(f.cancelled?' checked':'')+'> Cancelled bills</label>';
+  rexPaintRows_();
+}
+function rexM_(v){return pNum(v).toFixed(2);}
+// The table on screen and in the files: {head, rows, foot, num (right-aligned columns)}
+function rexMatrix_(){
+  const list=rexShown_();
+  if(REX.view==='ITEM'){
+    const g={},order=[];
+    list.forEach(r=>{const k=rexOutOf_(r).toUpperCase()+'|'+(r.item_name||'');
+      if(!g[k]){g[k]={out:rexOutOf_(r),item:r.item_name||'',n:0,nw:0,rp:0,amt:0,gst:0,tot:0,bills:new Set(),last:''};order.push(k);}
+      const x=g[k];x.n++;if(r.expense_type==='NEW')x.nw+=pNum(r.line_total);else x.rp+=pNum(r.line_total);
+      x.amt+=pNum(r.line_total);x.gst+=pNum(r.gst_amount);x.tot+=pNum(r.amount_with_gst);x.bills.add(r.document_no);if(String(r.receiving_date||'')>x.last)x.last=r.receiving_date||'';});
+    const head=['Sr.','Repair Outward No.','Outward Date','Sent To (party)','Repaired Item','Expense Rows','New (Rs)','Repair (Rs)','Amount (Rs)','GST (Rs)','Total with GST (Rs)','Return Inward No(s).','Last Return Date'];
+    const rows=order.map((k,i)=>{const x=g[k],o=REX.outInfo[x.out.toUpperCase()]||{};
+      return [i+1,x.out,o.date||'',o.party||'',x.item,x.n,rexM_(x.nw),rexM_(x.rp),rexM_(x.amt),rexM_(x.gst),rexM_(x.tot),[...x.bills].join(', '),x.last];});
+    const s=k=>rows.reduce((a,r)=>a+pNum(r[k]),0);
+    return {head,rows,foot:['','TOTAL','','',rows.length+' item(s)',s(5),rexM_(s(6)),rexM_(s(7)),rexM_(s(8)),rexM_(s(9)),rexM_(s(10)),'',''],num:[5,6,7,8,9,10]};
+  }
+  const head=['Sr.','Return Inward No.','Inward Date','Repairer','Invoice No.','Repair Outward No.','Outward Date','Repaired Item','Type','Description','Make','Qty','Weight','Rate (Rs)','Amount (Rs)','GST %','GST (Rs)','Total with GST (Rs)','Status'];
+  const rows=list.map((r,i)=>{const o=REX.outInfo[rexOutOf_(r).toUpperCase()]||{};
+    return [i+1,r.document_no||'',r.receiving_date||'',r.supplier_name||'',r.invoice_no||'',rexOutOf_(r),o.date||'',r.item_name||'',r.expense_type,r.description||'',r.make||'',
+      pNum(r.qty)+' '+(r.uom||''),pNum(r.weight)?pNum(r.weight)+' '+(r.weight_unit||'KGS'):'',rexM_(r.rate),rexM_(r.line_total),pNum(r.gst_pct),rexM_(r.gst_amount),rexM_(r.amount_with_gst),r.cancelled?'BILL CANCELLED':'Live'];});
+  const s=k=>rows.reduce((a,r)=>a+pNum(r[k]),0);
+  return {head,rows,foot:['','TOTAL','','','','','','',rows.length+' row(s)','','','','','',rexM_(s(14)),'',rexM_(s(16)),rexM_(s(17)),''],num:[11,12,13,14,15,16,17]};
+}
+function rexPaintRows_(){
+  const m=rexMatrix_(),wrap=byId('rexWrap'),list=rexShown_();
+  const nw=list.filter(r=>r.expense_type==='NEW').reduce((a,r)=>a+pNum(r.line_total),0),rp=list.filter(r=>r.expense_type==='REPAIR').reduce((a,r)=>a+pNum(r.line_total),0);
+  byId('rexSum').textContent=list.length+' expense row(s) shown · New Rs '+nw.toFixed(2)+' · Repair Rs '+rp.toFixed(2)+' · Total Rs '+(nw+rp).toFixed(2)+' (before GST)'
+    +' · with GST Rs '+list.reduce((a,r)=>a+pNum(r.amount_with_gst),0).toFixed(2);
+  if(!m.rows.length){wrap.innerHTML='<div class="rex-empty">'+(REX.rows.length?'No expense matches these filters.':'No repair expense is booked yet in '+escText(sarvStoreLabel())+'. Add them on a Return Inward with + ADD EXPENSE.')+'</div>';return;}
+  const num=new Set(m.num);
+  wrap.innerHTML='<table><thead><tr>'+m.head.map((h,i)=>'<th'+(num.has(i)?' class="n"':'')+'>'+escText(h)+'</th>').join('')+'</tr></thead><tbody>'
+    +m.rows.map(r=>'<tr'+(r[r.length-1]==='BILL CANCELLED'?' style="color:#94a3b8;text-decoration:line-through;"':'')+'>'+r.map((v,i)=>'<td'+(num.has(i)?' class="n"':'')+(i===1?' style="font-weight:800;color:#9a3412;white-space:nowrap;"':'')+'>'+escText(v)+'</td>').join('')+'</tr>').join('')
+    +'</tbody><tfoot><tr>'+m.foot.map((v,i)=>'<td'+(num.has(i)?' class="n"':'')+'>'+escText(v)+'</td>').join('')+'</tr></tfoot></table>';
+}
+async function rexDownload_(kind){
+  const m=rexMatrix_();
+  if(!m.rows.length){alert('Nothing to download for these filters.');return;}
+  const base='SARV_INDIA_'+(sarvStore||'STORE').replace(/\s+/g,'')+'_REPAIR_EXPENSE_'+(REX.view==='ITEM'?'ITEMWISE_':'')+new Date().toISOString().slice(0,10);
+  const all=[m.head].concat(m.rows,[m.foot]);
+  const save=(blob,name)=>{const u=URL.createObjectURL(blob),l=document.createElement('a');l.href=u;l.download=name;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),20000);};
+  if(kind==='csv'){
+    const cell=v=>{let s=String(v==null?'':v);if(!/^[+-]?\d+(\.\d+)?$/.test(s)&&(/^[=+@]/.test(s)||/^-[A-Za-z0-9(]/.test(s)))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+    save(new Blob(['﻿'+all.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),base+'.csv');return;
+  }
+  if(kind==='xlsx'){
+    try{
+      if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=()=>no(new Error('Excel library could not load (internet?)'));document.head.appendChild(s);});
+      const X=window.XLSX,num=new Set(m.num);
+      const data=all.map((r,ri)=>r.map((v,i)=>ri>0&&num.has(i)&&v!==''&&isFinite(Number(v))?Number(v):v));
+      const ws=X.utils.aoa_to_sheet(data),wb=X.utils.book_new();
+      ws['!cols']=m.head.map((h,i)=>{let w=h.length;m.rows.forEach(r=>{w=Math.max(w,Math.min(50,String(r[i]==null?'':r[i]).length));});return {wch:Math.max(6,w+2)};});
+      X.utils.book_append_sheet(wb,ws,REX.view==='ITEM'?'Item-wise':'Repair Expenses');
+      save(new Blob([X.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),base+'.xlsx');
+    }catch(e){alert('Excel not made: '+(e.message||e)+'. Use Download CSV.');}
+    return;
+  }
+  const btn=document.querySelector('#rexOv [data-rex="pdf"]');
+  if(btn){btn.disabled=true;btn.textContent='Making PDF...';}
+  try{save(await rexPdf_(m),base+'.pdf');}
+  catch(e){alert('PDF not made: '+(e.message||e)+'. Use Download CSV / Excel.');}
+  finally{if(btn){btn.disabled=false;btn.textContent='Download PDF';}}
+}
+// A4 landscape, title + filters on every page, TOTAL row, "Page n of N" + who made it; Hindi prints as [Hindi]
+async function rexPdf_(m){
+  const J=await sbgPdfLibs_();
+  const lat=v=>String(v==null?'':v).replace(/₹/g,'Rs ').replace(/[ऀ-ॿ][ऀ-ॿ\s]*/g,x=>'[Hindi]'+(/\s$/.test(x)?' ':'')).replace(/[^\x20-\x7E\xA0-\xFF]/g,'?');
+  const doc=new J({orientation:'landscape',unit:'mm',format:'a4'}),PW=297,PH=210,M=8,f=REX.f,parts=[];
+  if(f.type!=='ALL')parts.push('Type: '+f.type);
+  if(f.from||f.to)parts.push('Inward date: '+(f.from||'...')+' to '+(f.to||'...'));
+  if(f.out!=='ALL')parts.push('Outward: '+f.out);
+  if(f.item!=='ALL')parts.push('Item: '+f.item);
+  if(f.q)parts.push('Search: '+f.q);
+  if(f.cancelled)parts.push('incl. cancelled bills');
+  const title='SARV INDIA · '+sarvStoreLabel()+' · Repair Expense Report'+(REX.view==='ITEM'?' (Item-wise)':'');
+  const sub=(parts.length?parts.join(' · '):'All expenses')+' · '+m.rows.length+' row(s)';
+  const num=new Set(m.num),cs={};m.num.forEach(i=>{cs[i]={halign:'right'};});cs[0]={cellWidth:8};
+  doc.autoTable({
+    head:[m.head.map(lat)],body:m.rows.map(r=>r.map(lat)),foot:[m.foot.map(lat)],startY:22,margin:{left:M,right:M,top:22,bottom:12},theme:'grid',rowPageBreak:'avoid',showFoot:'lastPage',
+    styles:{font:'helvetica',fontSize:REX.view==='ITEM'?8:6.8,cellPadding:1.2,overflow:'linebreak',valign:'top',lineWidth:0.1,lineColor:[170,178,189],textColor:[15,23,42]},
+    headStyles:{fillColor:[124,45,18],textColor:255,fontStyle:'bold'},footStyles:{fillColor:[255,237,213],textColor:[124,45,18],fontStyle:'bold'},
+    alternateRowStyles:{fillColor:[255,250,245]},columnStyles:cs,
+    didParseCell:d=>{if(d.section==='foot'&&num.has(d.column.index))d.cell.styles.halign='right';},
+    didDrawPage:()=>{
+      doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(15,23,42);doc.text(lat(title),M,11);
+      doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(100,116,139);doc.text(doc.splitTextToSize(lat(sub),PW-2*M)[0]||'',M,17);
+    }
+  });
+  let who='';try{who=(sarvCurrentUser&&(sarvCurrentUser.name||sarvCurrentUser.user_name))||'';}catch(e){}
+  const stamp=new Date().toLocaleString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}),n=doc.getNumberOfPages();
+  for(let p=1;p<=n;p++){doc.setPage(p);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(100,116,139);
+    doc.text(lat('Generated '+stamp+(who?' by '+who:'')),M,PH-5);doc.text('Page '+p+' of '+n,PW-M,PH-5,{align:'right'});}
   return doc.output('blob');
 }
