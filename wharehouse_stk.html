@@ -1,9 +1,27 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+<head><script src="offline-sync.js?v=20261203a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SARV INDIA STOCK — iOS Edition (4-Floor Rack Inventory)</title>
+  <title>Warehouse Stock</title>
+  <script src="date-dmy.js"></script>
+  <script src="caps-input.js?v=20261202a"></script>
+  <script src="hover-tip.js"></script>
+  <script src="sso-preboot.js"></script>
+  <script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+  <!--
+    WAREHOUSE STOCK (launcher app HOME_WAREHOUSE_STOCK; server sql/WAREHOUSE_STOCK_MIGRATION.sql), 2026-12-03.
+      Until now everything (floors, racks, stock, logs, a demo item list) lived in ONE browser's IndexedDB. Now:
+      * Items = the ERP's packing.item_list (Quality = Item Name, Std PCS = pcs in one pack, new column SKU), the same
+        list the Packing app and the Order Form use; the Admin adds new ones and changes Std PCS (with a reason), never
+        renames or deletes them here. Unit + standard input field values = wh_item_extra.
+      * Floors, racks, rack-wise stock (in PCS), the movement log and the settings are on the server (wh_* RPCs,
+        token-checked). Stock is entered as Packs + loose Pcs; a rack's capacity is in packs.
+      * Stock In / Transfer / Out = wh_move (rows locked, never below 0, never over the rack capacity, one key per
+        Submit so a repeat never doubles). Everything in "5. Rack Admin" is Admin only (the server checks again).
+      * The last server answer is kept (sarv_wh_cache_v1) so the racks and reports open without internet; nothing is
+        saved while offline. Screen choices (floor, view, theme) stay on the device (sarv_wh_ui_v1).
+  -->
   <!-- Load Inter fallback font -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -42,10 +60,14 @@
       }
     })();
   </script>
-  <!-- Dexie.js for IndexedDB (falls back to native IndexedDB if offline) -->
-  <script src="https://unpkg.com/dexie@3.2.4/dist/dexie.min.js"></script>
   <!-- SheetJS for 1-click multi-sheet Excel (.xlsx) export (falls back to CSV if offline) -->
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="ios-ui.css?v=20261118a">
+  <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
+  <link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+  <script src="ios-ui.js?v=20261118a" defer></script>
+  <script src="ios-dropdown.js?v=20261203a" defer></script>
+  <script src="ios-dialog.js?v=20261120a"></script>
 
   <style>
     /* =========================================================================
@@ -471,9 +493,9 @@
             <span id="brandBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
               Live Rack Sync
             </span>
-            <span id="dbStatusBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 inline-flex items-center gap-1.5" title="Data is automatically saved in browser IndexedDB (Dexie.js)">
-              <span id="dbStatusDot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-              <span id="dbStatusText">IndexedDB Syncing...</span>
+            <span id="dbStatusBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 inline-flex items-center gap-1.5" title="Stock is saved on the server (Supabase)">
+              <span id="dbStatusDot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+              <span id="dbStatusText">Connecting...</span>
             </span>
           </div>
           <p id="brandSubtitle" class="text-xs text-slate-500">4 Floors (incl. Embozz Godown) • 96 Total Racks • Per-Rack In / Transfer / Out</p>
@@ -518,9 +540,22 @@
           class="px-2.5 py-2 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-sm transition inline-flex items-center gap-1"
           title="Toggle iOS Light / Dark Mode"
         >
-          <span id="iosThemeIcon">🌙</span>
+          <span id="iosThemeIcon">◐</span>
           <span id="iosThemeLabel" class="hidden sm:inline">Dark</span>
         </button>
+
+        <!-- Back to the launcher (all apps), right after the Dark / Light button; shown in every view -->
+        <a
+          href="launcher.html"
+          id="btnAppsHome"
+          class="px-2.5 py-2 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-sm transition inline-flex items-center gap-1 whitespace-nowrap"
+          title="Back to all apps (launcher)"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+          </svg>
+          <span>Apps</span>
+        </a>
 
         <button
           type="button"
@@ -573,9 +608,9 @@
           type="button"
           id="btnResetDemo"
           class="desktop-only-action px-3 py-2 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs sm:text-sm font-semibold transition"
-          title="Reset sample rack data"
+          title="Read the stock from the server again"
         >
-          Reset Data
+          ↻ Refresh
         </button>
       </div>
     </div>
@@ -621,7 +656,7 @@
       <div class="flex items-center justify-between gap-2">
         <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Reports &amp; Quick Tools</span>
         <span id="mobileDbStatusPill" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-          ● IndexedDB Synced
+          ● Connecting...
         </span>
       </div>
       <div class="grid grid-cols-3 gap-2">
@@ -629,10 +664,10 @@
           ⬇ Excel / CSV
         </button>
         <button type="button" id="btnMobilePrintLabels" class="py-2 px-2 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 text-[11px] font-semibold transition">
-          🖨 Labels
+          Labels
         </button>
         <button type="button" id="btnMobileResetDemo" class="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-semibold transition">
-          ↺ Reset
+          ↻ Refresh
         </button>
       </div>
     </section>
@@ -795,7 +830,7 @@
                   <input type="checkbox" id="chkAutoSubmitScan" checked />
                 </label>
                 <button type="button" id="btnToggleCameraScan" class="px-3 py-1.5 rounded-full bg-white hover:bg-slate-50 border border-brand-200 text-brand-700 text-xs font-semibold transition">
-                  📷 Camera Scan
+                  Camera Scan
                 </button>
               </div>
             </div>
@@ -825,13 +860,6 @@
             <!-- Express Status & Quick Test Chips -->
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span id="directScanStatus" class="font-semibold text-slate-700">Ready — waiting for Rack or SKU barcode scan...</span>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-slate-500">Test scan:</span>
-                <button type="button" data-quick-scan="EG-R01" class="quick-scan-chip px-2 py-0.5 rounded-full bg-white border border-slate-200 font-mono font-semibold text-slate-700 hover:border-brand-500">EG-R01</button>
-                <button type="button" data-quick-scan="F1-R01" class="quick-scan-chip px-2 py-0.5 rounded-full bg-white border border-slate-200 font-mono font-semibold text-slate-700 hover:border-brand-500">F1-R01</button>
-                <button type="button" data-quick-scan="SKU-101" class="quick-scan-chip px-2 py-0.5 rounded-full bg-white border border-slate-200 font-mono font-semibold text-slate-700 hover:border-brand-500">SKU-101</button>
-                <button type="button" data-quick-scan="SKU-518" class="quick-scan-chip px-2 py-0.5 rounded-full bg-white border border-slate-200 font-mono font-semibold text-slate-700 hover:border-brand-500">SKU-518</button>
-              </div>
             </div>
           </div>
 
@@ -881,26 +909,32 @@
               <select id="transferSkuSelect" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none"></select>
             </div>
 
-            <!-- Quantity & Operator -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- Quantity (Packs + loose Pcs; Pcs = Packs x the item's Std PCS + loose) & Operator -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
               <div>
-                <label for="scanQtyInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Quantity (Units)
+                <label for="scanPacksInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Packs
                 </label>
-                <input type="number" id="scanQtyInput" min="1" value="15" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none" />
+                <input type="number" id="scanPacksInput" min="0" step="1" value="1" inputmode="numeric" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none" />
               </div>
-
               <div>
+                <label for="scanLooseInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Loose Pcs
+                </label>
+                <input type="number" id="scanLooseInput" min="0" step="1" value="0" inputmode="numeric" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none" />
+              </div>
+              <div class="col-span-2 sm:col-span-1">
                 <label for="scanOperatorInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
                   Associate / Operator Name
                 </label>
-                <input type="text" id="scanOperatorInput" value="Amit (Floor Ops)" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none" />
+                <input type="text" id="scanOperatorInput" value="" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none" />
               </div>
             </div>
+            <p id="scanQtyCalc" class="text-[11px] font-semibold text-slate-500 -mt-2"></p>
 
             <!-- Current Rack Stock Hint -->
             <div id="scanCurrentStockHint" class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600">
-              Current stock of selected SKU in chosen rack: <strong class="text-slate-900">0 units</strong>
+              Current stock of selected SKU in chosen rack: <strong class="text-slate-900">0</strong>
             </div>
 
             <button type="submit" id="btnSubmitScan" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow-sm transition">
@@ -982,9 +1016,9 @@
 
           <button type="button" data-flow-step="ledger" class="flow-card text-left p-4 rounded-2xl border border-slate-200 bg-white hover:border-brand-300 transition flex flex-col justify-between">
             <div>
-              <span class="text-[11px] font-bold uppercase text-indigo-700">Step 3 • IndexedDB</span>
-              <h3 class="text-sm font-bold text-slate-900 mt-1">4-Floor Rack Ledger</h3>
-              <p class="text-xs text-slate-600 mt-1">Auto-saves exact SKU count per rack across Floors 1–3 &amp; Embozz Godown.</p>
+              <span class="text-[11px] font-bold uppercase text-indigo-700">Step 3 • Server Ledger</span>
+              <h3 class="text-sm font-bold text-slate-900 mt-1">Rack Stock Ledger</h3>
+              <p class="text-xs text-slate-600 mt-1">Every SKU's packs / pcs per rack, saved on the server for every phone and PC.</p>
             </div>
             <span class="text-[11px] font-semibold text-slate-500 mt-3">Inspect Step →</span>
           </button>
@@ -1064,16 +1098,12 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div>
             <h2 class="text-base sm:text-lg font-bold text-slate-900">Rack Admin Control Center</h2>
-            <p class="text-xs text-slate-500">Manage floors &amp; racks, item master &amp; standard inputs, dashboard labels, and IndexedDB backups.</p>
+            <p class="text-xs text-slate-500">Admin only: floors &amp; racks, items (ERP Item List: name, SKU, Std PCS) &amp; standard inputs, dashboard labels. Every change is logged on the server.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" id="btnExportDb" class="px-3 py-2 rounded-full bg-brand-50 hover:bg-brand-100 text-brand-700 border border-brand-200 text-xs font-semibold transition">
-              ⬇ Backup DB (JSON)
+              ⬇ Download data (JSON)
             </button>
-            <button type="button" id="btnImportDb" class="px-3 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition">
-              ⬆ Restore DB (JSON)
-            </button>
-            <input type="file" id="dbRestoreFileInput" accept="application/json,.json" class="hidden" />
           </div>
         </div>
 
@@ -1111,7 +1141,7 @@
                 <input type="text" id="rackAdminCode" placeholder="e.g. EG-R25" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-mono uppercase" />
               </div>
               <div>
-                <label for="rackAdminCapacity" class="block text-xs font-semibold text-slate-700 mb-1">Capacity (Units)</label>
+                <label for="rackAdminCapacity" class="block text-xs font-semibold text-slate-700 mb-1">Capacity (Packs)</label>
                 <input type="number" id="rackAdminCapacity" min="1" value="200" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
               </div>
             </div>
@@ -1166,20 +1196,26 @@
             </div>
             <form id="itemAdminForm" class="space-y-3.5">
               <input type="hidden" id="itemEditOriginalSku" value="" />
-              <div class="grid grid-cols-2 gap-3">
+              <p class="text-[11px] text-slate-500 -mt-1">Saved in the ERP Item List (packing.item_list): the same qualities the Packing app and the Order Form use.</p>
+              <div>
+                <label for="itemAdminName" class="block text-xs font-semibold text-slate-700 mb-1">Item Name (Quality) <span class="text-rose-600">*</span></label>
+                <input type="text" id="itemAdminName" placeholder="e.g. IN HOME WAVES 1600 SB SP" required maxlength="120" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm uppercase" />
+              </div>
+              <div class="grid grid-cols-3 gap-3">
+                <div>
+                  <label for="itemAdminStdPcs" class="block text-xs font-semibold text-slate-700 mb-1">Standard PCS <span class="text-rose-600">*</span></label>
+                  <input type="number" id="itemAdminStdPcs" min="1" max="10000" step="1" value="10" required inputmode="numeric" title="Pieces in one pack (packing.item_list.std_pcs)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+                </div>
                 <div>
                   <label for="itemAdminSku" class="block text-xs font-semibold text-slate-700 mb-1">SKU Code</label>
-                  <input type="text" id="itemAdminSku" placeholder="e.g. SKU-701" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-mono uppercase" />
+                  <input type="text" id="itemAdminSku" placeholder="blank = auto" maxlength="30" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-mono uppercase" />
                 </div>
                 <div>
                   <label for="itemAdminUnit" class="block text-xs font-semibold text-slate-700 mb-1">Standard Unit</label>
                   <select id="itemAdminUnit" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm"></select>
                 </div>
               </div>
-              <div>
-                <label for="itemAdminName" class="block text-xs font-semibold text-slate-700 mb-1">Item Name</label>
-                <input type="text" id="itemAdminName" placeholder="e.g. Embozz PVC Sheet 2mm" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
-              </div>
+              <p id="itemFormNote" class="text-[11px] text-slate-500 hidden"></p>
               <!-- Dynamic Standard Input Fields rendered here -->
               <div id="itemDynamicFieldsContainer" class="space-y-3"></div>
               <button type="submit" id="btnSaveItem" class="w-full py-2.5 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-semibold transition">
@@ -1236,13 +1272,17 @@
 
         <!-- Item Catalog Table -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-3">
-          <h3 class="text-sm sm:text-base font-bold text-slate-900">All Items / SKUs Catalog</h3>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse min-w-[540px]">
-              <thead>
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h3 class="text-sm sm:text-base font-bold text-slate-900">All Items / SKUs Catalog <span id="itemCatalogCount" class="text-xs font-semibold text-slate-500"></span></h3>
+            <input type="text" id="itemCatalogSearch" placeholder="Search name or SKU..." class="px-3 py-1.5 rounded-xl border border-slate-300 text-xs w-full sm:w-64" />
+          </div>
+          <div class="overflow-x-auto max-h-[520px] overflow-y-auto">
+            <table class="w-full text-left border-collapse min-w-[600px]">
+              <thead class="sticky top-0 bg-white">
                 <tr class="border-b border-slate-200 text-[11px] font-semibold uppercase text-slate-500">
                   <th class="py-2 px-2">SKU</th>
                   <th class="py-2 px-2">Item Name</th>
+                  <th class="py-2 px-2 text-right">Std PCS</th>
                   <th class="py-2 px-2">Unit</th>
                   <th class="py-2 px-2">Standard Field Details</th>
                   <th class="py-2 px-2 text-right">Total Stock</th>
@@ -1261,7 +1301,7 @@
           <!-- Branding, KPI Titles, Tabs & Thresholds -->
           <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-4">
             <h3 class="text-sm sm:text-base font-bold text-slate-900 border-b border-slate-100 pb-3">Rename &amp; Customize Dashboard</h3>
-            <form id="dashboardEditorForm" class="space-y-4">
+            <form id="dashboardEditorForm" class="space-y-4" data-no-caps>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="dashBrandTitleInput" class="block text-xs font-semibold text-slate-700 mb-1">Software Title</label>
@@ -1555,7 +1595,7 @@
           </select>
         </div>
         <button type="button" id="btnTriggerWindowPrint" class="px-4 py-2 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-sm transition">
-          🖨 Print A4 Sheet
+          Print A4 Sheet
         </button>
       </div>
 
@@ -1580,11 +1620,6 @@
     (function () {
       const DB_NAME = 'SarvIndiaStockDB';
       const DEFAULT_RACK_CAPACITY = 200;
-
-      // Database handles
-      let dexieDb = null;
-      let nativeIdb = null;
-      let persistQueue = Promise.resolve();
 
       // UI / modal handles
       let pendingConfirmCallback = null;
@@ -1619,8 +1654,8 @@
           desc: 'Operator target rack ka barcode (jaise F1-R03 ya EG-R01) scan karke quantity enter karta hai. Software turant us specific rack mein SKU ka stock +Qty badha deta hai.'
         },
         ledger: {
-          title: 'Step 3: 4-Floor IndexedDB Rack Ledger',
-          desc: 'Har rack (Floors 1–3 aur Embozz Godown) ka apna live item list aur capacity balance IndexedDB mein auto-save rehta hai.'
+          title: 'Step 3: Server Rack Ledger',
+          desc: 'Har rack ka apna live item list (packs + pcs) aur capacity balance server par save rehta hai, isliye har phone / PC same stock dekhta hai. Har movement ka log kabhi badla ya delete nahi hota.'
         },
         transfer: {
           title: 'Step 4: Internal Rack / Godown Transfer',
@@ -1662,11 +1697,11 @@
         return {
           brandTitle: 'SARV INDIA STOCK',
           brandBadge: 'Live Rack Sync',
-          brandSubtitle: '4 Floors (incl. Embozz Godown) • 96 Total Racks • Per-Rack In / Transfer / Out',
+          brandSubtitle: 'Rack-wise warehouse stock • Packs + Pcs • Per-Rack In / Transfer / Out',
           rackMapHeading: 'Floor-Wise Rack Map',
           lowThresholdPct: 25,
           kpiLabels: {
-            units: 'Total Stock Units',
+            units: 'Total Stock (Packs)',
             occupied: 'Occupied Racks',
             low: 'Low / Critical Racks',
             movements: "Today's Movements"
@@ -1707,268 +1742,217 @@
         return ['pcs', 'rolls', 'boxes', 'pairs', 'kg', 'sheets', 'bundles'];
       }
 
-      function createDefaultCatalog() {
-        return [
-          { sku: 'SKU-101', name: 'LED Panel Light 18W', unit: 'pcs', customFields: { fld_spec: '18W Cool White', fld_grade: 'Grade A' } },
-          { sku: 'SKU-204', name: 'Heavy Duty Carton Box L', unit: 'pcs', customFields: { fld_spec: '24x18x16 in', fld_grade: '5-Ply Kraft' } },
-          { sku: 'SKU-309', name: 'Industrial Copper Cable 10m', unit: 'rolls', customFields: { fld_spec: '2.5 sqmm', fld_grade: 'FR-LSH' } },
-          { sku: 'SKU-412', name: 'Safety Gloves Pair', unit: 'pairs', customFields: { fld_spec: 'Large', fld_grade: 'Nitrile Grip' } },
-          { sku: 'SKU-518', name: 'Embozz Stretch Wrap Roll', unit: 'rolls', customFields: { fld_spec: '500mm x 300m', fld_grade: 'Embozz Clear' } },
-          { sku: 'SKU-625', name: 'Stainless Fastener Kit', unit: 'boxes', customFields: { fld_spec: 'M6-M10 Mix', fld_grade: 'SS-304' } }
-        ];
-      }
-
-      function createInitialRacks(floors) {
-        const racks = [];
-        floors.forEach((fl) => {
-          for (let r = 1; r <= 24; r++) {
-            const code = `${fl.prefix}-R${String(r).padStart(2, '0')}`;
-            const zone = r <= 8 ? 'Zone A (Fast Pick)' : r <= 16 ? 'Zone B (Standard)' : 'Zone C (Bulk / Reserve)';
-            const items = {};
-            let name = '';
-
-            if (fl.id === 1 && r === 1) { items['SKU-101'] = 85; items['SKU-412'] = 40; name = 'Main Pick Bay'; }
-            else if (fl.id === 1 && r === 2) { items['SKU-204'] = 120; }
-            else if (fl.id === 1 && r === 3) { items['SKU-101'] = 22; }
-            else if (fl.id === 1 && r === 5) { items['SKU-518'] = 65; }
-            else if (fl.id === 2 && r === 4) { items['SKU-309'] = 90; items['SKU-625'] = 35; }
-            else if (fl.id === 2 && r === 11) { items['SKU-204'] = 18; }
-            else if (fl.id === 3 && r === 7) { items['SKU-625'] = 140; }
-            else if (fl.id === 4 && r === 1) { items['SKU-518'] = 110; name = 'Embozz Roll Bay 1'; }
-            else if (fl.id === 4 && r === 2) { items['SKU-204'] = 75; items['SKU-412'] = 30; }
-            else if (fl.id === 4 && r === 6) { items['SKU-309'] = 24; }
-
-            racks.push({
-              code,
-              name,
-              floor: fl.id,
-              rackNumber: r,
-              zone,
-              capacity: DEFAULT_RACK_CAPACITY,
-              items
-            });
-          }
-        });
-        return racks;
-      }
-
-      function createInitialLogs() {
-        return [
-          { time: '09:15 AM', type: 'IN', sku: 'SKU-101', fromRack: 'SUPPLIER-DOCK', toRack: 'F1-R01', qty: 85, operator: 'Amit (Floor Ops)' },
-          { time: '10:05 AM', type: 'IN', sku: 'SKU-518', fromRack: 'SUPPLIER-DOCK', toRack: 'EG-R01', qty: 110, operator: 'Rohan (Embozz Ops)' },
-          { time: '11:40 AM', type: 'TRANSFER', sku: 'SKU-101', fromRack: 'F1-R01', toRack: 'F1-R03', qty: 22, operator: 'Pooja (Inventory)' },
-          { time: '01:20 PM', type: 'OUT', sku: 'SKU-204', fromRack: 'F1-R02', toRack: 'DISPATCH-BAY', qty: 30, operator: 'Amit (Floor Ops)' }
-        ];
-      }
-
       /* =====================================================================
-         DEXIE.JS / NATIVE INDEXEDDB PERSISTENCE LAYER
+         SERVER (Supabase, token-checked wh_* RPCs; sql/WAREHOUSE_STOCK_MIGRATION.sql)
+         Items = packing.item_list (Quality = name, Std PCS, SKU) + wh_item_extra (unit, standard field values).
+         Stock is kept in PCS per rack + item (rack.items[SKU] = pcs); packs = pcs / Std PCS of the item.
+         The last answer is cached so the racks / reports open offline; nothing is saved offline.
          ===================================================================== */
+      const SUPABASE_URL = 'https://jdlzgjgxxjkjejkhvdij.supabase.co';
+      const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
+      const APP_KEY = 'HOME_WAREHOUSE_STOCK';
+      const CACHE_KEY = 'sarv_wh_cache_v1';   // the last server answer (opens offline)
+      const UI_KEY = 'sarv_wh_ui_v1';         // this device's screen choices (floor, rack, view, theme, reports)
+      const SESSION_ERR = { NO_TOKEN: 1, NO_SESSION: 1, SESSION_REVOKED: 1, SESSION_EXPIRED: 1, USER_INACTIVE: 1, NO_APP_ACCESS: 1 };
+      const srv = { loaded: false, offline: false, nomig: false, busy: false, saving: false, at: null, me: { name: '', admin: false } };
+      let SKU_MAP = {};
+
+      const tokenOf = () => (window.SARV_GATE && SARV_GATE.token) || (function () { try { return localStorage.getItem('sarv_sso_token') || ''; } catch (e) { return ''; } })();
+      function lsGet(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+      function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+
+      async function rpc(fn, args) {
+        let r;
+        try {
+          r = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: 'Bearer ' + SUPABASE_ANON },
+            body: JSON.stringify(Object.assign({ p_token: tokenOf() }, args || {}))
+          });
+        } catch (e) { const er = new Error('No internet connection.'); er.net = true; throw er; }
+        const d = await r.json().catch(() => null);
+        if (!r.ok) {
+          const e = new Error((d && (d.message || d.hint)) || ('HTTP ' + r.status)); e.code = d && d.code;
+          e.missing = e.code === 'PGRST202' || e.code === '42883' || e.code === '42P01'; e.net = r.status >= 500 && !e.missing; throw e;
+        }
+        if (d && d.success === false) {
+          const c = String(d.error || '');
+          if (SESSION_ERR[c]) { location.replace('launcher.html?why=' + c); return new Promise(() => {}); }
+          const e = new Error(c); e.code = c; e.data = d; throw e;
+        }
+        return d || {};
+      }
+      const ERR = {
+        ADMIN_ONLY: 'Only the Admin can do this.', NAME_REQUIRED: 'Item Name is required.', BAD_STD_PCS: 'Standard PCS must be a whole number from 1 to 10000.',
+        ITEM_EXISTS: 'This Item Name is already in the Item List.', SKU_EXISTS: 'This SKU Code is already used by another item.',
+        BAD_SKU: 'SKU Code: capitals, digits, - . / only (max 30), and not the automatic form Q-<number>.', NO_ITEM: 'This item is no longer in the Item List.',
+        REASON_REQUIRED: 'Write the reason for changing the Standard PCS (5+ letters).', BAD_TYPE: 'Choose Stock In, Transfer or Stock Out.',
+        BAD_QTY: 'Enter Packs and / or Loose Pcs (more than 0).', NO_RACK: 'This rack does not exist (any more).', SAME_RACK: 'Source and destination racks must be different.',
+        NOT_ENOUGH: 'Not enough stock in this rack.', OVER_CAPACITY: 'The rack would go over its capacity.', BAD_RACK_CODE: 'Rack code: capitals, digits, - . / only (max 30).',
+        NO_FLOOR: 'Choose a floor.', BAD_CAPACITY: 'Capacity must be a whole number of packs from 1.', RACK_EXISTS: 'This rack code already exists.',
+        CAPACITY_BELOW_STOCK: 'The capacity cannot be below the packs already in the rack.', RACK_NOT_EMPTY: 'Move or take out the stock of this rack first.',
+        BAD_PREFIX: 'Prefix: 1-5 letters / digits.', PREFIX_EXISTS: 'This prefix is already used by another floor.', LAST_FLOOR: 'The last floor cannot be deleted.',
+        FLOOR_NOT_EMPTY: 'This floor still has stock in its racks.', BAD_KEY: 'Unknown setting.', BAD_VALUE: 'The setting is too large.'
+      };
+      function errText(e) {
+        if (e && e.net) return 'No internet: nothing was saved. Try again when online.';
+        if (e && e.missing) return 'The server is not set up yet: the Admin must run sql/WAREHOUSE_STOCK_MIGRATION.sql.';
+        const d = (e && e.data) || {};
+        let m = ERR[e && e.code] || (e && e.message) || String(e);
+        if (e && e.code === 'NOT_ENOUGH') m += ' Available in ' + d.rack + ': ' + d.have + ' pcs (' + pkText(d.have, d.stdPcs) + ').';
+        if (e && e.code === 'OVER_CAPACITY') m += ' ' + d.rack + ': ' + d.load + ' / ' + d.capacity + ' packs.';
+        if (e && (e.code === 'NO_RACK') && d.rack) m += ' (' + d.rack + ')';
+        if (e && e.code === 'CAPACITY_BELOW_STOCK') m += ' (' + d.load + ' packs inside)';
+        return m;
+      }
+      function canSave() {
+        if (srv.nomig) { showNotification(errText({ missing: true }), 'error'); return false; }
+        if (srv.offline) { showNotification('No internet: nothing can be saved right now.', 'error'); return false; }
+        return true;
+      }
+      const newKey = () => 'wh-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+
+      /* ── qty helpers: pcs <-> packs ───────────────────────────────────── */
+      function stdOf(sku) { const i = SKU_MAP[String(sku || '').toUpperCase()]; return i ? Math.max(1, Number(i.stdPcs) || 1) : 1; }
+      function pkText(pcs, std) {
+        const s = Math.max(1, Number(std) || 1), n = Math.max(0, Number(pcs) || 0), p = Math.floor(n / s), l = n - p * s;
+        if (!n) return '0';
+        return (p ? p + ' pk' : '') + (p && l ? ' + ' : '') + (l ? l + ' pcs' : '');
+      }
+      function qtyText(sku, pcs) { return pkText(pcs, stdOf(sku)); }
+      function fmtPk(n) { const v = Math.round((Number(n) || 0) * 10) / 10; return v.toLocaleString(); }
+      function whenText(iso) {
+        const d = new Date(iso); if (isNaN(d)) return String(iso || '');
+        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ', ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+      }
+      function isToday(iso) { const d = new Date(iso), t = new Date(); return !isNaN(d) && d.toDateString() === t.toDateString(); }
+
+      function mapMove(m) {
+        return {
+          id: m.id, at: m.at, time: whenText(m.at), type: m.type, sku: m.sku, name: m.quality,
+          fromRack: m.fromRack || (m.type === 'IN' ? 'INBOUND' : ''), toRack: m.toRack || (m.type === 'OUT' ? 'OUTBOUND' : ''),
+          qty: Number(m.pcs) || 0, packs: m.packs, loosePcs: m.loosePcs, stdPcs: m.stdPcs, operator: m.operator || m.byName || '', remarks: m.remarks || ''
+        };
+      }
+      function applyServer(d) {
+        const items = (d.items || []).map((i) => ({
+          id: i.id, sku: String(i.sku || ('Q-' + i.id)).toUpperCase(), name: i.quality, unit: i.unit || 'pcs',
+          stdPcs: Math.max(1, Number(i.stdPcs) || 1), customFields: i.fields || {}
+        }));
+        const byId = {}; SKU_MAP = {};
+        items.forEach((i) => { byId[i.id] = i; SKU_MAP[i.sku] = i; });
+        state.catalog = items;
+        state.floors = (d.floors || []).map((f) => ({ id: f.id, name: f.name, prefix: f.prefix }));
+        const rmap = {};
+        state.racks = (d.racks || []).map((r) => (rmap[r.code] = {
+          code: r.code, name: r.name || '', floor: r.floor, rackNumber: r.rackNumber, zone: r.zone || '', capacity: Number(r.capacity) || DEFAULT_RACK_CAPACITY, items: {}
+        }));
+        (d.stock || []).forEach((s) => { const r = rmap[s.rack], it = byId[s.itemId]; if (r && it && s.pcs > 0) r.items[it.sku] = (r.items[it.sku] || 0) + Number(s.pcs); });
+        state.logs = (d.moves || []).map(mapMove);
+        const st = d.settings || {}, def = createDefaultDashboardConfig();
+        state.dashboardConfig = Object.assign(def, st.dashboardConfig || {});
+        state.dashboardConfig.kpiLabels = Object.assign(createDefaultDashboardConfig().kpiLabels, (st.dashboardConfig || {}).kpiLabels || {});
+        state.dashboardConfig.kpiVisible = Object.assign(createDefaultDashboardConfig().kpiVisible, (st.dashboardConfig || {}).kpiVisible || {});
+        state.dashboardConfig.tabLabels = Object.assign(createDefaultDashboardConfig().tabLabels, (st.dashboardConfig || {}).tabLabels || {});
+        state.itemStandardFields = Array.isArray(st.itemStandardFields) ? st.itemStandardFields : createDefaultStandardFields();
+        state.standardUnits = Array.isArray(st.standardUnits) && st.standardUnits.length ? st.standardUnits : createDefaultUnits();
+        if (d.me) srv.me = { name: d.me.name || '', admin: !!d.me.admin };
+        if (!state.floors.some((f) => f.id === state.activeFloor)) state.activeFloor = state.floors[0] ? state.floors[0].id : 1;
+        if (!getRackByCode(state.selectedRackCode)) state.selectedRackCode = (state.racks.find((r) => r.floor === state.activeFloor) || state.racks[0] || {}).code || '';
+      }
       function setDbStatus(text, ok = true) {
         const txtEl = document.getElementById('dbStatusText');
         const dotEl = document.getElementById('dbStatusDot');
         const mobilePill = document.getElementById('mobileDbStatusPill');
         if (txtEl) txtEl.textContent = text;
-        if (dotEl) {
-          dotEl.className = `w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-amber-500'}`;
-        }
-        if (mobilePill) {
-          mobilePill.textContent = `● ${text}`;
-        }
+        if (dotEl) dotEl.className = `w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-amber-500'}`;
+        if (mobilePill) mobilePill.textContent = `● ${text}`;
       }
-
-      function initDatabase() {
+      function paintServerStatus() {
+        if (srv.nomig) setDbStatus('Server not set up', false);
+        else if (srv.offline) setDbStatus('Offline · last copy' + (srv.at ? ' ' + whenText(srv.at) : ''), false);
+        else if (srv.loaded) setDbStatus('Live · ' + (srv.me.name || '') + (srv.me.admin ? ' (Admin)' : ''), true);
+        else setDbStatus('Connecting...', false);
+        applyAdminAccess();
+      }
+      // "5. Rack Admin" only for the Admin (the server refuses every admin call of anyone else anyway)
+      function applyAdminAccess() {
+        const a = !!srv.me.admin;
+        ['navTabAdmin', 'btnQuickAdmin'].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !a); });
+        document.querySelectorAll('[data-mobile-tab="admin"]').forEach((el) => el.classList.toggle('hidden', !a));
+        if (!a && state.activeTab === 'admin') switchTab('racks');
+      }
+      async function reloadAll(manual) {
+        if (srv.busy) return;
+        srv.busy = true;
         try {
-          if (typeof Dexie !== 'undefined') {
-            dexieDb = new Dexie(DB_NAME);
-            dexieDb.version(1).stores({
-              floors: 'id',
-              racks: 'code, floor',
-              catalog: 'sku',
-              logs: '++id',
-              settings: 'key'
-            });
-            setDbStatus('Dexie DB Ready', true);
-          } else {
-            setDbStatus('Native IndexedDB', true);
-          }
-        } catch (err) {
-          console.error('Dexie init failed, using native fallback:', err);
-          dexieDb = null;
-          setDbStatus('Offline Storage', false);
+          const d = await rpc('wh_load');
+          applyServer(d);
+          lsSet(CACHE_KEY, { at: new Date().toISOString(), data: d });
+          srv.offline = false; srv.nomig = false; srv.loaded = true; srv.at = new Date().toISOString();
+          if (manual) showNotification('Stock read again from the server.', 'info');
+        } catch (e) {
+          if (e.missing) srv.nomig = true; else srv.offline = true;
+          if (!srv.loaded) { const c = lsGet(CACHE_KEY, null); if (c && c.data) { applyServer(c.data); srv.at = c.at; } }
+          if (manual || !srv.loaded) showNotification(errText(e), 'error');
+        } finally {
+          srv.busy = false;
+          paintServerStatus();
+          renderAll();
+          const op = document.getElementById('scanOperatorInput');
+          if (op && !op.value && srv.me.name) op.value = srv.me.name;
         }
       }
+      async function serverReachable() {
+        const ctl = window.AbortController ? new AbortController() : null;
+        const t = setTimeout(() => { if (ctl) ctl.abort(); }, 8000);
+        try {
+          await fetch(SUPABASE_URL + '/rest/v1/rpc/erp_app_session', {
+            method: 'POST', signal: ctl ? ctl.signal : undefined,
+            headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: 'Bearer ' + SUPABASE_ANON },
+            body: JSON.stringify({ p_token: tokenOf(), p_app: APP_KEY })
+          });
+          return true;
+        } catch (e) { return false; } finally { clearTimeout(t); }
+      }
+      // an admin write: call, then read everything again (other devices see it on their next read)
+      async function adminCall(fn, args, okMsg) {
+        if (!canSave()) return null;
+        if (srv.saving) return null;
+        srv.saving = true;
+        try {
+          const d = await rpc(fn, args);
+          if (okMsg) showNotification(okMsg, 'success');
+          await reloadAll(false);
+          return d;
+        } catch (e) {
+          showNotification(errText(e), 'error');
+          return null;
+        } finally { srv.saving = false; }
+      }
 
-      function openNativeIdb() {
-        return new Promise((resolve, reject) => {
-          if (nativeIdb) return resolve(nativeIdb);
-          const req = indexedDB.open(DB_NAME + '_Fallback', 1);
-          req.onupgradeneeded = (e) => {
-            const db = e.target.result;
-            if (!db.objectStoreNames.contains('snapshots')) {
-              db.createObjectStore('snapshots', { keyPath: 'key' });
-            }
-          };
-          req.onsuccess = (e) => {
-            nativeIdb = e.target.result;
-            resolve(nativeIdb);
-          };
-          req.onerror = () => reject(req.error);
+      /* ── this device's screen choices ─────────────────────────────────── */
+      function persistUiSelectionToDB() {
+        lsSet(UI_KEY, {
+          activeFloor: state.activeFloor, selectedRackCode: state.selectedRackCode, viewMode: state.viewMode,
+          iosTheme: state.iosTheme, showReportsDesktop: state.showReportsDesktop, showReportsMobile: state.showReportsMobile
         });
       }
-
+      function loadUiSelection() {
+        const u = lsGet(UI_KEY, {}) || {};
+        if (u.activeFloor != null) state.activeFloor = u.activeFloor;
+        if (u.selectedRackCode) state.selectedRackCode = u.selectedRackCode;
+        state.viewMode = u.viewMode === 'mobile' ? 'mobile' : 'desktop';
+        state.iosTheme = u.iosTheme === 'dark' ? 'dark' : 'light';
+        state.showReportsDesktop = typeof u.showReportsDesktop === 'boolean' ? u.showReportsDesktop : true;
+        state.showReportsMobile = typeof u.showReportsMobile === 'boolean' ? u.showReportsMobile : false;
+      }
       function buildSnapshot() {
         return {
-          version: 2,
-          savedAt: new Date().toISOString(),
-          floors: state.floors,
-          racks: state.racks,
-          catalog: state.catalog,
-          itemStandardFields: state.itemStandardFields,
-          standardUnits: state.standardUnits,
-          logs: state.logs,
-          dashboardConfig: state.dashboardConfig,
-          uiState: {
-            activeFloor: state.activeFloor,
-            selectedRackCode: state.selectedRackCode,
-            viewMode: state.viewMode,
-            iosTheme: state.iosTheme,
-            showReportsDesktop: state.showReportsDesktop,
-            showReportsMobile: state.showReportsMobile
-          }
+          app: 'SARV INDIA Warehouse Stock', savedAt: new Date().toISOString(), by: srv.me.name,
+          floors: state.floors, racks: state.racks, items: state.catalog, itemStandardFields: state.itemStandardFields,
+          standardUnits: state.standardUnits, recentMoves: state.logs, dashboardConfig: state.dashboardConfig
         };
-      }
-
-      function applySnapshot(snap) {
-        state.floors = Array.isArray(snap.floors) && snap.floors.length ? snap.floors : createDefaultFloors();
-        state.racks = Array.isArray(snap.racks) ? snap.racks : createInitialRacks(state.floors);
-        state.catalog = Array.isArray(snap.catalog) ? snap.catalog : createDefaultCatalog();
-        state.itemStandardFields = Array.isArray(snap.itemStandardFields) ? snap.itemStandardFields : createDefaultStandardFields();
-        state.standardUnits = Array.isArray(snap.standardUnits) && snap.standardUnits.length ? snap.standardUnits : createDefaultUnits();
-        state.logs = Array.isArray(snap.logs) ? snap.logs : [];
-        state.dashboardConfig = Object.assign(createDefaultDashboardConfig(), snap.dashboardConfig || {});
-        state.dashboardConfig.kpiLabels = Object.assign(createDefaultDashboardConfig().kpiLabels, snap.dashboardConfig?.kpiLabels || {});
-        state.dashboardConfig.kpiVisible = Object.assign(createDefaultDashboardConfig().kpiVisible, snap.dashboardConfig?.kpiVisible || {});
-        state.dashboardConfig.tabLabels = Object.assign(createDefaultDashboardConfig().tabLabels, snap.dashboardConfig?.tabLabels || {});
-
-        const savedFloor = snap.uiState?.activeFloor;
-        state.activeFloor = state.floors.some((f) => f.id === savedFloor) ? savedFloor : state.floors[0].id;
-
-        const savedRack = snap.uiState?.selectedRackCode;
-        state.selectedRackCode = savedRack && state.racks.some((r) => r.code === savedRack)
-          ? savedRack
-          : (state.racks[0]?.code || '');
-
-        state.viewMode = snap.uiState?.viewMode === 'mobile' ? 'mobile' : 'desktop';
-        state.iosTheme = snap.uiState?.iosTheme === 'dark' ? 'dark' : 'light';
-        state.showReportsDesktop = typeof snap.uiState?.showReportsDesktop === 'boolean' ? snap.uiState.showReportsDesktop : true;
-        state.showReportsMobile = typeof snap.uiState?.showReportsMobile === 'boolean' ? snap.uiState.showReportsMobile : false;
-      }
-
-      function persistAllToDB() {
-        const snap = JSON.parse(JSON.stringify(buildSnapshot()));
-        persistQueue = persistQueue.then(async () => {
-          try {
-            if (dexieDb) {
-              await dexieDb.transaction('rw', dexieDb.floors, dexieDb.racks, dexieDb.catalog, dexieDb.logs, dexieDb.settings, async () => {
-                await dexieDb.floors.clear();
-                await dexieDb.floors.bulkPut(snap.floors);
-                await dexieDb.racks.clear();
-                await dexieDb.racks.bulkPut(snap.racks);
-                await dexieDb.catalog.clear();
-                await dexieDb.catalog.bulkPut(snap.catalog);
-                await dexieDb.logs.clear();
-                if (snap.logs.length) await dexieDb.logs.bulkAdd(snap.logs);
-                await dexieDb.settings.bulkPut([
-                  { key: 'dashboardConfig', value: snap.dashboardConfig },
-                  { key: 'itemStandardFields', value: snap.itemStandardFields },
-                  { key: 'standardUnits', value: snap.standardUnits },
-                  { key: 'uiState', value: snap.uiState }
-                ]);
-              });
-              setDbStatus('Dexie DB Saved', true);
-            } else {
-              const db = await openNativeIdb();
-              await new Promise((resolve, reject) => {
-                const tx = db.transaction('snapshots', 'readwrite');
-                tx.objectStore('snapshots').put({ key: 'main', data: snap });
-                tx.oncomplete = resolve;
-                tx.onerror = () => reject(tx.error);
-              });
-              setDbStatus('IndexedDB Saved', true);
-            }
-          } catch (err) {
-            console.error('DB Persist error:', err);
-            setDbStatus('Save Warning', false);
-          }
-        });
-        return persistQueue;
-      }
-
-      function persistUiSelectionToDB() {
-        if (!dexieDb) {
-          persistAllToDB();
-          return;
-        }
-        const uiState = {
-          activeFloor: state.activeFloor,
-          selectedRackCode: state.selectedRackCode,
-          viewMode: state.viewMode,
-          iosTheme: state.iosTheme,
-          showReportsDesktop: state.showReportsDesktop,
-          showReportsMobile: state.showReportsMobile
-        };
-        persistQueue = persistQueue.then(async () => {
-          try {
-            await dexieDb.settings.put({ key: 'uiState', value: uiState });
-          } catch (err) {
-            console.error('Failed to persist UI selection:', err);
-          }
-        });
-      }
-
-      async function loadStateFromDB() {
-        try {
-          if (dexieDb) {
-            const floors = await dexieDb.floors.toArray();
-            if (!floors.length) return false;
-            const [racks, catalog, logs, settingsArr] = await Promise.all([
-              dexieDb.racks.toArray(),
-              dexieDb.catalog.toArray(),
-              dexieDb.logs.toArray(),
-              dexieDb.settings.toArray()
-            ]);
-            const settingsMap = {};
-            settingsArr.forEach((s) => { settingsMap[s.key] = s.value; });
-            applySnapshot({
-              floors,
-              racks,
-              catalog,
-              logs,
-              dashboardConfig: settingsMap.dashboardConfig,
-              itemStandardFields: settingsMap.itemStandardFields,
-              standardUnits: settingsMap.standardUnits,
-              uiState: settingsMap.uiState
-            });
-            setDbStatus('Dexie DB Loaded', true);
-            return true;
-          } else {
-            const db = await openNativeIdb();
-            const record = await new Promise((resolve, reject) => {
-              const tx = db.transaction('snapshots', 'readonly');
-              const req = tx.objectStore('snapshots').get('main');
-              req.onsuccess = () => resolve(req.result);
-              req.onerror = () => reject(req.error);
-            });
-            if (!record || !record.data) return false;
-            applySnapshot(record.data);
-            setDbStatus('IndexedDB Loaded', true);
-            return true;
-          }
-        } catch (err) {
-          console.error('DB Load error:', err);
-          return false;
-        }
       }
 
       /* =====================================================================
@@ -1983,8 +1967,9 @@
           .replace(/'/g, '&#39;');
       }
 
+      // a rack's load in PACKS (each item's pcs / its Std PCS); capacity is in packs too
       function getRackTotalUnits(rack) {
-        return Object.values(rack.items || {}).reduce((sum, qty) => sum + Number(qty || 0), 0);
+        return Object.entries(rack.items || {}).reduce((sum, [sku, pcs]) => sum + Number(pcs || 0) / stdOf(sku), 0);
       }
 
       function getRackByCode(code) {
@@ -1996,10 +1981,11 @@
       }
 
       function getSkuInfo(skuCode) {
-        return state.catalog.find((c) => c.sku.toUpperCase() === String(skuCode || '').toUpperCase()) || {
+        return SKU_MAP[String(skuCode || '').toUpperCase()] || {
           sku: skuCode,
           name: skuCode,
           unit: 'pcs',
+          stdPcs: 1,
           customFields: {}
         };
       }
@@ -2176,7 +2162,7 @@
         const isDark = state.iosTheme === 'dark';
         document.body.classList.toggle('ios-dark', isDark);
 
-        document.getElementById('iosThemeIcon').textContent = isDark ? '☀️' : '🌙';
+        document.getElementById('iosThemeIcon').textContent = '◐';
         document.getElementById('iosThemeLabel').textContent = isDark ? 'Light' : 'Dark';
         if (shouldPersist) persistUiSelectionToDB();
       }
@@ -2200,7 +2186,7 @@
           nameEl.classList.add('hidden');
         }
         document.getElementById('mobileModalZone').textContent = `${floorInfo.name} • ${rack.zone}`;
-        document.getElementById('mobileModalLoad').textContent = `${units} / ${rack.capacity}`;
+        document.getElementById('mobileModalLoad').textContent = `${fmtPk(units)} / ${rack.capacity} pk`;
         document.getElementById('mobileModalItemCount').textContent = `${activeEntries.length} SKU${activeEntries.length === 1 ? '' : 's'}`;
 
         const pillEl = document.getElementById('mobileModalStatusPill');
@@ -2241,8 +2227,8 @@
                   <p class="text-[11px] text-slate-600 truncate">${escapeHtml(info.name)}</p>
                   ${customTags ? `<p class="text-[10px] text-slate-400 truncate">${escapeHtml(customTags)}</p>` : ''}
                 </div>
-                <span class="text-xs font-bold px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-slate-900 shrink-0 shadow-sm">
-                  ${qty} ${escapeHtml(info.unit)}
+                <span class="text-xs font-bold px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-slate-900 shrink-0 shadow-sm" title="${qty} pcs · Std PCS ${stdOf(sku)}">
+                  ${escapeHtml(qtyText(sku, qty))}
                 </span>
               </div>`;
           }).join('');
@@ -2309,12 +2295,13 @@
         });
 
         const utilPct = totalCapacity > 0 ? Math.round((totalUnits / totalCapacity) * 100) : 0;
-        document.getElementById('kpiTotalUnits').textContent = totalUnits.toLocaleString();
+        document.getElementById('kpiTotalUnits').textContent = fmtPk(totalUnits) + ' pk';
         document.getElementById('kpiTotalSkus').textContent = `${activeSkus.size} Active SKUs across ${state.floors.length} Floors`;
         document.getElementById('kpiOccupiedRacks').textContent = `${occupiedRacks} / ${state.racks.length}`;
-        document.getElementById('kpiUtilization').textContent = `${utilPct}% total bin volume used`;
+        document.getElementById('kpiUtilization').textContent = `${utilPct}% of rack capacity (packs) used`;
         document.getElementById('kpiLowRacks').textContent = String(lowRacks);
-        document.getElementById('kpiMovements').textContent = String(state.logs.length);
+        // today's moves only (the old count was every move ever)
+        document.getElementById('kpiMovements').textContent = String(state.logs.filter((l) => isToday(l.at)).length);
       }
 
       function renderFloorSwitcher() {
@@ -2386,7 +2373,7 @@
                 </span>
               </div>
               ${rack.name ? `<p class="text-[10px] font-semibold text-brand-700 truncate mt-0.5">${escapeHtml(rack.name)}</p>` : ''}
-              <p class="text-sm sm:text-base font-bold text-slate-800 mt-1">${units} <span class="text-[11px] font-normal text-slate-500">units</span></p>
+              <p class="text-sm sm:text-base font-bold text-slate-800 mt-1">${fmtPk(units)} <span class="text-[11px] font-normal text-slate-500">/ ${rack.capacity} pk</span></p>
               <p class="text-[11px] text-slate-500 mt-0.5 truncate">${skuCount > 0 ? `${skuCount} SKU${skuCount > 1 ? 's' : ''}` : 'No items'}</p>
             </button>`;
         }).join('');
@@ -2410,7 +2397,7 @@
           nameEl.classList.add('hidden');
         }
         document.getElementById('inspectorZone').textContent = `${floorInfo.name} • ${rack.zone}`;
-        document.getElementById('inspectorLoad').textContent = `${units} / ${rack.capacity}`;
+        document.getElementById('inspectorLoad').textContent = `${fmtPk(units)} / ${rack.capacity} pk`;
         document.getElementById('inspectorItemCount').textContent = `${activeEntries.length} SKU${activeEntries.length === 1 ? '' : 's'}`;
 
         const bar = document.getElementById('inspectorProgressBar');
@@ -2436,8 +2423,8 @@
                   <p class="text-[11px] text-slate-500 truncate">${escapeHtml(info.name)}</p>
                   ${customTags ? `<p class="text-[10px] text-slate-400 truncate">${escapeHtml(customTags)}</p>` : ''}
                 </div>
-                <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 shrink-0">
-                  ${qty} ${escapeHtml(info.unit)}
+                <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 shrink-0" title="${qty} pcs · Std PCS ${stdOf(sku)}">
+                  ${escapeHtml(qtyText(sku, qty))}
                 </span>
               </div>`;
           }).join('');
@@ -2452,13 +2439,13 @@
           const flRacks = state.racks.filter((r) => r.floor === fl.id);
           if (!flRacks.length) return '';
           const opts = flRacks.map((r) =>
-            `<option value="${escapeHtml(r.code)}">${escapeHtml(r.code)}${r.name ? ' — ' + escapeHtml(r.name) : ''} (${getRackTotalUnits(r)} units)</option>`
+            `<option value="${escapeHtml(r.code)}">${escapeHtml(r.code)}${r.name ? ' — ' + escapeHtml(r.name) : ''} (${fmtPk(getRackTotalUnits(r))} / ${r.capacity} pk)</option>`
           ).join('');
           return `<optgroup label="${escapeHtml(fl.name)}">${opts}</optgroup>`;
         }).join('');
 
         const skuOptionsHtml = state.catalog.map((item) =>
-          `<option value="${escapeHtml(item.sku)}">${escapeHtml(item.sku)} — ${escapeHtml(item.name)}</option>`
+          `<option value="${escapeHtml(item.sku)}">${escapeHtml(item.name)} — ${escapeHtml(item.sku)} (Std ${item.stdPcs})</option>`
         ).join('');
 
         const primarySelect = document.getElementById('scanRackSelect');
@@ -2537,11 +2524,26 @@
           : document.getElementById('scanSkuSelect').value;
         const rack = getRackByCode(rackCode);
         const currentQty = rack && rack.items?.[sku] ? rack.items[sku] : 0;
+        const info = getSkuInfo(sku);
 
         document.getElementById('stickerCode').textContent = rackCode;
         document.getElementById('stickerBarcodeContainer').innerHTML = generateCode39Svg(rackCode, 44);
         document.getElementById('scanCurrentStockHint').innerHTML =
-          `Current stock of <strong class="text-slate-900">${escapeHtml(sku)}</strong> in rack <strong class="text-slate-900">${escapeHtml(rackCode)}</strong>: <strong class="text-brand-700">${currentQty} units</strong>`;
+          `Current stock of <strong class="text-slate-900">${escapeHtml(info.name || sku)}</strong> <span class="font-mono">(${escapeHtml(sku)})</span> in rack <strong class="text-slate-900">${escapeHtml(rackCode)}</strong>: <strong class="text-brand-700">${escapeHtml(qtyText(sku, currentQty))}</strong> <span class="text-slate-500">(${currentQty} pcs)</span>`;
+        updateQtyCalc();
+      }
+      // Packs x Std PCS + loose = the pcs that will be moved
+      function scanQty() {
+        const sku = state.scanMode === 'TRANSFER' ? document.getElementById('transferSkuSelect').value : document.getElementById('scanSkuSelect').value;
+        const packs = Math.floor(Number(document.getElementById('scanPacksInput').value) || 0);
+        const loose = Math.floor(Number(document.getElementById('scanLooseInput').value) || 0);
+        const std = stdOf(sku);
+        return { sku, packs, loose, std, pcs: packs * std + loose };
+      }
+      function updateQtyCalc() {
+        const el = document.getElementById('scanQtyCalc'); if (!el) return;
+        const q = scanQty();
+        el.textContent = q.sku ? `= ${q.pcs} pcs  (${q.packs} pack${q.packs === 1 ? '' : 's'} × Std PCS ${q.std}${q.loose ? ' + ' + q.loose + ' loose' : ''})` : '';
       }
 
       function processDirectBarcodeValue(rawCode) {
@@ -2662,7 +2664,7 @@
         }
 
         tbody.innerHTML = state.logs.map((entry) => {
-          const info = getSkuInfo(entry.sku);
+          const info = { name: entry.name || getSkuInfo(entry.sku).name };
           let badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
           let sign = '+';
           if (entry.type === 'TRANSFER') {
@@ -2684,7 +2686,7 @@
               </td>
               <td class="py-2.5 px-3 font-mono text-xs font-semibold text-slate-700">${escapeHtml(entry.fromRack)}</td>
               <td class="py-2.5 px-3 font-mono text-xs font-semibold text-slate-700">${escapeHtml(entry.toRack)}</td>
-              <td class="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap">${sign}${entry.qty}</td>
+              <td class="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap" title="${entry.qty} pcs · Std PCS ${entry.stdPcs || ''}">${sign}${escapeHtml(pkText(entry.qty, entry.stdPcs))}</td>
               <td class="py-2.5 px-3 text-xs text-slate-600 whitespace-nowrap">${escapeHtml(entry.operator)}</td>
             </tr>`;
         }).join('');
@@ -2702,8 +2704,8 @@
             TotalRacks: flRacks.length,
             OccupiedRacks: occ,
             EmptyRacks: flRacks.length - occ,
-            TotalUnits: totalUnits,
-            TotalCapacity: totalCap,
+            TotalPacks: Math.round(totalUnits * 10) / 10,
+            CapacityPacks: totalCap,
             UtilizationPct: totalCap ? Math.round((totalUnits / totalCap) * 100) + '%' : '0%'
           };
         });
@@ -2715,19 +2717,20 @@
           if (entries.length === 0) {
             rackRows.push({
               Floor: flName, RackCode: rack.code, RackName: rack.name || '', Zone: rack.zone,
-              SKU: '-', ItemName: '(Empty)', Quantity: 0, Unit: '', RackCapacity: rack.capacity
+              SKU: '-', ItemName: '(Empty)', StdPcs: '', Packs: 0, LoosePcs: 0, TotalPcs: 0, RackCapacityPacks: rack.capacity
             });
           } else {
             entries.forEach(([sku, qty]) => {
-              const info = getSkuInfo(sku);
+              const info = getSkuInfo(sku), std = stdOf(sku);
               rackRows.push({
                 Floor: flName, RackCode: rack.code, RackName: rack.name || '', Zone: rack.zone,
-                SKU: sku, ItemName: info.name, Quantity: qty, Unit: info.unit, RackCapacity: rack.capacity
+                SKU: sku, ItemName: info.name, StdPcs: std, Packs: Math.floor(qty / std), LoosePcs: qty % std, TotalPcs: qty, RackCapacityPacks: rack.capacity
               });
             });
           }
         });
 
+        // only the items that have stock somewhere (the Item List has every quality of the factory)
         const itemRows = state.catalog.map((item) => {
           let totalQty = 0;
           const locations = [];
@@ -2735,31 +2738,39 @@
             const q = rack.items?.[item.sku] || 0;
             if (q > 0) {
               totalQty += q;
-              locations.push(`${rack.code} (${q})`);
+              locations.push(`${rack.code} (${qtyText(item.sku, q)})`);
             }
           });
+          if (!totalQty) return null;
           const row = {
             SKU: item.sku,
             ItemName: item.name,
+            StdPcs: item.stdPcs,
             Unit: item.unit,
-            TotalStock: totalQty,
-            Locations: locations.join(', ') || 'None'
+            Packs: Math.floor(totalQty / item.stdPcs),
+            LoosePcs: totalQty % item.stdPcs,
+            TotalPcs: totalQty,
+            Locations: locations.join(', ')
           };
           state.itemStandardFields.forEach((f) => {
             row[f.label] = item.customFields?.[f.id] || '';
           });
           return row;
-        });
+        }).filter(Boolean);
 
         const logRows = state.logs.map((l) => ({
-          Time: l.time,
+          DateTime: l.time,
           Type: l.type,
           SKU: l.sku,
-          ItemName: getSkuInfo(l.sku).name,
+          ItemName: l.name || getSkuInfo(l.sku).name,
           FromRack: l.fromRack,
           ToRack: l.toRack,
-          Quantity: l.qty,
-          Operator: l.operator
+          StdPcs: l.stdPcs,
+          Packs: l.packs,
+          LoosePcs: l.loosePcs,
+          TotalPcs: l.qty,
+          Operator: l.operator,
+          Remarks: l.remarks || ''
         }));
 
         return { floorRows, rackRows, itemRows, logRows };
@@ -2775,7 +2786,7 @@
           headers.map((h) => `"${String(h).replace(/"/g, '""')}"`).join(','),
           ...rows.map((r) => headers.map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(','))
         ];
-        const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const blob = new Blob(['﻿' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -2903,7 +2914,7 @@
                 ${r.name ? `<span class="font-semibold text-brand-700 block">${escapeHtml(r.name)}</span>` : ''}
                 <span class="text-[11px] text-slate-500">${escapeHtml(r.zone)}</span>
               </td>
-              <td class="py-2 px-2 text-right font-semibold">${units} / ${r.capacity}</td>
+              <td class="py-2 px-2 text-right font-semibold">${fmtPk(units)} / ${r.capacity} pk</td>
               <td class="py-2 px-2 text-right whitespace-nowrap space-x-1">
                 <button type="button" data-edit-rack="${escapeHtml(r.code)}" class="px-2 py-1 rounded-lg bg-brand-50 text-brand-700 font-semibold hover:bg-brand-100">Edit</button>
                 <button type="button" data-delete-rack="${escapeHtml(r.code)}" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-semibold hover:bg-rose-100">Delete</button>
@@ -2966,11 +2977,18 @@
             <button type="button" data-delete-unit="${escapeHtml(u)}" class="text-slate-400 hover:text-rose-600 font-bold">×</button>
           </span>`).join('');
 
-        // Render item catalog table
+        // Render item catalog table (every quality of the ERP Item List; search over name / SKU, items with stock first)
         const tbody = document.getElementById('adminItemsTableBody');
-        tbody.innerHTML = state.catalog.map((item) => {
-          let totalQty = 0;
-          state.racks.forEach((r) => { totalQty += Number(r.items?.[item.sku] || 0); });
+        const words = String(document.getElementById('itemCatalogSearch').value || '').toLowerCase().split(/\s+/).filter(Boolean);
+        const totals = {};
+        state.racks.forEach((r) => Object.entries(r.items || {}).forEach(([sku, q]) => { totals[sku] = (totals[sku] || 0) + Number(q || 0); }));
+        const list = state.catalog
+          .filter((item) => { const hay = (item.name + ' ' + item.sku).toLowerCase(); return words.every((w) => hay.indexOf(w) >= 0); })
+          .sort((a, b) => ((totals[b.sku] ? 1 : 0) - (totals[a.sku] ? 1 : 0)) || a.name.localeCompare(b.name));
+        document.getElementById('itemCatalogCount').textContent = `(${list.length} of ${state.catalog.length})`;
+        const shown = list.slice(0, 400);
+        tbody.innerHTML = shown.length ? shown.map((item) => {
+          const totalQty = totals[item.sku] || 0;
           const details = state.itemStandardFields
             .map((f) => item.customFields?.[f.id] ? `${f.label}: ${item.customFields[f.id]}` : '')
             .filter(Boolean).join(' • ') || '—';
@@ -2978,15 +2996,16 @@
             <tr class="hover:bg-slate-50/70">
               <td class="py-2 px-2 font-mono font-bold text-slate-900">${escapeHtml(item.sku)}</td>
               <td class="py-2 px-2 font-semibold text-slate-800">${escapeHtml(item.name)}</td>
+              <td class="py-2 px-2 text-right font-semibold text-slate-800">${item.stdPcs}</td>
               <td class="py-2 px-2 text-slate-600">${escapeHtml(item.unit)}</td>
               <td class="py-2 px-2 text-slate-500">${escapeHtml(details)}</td>
-              <td class="py-2 px-2 text-right font-bold text-slate-900">${totalQty}</td>
-              <td class="py-2 px-2 text-right whitespace-nowrap space-x-1">
-                <button type="button" data-edit-item="${escapeHtml(item.sku)}" class="px-2 py-1 rounded-lg bg-brand-50 text-brand-700 font-semibold">Edit</button>
-                <button type="button" data-delete-item="${escapeHtml(item.sku)}" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-semibold">Delete</button>
+              <td class="py-2 px-2 text-right font-bold text-slate-900" title="${totalQty} pcs">${totalQty ? escapeHtml(qtyText(item.sku, totalQty)) : '—'}</td>
+              <td class="py-2 px-2 text-right whitespace-nowrap">
+                <button type="button" data-edit-item="${escapeHtml(item.sku)}" class="px-2 py-1 rounded-lg bg-brand-50 text-brand-700 font-semibold">Edit Std PCS</button>
               </td>
             </tr>`;
-        }).join('');
+        }).join('') + (list.length > shown.length ? `<tr><td colspan="7" class="py-3 text-center text-slate-500">${list.length - shown.length} more: type in the search box to narrow the list.</td></tr>` : '')
+          : `<tr><td colspan="7" class="py-6 text-center text-slate-500">No item matches the search.</td></tr>`;
       }
 
       function resetItemForm() {
@@ -2996,6 +3015,9 @@
         document.getElementById('btnCancelItemEdit').classList.add('hidden');
         document.getElementById('itemAdminSku').value = '';
         document.getElementById('itemAdminName').value = '';
+        document.getElementById('itemAdminStdPcs').value = '10';
+        ['itemAdminSku', 'itemAdminName'].forEach((id) => { const el = document.getElementById(id); el.readOnly = false; el.classList.remove('bg-slate-100', 'text-slate-500'); });
+        const note = document.getElementById('itemFormNote'); note.classList.add('hidden'); note.textContent = '';
         renderAdminItemManager();
       }
 
@@ -3065,6 +3087,7 @@
          MASTER NAVIGATION & RENDER ALL
          ===================================================================== */
       function switchTab(tabName) {
+        if (tabName === 'admin' && !srv.me.admin) tabName = 'racks';   // Rack Admin = Admin only
         state.activeTab = tabName;
 
         document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -3114,28 +3137,8 @@
         if (state.activeTab === 'admin') renderAdminActiveSubTab();
       }
 
-      async function resetData(showToast = true) {
-        state.floors = createDefaultFloors();
-        state.racks = createInitialRacks(state.floors);
-        state.catalog = createDefaultCatalog();
-        state.itemStandardFields = createDefaultStandardFields();
-        state.standardUnits = createDefaultUnits();
-        state.logs = createInitialLogs();
-        state.dashboardConfig = createDefaultDashboardConfig();
-        state.activeFloor = 1;
-        state.selectedRackCode = 'F1-R01';
-
-        resetRackForm();
-        resetItemForm();
-        resetStdFieldForm();
-        renderAll();
-        populateScannerDropdowns();
-        await persistAllToDB();
-
-        if (showToast) {
-          showNotification('Sample 4-floor data (incl. Embozz Godown) restored & saved to IndexedDB.', 'info');
-        }
-      }
+      // the old "Reset Data" (overwrite everything with demo stock) is gone: the buttons now read the server again
+      function resetData() { return reloadAll(true); }
 
       /* =====================================================================
          EVENT BINDINGS
@@ -3243,30 +3246,16 @@
         document.getElementById('btnQuickPrintLabels').addEventListener('click', openPrintLabelsModal);
         document.getElementById('btnOpenPrintFromScanner').addEventListener('click', openPrintLabelsModal);
         document.getElementById('btnQuickAdmin').addEventListener('click', () => {
-          switchTab('admin');
+          if (srv.me.admin) switchTab('admin');
         });
-        document.getElementById('btnResetDemo').addEventListener('click', () => {
-          openConfirmModal(
-            'Reset All Stock Data?',
-            'This will overwrite your IndexedDB data with default 4-floor sample stock (Floors 1–3 & Embozz Godown).',
-            'Reset Data',
-            () => resetData(true)
-          );
-        });
+        document.getElementById('btnResetDemo').addEventListener('click', () => resetData());
 
         // Mobile collapsible Reports & Quick Tools buttons
         document.getElementById('btnMobileExport').addEventListener('click', () => {
           document.getElementById('exportModal').classList.remove('hidden');
         });
         document.getElementById('btnMobilePrintLabels').addEventListener('click', openPrintLabelsModal);
-        document.getElementById('btnMobileResetDemo').addEventListener('click', () => {
-          openConfirmModal(
-            'Reset All Stock Data?',
-            'This will overwrite your IndexedDB data with default 4-floor sample stock (Floors 1–3 & Embozz Godown).',
-            'Reset Data',
-            () => resetData(true)
-          );
-        });
+        document.getElementById('btnMobileResetDemo').addEventListener('click', () => resetData());
 
         // Export Modal controls
         document.getElementById('btnCloseExportModal').addEventListener('click', () => {
@@ -3368,6 +3357,11 @@
         ['scanRackSelect', 'scanSkuSelect', 'transferSkuSelect'].forEach((id) => {
           document.getElementById(id).addEventListener('change', updateScanStockHint);
         });
+        ['scanPacksInput', 'scanLooseInput'].forEach((id) => document.getElementById(id).addEventListener('input', updateQtyCalc));
+        // the rack chosen by hand replaces the one a scan locked (the old code kept the scanned one for the auto-submit)
+        document.getElementById('scanRackSelect').addEventListener('change', (e) => { if (expressScanPendingRack) expressScanPendingRack = e.target.value; });
+        document.getElementById('scanDestRackSelect').addEventListener('change', (e) => { if (expressScanPendingDest) expressScanPendingDest = e.target.value; });
+        document.getElementById('itemCatalogSearch').addEventListener('input', () => renderAdminItemManager());
 
         document.getElementById('directScanInput').addEventListener('keydown', (e) => {
           if (e.key === 'Enter') {
@@ -3384,99 +3378,53 @@
           processDirectBarcodeValue(val);
           input.focus();
         });
-        document.querySelectorAll('.quick-scan-chip').forEach((chip) => {
-          chip.addEventListener('click', () => {
-            processDirectBarcodeValue(chip.getAttribute('data-quick-scan'));
-          });
-        });
         document.getElementById('btnToggleCameraScan').addEventListener('click', () => {
           if (cameraStream) stopCameraScanner();
           else startCameraScanner();
         });
         document.getElementById('btnStopCameraScan').addEventListener('click', stopCameraScanner);
 
-        // Scanner form submission
+        // Scanner form submission: one server move (wh_move) per Submit, with its own key (a repeat never doubles)
         document.getElementById('scanEntryForm').addEventListener('submit', async (e) => {
           e.preventDefault();
+          if (!canSave() || srv.saving) return;
+          const mode = state.scanMode;
+          const primaryCode = document.getElementById('scanRackSelect').value;
+          const destCode = document.getElementById('scanDestRackSelect').value;
+          const q = scanQty();
+          const info = getSkuInfo(q.sku);
+          const operator = (document.getElementById('scanOperatorInput').value || srv.me.name || '').trim();
+          if (!q.sku || !SKU_MAP[String(q.sku).toUpperCase()]) { showNotification('Choose the item / SKU.', 'error'); return; }
+          if (q.packs < 0 || q.loose < 0 || q.pcs <= 0) { showNotification('Enter Packs and / or Loose Pcs (more than 0).', 'error'); return; }
+          const sourceRack = getRackByCode(primaryCode);
+          if (!sourceRack) { showNotification('Selected rack not found.', 'error'); return; }
+          if (mode === 'TRANSFER' && primaryCode === destCode) { showNotification('Source and destination racks must be different for a transfer.', 'error'); return; }
+          const args = {
+            p_key: newKey(), p_type: mode, p_item_id: info.id,
+            p_from: mode === 'IN' ? null : primaryCode, p_to: mode === 'IN' ? primaryCode : (mode === 'TRANSFER' ? destCode : null),
+            p_packs: q.packs, p_loose: q.loose, p_operator: operator, p_remarks: ''
+          };
+          const btn = document.getElementById('btnSubmitScan');
+          srv.saving = true; btn.disabled = true; btn.classList.add('opacity-60');
           try {
-            const mode = state.scanMode;
-            const primaryCode = document.getElementById('scanRackSelect').value;
-            const destCode = document.getElementById('scanDestRackSelect').value;
-            const sku = mode === 'TRANSFER'
-              ? document.getElementById('transferSkuSelect').value
-              : document.getElementById('scanSkuSelect').value;
-            const qty = Number(document.getElementById('scanQtyInput').value);
-            const operator = (document.getElementById('scanOperatorInput').value || 'Floor Associate').trim();
-
-            if (!Number.isFinite(qty) || qty <= 0) {
-              showNotification('Please enter a valid quantity greater than 0.', 'error');
-              return;
-            }
-            const sourceRack = getRackByCode(primaryCode);
-            if (!sourceRack) {
-              showNotification('Selected rack not found.', 'error');
-              return;
-            }
-
-            if (mode === 'IN') {
-              const currentLoad = getRackTotalUnits(sourceRack);
-              if (currentLoad + qty > sourceRack.capacity) {
-                showNotification(`Rack ${primaryCode} capacity exceeded (${currentLoad}/${sourceRack.capacity} units).`, 'error');
-                return;
-              }
-              sourceRack.items[sku] = (sourceRack.items[sku] || 0) + qty;
-              state.selectedRackCode = primaryCode;
-              state.activeFloor = sourceRack.floor;
-              state.logs.unshift({ time: getCurrentTimeLabel(), type: 'IN', sku, fromRack: 'INBOUND-DOCK', toRack: primaryCode, qty, operator });
-              renderAll();
-              await persistAllToDB();
-              showNotification(`Stock-In saved: +${qty} ${sku} added to ${primaryCode}.`, 'success');
-            } else if (mode === 'OUT') {
-              const available = sourceRack.items[sku] || 0;
-              if (available < qty) {
-                showNotification(`Insufficient stock in ${primaryCode} for ${sku}. Available: ${available} units.`, 'error');
-                return;
-              }
-              sourceRack.items[sku] = available - qty;
-              if (sourceRack.items[sku] === 0) delete sourceRack.items[sku];
-              state.selectedRackCode = primaryCode;
-              state.activeFloor = sourceRack.floor;
-              state.logs.unshift({ time: getCurrentTimeLabel(), type: 'OUT', sku, fromRack: primaryCode, toRack: 'DISPATCH-BAY', qty, operator });
-              renderAll();
-              await persistAllToDB();
-              showNotification(`Stock-Out saved: −${qty} ${sku} deducted from ${primaryCode}.`, 'success');
-            } else if (mode === 'TRANSFER') {
-              if (primaryCode === destCode) {
-                showNotification('Source and destination racks must be different for a transfer.', 'error');
-                return;
-              }
-              const destRack = getRackByCode(destCode);
-              if (!destRack) {
-                showNotification('Destination rack not found.', 'error');
-                return;
-              }
-              const available = sourceRack.items[sku] || 0;
-              if (available < qty) {
-                showNotification(`Cannot transfer ${qty} ${sku} from ${primaryCode}. Only ${available} units available.`, 'error');
-                return;
-              }
-              const destLoad = getRackTotalUnits(destRack);
-              if (destLoad + qty > destRack.capacity) {
-                showNotification(`Destination rack ${destCode} capacity exceeded (${destLoad}/${destRack.capacity}).`, 'error');
-                return;
-              }
-              sourceRack.items[sku] = available - qty;
-              if (sourceRack.items[sku] === 0) delete sourceRack.items[sku];
-              destRack.items[sku] = (destRack.items[sku] || 0) + qty;
-              state.selectedRackCode = destCode;
-              state.activeFloor = destRack.floor;
-              state.logs.unshift({ time: getCurrentTimeLabel(), type: 'TRANSFER', sku, fromRack: primaryCode, toRack: destCode, qty, operator });
-              renderAll();
-              await persistAllToDB();
-              showNotification(`Transferred ${qty} ${sku} from ${primaryCode} to ${destCode}.`, 'success');
-            }
+            const d = await rpc('wh_move', args);
+            // this item's new balance in the racks of the move, then the move on top of the log
+            const touched = [args.p_from, args.p_to].filter(Boolean);
+            touched.forEach((code) => { const r = getRackByCode(code); if (r) delete r.items[info.sku]; });
+            (d.stock || []).forEach((s) => { const r = getRackByCode(s.rack); if (r && s.pcs > 0) r.items[info.sku] = Number(s.pcs); });
+            if (d.move && !d.already) state.logs.unshift(mapMove(d.move));
+            const show = mode === 'IN' ? primaryCode : (mode === 'TRANSFER' ? destCode : primaryCode);
+            const rk = getRackByCode(show); if (rk) { state.selectedRackCode = show; state.activeFloor = rk.floor; }
+            renderAll(); persistUiSelectionToDB();
+            const what = `${pkText(q.pcs, q.std)} (${q.pcs} pcs) ${info.name}`;
+            showNotification(mode === 'IN' ? `Stock-In saved: +${what} into ${primaryCode}.`
+              : mode === 'OUT' ? `Stock-Out saved: −${what} from ${primaryCode}.` : `Transferred ${what}: ${primaryCode} → ${destCode}.`, 'success');
+            playScanBeep('success');
           } catch (err) {
-            showNotification('Unable to process stock entry. Please verify inputs.', 'error');
+            showNotification(errText(err), 'error');
+            if (!err.net) reloadAll(false);   // someone else may have moved this stock meanwhile
+          } finally {
+            srv.saving = false; btn.disabled = false; btn.classList.remove('opacity-60');
           }
         });
 
@@ -3505,48 +3453,18 @@
           });
         });
 
+        // a copy of what this screen holds (read only; there is no restore: the server is the one copy)
         document.getElementById('btnExportDb').addEventListener('click', () => {
-          const snap = buildSnapshot();
-          const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+          const blob = new Blob([JSON.stringify(buildSnapshot(), null, 2)], { type: 'application/json' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `SARV_INDIA_STOCK_DB_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+          a.download = `SARV_INDIA_WAREHOUSE_STOCK_${new Date().toISOString().slice(0, 10)}.json`;
           document.body.appendChild(a);
           a.click();
           document.body.removeChild(a);
           URL.revokeObjectURL(url);
-          showNotification('IndexedDB backup JSON downloaded successfully.', 'success');
-        });
-
-        document.getElementById('btnImportDb').addEventListener('click', () => {
-          document.getElementById('dbRestoreFileInput').click();
-        });
-
-        document.getElementById('dbRestoreFileInput').addEventListener('change', (e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          const reader = new FileReader();
-          reader.onload = async (ev) => {
-            try {
-              const parsed = JSON.parse(ev.target.result);
-              if (!parsed || !Array.isArray(parsed.racks) || !Array.isArray(parsed.floors)) {
-                showNotification('Invalid backup JSON format.', 'error');
-                return;
-              }
-              applySnapshot(parsed);
-              renderAll();
-              applyViewMode(state.viewMode, false);
-              applyIosTheme(state.iosTheme, false);
-              await persistAllToDB();
-              showNotification('Database restored & saved to IndexedDB!', 'success');
-            } catch (err) {
-              showNotification('Could not read JSON backup file.', 'error');
-            } finally {
-              e.target.value = '';
-            }
-          };
-          reader.readAsText(file);
+          showNotification('Data downloaded (JSON).', 'success');
         });
 
         // ADMIN: FLOOR & RACK MANAGER EVENTS
@@ -3563,56 +3481,18 @@
         document.getElementById('rackAdminForm').addEventListener('submit', async (e) => {
           e.preventDefault();
           const origCode = document.getElementById('rackEditOriginalCode').value;
-          const floorId = Number(document.getElementById('rackAdminFloor').value);
-          const newCode = document.getElementById('rackAdminCode').value.trim().toUpperCase();
-          const newName = document.getElementById('rackAdminName').value.trim();
-          const newZone = document.getElementById('rackAdminZone').value.trim() || 'Zone A';
-          const newCap = Number(document.getElementById('rackAdminCapacity').value) || DEFAULT_RACK_CAPACITY;
-
-          if (!newCode) {
-            showNotification('Rack code is required.', 'error');
-            return;
-          }
-
-          if (origCode) {
-            if (origCode !== newCode && getRackByCode(newCode)) {
-              showNotification(`Rack code "${newCode}" already exists.`, 'error');
-              return;
-            }
-            const rack = getRackByCode(origCode);
-            if (!rack) return;
-            rack.code = newCode;
-            rack.floor = floorId;
-            rack.name = newName;
-            rack.zone = newZone;
-            rack.capacity = newCap;
-            if (state.selectedRackCode === origCode) state.selectedRackCode = newCode;
-            state.logs.forEach((l) => {
-              if (l.fromRack === origCode) l.fromRack = newCode;
-              if (l.toRack === origCode) l.toRack = newCode;
-            });
+          const row = {
+            code: document.getElementById('rackAdminCode').value.trim().toUpperCase(),
+            floor: Number(document.getElementById('rackAdminFloor').value),
+            name: document.getElementById('rackAdminName').value.trim(),
+            zone: document.getElementById('rackAdminZone').value.trim() || 'Zone A',
+            capacity: Math.floor(Number(document.getElementById('rackAdminCapacity').value) || 0)
+          };
+          if (!row.code) { showNotification('Rack code is required.', 'error'); return; }
+          const d = await adminCall('wh_rack_save', { p_orig_code: origCode || null, p_row: row }, origCode ? `Rack "${row.code}" updated.` : `New rack "${row.code}" added.`);
+          if (d) {
+            if (origCode && state.selectedRackCode === origCode) state.selectedRackCode = row.code;
             resetRackForm();
-            renderAll();
-            await persistAllToDB();
-            showNotification(`Rack "${newCode}" updated.`, 'success');
-          } else {
-            if (getRackByCode(newCode)) {
-              showNotification(`Rack code "${newCode}" already exists.`, 'error');
-              return;
-            }
-            state.racks.push({
-              code: newCode,
-              name: newName,
-              floor: floorId,
-              rackNumber: state.racks.filter((r) => r.floor === floorId).length + 1,
-              zone: newZone,
-              capacity: newCap,
-              items: {}
-            });
-            resetRackForm();
-            renderAll();
-            await persistAllToDB();
-            showNotification(`New rack "${newCode}" added.`, 'success');
           }
         });
 
@@ -3635,22 +3515,16 @@
           const delBtn = e.target.closest('[data-delete-rack]');
           if (delBtn) {
             const code = delBtn.getAttribute('data-delete-rack');
-            openConfirmModal(
-              `Delete Rack ${code}?`,
-              `Are you sure you want to permanently remove rack "${code}" and any stock inside it?`,
-              'Delete Rack',
-              async () => {
-                state.racks = state.racks.filter((r) => r.code !== code);
-                if (state.selectedRackCode === code) state.selectedRackCode = state.racks[0]?.code || '';
-                renderAll();
-                await persistAllToDB();
-                showNotification(`Rack ${code} deleted.`, 'info');
-              }
-            );
+            const rack = getRackByCode(code);
+            if (rack && getRackTotalUnits(rack) > 0) { showNotification(`Rack ${code} still has stock. Move or take it out first.`, 'error'); return; }
+            openConfirmModal(`Delete Rack ${code}?`, `Rack "${code}" is empty and will be removed.`, 'Delete Rack', async () => {
+              const d = await adminCall('wh_rack_delete', { p_code: code }, `Rack ${code} deleted.`);
+              if (d && state.selectedRackCode === code) state.selectedRackCode = state.racks[0]?.code || '';
+            });
           }
         });
 
-        // ADMIN: ITEM MANAGER & STANDARD INPUTS EVENTS
+        // ADMIN: ITEM MANAGER (packing.item_list) & STANDARD INPUTS EVENTS
         document.getElementById('btnCancelItemEdit').addEventListener('click', resetItemForm);
         document.getElementById('btnCancelStdFieldEdit').addEventListener('click', resetStdFieldForm);
 
@@ -3658,89 +3532,67 @@
           e.preventDefault();
           const origSku = document.getElementById('itemEditOriginalSku').value;
           const sku = document.getElementById('itemAdminSku').value.trim().toUpperCase();
-          const name = document.getElementById('itemAdminName').value.trim();
+          const name = document.getElementById('itemAdminName').value.trim().replace(/\s+/g, ' ').toUpperCase();
+          const stdPcs = Math.floor(Number(document.getElementById('itemAdminStdPcs').value) || 0);
           const unit = document.getElementById('itemAdminUnit').value || 'pcs';
           const customFields = {};
           document.querySelectorAll('#itemDynamicFieldsContainer [data-std-field-id]').forEach((inp) => {
             customFields[inp.getAttribute('data-std-field-id')] = inp.value.trim();
           });
-
-          if (!sku || !name) {
-            showNotification('SKU Code and Item Name are required.', 'error');
-            return;
-          }
+          if (stdPcs < 1 || stdPcs > 10000) { showNotification('Standard PCS must be a whole number from 1 to 10000.', 'error'); return; }
 
           if (origSku) {
-            if (origSku !== sku && state.catalog.some((c) => c.sku.toUpperCase() === sku)) {
-              showNotification(`SKU "${sku}" already exists.`, 'error');
-              return;
+            const item = SKU_MAP[origSku];
+            if (!item) { showNotification('This item is no longer in the list. Refresh.', 'error'); return; }
+            let reason = '';
+            if (stdPcs !== item.stdPcs) {
+              const ask = window.IosDialog && IosDialog.prompt
+                ? await IosDialog.prompt(`Standard PCS of ${item.name}: ${item.stdPcs} → ${stdPcs}.\nThis is also the STD of the Packing app. Reason for the change?`, '')
+                : window.prompt(`Standard PCS ${item.stdPcs} → ${stdPcs}. Reason?`, '');
+              if (ask === null || ask === undefined) return;
+              reason = String(ask).trim();
+              if (reason.length < 5) { showNotification('Write the reason for changing the Standard PCS (5+ letters).', 'error'); return; }
             }
-            const item = state.catalog.find((c) => c.sku === origSku);
-            if (!item) return;
-            item.sku = sku;
-            item.name = name;
-            item.unit = unit;
-            item.customFields = customFields;
-            if (origSku !== sku) {
-              state.racks.forEach((r) => {
-                if (r.items?.[origSku]) {
-                  r.items[sku] = (r.items[sku] || 0) + r.items[origSku];
-                  delete r.items[origSku];
-                }
-              });
-              state.logs.forEach((l) => { if (l.sku === origSku) l.sku = sku; });
-            }
-            resetItemForm();
-            renderAll();
-            await persistAllToDB();
-            showNotification(`Item "${sku}" updated.`, 'success');
+            const d = await adminCall('wh_item_update', { p_item_id: item.id, p_std_pcs: stdPcs, p_unit: unit, p_fields: customFields, p_reason: reason },
+              `${item.name} saved${stdPcs !== item.stdPcs ? ` (Std PCS ${item.stdPcs} → ${stdPcs})` : ''}.`);
+            if (d) resetItemForm();
           } else {
-            if (state.catalog.some((c) => c.sku.toUpperCase() === sku)) {
-              showNotification(`SKU "${sku}" already exists.`, 'error');
-              return;
+            if (!name) { showNotification('Item Name is required.', 'error'); return; }
+            const same = state.catalog.find((c) => c.name.toUpperCase() === name);
+            if (same) { showNotification(`"${name}" is already in the Item List (SKU ${same.sku}).`, 'error'); return; }
+            const d = await adminCall('wh_item_add', { p_quality: name, p_std_pcs: stdPcs, p_sku: sku || null, p_unit: unit, p_fields: customFields }, null);
+            if (d && d.item) {
+              showNotification(`New item "${d.item.quality}" added · SKU ${d.item.sku} · Std PCS ${d.item.stdPcs}.`, 'success');
+              resetItemForm();
             }
-            state.catalog.push({ sku, name, unit, customFields });
-            resetItemForm();
-            renderAll();
-            await persistAllToDB();
-            showNotification(`New item "${sku}" added.`, 'success');
           }
         });
 
+        // Edit = Standard PCS, unit and standard field values only (the name and SKU never change: Packing / Orders use the name)
         document.getElementById('adminItemsTableBody').addEventListener('click', (e) => {
           const editBtn = e.target.closest('[data-edit-item]');
-          if (editBtn) {
-            const sku = editBtn.getAttribute('data-edit-item');
-            const item = state.catalog.find((c) => c.sku === sku);
-            if (!item) return;
-            document.getElementById('itemEditOriginalSku').value = item.sku;
-            document.getElementById('itemAdminSku').value = item.sku;
-            document.getElementById('itemAdminName').value = item.name;
-            document.getElementById('itemAdminUnit').value = item.unit;
-            document.getElementById('itemFormHeading').textContent = `Edit Item: ${item.sku}`;
-            document.getElementById('btnSaveItem').textContent = 'Update Item';
-            document.getElementById('btnCancelItemEdit').classList.remove('hidden');
-            renderAdminItemManager();
-            return;
-          }
-          const delBtn = e.target.closest('[data-delete-item]');
-          if (delBtn) {
-            const sku = delBtn.getAttribute('data-delete-item');
-            openConfirmModal(
-              `Delete Item ${sku}?`,
-              `Remove "${sku}" from Item Catalog? Existing rack stock quantities for this SKU will also be cleared.`,
-              'Delete Item',
-              async () => {
-                state.catalog = state.catalog.filter((c) => c.sku !== sku);
-                state.racks.forEach((r) => { if (r.items?.[sku]) delete r.items[sku]; });
-                resetItemForm();
-                renderAll();
-                await persistAllToDB();
-                showNotification(`Item ${sku} deleted.`, 'info');
-              }
-            );
-          }
+          if (!editBtn) return;
+          const item = SKU_MAP[editBtn.getAttribute('data-edit-item')];
+          if (!item) return;
+          document.getElementById('itemEditOriginalSku').value = item.sku;
+          document.getElementById('itemAdminSku').value = item.sku;
+          document.getElementById('itemAdminName').value = item.name;
+          document.getElementById('itemAdminStdPcs').value = item.stdPcs;
+          if (!state.standardUnits.includes(item.unit)) state.standardUnits = state.standardUnits.concat([item.unit]);
+          ['itemAdminSku', 'itemAdminName'].forEach((id) => { const el = document.getElementById(id); el.readOnly = true; el.classList.add('bg-slate-100', 'text-slate-500'); });
+          document.getElementById('itemFormHeading').textContent = `Edit Item: ${item.sku}`;
+          document.getElementById('btnSaveItem').textContent = 'Update Item';
+          document.getElementById('btnCancelItemEdit').classList.remove('hidden');
+          const note = document.getElementById('itemFormNote');
+          note.textContent = 'Name and SKU cannot be changed (the Packing app and orders use the name). A Std PCS change asks for a reason and is logged.';
+          note.classList.remove('hidden');
+          renderAdminItemManager();
+          document.getElementById('itemAdminUnit').value = item.unit;
+          document.getElementById('itemAdminStdPcs').focus();
         });
+
+        // the standard input field list and the unit list are shared settings (wh_settings)
+        async function saveSetting(key, value, okMsg) { return adminCall('wh_settings_save', { p_key: key, p_value: value }, okMsg); }
 
         document.getElementById('stdFieldForm').addEventListener('submit', async (e) => {
           e.preventDefault();
@@ -3749,26 +3601,14 @@
           const placeholder = document.getElementById('stdFieldPlaceholder').value.trim();
           const defaultValue = document.getElementById('stdFieldDefault').value.trim();
           if (!label) return;
-
+          const list = state.itemStandardFields.map((f) => Object.assign({}, f));
           if (editId) {
-            const f = state.itemStandardFields.find((x) => x.id === editId);
-            if (f) {
-              f.label = label;
-              f.placeholder = placeholder;
-              f.defaultValue = defaultValue;
-            }
+            const f = list.find((x) => x.id === editId);
+            if (f) { f.label = label; f.placeholder = placeholder; f.defaultValue = defaultValue; }
           } else {
-            state.itemStandardFields.push({
-              id: 'fld_' + Date.now(),
-              label,
-              placeholder,
-              defaultValue
-            });
+            list.push({ id: 'fld_' + Date.now(), label, placeholder, defaultValue });
           }
-          resetStdFieldForm();
-          renderAdminItemManager();
-          await persistAllToDB();
-          showNotification(`Standard input field "${label}" saved.`, 'success');
+          if (await saveSetting('itemStandardFields', list, `Standard input field "${label}" saved.`)) resetStdFieldForm();
         });
 
         document.getElementById('stdFieldsList').addEventListener('click', async (e) => {
@@ -3787,10 +3627,9 @@
           const delBtn = e.target.closest('[data-delete-stdfield]');
           if (delBtn) {
             const id = delBtn.getAttribute('data-delete-stdfield');
-            state.itemStandardFields = state.itemStandardFields.filter((x) => x.id !== id);
-            renderAdminItemManager();
-            await persistAllToDB();
-            showNotification('Standard input field removed.', 'info');
+            const f = state.itemStandardFields.find((x) => x.id === id);
+            openConfirmModal('Remove field?', `"${f ? f.label : id}" will no longer be shown (values already saved on items stay in the data).`, 'Remove', () =>
+              saveSetting('itemStandardFields', state.itemStandardFields.filter((x) => x.id !== id), 'Standard input field removed.'));
           }
         });
 
@@ -3799,41 +3638,29 @@
           const input = document.getElementById('newStdUnitInput');
           const val = input.value.trim().toLowerCase();
           if (!val) return;
-          if (state.standardUnits.includes(val)) {
-            showNotification(`Unit "${val}" already exists.`, 'error');
-            return;
-          }
-          state.standardUnits.push(val);
-          input.value = '';
-          renderAdminItemManager();
-          await persistAllToDB();
-          showNotification(`Unit "${val}" added.`, 'success');
+          if (state.standardUnits.includes(val)) { showNotification(`Unit "${val}" already exists.`, 'error'); return; }
+          if (await saveSetting('standardUnits', state.standardUnits.concat([val]), `Unit "${val}" added.`)) input.value = '';
         });
 
         document.getElementById('stdUnitsChips').addEventListener('click', async (e) => {
           const delBtn = e.target.closest('[data-delete-unit]');
           if (!delBtn) return;
-          if (state.standardUnits.length <= 1) {
-            showNotification('At least one standard unit is required.', 'error');
-            return;
-          }
+          if (state.standardUnits.length <= 1) { showNotification('At least one standard unit is required.', 'error'); return; }
           const unit = delBtn.getAttribute('data-delete-unit');
-          state.standardUnits = state.standardUnits.filter((u) => u !== unit);
-          renderAdminItemManager();
-          await persistAllToDB();
+          await saveSetting('standardUnits', state.standardUnits.filter((u) => u !== unit), `Unit "${unit}" removed.`);
         });
 
         // ADMIN: DASHBOARD EDITOR EVENTS
         document.getElementById('dashboardEditorForm').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const cfg = state.dashboardConfig;
+          const cfg = JSON.parse(JSON.stringify(state.dashboardConfig));
           cfg.brandTitle = document.getElementById('dashBrandTitleInput').value.trim() || 'SARV INDIA STOCK';
           cfg.brandBadge = document.getElementById('dashBrandBadgeInput').value.trim() || 'Live Rack Sync';
           cfg.brandSubtitle = document.getElementById('dashBrandSubtitleInput').value.trim();
           cfg.rackMapHeading = document.getElementById('dashRackMapHeadingInput').value.trim() || 'Floor-Wise Rack Map';
           cfg.lowThresholdPct = Math.max(1, Math.min(95, Number(document.getElementById('dashLowPctInput').value) || 25));
 
-          cfg.kpiLabels.units = document.getElementById('dashKpiUnitsLabel').value.trim() || 'Total Stock Units';
+          cfg.kpiLabels.units = document.getElementById('dashKpiUnitsLabel').value.trim() || 'Total Stock (Packs)';
           cfg.kpiVisible.units = document.getElementById('dashKpiUnitsVisible').checked;
           cfg.kpiLabels.occupied = document.getElementById('dashKpiOccupiedLabel').value.trim() || 'Occupied Racks';
           cfg.kpiVisible.occupied = document.getElementById('dashKpiOccupiedVisible').checked;
@@ -3848,9 +3675,7 @@
           cfg.tabLabels.logs = document.getElementById('dashTabLogsLabel').value.trim() || '4. Audit Log';
           cfg.tabLabels.admin = document.getElementById('dashTabAdminLabel').value.trim() || '5. Rack Admin';
 
-          renderAll();
-          await persistAllToDB();
-          showNotification('Dashboard settings updated & saved.', 'success');
+          await saveSetting('dashboardConfig', cfg, 'Dashboard settings saved for everyone.');
         });
 
         document.getElementById('dashFloorsList').addEventListener('click', async (e) => {
@@ -3860,35 +3685,18 @@
             const inp = document.querySelector(`[data-floor-rename-input="${flId}"]`);
             const newName = inp?.value.trim();
             if (!newName) return;
-            const fl = state.floors.find((f) => f.id === flId);
-            if (fl) fl.name = newName;
-            renderAll();
-            await persistAllToDB();
-            showNotification(`Floor renamed to "${newName}".`, 'success');
+            await adminCall('wh_floor_save', { p_id: flId, p_name: newName, p_prefix: null, p_rack_count: null }, `Floor renamed to "${newName}".`);
             return;
           }
           const delBtn = e.target.closest('[data-delete-floor]');
           if (delBtn) {
-            if (state.floors.length <= 1) {
-              showNotification('Cannot delete the last remaining floor.', 'error');
-              return;
-            }
+            if (state.floors.length <= 1) { showNotification('Cannot delete the last remaining floor.', 'error'); return; }
             const flId = Number(delBtn.getAttribute('data-delete-floor'));
             const fl = getFloorInfo(flId);
-            openConfirmModal(
-              `Delete ${fl.name}?`,
-              `This will remove "${fl.name}" and all racks belonging to it.`,
-              'Delete Floor',
-              async () => {
-                state.floors = state.floors.filter((f) => f.id !== flId);
-                state.racks = state.racks.filter((r) => r.floor !== flId);
-                if (state.activeFloor === flId) state.activeFloor = state.floors[0].id;
-                if (!getRackByCode(state.selectedRackCode)) state.selectedRackCode = state.racks[0]?.code || '';
-                renderAll();
-                await persistAllToDB();
-                showNotification(`${fl.name} deleted.`, 'info');
-              }
-            );
+            const busy = state.racks.some((r) => r.floor === flId && getRackTotalUnits(r) > 0);
+            if (busy) { showNotification(`${fl.name} still has stock in its racks. Move it out first.`, 'error'); return; }
+            openConfirmModal(`Delete ${fl.name}?`, `"${fl.name}" and its (empty) racks will be removed.`, 'Delete Floor', () =>
+              adminCall('wh_floor_delete', { p_id: flId }, `${fl.name} deleted.`));
           }
         });
 
@@ -3897,53 +3705,56 @@
           const name = document.getElementById('newFloorNameInput').value.trim();
           const prefix = document.getElementById('newFloorPrefixInput').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
           const count = Math.max(1, Math.min(60, Number(document.getElementById('newFloorRackCountInput').value) || 12));
-
-          if (!name || !prefix) {
-            showNotification('Floor name and code prefix are required.', 'error');
-            return;
+          if (!name || !prefix) { showNotification('Floor name and code prefix are required.', 'error'); return; }
+          const d = await adminCall('wh_floor_save', { p_id: null, p_name: name, p_prefix: prefix, p_rack_count: count }, null);
+          if (d) {
+            showNotification(`Added "${name}" with ${d.racksMade} racks (${prefix}-R01..R${String(count).padStart(2, '0')}).`, 'success');
+            document.getElementById('newFloorNameInput').value = '';
+            document.getElementById('newFloorPrefixInput').value = '';
           }
-          const nextId = state.floors.reduce((m, f) => Math.max(m, f.id), 0) + 1;
-          state.floors.push({ id: nextId, name, prefix });
-          for (let r = 1; r <= count; r++) {
-            const code = `${prefix}-R${String(r).padStart(2, '0')}`;
-            if (!getRackByCode(code)) {
-              state.racks.push({
-                code,
-                name: '',
-                floor: nextId,
-                rackNumber: r,
-                zone: r <= 8 ? 'Zone A (Fast Pick)' : 'Zone B (Standard)',
-                capacity: DEFAULT_RACK_CAPACITY,
-                items: {}
-              });
-            }
-          }
-          document.getElementById('newFloorNameInput').value = '';
-          document.getElementById('newFloorPrefixInput').value = '';
-          renderAll();
-          await persistAllToDB();
-          showNotification(`Added "${name}" with ${count} racks (${prefix}-R01..R${String(count).padStart(2, '0')}).`, 'success');
         });
+
+        // back on the page / every sync tick: read again (other phones move stock too); never while a box or popup is in use
+        const busyScreen = () => ['mobileRackModal', 'confirmModal', 'exportModal', 'printLabelsModal', 'iosErrorModal'].some((id) => !document.getElementById(id).classList.contains('hidden'))
+          || (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement.id !== 'directScanInput');
+        const tick = () => {
+          if (!srv.loaded || srv.saving || document.visibilityState !== 'visible' || navigator.onLine === false || busyScreen()) return;
+          reloadAll(false);
+        };
+        setInterval(tick, window.sarvSyncMs ? window.sarvSyncMs('warehouse_stock', 15000) : 15000);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && srv.at && Date.now() - new Date(srv.at).getTime() > 15000) tick(); });
+        window.addEventListener('online', () => { if (srv.offline) reloadAll(false); });
       }
 
       /* =====================================================================
-         APP BOOTSTRAP
+         APP BOOTSTRAP: the ERP login (sso-gate.js), then the server's data; no internet = the last copy
          ===================================================================== */
       document.addEventListener('DOMContentLoaded', async () => {
         bindEvents();
-        initDatabase();
-        const hasSavedData = await loadStateFromDB();
-        if (!hasSavedData) {
-          await resetData(false);
-        } else {
-          resetRackForm();
-          resetItemForm();
-          resetStdFieldForm();
-          renderAll();
-          populateScannerDropdowns();
-        }
+        loadUiSelection();
+        resetRackForm();
+        resetStdFieldForm();
         applyViewMode(state.viewMode, false);
         applyIosTheme(state.iosTheme, false);
+        applyAdminAccess();
+        try {
+          const c = lsGet(CACHE_KEY, null);
+          if (tokenOf() && c && c.data && !(await serverReachable())) {
+            applyServer(c.data); srv.offline = true; srv.at = c.at; srv.loaded = true;
+            paintServerStatus(); renderAll(); return;
+          }
+          // resolves only when this login may use the app; otherwise the gate shows the reason / goes to the launcher
+          await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'Warehouse Stock' });
+          await reloadAll(false);
+          resetItemForm();
+        } catch (e) {
+          console.error('Warehouse Stock start failed', e);
+          const c = lsGet(CACHE_KEY, null);
+          if (c && c.data) { applyServer(c.data); srv.offline = true; srv.at = c.at; srv.loaded = true; paintServerStatus(); renderAll(); }
+          else showNotification('The app could not start: ' + (e.message || e), 'error');
+        } finally {
+          if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
+        }
       });
     })();
   </script>

@@ -671,7 +671,16 @@
      a push, so Back from the first screen leaves the ERP as before.
      Apps inside an ERP iframe (Catalog, Price List, FMS …) keep their own
      history; the browser steps through those first, as it always did. */
-  const NAV = { quiet: 0, restoring: false, ready: false, pending: null, lastLeaf: null, opened: false };
+  /* idx / top: where this visit stands in its own ERP steps (history.state.i) and the furthest step reached, so the tab
+     strip's ‹ › (Back / Forward, like Chrome) know when there is somewhere to go. top is kept for this browser tab only
+     (sessionStorage erp_nav_top), so a reload keeps Forward working. */
+  const NAV = { quiet: 0, restoring: false, ready: false, pending: null, lastLeaf: null, opened: false, idx: 0, top: 0 };
+  function navTopSave() { try { sessionStorage.setItem('erp_nav_top', String(NAV.top)); } catch (e) {} }
+  function navNavPaint() {
+    const b = byId_('erpTabBack'), f = byId_('erpTabFwd');
+    if (b) b.disabled = !(NAV.idx > 0);
+    if (f) f.disabled = !(NAV.idx < NAV.top);
+  }
   /* A screen opened by code, not by its leaf (store-core.js › Gate Entry Board › Fetch Data opens Material Inward):
      the step recorded when it opens (sarvNavigateFromHome wrapper) is that leaf, so Back / reload land on it. */
   window.erpShellMarkLeaf = function (m, l) { NAV.lastLeaf = { m: m, l: l || null }; };
@@ -707,15 +716,21 @@
     if (!st || NAV.restoring || NAV.quiet) return;
     try {
       if (!NAV.ready) {           // the visit's first place: replace, so Back still leaves the ERP
-        history.replaceState({ erp: st }, '', navUrl(st));
-        NAV.ready = true;
+        // a reload keeps its place in the steps (history.state.i survives a reload)
+        const was = history.state && typeof history.state.i === 'number' ? history.state.i : 0;
+        let top = 0; try { top = Number(sessionStorage.getItem('erp_nav_top')) || 0; } catch (e) {}
+        NAV.idx = was; NAV.top = Math.max(was, was ? top : 0); navTopSave();
+        history.replaceState({ erp: st, i: NAV.idx }, '', navUrl(st));
+        NAV.ready = true; navNavPaint();
         // Opened with a screen in the address (reload / link): go there now, as a real step.
         if (NAV.pending && !navSame(NAV.pending, st)) { const p = NAV.pending; NAV.pending = null; setTimeout(() => navOpen(p, true), 0); }
         else NAV.pending = null;
         return;
       }
       if (navSame(navCur(), st)) return;
-      history.pushState({ erp: st }, '', navUrl(st));
+      NAV.idx += 1; NAV.top = NAV.idx; navTopSave();   // a new step drops the old Forward steps, as in a browser
+      history.pushState({ erp: st, i: NAV.idx }, '', navUrl(st));
+      navNavPaint();
     } catch (e) { console.warn('[ERP] address not updated:', e.message || e); }
   }
   /* Opens a step: Home first (closes overlays, clears Nature locks, puts the
@@ -743,6 +758,8 @@
   }
   window.addEventListener('popstate', e => {
     const st = (e.state && e.state.erp) || navParse(location.hash);
+    if (e.state && typeof e.state.i === 'number') { NAV.idx = e.state.i; if (NAV.idx > NAV.top) { NAV.top = NAV.idx; navTopSave(); } }
+    navNavPaint();
     if (st) navOpen(st, false);
   });
 
@@ -1019,7 +1036,12 @@
     bar.id = 'erpTabs';
     bar.setAttribute('role', 'tablist');
     bar.setAttribute('aria-label', 'Open screens');
+    // ‹ › = the browser's Back / Forward through the ERP's own steps (popstate replays the screen), like Chrome
     bar.innerHTML =
+      '<button type="button" class="erp-tab-nav" id="erpTabBack" data-tabnav="back" title="Back (Alt + ←)" aria-label="Back" disabled>' +
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>' +
+      '<button type="button" class="erp-tab-nav" id="erpTabFwd" data-tabnav="fwd" title="Forward (Alt + →)" aria-label="Forward" disabled>' +
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>' +
       '<button type="button" class="erp-tab-home" data-tabhome="1" title="Home (Dashboard)">' + I.dash + '<span>Home</span></button>' +
       '<div class="erp-tab-list" id="erpTabList"></div>' +
       '<button type="button" class="erp-tab-menu" id="erpTabMenuBtn" title="Open screens">&#9662;</button>' +
@@ -1028,6 +1050,8 @@
     document.body.classList.add('erp-tabs-on');
     TABS.el = bar;
     bar.addEventListener('click', e => {
+      const nv = e.target.closest('[data-tabnav]');
+      if (nv) { tabsPopHide(); if (!nv.disabled) { if (nv.dataset.tabnav === 'back') history.back(); else history.forward(); } return; }
       if (e.target.closest('[data-tabhome]')) { if (typeof window.sarvGoHome === 'function') window.sarvGoHome(); return; }
       const d = e.target.closest('[data-tabdup]');
       if (d) { e.stopPropagation(); tabsPopHide(); tabsDuplicate(d.dataset.tabdup); return; }
@@ -1072,7 +1096,7 @@
       const n = TABS.list.length, j = i < 0 ? 0 : (i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
       tabsActivate(TABS.list[j].id);
     });
-    tabsLoad(); tabsRender();
+    tabsLoad(); tabsRender(); navNavPaint();
   }
   function tabsPopHide() { const p = byId_('erpTabPop'); if (p) p.hidden = true; }
   function tabsPopToggle() {

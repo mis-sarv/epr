@@ -59,15 +59,55 @@
     try { return !!localStorage.getItem(SSO_KEY); } catch (e) { return false; }
   }
 
+  /* BACK (2026-12-03): the pill is now "‹ Back | Apps". Back = one step back INSIDE the app (the browser's history),
+     shown only when the app has a step to go back to: a screen it opened with pushState / a #hash change since this
+     page was loaded, or a page of the project it was opened from (not the launcher). When Back cannot leave the
+     page (no step after all) it opens the launcher. Apps = the launcher, as before. The ERP (index.html) has its own
+     ‹ › on the tab strip, so its pill keeps Apps only. */
+  // "a step inside the app" = the address or the history state differs from what the page had when it was loaded
+  var LOAD_URL = location.href;
+  var stateKey = function () { try { return JSON.stringify(history.state == null ? null : history.state); } catch (e) { return 'x'; } };
+  var LOAD_STATE = stateKey();
+  function inAppStep() { return location.href !== LOAD_URL || stateKey() !== LOAD_STATE; }
+  (function watchSteps() {
+    try {
+      var ps = history.pushState;
+      history.pushState = function () { var r = ps.apply(this, arguments); setTimeout(paintBack, 0); return r; };
+    } catch (e) {}
+    window.addEventListener('hashchange', function () { setTimeout(paintBack, 0); });
+    window.addEventListener('popstate', function () { setTimeout(paintBack, 0); });
+  })();
+  function cameFromApp() {
+    try {
+      if (!document.referrer || history.length < 2) return false;
+      var u = new URL(document.referrer);
+      return u.origin === location.origin && !/launcher\.html$/i.test(u.pathname) && u.pathname !== location.pathname;
+    } catch (e) { return false; }
+  }
+  function isErp() { return !!document.getElementById('erpTabs') || typeof window.erpShellMarkLeaf === 'function'; }
+  function canBack() { return !isErp() && (inAppStep() || cameFromApp()); }
+  function paintBack() {
+    var b = document.getElementById(EL_ID + 'B'), s = document.getElementById(EL_ID + 'S');
+    if (!b) return;
+    var on = canBack();
+    b.style.display = on ? 'inline-flex' : 'none';
+    if (s) s.style.display = on ? 'block' : 'none';
+  }
+  function goBack() {
+    var here = location.href;
+    try { history.back(); } catch (e) { location.href = LAUNCHER; return; }
+    // nothing to go back to after all (the browser did not move): the launcher
+    setTimeout(function () { if (location.href === here && !document.hidden) location.href = LAUNCHER; }, 700);
+  }
+
   function build() {
     if (document.getElementById(EL_ID)) return;
     if (!document.body) return;
 
-    var a = document.createElement('a');
+    var a = document.createElement('div');
     a.id = EL_ID;
-    a.href = LAUNCHER;
-    a.setAttribute('aria-label', 'Back to the list of apps');
-    a.title = 'All apps (you stay logged in)';
+    a.setAttribute('role', 'navigation');
+    a.setAttribute('aria-label', 'Back and all apps');
     a.style.cssText = [
       'position:fixed',
       // Safe area: keeps it clear of the home bar on notched phones.
@@ -79,7 +119,7 @@
       'gap:7px',
       // Never below 40px; this is tapped with a finger.
       'min-height:40px',
-      'padding:9px 15px 9px 13px',
+      'padding:0',
       'border-radius:999px',
       'background:rgba(15,23,42,.90)',
       'color:#f1f5f9',
@@ -101,9 +141,16 @@
     ].join(';');
     a.draggable = false;   // no native link drag-and-drop ghost on desktop
 
+    // two parts: ‹ Back (only when there is a step back) | ⌂ Apps (the launcher); each at least 40 px for a finger
+    var part = 'display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;color:inherit;text-decoration:none;'
+      + 'background:none;border:0;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;';
     a.innerHTML =
-      '<span style="font-size:14px;line-height:1;">&#8592;</span>' +
-      '<span>Apps</span>';
+      '<button type="button" id="' + EL_ID + 'B" aria-label="Back" title="Back (one step in this app)" style="' + part + 'padding-right:12px;display:none;">' +
+        '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span>Back</span></button>' +
+      '<span id="' + EL_ID + 'S" style="display:none;width:1px;align-self:stretch;margin:9px 0;background:rgba(255,255,255,.22);"></span>' +
+      '<a href="' + LAUNCHER + '" aria-label="All apps" title="All apps (you stay logged in)" style="' + part + '">' +
+        '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg><span>Apps</span></a>';
+    a.querySelector('#' + EL_ID + 'B').addEventListener('click', function (e) { e.preventDefault(); goBack(); });
 
     a.addEventListener('mouseenter', function () {
       a.style.opacity = '1';
@@ -115,20 +162,21 @@
       a.style.transform = 'none';
       a.style.boxShadow = '0 8px 24px -6px rgba(0,0,0,.55)';
     });
-    // Keep the focus ring visible for keyboard users.
-    a.addEventListener('focus', function () {
+    // Keep the focus ring visible for keyboard users (on the part that has the focus).
+    a.addEventListener('focusin', function (e) {
       a.style.opacity = '1';
-      a.style.outline = '2.5px solid #38bdf8';
-      a.style.outlineOffset = '3px';
+      e.target.style.outline = '2.5px solid #38bdf8';
+      e.target.style.outlineOffset = '-3px';
     });
-    a.addEventListener('blur', function () {
+    a.addEventListener('focusout', function (e) {
       a.style.opacity = '.80';
-      a.style.outline = 'none';
+      e.target.style.outline = 'none';
     });
 
     document.body.appendChild(a);
     applyPos(a, loadPos());
     enableDrag(a);
+    paintBack();
   }
 
   /* ── Position: remembered side + height ─────────────────────────── */

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261202p"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261203a"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script>
@@ -561,7 +561,7 @@ a.app:active{transform:scale(.965);}
 .view-btn.is-grid .ic-wheel{opacity:1; transform:none;}
 </style>
 <script src="ios-ui.js?v=20261118a" defer></script>
-<script src="ios-dropdown.js?v=20261120a" defer></script>
+<script src="ios-dropdown.js?v=20261203a" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 </head>
 <body>
@@ -1065,7 +1065,13 @@ const APPS = [
      LARGE frame counts editable (design_master). Admin only by default, same as HOME_DESIGN_FRAMES in store-core.js's SARV_TABS. */
   { key:'HOME_DESIGN_FRAMES', href:'design-frames.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="m9 15 2.5-3 2 2 1.5-1.5"/></svg>', accent:'#ec4899',
     defRoles:['ADMIN_PIN'],
-    title:'Design Frames', sub:'Design list, Small / Medium / Large' }
+    title:'Design Frames', sub:'Design list, Small / Medium / Large' },
+  /* Warehouse Stock (wharehouse_stk.html): rack-wise stock on floors / godowns, Stock In / Transfer / Out by barcode, items =
+     the ERP Item List (packing.item_list); server sql/WAREHOUSE_STOCK_MIGRATION.sql (wh_* check this key). Admin only by
+     default, same as HOME_WAREHOUSE_STOCK in store-core.js's SARV_TABS; Rack Admin inside is Admin only. */
+  { key:'HOME_WAREHOUSE_STOCK', href:'wharehouse_stk.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8M7 17h10"/></svg>', accent:'#0ea5e9',
+    defRoles:['ADMIN_PIN'],
+    title:'Warehouse Stock', sub:'Rack-wise stock, In / Transfer / Out' }
 ];
 
 const ROLE_LABEL = {

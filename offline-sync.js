@@ -890,6 +890,7 @@
     ['HOME_WASTE_SALE', 'Waste Sale Entry', 'wasteentry.html'],
     ['HOME_FMS_TRACKING', 'FMS Tracking', 'fms-tracking.html'],
     ['HOME_DESIGN_FRAMES', 'Design Frames', 'design-frames.html'],
+    ['HOME_WAREHOUSE_STOCK', 'Warehouse Stock', 'wharehouse_stk.html'],
     ['HOME_PRICE_LIST', 'Price List', 'price_list_generator.html'],
     ['HOME_SOP_MASTER', 'SOP Master', 'sop.html#master'],
     ['APP_MY_SOPS', 'My SOPs', 'sop.html'],

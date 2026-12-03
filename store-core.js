@@ -7382,7 +7382,7 @@ const SARV_APP_KEYS=['HOME_ERP_APP','HOME_PR','HOME_PO','HOME_IN','HOME_IN_NB','
   'HOME_TRIMS','HOME_APPROVAL_APP','HOME_COMPLAINT_APP','HOME_PACKING','HOME_ORDER_FORM','HOME_SHEET_LINKS',
   'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_BYPASS',
   'HOME_YARN_UNLOADING','HOME_SOP_MASTER','HOME_CATALOG_MAKER','HOME_PRICE_LIST','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER',
-  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES'];
+  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK'];
 function sarvAllowedApps_(){
   return SARV_APP_KEYS.filter(k=>sarvTabVisible(k));
 }
@@ -8436,6 +8436,7 @@ const SARV_TABS=[
      4x4 thermal labels (sql/AMAZON_BARCODE_MIGRATION.sql; amz_ctx_ checks this key). Same default as the launcher tile. */
   {key:'HOME_AMAZON_BARCODE',label:'Amazon Barcode',hint:'Amazon Parent / Slave SKU catalog, Amazon POs with master carton packing and 100 x 100 mm thermal barcode labels (barcode.html, opens from the launcher). Delete = Admin only',def:['ADMIN_PIN']},
   {key:'HOME_DESIGN_FRAMES',label:'Design Frames',hint:'Every saved design by Design No with photo download, and its Small / Medium / Large frame counts editable (design-frames.html, opens from the launcher)',def:['ADMIN_PIN']},
+  {key:'HOME_WAREHOUSE_STOCK',label:'Warehouse Stock',hint:'Rack-wise warehouse stock on floors / godowns: Stock In / Transfer / Out by barcode, reports, labels; items = the ERP Item List (wharehouse_stk.html, opens from the launcher; Rack Admin inside is Admin only; sql/WAREHOUSE_STOCK_MIGRATION.sql)',def:['ADMIN_PIN']},
   {key:'HOME_WASTE_SALE',label:'Waste Sale Entry',hint:'Waste / scrap sale bills: party, items, GST + TCS, Bank / Cash split, compulsory Gate Pass photo, date / month / item / party / slip reports (WasteEntry.html, opens from the launcher)',def:['ADMIN_PIN']},
   {key:'HOME_YARN_UNLOADING',label:'Yarn Unloading',hint:'Box-wise yarn unloading weights, drafts, PDF / CSV reports (Yarn-Unloading.html, opens from the launcher). OFF by default',def:[]},
   /* emission-live.html: the boiler stack's online monitoring readings (PM,
@@ -9264,9 +9265,9 @@ const SARV_APP_LABEL={HOME_PR:'Purchase Requirement',HOME_PO:'PO Generation',HOM
   HOME_TRACKER:'Item Tracker',HOME_MASTER:'Master Data',HOME_REPAIR:'Repair Tracker',HOME_PRODUCTION:'Production',
   HOME_LOT_CARD:'Lot Card Manager',HOME_PRINTING_LOT:'Printing Lot Card',HOME_TRIMS:'Trims Manager',
   HOME_APPROVAL_APP:'Approval App',HOME_COMPLAINT_APP:'Complaint App',HOME_PACKING:'Packing & Dispatch',
-  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames'};
+  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock'};
 // Apps that open in their own file; their SSO runs on this access.
-const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1};
+const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1};
 /* Buttons INSIDE an app that also get a per-user ON / OFF in the user
    form (below the apps). Read from SARV_TABS, so adding a TM_* row there
    is all it takes. */
@@ -9508,7 +9509,7 @@ const SARV_ACCESS_AREAS=[
   {t:'Purchase & Approvals',keys:['HOME_PR','HOME_PO','HOME_APPROVAL_APP','HOME_MY_REQUESTS']},
   {t:'Supervisor apps',keys:['HOME_UNLOADER','HOME_ISSUER','HOME_BYPASS','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_YARN_UNLOADING','HOME_GATE1','HOME_GATE2']},
   {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_LOT_CARD','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES']},
-  {t:'Sales & Dispatch',keys:['HOME_ORDER_FORM','HOME_PACKING','HOME_DISPATCH_REPORT','HOME_PRICE_LIST','HOME_CATALOG_MAKER','HOME_AMAZON_BARCODE']},
+  {t:'Sales & Dispatch',keys:['HOME_ORDER_FORM','HOME_PACKING','HOME_DISPATCH_REPORT','HOME_PRICE_LIST','HOME_CATALOG_MAKER','HOME_AMAZON_BARCODE','HOME_WAREHOUSE_STOCK']},
   {t:'Tasks, FMS & SOP',keys:['HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER','HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_SOP_MASTER','HOME_FMS_TRACKING']},
   {t:'HR, Quality & Others',keys:['HOME_HR_PAYROLL','HOME_COMPLAINT_APP','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_WASTE_SALE','HOME_SHEET_LINKS']}
 ];
@@ -37368,7 +37369,8 @@ const SARV_SYNC_APPS=[
   {k:'waste_sale',l:'Waste Sale Entry',d:5},
   {k:'emission_live',l:'Stack Emission (Live) status',d:5},
   {k:'solar_live',l:'Solar Plant (Live) status',d:5},
-  {k:'design_frames',l:'Design Frames',d:10}
+  {k:'design_frames',l:'Design Frames',d:10},
+  {k:'warehouse_stock',l:'Warehouse Stock',d:15}
 ];
 const HL_LIMITS=[
   {k:'mem',l:'Memory used %',u:'%'},{k:'cpu',l:'CPU %',u:'%'},{k:'disk',l:'Disk full %',u:'%'},{k:'io',l:'Disk busy %',u:'%'},
@@ -37971,3 +37973,287 @@ document.addEventListener('change',e=>{
   if(t.dataset.rcG){t.checked?RC.selG.add(t.dataset.rcG):RC.selG.delete(t.dataset.rcG);sarvRcRender_();}
   else if(t.dataset.rcE){t.checked?RC.selE.add(t.dataset.rcE):RC.selE.delete(t.dataset.rcE);sarvRcRender_();}
 });
+
+/* ════ CANCELLED / MISSING BILL NO. (2026-12-03, sql/STORE_BILL_GAPS_MIGRATION.sql) ══════════════════════════════════
+   Print History / Reports › "Cancelled / Missing Bill No." opens a full list, for the store in use, of every Store bill
+   number that is not a live bill: CANCELLED bills (notes "CANCELLED…"), Store Inward Nos. allotted and then cancelled
+   (NO_CANCELLED), allotted and still waiting (ALLOTTED), and MISSING numbers (inside a series, between its lowest and
+   highest number, that no bill / allotment has). The SERVER works it out (sbg_list: series = the number without its
+   last digits, e.g. SIHF-II/2026-27/; series do not start at 001). Filters: status, Entry Type, Nature of Inward /
+   Dispatch, series, search (sarvSearchMatch); one MANUAL REASON box per row, saved when the box is left / Enter
+   (sbg_reason_save, any ERP login, every change logged). Download CSV / Excel of what is on screen (with the reasons).
+   No migration = a note in the popup, nothing else changes. */
+const SBG={rows:[],series:[],store:'',busy:false,f:{st:'ALL',et:'ALL',nat:'ALL',ser:'ALL',q:''},noMig:false,at:null};
+const SBG_ST={CANCELLED:{l:'Cancelled',c:'#b91c1c',bg:'#fee2e2'},MISSING:{l:'Missing',c:'#92400e',bg:'#fef3c7'},
+  NO_CANCELLED:{l:'Store Inward No. cancelled',c:'#7c2d12',bg:'#ffedd5'},ALLOTTED:{l:'Allotted, waiting',c:'#1d4ed8',bg:'#dbeafe'}};
+function sbgTok_(){try{return localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){return '';}}
+function sbgCss_(){
+  if(byId('sbgCss'))return;
+  const s=document.createElement('style');s.id='sbgCss';
+  s.textContent=[
+    '#sbgOv{position:fixed;inset:0;z-index:40020;background:rgba(15,23,42,.62);display:flex;align-items:stretch;justify-content:center;padding:14px;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;}',
+    '#sbgOv .sbg-card{background:#fff;border-radius:14px;width:100%;max-width:1280px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 25px 60px rgba(0,0,0,.35);}',
+    '#sbgOv .sbg-hd{background:linear-gradient(135deg,#0f172a,#7f1d1d);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}',
+    '#sbgOv .sbg-hd h3{margin:0;font-size:15px;font-weight:800;flex:1;min-width:200px;}',
+    '#sbgOv .sbg-hd small{display:block;font-size:11px;font-weight:600;color:#fecaca;}',
+    '#sbgOv .sbg-btn{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;border-radius:8px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;min-height:34px;}',
+    '#sbgOv .sbg-btn:hover{background:rgba(255,255,255,.2);}',
+    '#sbgOv .sbg-btn.g{background:#16a34a;border-color:#16a34a;}#sbgOv .sbg-btn.e{background:#15803d;border-color:#15803d;}#sbgOv .sbg-btn.p{background:#dc2626;border-color:#dc2626;}',
+    '#sbgOv .sbg-btn[disabled]{opacity:.55;cursor:default;}',
+    '#sbgOv .sbg-x{width:34px;height:34px;padding:0;font-size:15px;}',
+    '#sbgOv .sbg-bar{padding:10px 14px;border-bottom:1px solid #e2e8f0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#f8fafc;}',
+    '#sbgOv .sbg-chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:5px 11px;font-size:11.5px;font-weight:700;color:#475569;cursor:pointer;}',
+    '#sbgOv .sbg-chip.on{background:#0f172a;border-color:#0f172a;color:#fff;}',
+    '#sbgOv .sbg-sel,#sbgOv .sbg-q{border:1px solid #cbd5e1;border-radius:8px;padding:6px 9px;font-size:12px;background:#fff;min-height:32px;}',
+    '#sbgOv .sbg-q{flex:1;min-width:160px;}',
+    '#sbgOv .sbg-sum{padding:6px 14px;font-size:11.5px;font-weight:700;color:#475569;border-bottom:1px solid #f1f5f9;}',
+    '#sbgOv .sbg-wrap{flex:1;overflow:auto;}',
+    '#sbgOv table{width:100%;border-collapse:collapse;font-size:11.5px;min-width:1060px;}',
+    '#sbgOv th{position:sticky;top:0;background:#1e293b;color:#fff;text-align:left;padding:7px 8px;font-size:10.5px;font-weight:800;letter-spacing:.02em;white-space:nowrap;z-index:1;}',
+    '#sbgOv td{padding:6px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top;}',
+    '#sbgOv tr:hover td{background:#f8fafc;}',
+    '#sbgOv .sbg-no{font-weight:800;white-space:nowrap;}',
+    '#sbgOv .sbg-pill{display:inline-block;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:800;white-space:nowrap;}',
+    '#sbgOv .sbg-note{color:#475569;max-width:300px;}',
+    '#sbgOv .sbg-rs{width:100%;min-width:220px;border:1px solid #cbd5e1;border-radius:7px;padding:6px 8px;font-size:12px;resize:vertical;min-height:34px;font-family:inherit;}',
+    '#sbgOv .sbg-rs:focus{outline:2px solid #3b82f6;outline-offset:0;border-color:#3b82f6;}',
+    '#sbgOv .sbg-rs.saving{background:#fefce8;}#sbgOv .sbg-rs.saved{background:#f0fdf4;}#sbgOv .sbg-rs.bad{background:#fef2f2;border-color:#f87171;}',
+    '#sbgOv .sbg-by{font-size:10px;color:#94a3b8;margin-top:2px;}',
+    '#sbgOv .sbg-empty{padding:40px;text-align:center;color:#94a3b8;font-weight:600;}',
+    '#sbgOv .sbg-warn{margin:12px 14px;padding:10px 12px;border-radius:8px;background:#fef2f2;color:#991b1b;font-size:12px;font-weight:600;}',
+    '@media (max-width:700px){#sbgOv{padding:0;}#sbgOv .sbg-card{border-radius:0;}}'
+  ].join('\n');
+  document.head.appendChild(s);
+}
+window.sarvOpenBillGaps=async function(){
+  sbgCss_();
+  let ov=byId('sbgOv');
+  if(!ov){
+    ov=document.createElement('div');ov.id='sbgOv';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');
+    ov.innerHTML='<div class="sbg-card"><div class="sbg-hd"><h3 id="sbgTitle">Cancelled / Missing Bill No.<small id="sbgSub"></small></h3>'
+      +'<button type="button" class="sbg-btn" data-sbg="refresh" title="Read the list again">↻ Refresh</button>'
+      +'<button type="button" class="sbg-btn g" data-sbg="csv">Download CSV</button>'
+      +'<button type="button" class="sbg-btn e" data-sbg="xlsx">Download Excel</button>'
+      +'<button type="button" class="sbg-btn p" data-sbg="pdf">Download PDF</button>'
+      +'<button type="button" class="sbg-btn sbg-x" data-sbg="close" aria-label="Close" title="Close (Esc)">✕</button></div>'
+      +'<div class="sbg-bar" id="sbgBar"></div><div class="sbg-sum" id="sbgSum"></div><div class="sbg-wrap" id="sbgWrap"></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click',e=>{
+      const b=e.target.closest('[data-sbg]');
+      if(e.target===ov)return sbgClose_();
+      if(!b)return;
+      const a=b.dataset.sbg;
+      if(a==='close')sbgClose_();else if(a==='refresh')sbgLoad_();else if(a==='csv')sbgDownload_('csv');else if(a==='xlsx')sbgDownload_('xlsx');else if(a==='pdf')sbgDownload_('pdf');
+      else if(a==='st'){SBG.f.st=b.dataset.v;sbgPaint_();}
+    });
+    ov.addEventListener('change',e=>{
+      const t=e.target;
+      if(t.id==='sbgEt'){SBG.f.et=t.value;sbgPaint_();}
+      else if(t.id==='sbgNat'){SBG.f.nat=t.value;sbgPaint_();}
+      else if(t.id==='sbgSer'){SBG.f.ser=t.value;sbgPaint_();}
+    });
+    ov.addEventListener('input',e=>{if(e.target.id==='sbgQ'){SBG.f.q=e.target.value;sbgPaintRows_();}});
+    // the reason box: saved when left, Enter saves (Shift+Enter = new line)
+    ov.addEventListener('focusout',e=>{const t=e.target;if(t&&t.classList&&t.classList.contains('sbg-rs'))sbgSaveReason_(t);});
+    ov.addEventListener('keydown',e=>{
+      const t=e.target;
+      if(t&&t.classList&&t.classList.contains('sbg-rs')&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();t.blur();}
+      if(e.key==='Escape'&&!(t&&t.classList&&t.classList.contains('sbg-rs')))sbgClose_();
+    });
+  }
+  ov.style.display='flex';
+  SBG.f={st:'ALL',et:'ALL',nat:'ALL',ser:'ALL',q:''};
+  await sbgLoad_();
+};
+function sbgClose_(){const ov=byId('sbgOv');if(ov)ov.style.display='none';}
+async function sbgLoad_(){
+  if(SBG.busy)return;
+  SBG.busy=true;SBG.store=sarvStore;
+  byId('sbgSub').textContent=sarvStoreLabel()+' · reading...';
+  byId('sbgWrap').innerHTML='<div class="sbg-empty">Reading the bill numbers of '+escText(sarvStoreLabel())+'...</div>';
+  try{
+    if(!SB_READY)throw new Error('No connection to the database.');
+    const r=await SB.rpc('sbg_list',{p_token:sbgTok_(),p_store:sarvStore});
+    if(r.error){
+      const c=r.error.code||'';
+      if(c==='PGRST202'||c==='42883'||/could not find the function|schema cache/i.test(r.error.message||'')){SBG.noMig=true;throw new Error('NO_MIGRATION');}
+      throw new Error(r.error.message||'server error');
+    }
+    const d=r.data||{};
+    if(d.success===false)throw new Error(d.error||'FAILED');
+    SBG.noMig=false;SBG.rows=d.rows||[];SBG.series=d.series||[];SBG.at=new Date();
+  }catch(e){
+    SBG.rows=[];SBG.series=[];
+    byId('sbgBar').innerHTML='';byId('sbgSum').textContent='';
+    byId('sbgWrap').innerHTML='<div class="sbg-warn">'+(e.message==='NO_MIGRATION'
+      ?'The server is not set up for this list yet: the Admin must run sql/STORE_BILL_GAPS_MIGRATION.sql in the Supabase SQL Editor.'
+      :'The list could not be read: '+escText(e.message||e))+'</div>';
+    byId('sbgSub').textContent=sarvStoreLabel();
+    return;
+  }finally{SBG.busy=false;}
+  sbgPaint_();
+}
+const sbgStLabel_=s=>(SBG_ST[s]||{l:s}).l;
+const sbgNat_=r=>r.nature||(r.status==='MISSING'?'— (no bill)':r.status==='CANCELLED'?'—':'— (not booked)');
+function sbgPass_(r,skip){
+  const f=SBG.f;
+  if(skip!=='st'&&f.st!=='ALL'&&r.status!==f.st)return false;
+  if(skip!=='et'&&f.et!=='ALL'&&(r.entryType||'—')!==f.et)return false;
+  if(skip!=='nat'&&f.nat!=='ALL'&&sbgNat_(r)!==f.nat)return false;
+  if(skip!=='ser'&&f.ser!=='ALL'&&r.series!==f.ser)return false;
+  if(f.q&&!sarvSearchMatch([r.docNo,r.entryType,r.nature,r.party,r.note,r.reason,sbgStLabel_(r.status),r.prevDoc,r.nextDoc],f.q))return false;
+  return true;
+}
+function sbgPaint_(){
+  const all=SBG.rows,f=SBG.f;
+  byId('sbgSub').textContent=sarvStoreLabel()+' · '+all.length+' number'+(all.length===1?'':'s')+' · read '+(SBG.at?SBG.at.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'');
+  const cnt=k=>all.filter(r=>sbgPass_(r,'st')&&(k==='ALL'||r.status===k)).length;
+  const opts=(list,cur,allLbl)=>'<option value="ALL">'+allLbl+'</option>'+list.map(v=>'<option value="'+escText(v)+'"'+(v===cur?' selected':'')+'>'+escText(v)+'</option>').join('');
+  const uniq=a=>[...new Set(a)].sort((x,y)=>String(x).localeCompare(String(y)));
+  byId('sbgBar').innerHTML=
+    ['ALL','CANCELLED','MISSING','NO_CANCELLED','ALLOTTED'].map(k=>'<button type="button" class="sbg-chip'+(f.st===k?' on':'')+'" data-sbg="st" data-v="'+k+'">'+(k==='ALL'?'All':sbgStLabel_(k))+' · '+cnt(k)+'</button>').join('')
+    +'<select class="sbg-sel" id="sbgEt" title="Entry Type">'+opts(uniq(all.map(r=>r.entryType||'—')),f.et,'All Entry Types')+'</select>'
+    +'<select class="sbg-sel" id="sbgNat" title="Nature of Inward / Dispatch">'+opts(uniq(all.map(sbgNat_)),f.nat,'All Nature of Inward / Dispatch')+'</select>'
+    +'<select class="sbg-sel" id="sbgSer" title="Number series (store + entry type + financial year)">'+opts(uniq(all.map(r=>r.series)),f.ser,'All series')+'</select>'
+    +'<input class="sbg-q" id="sbgQ" type="search" placeholder="Search bill no., party, reason..." value="'+escText(f.q)+'" data-no-caps>';
+  sbgPaintRows_();
+}
+function sbgShown_(){return SBG.rows.filter(r=>sbgPass_(r));}
+function sbgDetail_(r){
+  if(r.status==='MISSING'&&(r.prevDoc||r.nextDoc))
+    return 'No bill with this number. Before: '+(r.prevDoc||'—')+(r.prevDate?' ('+r.prevDate+')':'')+' · After: '+(r.nextDoc||'—')+(r.nextDate?' ('+r.nextDate+')':'');
+  return r.note||'';
+}
+function sbgPaintRows_(){
+  const list=sbgShown_(),wrap=byId('sbgWrap');
+  const by={};list.forEach(r=>{by[r.status]=(by[r.status]||0)+1;});
+  const withReason=list.filter(r=>String(r.reason||'').trim()).length;
+  byId('sbgSum').textContent=list.length+' shown · '+Object.keys(by).map(k=>sbgStLabel_(k)+' '+by[k]).join(' · ')
+    +(list.length?' · reason written for '+withReason+' of '+list.length:'')
+    +' · Series checked: '+SBG.series.map(s=>s.series+s.lo+'–'+s.hi).join(', ');
+  if(!list.length){wrap.innerHTML='<div class="sbg-empty">'+(SBG.rows.length?'No number matches these filters.':'No cancelled or missing bill number in '+escText(sarvStoreLabel())+'.')+'</div>';return;}
+  wrap.innerHTML='<table><thead><tr><th>Sr.</th><th>Bill No.</th><th>Status</th><th>Entry Type</th><th>Nature of Inward / Dispatch</th><th>Date</th><th>Party</th><th>Details</th><th style="min-width:240px;">Reason (manual)</th></tr></thead><tbody>'
+    +list.map((r,i)=>{
+      const st=SBG_ST[r.status]||{l:r.status,c:'#475569',bg:'#f1f5f9'};
+      return '<tr><td>'+(i+1)+'</td>'
+        +'<td class="sbg-no" style="color:'+st.c+';'+(r.status==='CANCELLED'?'text-decoration:line-through;':'')+'">'+escText(r.docNo)+'</td>'
+        +'<td><span class="sbg-pill" style="background:'+st.bg+';color:'+st.c+';">'+escText(st.l)+'</span></td>'
+        +'<td>'+escText(r.entryType||'—')+'</td>'
+        +'<td>'+escText(r.nature||'—')+'</td>'
+        +'<td style="white-space:nowrap;">'+escText(r.date||'—')+'</td>'
+        +'<td>'+escText(r.party||'—')+'</td>'
+        +'<td class="sbg-note">'+escText(sbgDetail_(r))+'</td>'
+        +'<td><textarea class="sbg-rs" rows="1" data-doc="'+escText(r.docNo)+'" data-st="'+escText(r.status)+'" placeholder="Why is this number cancelled / missing?" maxlength="500">'+escText(r.reason||'')+'</textarea>'
+        +'<div class="sbg-by">'+(r.reasonBy?escText(r.reasonBy)+' · '+escText(new Date(r.reasonAt).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})):'')+'</div></td></tr>';
+    }).join('')+'</tbody></table>';
+}
+async function sbgSaveReason_(t){
+  const doc=t.dataset.doc,row=SBG.rows.find(r=>r.docNo===doc);if(!row)return;
+  const v=String(t.value||'').replace(/\s+/g,' ').trim();
+  if(v===String(row.reason||'').trim())return;
+  t.classList.remove('saved','bad');t.classList.add('saving');
+  try{
+    const r=await SB.rpc('sbg_reason_save',{p_token:sbgTok_(),p_store:SBG.store,p_doc_no:doc,p_reason:v,p_status:t.dataset.st||null});
+    if(r.error)throw new Error(r.error.message||'server error');
+    if(r.data&&r.data.success===false)throw new Error(r.data.error||'FAILED');
+    row.reason=v;row.reasonBy=(r.data&&r.data.by)||row.reasonBy;row.reasonAt=(r.data&&r.data.at)||new Date().toISOString();
+    t.classList.remove('saving');t.classList.add('saved');
+    const by=t.parentElement&&t.parentElement.querySelector('.sbg-by');
+    if(by&&row.reasonBy)by.textContent=row.reasonBy+' · '+new Date(row.reasonAt).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+    setTimeout(()=>t.classList.remove('saved'),1500);
+  }catch(e){
+    t.classList.remove('saving');t.classList.add('bad');
+    if(typeof showToast==='function')showToast('Reason not saved ('+doc+'): '+(e.message||e),'error');else alert('Reason not saved: '+(e.message||e));
+  }
+}
+function sbgMatrix_(){
+  const head=['Sr.','Store','Bill No.','Status','Entry Type','Nature of Inward / Dispatch','Date','Party','Details','Series','Reason (manual)','Reason by','Reason at'];
+  const rows=sbgShown_().map((r,i)=>[i+1,sarvStoreLabel(SBG.store),r.docNo,sbgStLabel_(r.status),r.entryType||'',r.nature||'',r.date||'',r.party||'',sbgDetail_(r),r.series,r.reason||'',r.reasonBy||'',
+    r.reasonAt?new Date(r.reasonAt).toLocaleString('en-IN'):'']);
+  return {head,rows};
+}
+async function sbgDownload_(kind){
+  // a reason still being typed goes in first
+  const a=document.activeElement;if(a&&a.classList&&a.classList.contains('sbg-rs'))await sbgSaveReason_(a);
+  const {head,rows}=sbgMatrix_();
+  if(!rows.length){alert('Nothing to download for these filters.');return;}
+  const base='SARV_INDIA_'+(SBG.store||'STORE').replace(/\s+/g,'')+'_CANCELLED_MISSING_BILL_NO_'+new Date().toISOString().slice(0,10);
+  const save=(blob,name)=>{const u=URL.createObjectURL(blob),l=document.createElement('a');l.href=u;l.download=name;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),20000);};
+  if(kind==='pdf'){
+    const btn=document.querySelector('#sbgOv [data-sbg="pdf"]');
+    if(btn){btn.disabled=true;btn.textContent='Making PDF...';}
+    try{save(await sbgPdf_(head,rows),base+'.pdf');}
+    catch(e){alert('PDF not made: '+(e.message||e)+'. Use Download CSV / Excel.');}
+    finally{if(btn){btn.disabled=false;btn.textContent='Download PDF';}}
+    return;
+  }
+  if(kind==='csv'){
+    const cell=v=>{let s=String(v==null?'':v);if(!/^[+-]?\d+(\.\d+)?$/.test(s)&&(/^[=+@]/.test(s)||/^-[A-Za-z0-9(]/.test(s)))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+    save(new Blob(['﻿'+[head.map(cell).join(',')].concat(rows.map(r=>r.map(cell).join(','))).join('\r\n')],{type:'text/csv;charset=utf-8'}),base+'.csv');
+    return;
+  }
+  try{
+    if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=()=>no(new Error('Excel library could not load (internet?)'));document.head.appendChild(s);});
+    const X=window.XLSX,ws=X.utils.aoa_to_sheet([head].concat(rows)),wb=X.utils.book_new();
+    ws['!cols']=head.map((h,i)=>{let m=h.length;rows.forEach(r=>{m=Math.max(m,Math.min(60,String(r[i]==null?'':r[i]).length));});return {wch:Math.max(6,m+2)};});
+    X.utils.book_append_sheet(wb,ws,'Cancelled-Missing');
+    save(new Blob([X.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),base+'.xlsx');
+  }catch(e){alert('Excel not made: '+(e.message||e)+'. Use Download CSV.');}
+}
+/* PDF of the Cancelled / Missing Bill No. list (what is on screen, with the reasons): A4 landscape, jsPDF 2.5.1 +
+   autotable 3.8.2 from cdnjs on first use (already loaded by the ERP's other PDFs when present), heading on every page,
+   the filters and counts under the title, status in its colour, "Page n of N" + who made it. The PDF font is Latin only:
+   Hindi text prints as [Hindi] (CSV / Excel keep it). */
+async function sbgPdfLibs_(){
+  const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('PDF library could not load (internet?)'));document.head.appendChild(s);});
+  if(!(window.jspdf&&window.jspdf.jsPDF))await load('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  if(!(window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API&&window.jspdf.jsPDF.API.autoTable))await load('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
+  return window.jspdf.jsPDF;
+}
+async function sbgPdf_(head,rows){
+  const J=await sbgPdfLibs_();
+  const lat=v=>String(v==null?'':v).replace(/₹/g,'Rs ').replace(/[ऀ-ॿ][ऀ-ॿ\s]*/g,m=>'[Hindi]'+(/\s$/.test(m)?' ':'')).replace(/[^\x20-\x7E\xA0-\xFF]/g,'?');
+  // the PDF columns: Store is in the title, "Reason at" goes under "Reason by"
+  const pick=['Sr.','Bill No.','Status','Entry Type','Nature of Inward / Dispatch','Date','Party','Details','Reason (manual)','Reason by'];
+  const ix=pick.map(h=>head.indexOf(h)),atI=head.indexOf('Reason at');
+  const body=rows.map(r=>ix.map((i,k)=>{let v=r[i];if(pick[k]==='Reason by'&&r[atI])v=(v?v+'\n':'')+r[atI];return lat(v);}));
+  const doc=new J({orientation:'landscape',unit:'mm',format:'a4'}),PW=297,PH=210,M=8;
+  const f=SBG.f,parts=[];
+  if(f.st!=='ALL')parts.push('Status: '+sbgStLabel_(f.st));
+  if(f.et!=='ALL')parts.push('Entry Type: '+f.et);
+  if(f.nat!=='ALL')parts.push('Nature: '+f.nat);
+  if(f.ser!=='ALL')parts.push('Series: '+f.ser);
+  if(f.q)parts.push('Search: '+f.q);
+  const by={};sbgShown_().forEach(r=>{by[r.status]=(by[r.status]||0)+1;});
+  const sub=(parts.length?parts.join(' · '):'All numbers')+' · '+rows.length+' row'+(rows.length===1?'':'s')+' ('+Object.keys(by).map(k=>sbgStLabel_(k)+' '+by[k]).join(', ')+')';
+  const title='SARV INDIA · '+sarvStoreLabel(SBG.store)+' · Cancelled / Missing Bill No.';
+  const ST_RGB={CANCELLED:[185,28,28],MISSING:[146,64,14],NO_CANCELLED:[124,45,18],ALLOTTED:[29,78,216]};
+  const stCol=pick.indexOf('Status'),noCol=pick.indexOf('Bill No.');
+  const shownRows=sbgShown_();
+  doc.autoTable({
+    head:[pick],body,startY:22,margin:{left:M,right:M,top:22,bottom:12},theme:'grid',rowPageBreak:'avoid',
+    styles:{font:'helvetica',fontSize:8,cellPadding:1.4,overflow:'linebreak',valign:'top',lineWidth:0.1,lineColor:[170,178,189],textColor:[15,23,42]},
+    headStyles:{fillColor:[30,41,59],textColor:255,fontStyle:'bold'},
+    alternateRowStyles:{fillColor:[247,248,250]},
+    columnStyles:{0:{cellWidth:9},1:{cellWidth:36,fontStyle:'bold'},2:{cellWidth:24},3:{cellWidth:20},4:{cellWidth:26},5:{cellWidth:18},6:{cellWidth:30},7:{cellWidth:'auto'},8:{cellWidth:52},9:{cellWidth:26}},
+    didParseCell:d=>{
+      if(d.section!=='body')return;
+      const r=shownRows[d.row.index];if(!r)return;
+      if(d.column.index===stCol||d.column.index===noCol){d.cell.styles.textColor=ST_RGB[r.status]||[15,23,42];d.cell.styles.fontStyle='bold';}
+    },
+    didDrawPage:()=>{
+      doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(15,23,42);doc.text(lat(title),M,11);
+      doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(100,116,139);
+      doc.text(doc.splitTextToSize(lat(sub),PW-2*M)[0]||'',M,17);
+    }
+  });
+  let who='';try{who=(sarvCurrentUser&&(sarvCurrentUser.name||sarvCurrentUser.user_name))||'';}catch(e){}
+  const stamp=new Date().toLocaleString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  const n=doc.getNumberOfPages();
+  for(let p=1;p<=n;p++){
+    doc.setPage(p);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(100,116,139);
+    doc.text(lat('Generated '+stamp+(who?' by '+who:'')),M,PH-5);
+    doc.text('Page '+p+' of '+n,PW-M,PH-5,{align:'right'});
+  }
+  return doc.output('blob');
+}

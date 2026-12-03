@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261202p"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css"><link rel="stylesheet" href="erp-shell.css"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
+<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261203a"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css"><link rel="stylesheet" href="erp-shell.css?v=20261203a"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a"><link rel="stylesheet" href="ios-skin-erp.css?v=20261120a"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script></head><body>
 
 <div id="sarvLoginGate" style="position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;">
@@ -796,6 +796,10 @@
                         All Records</button>
                     <button class="btn" id="clearSearchBtn"
                         style="background:#e2e8f0; color:#475569; white-space:nowrap; flex-shrink:0;">&#10005; Clear</button>
+                    <!-- Cancelled / Missing Bill No. of this store: list + manual reason + CSV / Excel (store-core.js › sarvOpenBillGaps) -->
+                    <button class="btn" id="billGapsBtn" type="button" onclick="sarvOpenBillGaps()"
+                        title="Every cancelled bill, cancelled / waiting Store Inward No. and missing number of this store's series, with a reason column; download CSV / Excel"
+                        style="background:#7f1d1d; color:#fff; white-space:nowrap; flex-shrink:0; border:none;">Cancelled / Missing Bill No.</button>
                     <!-- PO Details moved to the ERP sidebar: Purchase › PO Details Report (erp-shell.js). -->
                     <button class="btn" id="excelDownloadBtn" onclick="downloadFilteredExcel()" title="Admin only"
                         style="background:#16a34a; color:#fff; white-space:nowrap; flex-shrink:0; display:none; border:none;">
@@ -4276,7 +4280,7 @@
      </section>
 
 
-<script src="store-core.js?v=20261202n"></script>
+<script src="store-core.js?v=20261203c"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
@@ -4404,9 +4408,9 @@
      sarvNavigateFromHome / activatePanel, which store-core.js declares, so it
      has to evaluate after that file. Remove this tag and the erp-shell.css
      <link> in <head> and the app is exactly the app it was before. -->
-<script src="erp-shell.js"></script>
+<script src="erp-shell.js?v=20261203a"></script>
 <!-- Floating "← Apps" button. The file decides by itself whether to show it (not inside an iframe, and not without a single-login session). See app-back.js. -->
-<script src="app-back.js"></script>
+<script src="app-back.js?v=20261203a"></script>
 <!-- Admin rules for every upload box (Admin Panel › Uploads). Independent of the scripts above, so it can come last. -->
 <script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
 <!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->

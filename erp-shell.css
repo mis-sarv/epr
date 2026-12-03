@@ -528,6 +528,15 @@ body.erp-tabs-on #erpTabs { display: flex; }
   background: transparent; color: #cbd5e1; font-size: 12px; font-weight: 700;
 }
 #erpTabs .erp-tab-home .erp-svg { width: 15px; height: 15px; }
+/* ‹ › Back / Forward through the ERP's own steps (erp-shell.js › navNavPaint), Chrome-style; greyed when there is nowhere to go */
+#erpTabs .erp-tab-nav {
+  flex: 0 0 auto; width: 28px; height: 28px; margin-bottom: 3px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%; background: transparent; color: #cbd5e1;
+}
+#erpTabs .erp-tab-nav:hover:not([disabled]) { background: rgba(255,255,255,.12); color: #fff; }
+#erpTabs .erp-tab-nav:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+#erpTabs .erp-tab-nav[disabled] { color: #475569; cursor: default; }
 #erpTabs .erp-tab-home:hover { background: rgba(255,255,255,.10); color: #fff; }
 #erpTabs .erp-tab-home.active { background: rgba(96,165,250,.18); border-color: rgba(96,165,250,.45); color: #fff; }
 #erpTabs .erp-tab-list {

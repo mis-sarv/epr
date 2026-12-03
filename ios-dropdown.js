@@ -93,7 +93,7 @@
     }
     function show(st) {
         S = st; document.body.appendChild(st.root);
-        if (st.sheet) { st.prevOverflow = document.documentElement.style.overflow; document.documentElement.style.overflow = 'hidden'; }
+        if (st.sheet) { st.prevOverflow = document.documentElement.style.overflow; document.documentElement.style.overflow = 'hidden'; fitSheet(); }
         else place();
         void st.root.offsetWidth;   // the start state is drawn before the spring runs
         requestAnimationFrame(function () { if (S === st) st.root.classList.add('in'); });
@@ -106,18 +106,36 @@
         st.root.classList.remove('in'); st.root.classList.add('out');
         setTimeout(function () { st.root.remove(); }, st.sheet ? 260 : 170);
     }
-    // Popover: under its box when there is room (else over it), never past the screen edges.
+    /* KEYBOARD (2026-12-03): on a phone the on-screen keyboard shrinks only the VISUAL viewport; window.innerHeight
+       (the layout viewport, which position:fixed and getBoundingClientRect use) stays. So every measure below uses
+       the part of the screen that is really visible: visualViewport.offsetTop .. + height, in the same coordinates
+       as getBoundingClientRect. Without visualViewport (old browsers) it is 0 .. innerHeight, as before. */
+    function visible() {
+        var vv = window.visualViewport;
+        if (!vv) return { top: 0, bottom: window.innerHeight, h: window.innerHeight };
+        return { top: vv.offsetTop, bottom: vv.offsetTop + vv.height, h: vv.height };
+    }
+    function kbOpen() { var vv = window.visualViewport; return !!vv && vv.height < window.innerHeight * 0.82; }
+    // Popover: under its box when there is room (else over it), never past the screen edges or behind the keyboard.
     function place() {
-        if (!S || S.sheet) return;
-        var r = S.el.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
-        if (r.bottom < 0 || r.top > vh || (!r.width && !r.height)) { close(true); return; }
+        if (!S) return;
+        if (S.sheet) { fitSheet(); return; }
+        var r = S.el.getBoundingClientRect(), vw = window.innerWidth, V = visible();
+        if (r.bottom < V.top || r.top > V.bottom || (!r.width && !r.height)) { close(true); return; }
         var p = S.panel, w = Math.min(Math.max(r.width, 220), vw - 16), left = Math.min(Math.max(8, r.left), vw - w - 8);
-        var below = vh - r.bottom - 10, above = r.top - 10, want = Math.min(340, S.wantH || 340);
+        var below = V.bottom - r.bottom - 10, above = r.top - V.top - 10, want = Math.min(340, S.wantH || 340);
         var up = below < Math.min(220, want) && above > below;
         p.style.left = left + 'px'; p.style.width = w + 'px';
-        if (up) { p.style.top = ''; p.style.bottom = (vh - r.top + 4) + 'px'; p.style.maxHeight = Math.max(120, Math.min(340, above)) + 'px'; }
-        else { p.style.bottom = ''; p.style.top = (r.bottom + 4) + 'px'; p.style.maxHeight = Math.max(120, Math.min(340, below)) + 'px'; }
+        if (up) { p.style.top = ''; p.style.bottom = (window.innerHeight - r.top + 4) + 'px'; p.style.maxHeight = Math.max(100, Math.min(340, above)) + 'px'; }
+        else { p.style.bottom = ''; p.style.top = (r.bottom + 4) + 'px'; p.style.maxHeight = Math.max(100, Math.min(340, below)) + 'px'; }
         p.classList.toggle('up', up);
+    }
+    // Phone sheet: the whole layer follows the visible part, so with the keyboard up the sheet sits right on top of it
+    function fitSheet() {
+        if (!S || !S.sheet) return;
+        var V = visible(), st = S.root.style;
+        if (kbOpen()) { st.top = V.top + 'px'; st.height = V.h + 'px'; st.bottom = 'auto'; S.panel.style.maxHeight = Math.max(160, V.h - 24) + 'px'; }
+        else { st.top = ''; st.height = ''; st.bottom = ''; S.panel.style.maxHeight = ''; }
     }
     function dragToClose(panel, grab, head) {
         var y0 = null, dy = 0;
@@ -309,10 +327,109 @@
         close();
     }, true);
     var raf = 0;
-    var follow = function (e) { if (!S || S.sheet) return; if (e && e.target && e.target.nodeType === 1 && S.panel.contains(e.target)) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(place); };
+    var follow = function (e) { if (!S) return; if (S.sheet) { fitSheet(); return; } if (e && e.target && e.target.nodeType === 1 && S.panel.contains(e.target)) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(place); };
     window.addEventListener('scroll', follow, true);
     window.addEventListener('resize', function () { if (S && S.sheet !== phone()) close(true); else follow(); });
     window.addEventListener('pagehide', function () { close(true); });
+    // the keyboard opening / closing (and the page scrolling under it) moves the visible part: follow it
+    if (window.visualViewport) { window.visualViewport.addEventListener('resize', function () { follow(); }); window.visualViewport.addEventListener('scroll', function () { follow(); }); }
+
+    /* ── KEYBOARD-AWARE LISTS OF THE PAGES THEMSELVES (2026-12-03) ─────────────────────────────────────────
+       Many pages draw their own suggestion list under a text box (Gate .gate-combo, Order Form .combo-list,
+       ERP / Packing / Trims / Complaint pickers ...). On a phone the keyboard covered that list. This works for
+       all of them without touching their code: while a text box has the cursor on a touch screen, a list that
+       hangs under the box (a visible absolute / fixed element starting at the box's bottom, or a listbox) and runs
+       past the visible part is brought into view: first the page (or the modal / panel that scrolls) is scrolled
+       so the box moves up, then, if there is still not enough room, the list's height is cut to what is visible
+       (it scrolls inside). Its own max-height is put back when the box loses the cursor. Opt out: data-native-dd
+       on the box or a parent. Never on a PC (fine pointer + no keyboard). */
+    var KB = { el: null, t: 0, fitted: [] };
+    var LIST_SEL = '[role="listbox"], .gate-combo, .combo-list, .iosdd-pop, [class*="suggest"], [class*="autocomplete"], [class*="dropdown-list"], [class*="picker-list"]';
+    var touch = function () { try { return window.matchMedia('(pointer: coarse)').matches || kbOpen(); } catch (e) { return kbOpen(); } };
+    var textBox = function (el) {
+        if (!el || el.disabled || el.readOnly) return false;
+        if (el.tagName === 'TEXTAREA') return true;
+        if (el.tagName !== 'INPUT') return false;
+        return /^(text|search|email|tel|url|number|)$/i.test(el.type || '');
+    };
+    var shown = function (n) {
+        if (!n || !n.getClientRects().length) return false;
+        var cs = getComputedStyle(n);
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+    };
+    function scroller(el) {
+        for (var n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+            var cs = getComputedStyle(n);
+            if (/(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 2) return n;
+        }
+        // a page whose BODY is the scroll box (the ERP: html / body overflow hidden, body scrolls)
+        var b = document.body, bs = b && getComputedStyle(b);
+        if (b && /(auto|scroll)/.test(bs.overflowY) && b.scrollHeight > b.clientHeight + 2) return b;
+        return null;
+    }
+    // the lists that belong to this box: listed kinds anywhere, or any positioned element right under the box near it
+    function listsFor(el) {
+        var r = el.getBoundingClientRect(), out = [];
+        Array.prototype.forEach.call(document.querySelectorAll(LIST_SEL), function (n) {
+            if (n === el || n.contains(el) || !shown(n) || (S && S.root.contains(n))) return;
+            var q = n.getBoundingClientRect();
+            if (q.height < 20) return;
+            var under = q.top >= r.bottom - 6 && q.top <= r.bottom + 48, overlap = q.left < r.right && q.right > r.left;
+            if (under && overlap) out.push(n);
+        });
+        for (var p = el.parentElement, k = 0; p && k < 3; p = p.parentElement, k++) {
+            Array.prototype.forEach.call(p.children, function (n) {
+                if (n === el || n.contains(el) || out.indexOf(n) >= 0 || !shown(n)) return;
+                var cs = getComputedStyle(n); if (cs.position !== 'absolute' && cs.position !== 'fixed') return;
+                var q = n.getBoundingClientRect();
+                if (q.height >= 40 && q.top >= r.bottom - 6 && q.top <= r.bottom + 48 && q.left < r.right && q.right > r.left) out.push(n);
+            });
+        }
+        return out;
+    }
+    function kbFit() {
+        var el = KB.el;
+        if (!el || document.activeElement !== el || !touch() || !kbOpen()) return;
+        var lists = listsFor(el); if (!lists.length) return;
+        var V = visible(), r = el.getBoundingClientRect();
+        var need = 0; lists.forEach(function (n) { var q = n.getBoundingClientRect(); need = Math.max(need, q.bottom - (V.bottom - 6)); });
+        if (need > 0) {
+            // move the box up (never above the visible top + a small gap)
+            var room = Math.max(0, r.top - (V.top + 8)), by = Math.min(need, room);
+            if (by > 1) {
+                var sc = scroller(el);
+                if (sc) sc.scrollTop += by; else window.scrollBy(0, by);
+            }
+            V = visible();
+        }
+        // still too long: cut the list to the visible part (it scrolls inside), remembered to put back on blur
+        lists.forEach(function (n) {
+            var q = n.getBoundingClientRect(), room2 = Math.floor(V.bottom - 6 - q.top);
+            if (q.bottom > V.bottom - 6 && room2 >= 60) {
+                if (!n.hasAttribute('data-kbfit')) { n.setAttribute('data-kbfit', n.style.maxHeight || ''); n.setAttribute('data-kbfit-ov', n.style.overflowY || ''); KB.fitted.push(n); }
+                n.style.maxHeight = room2 + 'px'; n.style.overflowY = 'auto';
+            }
+        });
+    }
+    function kbSoon(ms) { clearTimeout(KB.t); KB.t = setTimeout(function () { requestAnimationFrame(kbFit); }, ms == null ? 60 : ms); }
+    function kbRestore() {
+        KB.fitted.forEach(function (n) {
+            n.style.maxHeight = n.getAttribute('data-kbfit') || ''; n.style.overflowY = n.getAttribute('data-kbfit-ov') || '';
+            n.removeAttribute('data-kbfit'); n.removeAttribute('data-kbfit-ov');
+        });
+        KB.fitted = [];
+    }
+    document.addEventListener('focusin', function (e) {
+        var t = e.target;
+        if (!textBox(t) || (t.closest && t.closest('[data-native-dd]'))) return;
+        if (KB.el !== t) kbRestore();
+        KB.el = t; kbSoon(350);   // the keyboard takes ~300 ms to come up
+    }, true);
+    document.addEventListener('focusout', function (e) { if (e.target === KB.el) setTimeout(function () { if (document.activeElement !== KB.el) { KB.el = null; kbRestore(); } }, 150); }, true);
+    // the lists appear / change while typing and on a tap of the box
+    document.addEventListener('input', function (e) { if (e.target === KB.el) kbSoon(90); }, true);
+    document.addEventListener('pointerup', function (e) { if (e.target === KB.el) kbSoon(250); }, true);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { if (KB.el) kbSoon(80); });
 
     window.IosDropdown = { close: function () { close(); }, open: function (el) { if (el && el.tagName === 'SELECT' && !skip(el)) openSelect(el); else if (dlInput(el)) { park(el); openDatalist(el); } } };
 })();
