@@ -6634,15 +6634,17 @@
        date, else the delivery time; stopped while the round waits with the
        requester (the score does not move then either). */
     function fbrCountdown_(r, nowMs){
-        if(!r || r.status === 'APPROVED') return {label: 'Done', late: false, stopped: true};
-        if(r.status === 'SENT') return {label: 'With the requester', late: false, stopped: true};
+        // time = the big figure, cap = the line under it; label = the whole sentence (screen readers, tests)
+        const mk = (time, cap, late, stopped) => ({time, cap, late, stopped: !!stopped,
+            label: !time ? cap : late ? (cap === 'date late' ? 'Date late by ' : 'Late by ') + time : time + ' ' + cap});
+        if(!r || r.status === 'APPROVED') return mk('', 'Done', false, true);
+        if(r.status === 'SENT') return mk('', 'With the requester', false, true);
         if(!r.dueAt){
             const left = new Date(r.clockStart).getTime() + 7200e3 - nowMs;
-            return left >= 0 ? {label: fbrHm_(left) + ' left to set the date', late: false}
-                             : {label: 'Date late by ' + fbrHm_(-left), late: true};
+            return left >= 0 ? mk(fbrHm_(left), 'left to set the date', false) : mk(fbrHm_(-left), 'date late', true);
         }
         const left = new Date(r.dueAt).getTime() - nowMs;
-        return left >= 0 ? {label: fbrHm_(left) + ' left', late: false} : {label: 'Late by ' + fbrHm_(-left), late: true};
+        return left >= 0 ? mk(fbrHm_(left), 'left', false) : mk(fbrHm_(-left), 'late', true);
     }
     // Amount shown on the card = (rate − disc %) × qty or weight, + GST (the sheet's AMOUNT).
     function fbrAmount_(r){
@@ -6736,7 +6738,8 @@
             const r = ((FBR.data && FBR.data.rounds) || []).find(x => x.id === el.dataset.fbrCd);
             if(!r) return;
             const c = fbrCountdown_(r, Date.now());
-            el.textContent = c.label; el.classList.toggle('late', c.late);
+            el.innerHTML = fbrCdHtml_(c); el.setAttribute('aria-label', c.label); el.classList.toggle('late', c.late);
+            const k = el.closest('.fbr-kpi'); if(k) k.classList.toggle('late', c.late);
         });
     }
     function fbrSupplierOpts_(r){
@@ -6752,53 +6755,167 @@
         return h;
     }
     const FBR_STATUS = {OPEN: ['Fill and send', 'open'], SENT: ['Waiting for the requester', 'sent'], APPROVED: ['Approved', 'ok'], REJECTED: ['Sent back', 'back']};
+    /* The cards' own iOS look, injected once from here (not mobile.css): a page
+       whose CSS file was not refreshed after a deploy still gets it. #fbrWrap
+       prefixes every rule, so nothing else on the screen is touched. */
+    const FBR_ICON = {
+        cam: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H7l1.6-2h6.8L17 6h1.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.6"/></svg>',
+        clock: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+        send: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>',
+        lock: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+    };
+    const FBR_CSS = `
+#fbrWrap{--fb-bg:#f2f2f7;--fb-card:#fff;--fb-sep:rgba(60,60,67,.16);--fb-ink:#000;--fb-sub:rgba(60,60,67,.62);--fb-blue:#007aff;--fb-green:#248a3d;--fb-orange:#c93400;--fb-red:#d70015;
+ background:var(--fb-bg);border-radius:18px;padding:12px 10px 0;margin:4px 0 12px;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--fb-ink);-webkit-font-smoothing:antialiased}
+#fbrWrap *{box-sizing:border-box}
+#fbrWrap .fbr-card{margin:0 0 22px}
+#fbrWrap .fbr-head{display:flex;align-items:center;gap:11px;padding:2px 6px 12px;min-width:0}
+#fbrWrap .fbr-sr{flex:0 0 auto;min-width:36px;height:36px;border-radius:11px;background:var(--fb-blue);color:#fff;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+#fbrWrap .fbr-tt{flex:1;min-width:0}
+#fbrWrap .fbr-name{font-size:19px;font-weight:700;letter-spacing:-.3px;line-height:1.2;overflow-wrap:anywhere}
+#fbrWrap .fbr-subl{font-size:13px;color:var(--fb-sub);margin-top:2px}
+#fbrWrap .fbr-subl.miss{color:var(--fb-orange);font-weight:600}
+#fbrWrap .fbr-chip{flex:0 0 auto;font-size:12px;font-weight:600;border-radius:999px;padding:5px 10px;white-space:nowrap;background:rgba(118,118,128,.14);color:var(--fb-sub)}
+#fbrWrap .fbr-st-open{background:rgba(0,122,255,.12);color:#0062cc}
+#fbrWrap .fbr-st-sent{background:rgba(255,149,0,.16);color:#a05a00}
+#fbrWrap .fbr-st-ok{background:rgba(52,199,89,.16);color:var(--fb-green)}
+#fbrWrap .fbr-st-back{background:rgba(255,59,48,.13);color:var(--fb-red)}
+#fbrWrap .fbr-back{background:rgba(255,59,48,.10);color:var(--fb-red);border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;margin:0 0 12px}
+#fbrWrap .fbr-kpis{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:8px;margin:0 0 18px}
+#fbrWrap .fbr-kpi{background:var(--fb-card);border-radius:14px;padding:10px 12px;min-width:0;box-shadow:0 1px 1px rgba(0,0,0,.03)}
+#fbrWrap .fbr-kpi .fbr-lbl{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--fb-sub);margin-bottom:5px}
+#fbrWrap .fbr-kpi.late{background:#fff0ef}
+#fbrWrap .fbr-cd{font-size:22px;font-weight:700;letter-spacing:-.4px;font-variant-numeric:tabular-nums;color:var(--fb-ink);line-height:1.1}
+#fbrWrap .fbr-cdc{display:block;font-size:12px;font-weight:500;letter-spacing:0;color:var(--fb-sub);margin-top:3px}
+#fbrWrap .fbr-cdc.big{font-size:14px;font-weight:600;color:var(--fb-ink);margin-top:2px}
+#fbrWrap .fbr-cd.late .fbr-cdc{color:var(--fb-red)}
+#fbrWrap .fbr-cd.late{color:var(--fb-red)}
+#fbrWrap .fbr-score{font-size:26px;font-weight:800;letter-spacing:-.5px;line-height:1;font-variant-numeric:tabular-nums}
+#fbrWrap .fbr-score small{font-size:13px;font-weight:600;color:var(--fb-sub);margin-left:2px}
+#fbrWrap .fbr-score.good{color:var(--fb-green)} #fbrWrap .fbr-score.mid{color:#b26b00} #fbrWrap .fbr-score.bad{color:var(--fb-red)}
+#fbrWrap .fbr-kpi input.fbr-in{display:block;width:100%;min-width:0;max-width:none;flex:none;text-align:left;font-size:15px;color:var(--fb-blue);padding:2px 0;min-height:28px}
+#fbrWrap .fbr-sec{font-size:13px;font-weight:400;letter-spacing:.2px;text-transform:uppercase;color:var(--fb-sub);padding:0 16px 7px}
+#fbrWrap .fbr-group{background:var(--fb-card);border-radius:12px;overflow:hidden;margin:0 0 20px}
+#fbrWrap .fbr-row{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;padding:7px 16px}
+#fbrWrap .fbr-row+.fbr-row::before{content:"";position:absolute;left:16px;right:0;top:0;border-top:.5px solid var(--fb-sep)}
+#fbrWrap .fbr-row .fbr-lbl{flex:0 1 auto;min-width:0;font-size:15.5px;color:var(--fb-ink);line-height:1.3}
+#fbrWrap .fbr-lbl .req{color:var(--fb-red);white-space:nowrap}
+#fbrWrap .fbr-val{flex:1 1 auto;min-width:0;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px 6px;font-size:15.5px;color:var(--fb-sub);text-align:right}
+#fbrWrap .fbr-val b{color:var(--fb-ink);font-weight:600}
+#fbrWrap .fbr-in{appearance:none;-webkit-appearance:none;border:0;border-radius:0;background:transparent;box-shadow:none;outline:none;margin:0;font:inherit;font-size:16px;color:var(--fb-ink);text-align:right;flex:1 1 70px;width:auto;min-width:56px;max-width:150px;min-height:32px;padding:4px 0}
+#fbrWrap .fbr-in::placeholder{color:#c4c4c9}
+#fbrWrap .fbr-in:focus{color:var(--fb-blue)}
+#fbrWrap .fbr-in[readonly],#fbrWrap .fbr-in:disabled{color:var(--fb-sub);-webkit-text-fill-color:var(--fb-sub);opacity:1}
+#fbrWrap select.fbr-in{flex:1 1 120px;max-width:230px;padding-right:18px;cursor:pointer;text-overflow:ellipsis;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='16' viewBox='0 0 10 16'%3E%3Cpath d='M1.5 5.5 5 2l3.5 3.5M1.5 10.5 5 14l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right center/9px 15px no-repeat}
+#fbrWrap select.fbr-in:disabled{background-image:none;padding-right:0}
+#fbrWrap .fbr-row.stack{flex-direction:column;align-items:stretch;gap:4px}
+#fbrWrap .fbr-row.stack .fbr-in{max-width:none;text-align:left}
+#fbrWrap .fbr-u{font-size:14px;color:var(--fb-sub)}
+#fbrWrap .fbr-note{width:100%;font-size:12.5px;color:var(--fb-sub);text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:4px}
+#fbrWrap .fbr-row.stack .fbr-note{justify-content:flex-start;text-align:left}
+#fbrWrap .fbr-seg{display:inline-flex;background:rgba(118,118,128,.12);border-radius:9px;padding:2px;gap:2px}
+#fbrWrap .fbr-seg button{border:0;background:transparent;font:inherit;font-size:13.5px;font-weight:600;color:var(--fb-ink);border-radius:7px;padding:6px 18px;min-height:32px;cursor:pointer;transition:background .2s,box-shadow .2s}
+#fbrWrap .fbr-seg button[aria-pressed="true"]{background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)}
+#fbrWrap .fbr-seg button:disabled{cursor:default;color:var(--fb-sub)}
+#fbrWrap .fbr-seg.need{box-shadow:inset 0 0 0 1px rgba(255,59,48,.35)}
+#fbrWrap .fbr-row.total .fbr-lbl{font-weight:600}
+#fbrWrap .fbr-row.total .fbr-val b{font-size:19px;font-weight:700}
+#fbrWrap .fbr-photos{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+#fbrWrap .fbr-ph{width:62px;height:62px;object-fit:cover;border-radius:12px;border:.5px solid var(--fb-sep);cursor:zoom-in;display:block;background:#e5e5ea}
+#fbrWrap .fbr-btn{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:10px;background:rgba(0,122,255,.12);color:var(--fb-blue);font:inherit;font-size:14.5px;font-weight:600;padding:9px 14px;min-height:40px;cursor:pointer}
+#fbrWrap .fbr-btn:active{opacity:.6}
+#fbrWrap .fbr-hist .fbr-row{min-height:40px}
+#fbrWrap .fbr-hist .fbr-lbl{font-size:14px}
+#fbrWrap .fbr-hist .fbr-val{font-size:13.5px}
+#fbrWrap .fbr-foot{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;gap:12px;margin:0 -10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px));background:rgba(249,249,249,.88);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--fb-sep);border-radius:0 0 18px 18px}
+#fbrWrap .fbr-net{flex:1;min-width:0}
+#fbrWrap .fbr-net span{display:block;font-size:11px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--fb-sub)}
+#fbrWrap .fbr-net b{display:block;font-size:21px;font-weight:700;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+#fbrWrap .fbr-go{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:13px;background:var(--fb-blue);color:#fff;font:inherit;font-size:16px;font-weight:600;padding:12px 18px;min-height:48px;cursor:pointer;width:auto;margin:0}
+#fbrWrap .fbr-go:disabled{background:#d1d1d6;color:#fff;cursor:not-allowed}
+#fbrWrap .fbr-go.ok{background:#34c759}
+#fbrWrap .fbr-go:active:not(:disabled){transform:scale(.97)}
+#fbrWrap .fbr-hint{font-size:13px;color:var(--fb-sub);padding:0 16px 12px;line-height:1.45}
+#fbrWrap .fbr-hint b{color:var(--fb-orange);font-weight:600}
+#fbrWrap .fbr-done{background:rgba(52,199,89,.14);color:var(--fb-green);border-radius:12px;padding:12px 14px;font-weight:600;margin:0 0 12px}
+#fbrWrap input:focus-visible,#fbrWrap select:focus-visible,#fbrWrap button:focus-visible{outline:2px solid rgba(0,122,255,.55);outline-offset:2px}
+@media (max-width:520px){#fbrWrap{padding:10px 8px 0}#fbrWrap .fbr-kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#fbrWrap .fbr-kpi.due{grid-column:1/-1}#fbrWrap .fbr-chip{font-size:11px;padding:4px 8px}#fbrWrap .fbr-row{padding:7px 14px}#fbrWrap .fbr-row .fbr-lbl{font-size:15px}}
+@media (prefers-reduced-motion:reduce){#fbrWrap *{transition:none!important}}
+#fbrScoreBtn{display:inline-flex;align-items:center;font-size:.74rem;font-weight:700;line-height:1;background:rgba(255,255,255,.2);border-radius:999px;padding:7px 12px;cursor:pointer;user-select:none}
+#fbrScoreBtn[style*="display: none"],#fbrScoreBtn[style*="display:none"]{display:none!important}
+#fbrScOut .fbr-sc-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:14px 0 6px;padding:10px 12px;background:#f2f2f7;border-radius:12px;font-size:.85rem}
+`;
+    function fbrCss_(){
+        if(document.getElementById('fbrCss')) return;
+        const st = document.createElement('style'); st.id = 'fbrCss'; st.textContent = FBR_CSS;
+        document.head.appendChild(st);
+    }
+    const fbrCdHtml_ = c => c.time ? escText(c.time) + '<span class="fbr-cdc">' + escText(c.cap) + '</span>' : '<span class="fbr-cdc big">' + escText(c.cap) + '</span>';
+    const fbrScoreCls_ = s => s >= 90 ? 'good' : s >= 60 ? 'mid' : 'bad';
     function fbrCardHtml_(L, sr){
         const r = L.cur, ed = fbrEditable_(r), ro = ed ? '' : ' disabled';
         const st = FBR_STATUS[r.status] || [r.status, 'open'];
         const cd = fbrCountdown_(r, Date.now());
-        const score = r.status === 'APPROVED' && r.score != null ? r.score : r.scoreNow;
+        const score = r.status === 'APPROVED' && r.score != null ? r.score : (r.scoreNow == null ? 100 : r.scoreNow);
         const uom = escText(r.uom || '');
         const amt = fbrAmount_(r);
         const refs = ((FBR.data && FBR.data.ref) || {})[r.lineId] || [];
+        const miss = ed ? fbrMissing_(r) : '';
         const row = (lbl, val, cls) => `<div class="fbr-row${cls ? ' ' + cls : ''}"><div class="fbr-lbl">${lbl}</div><div class="fbr-val">${val}</div></div>`;
-        const num = (key, v, extra) => `<input type="number" inputmode="decimal" min="0" step="any" class="fbr-in" data-fbr-key="${key}" value="${escText(fbrFmt_(v))}"${ro}${extra || ''}>`;
-        let h = `<div class="fbr-card fbr-${st[1]}" data-fbr-round="${escText(r.id)}">`
-            + `<div class="fbr-head"><span class="fbr-sr">Sr. ${sr}</span><span class="fbr-name">${escText(r.itemName || 'Item')}</span>`
-            + (r.roundNo > 1 ? `<span class="fbr-chip">Round ${r.roundNo}</span>` : '')
+        const num = (key, v, ph, extra) => `<input type="number" inputmode="decimal" min="0" step="any" class="fbr-in" data-fbr-key="${key}" placeholder="${ph || '0'}" value="${escText(fbrFmt_(v))}"${ro}${extra || ''}>`;
+        const req = '<span class="req" aria-hidden="true">&#8202;*</span>';
+        const thumb = url => `<img class="fbr-ph" src="${escText(url)}" alt="" loading="lazy" onclick="window.open(this.src,'_blank')">`;
+        let h = `<div class="fbr-card" data-fbr-round="${escText(r.id)}">`
+            + `<div class="fbr-head"><span class="fbr-sr">${sr}</span><div class="fbr-tt"><div class="fbr-name">${escText(r.itemName || 'Item')}</div>`
+            + `<div class="fbr-subl${miss ? ' miss' : ''}">${miss ? 'Still to fill: ' + escText(FBR_FIELD[miss] || miss) : 'Sr. ' + sr + (r.roundNo > 1 ? ' · Round ' + r.roundNo : '')}</div></div>`
             + `<span class="fbr-chip fbr-st-${st[1]}">${escText(st[0])}</span></div>`;
-        if(r.status === 'REJECTED' && r.decisionRemarks) h += `<div class="fbr-back">Reason: ${escText(r.decisionRemarks)}${r.decidedBy ? ' (' + escText(r.decidedBy) + ')' : ''}</div>`;
-        h += row('Delivery date &amp; time <span class="req">*</span>', `<input type="datetime-local" class="fbr-in" data-fbr-key="dueAt" value="${escText(fbrLocalDt_(r.dueAt))}"${ro}>`)
-           + row('Countdown', `<span class="fbr-cd${cd.late ? ' late' : ''}" data-fbr-cd="${escText(r.id)}">${escText(cd.label)}</span>`)
-           + row('Score', `<span class="fbr-score${score < 100 ? ' low' : ''}">${escText(String(score == null ? 100 : score))} : 100</span>`)
-           + row('Supplier Name <span class="req">*</span>', `<select class="fbr-in" data-fbr-key="supplier"${ro}>${fbrSupplierOpts_(r)}</select>`
-                 + (r.supplierTemp ? `<input type="text" class="fbr-in fbr-sub" data-fbr-key="supplierName" placeholder="Supplier name" value="${escText(r.supplierName || '')}"${ro}>`
-                                   + `<input type="tel" inputmode="numeric" maxlength="14" class="fbr-in fbr-sub" data-fbr-key="supplierMobile" placeholder="Mobile No. (10 digits) *" value="${escText(r.supplierMobile || '')}"${ro}>`
-                                   + `<div class="fbr-note">Not saved in the Supplier Master. The Store picks the Master name on the Inward.</div>` : ''))
+        if(r.status === 'REJECTED' && r.decisionRemarks) h += `<div class="fbr-back">Sent back: ${escText(r.decisionRemarks)}${r.decidedBy ? ' (' + escText(r.decidedBy) + ')' : ''}</div>`;
+        // Delivery / countdown / score: the three things the Field Boy is timed on, on top.
+        h += `<div class="fbr-kpis">`
+           + `<div class="fbr-kpi due"><div class="fbr-lbl">Delivery date &amp; time${req}</div><input type="datetime-local" class="fbr-in" data-fbr-key="dueAt" value="${escText(fbrLocalDt_(r.dueAt))}"${ro}></div>`
+           + `<div class="fbr-kpi${cd.late ? ' late' : ''}"><div class="fbr-lbl">${FBR_ICON.clock} Countdown</div><div class="fbr-cd${cd.late ? ' late' : ''}" data-fbr-cd="${escText(r.id)}" aria-label="${escText(cd.label)}">${fbrCdHtml_(cd)}</div></div>`
+           + `<div class="fbr-kpi"><div class="fbr-lbl">Score</div><div class="fbr-score ${fbrScoreCls_(score)}">${escText(String(score))}<small>/100</small></div></div>`
+           + `</div>`;
+        h += `<div class="fbr-sec">Supplier</div><div class="fbr-group">`
+           + row('Supplier Name' + req, `<select class="fbr-in" data-fbr-key="supplier"${ro}>${fbrSupplierOpts_(r)}</select>`)
+           + (r.supplierTemp ? row('Name' + req, `<input type="text" class="fbr-in" data-fbr-key="supplierName" placeholder="Shop name" value="${escText(r.supplierName || '')}"${ro}>`)
+                             + row('Mobile No.' + req, `<input type="tel" inputmode="numeric" maxlength="14" class="fbr-in" data-fbr-key="supplierMobile" placeholder="10 digits" value="${escText(r.supplierMobile || '')}"${ro}>`)
+                             + `<div class="fbr-row"><div class="fbr-note" style="justify-content:flex-start;text-align:left">Not saved in the Supplier Master. The Store picks the Master name on the Inward.</div></div>` : '')
+           + `</div>`;
+        h += `<div class="fbr-sec">Quantity</div><div class="fbr-group">`
            + row('Item Name', `<b>${escText(r.itemName || '')}</b>`)
            + row('Order Qty / UOM', `${escText(fbrFmt_(r.ordered))} ${uom}`)
            + (fbrNum_(r.received) > 0 ? row('Already Received Qty / UOM', `${escText(fbrFmt_(r.received))} ${uom}`) : '')
            + (fbrNum_(r.purchased) > 0 ? row('Pending Qty / UOM', `${escText(fbrFmt_(r.pending))} ${uom}`) : '')
-           + row((r.roundNo > 1 ? 'Purchasing Pending Qty' : 'Purchasing Qty') + ' / UOM <span class="req">*</span>', num('qty', r.qty) + ` <span class="fbr-u">${uom}</span>`)
-           + row('Weight', num('weight', r.weight) + ' <span class="fbr-u">kg</span>')
-           + row('Bill basis <span class="req">*</span>', `<label class="fbr-ck"><input type="checkbox" data-fbr-basis="QTY"${r.billBasis === 'QTY' ? ' checked' : ''}${ro}> Qty</label>`
-                 + `<label class="fbr-ck"><input type="checkbox" data-fbr-basis="WEIGHT"${r.billBasis === 'WEIGHT' ? ' checked' : ''}${ro}> Weight</label>`)
-           + row('Rate <span class="req">*</span>', num('listPrice', r.listPrice, r.rateLocked ? ' readonly' : '') + (r.rateLocked ? `<div class="fbr-note">Locked: the rate of round ${r.roundNo - 1}.</div>` : ''))
-           + row('Disc %', num('discountPct', r.discountPct))
-           + row('GST % <span class="req">*</span>', `<select class="fbr-in" data-fbr-key="gstPct"${ro}><option value="">--</option>`
+           + row((r.roundNo > 1 ? 'Purchasing Pending Qty' : 'Purchasing Qty') + ' / UOM' + req, num('qty', r.qty, '0') + `<span class="fbr-u">${uom}</span>`)
+           + row('Weight', num('weight', r.weight, '0') + '<span class="fbr-u">kg</span>')
+           + row('Bill basis' + req, `<span class="fbr-seg${!r.billBasis && ed ? ' need' : ''}" role="group" aria-label="Bill basis">`
+                 + ['QTY', 'WEIGHT'].map(b => `<button type="button" data-fbr-basis="${b}" aria-pressed="${r.billBasis === b}"${ro}>${b === 'QTY' ? 'Qty' : 'Weight'}</button>`).join('') + '</span>')
+           + `</div>`;
+        h += `<div class="fbr-sec">Price</div><div class="fbr-group">`
+           + row('Rate' + req, num('listPrice', r.listPrice, '0.00', r.rateLocked ? ' readonly' : '')
+                 + (r.rateLocked ? `<div class="fbr-note">${FBR_ICON.lock} Locked: the rate of round ${r.roundNo - 1}</div>` : ''))
+           + row('Disc %', num('discountPct', r.discountPct, '0'))
+           + row('GST %' + req, `<select class="fbr-in" data-fbr-key="gstPct"${ro}><option value="">Select</option>`
                  + FBR_GST.map(g => `<option value="${g}"${r.gstPct != null && String(fbrNum_(r.gstPct)) === g ? ' selected' : ''}>${g}%</option>`).join('') + '</select>')
-           + row('Amount', `<b data-fbr-amt>${amt == null ? '—' : escText(fbrMoney_(amt))}</b> <span class="fbr-u">incl. GST</span>`)
-           + row('Requester Item Reference', refs.length ? refs.map(p => `<img class="fbr-ph" src="${escText(p.url)}" alt="" onclick="window.open(this.src,'_blank')">`).join('') : '<span class="fbr-u">No photo from the requester</span>', 'fbr-photos')
-           + row('Item Photo <span class="req">*</span>', (r.photoUrl ? `<img class="fbr-ph" src="${escText(r.photoUrl)}" alt="" onclick="window.open(this.src,'_blank')">` : '')
-                 + (ed ? `<button type="button" class="fbr-btn" data-fbr-photo="1">${r.photoUrl ? 'Retake' : 'Upload photo'}</button>` : (r.photoUrl ? '' : '<span class="fbr-u">—</span>')), 'fbr-photos');
+           + row('Amount', `<b data-fbr-amt>${amt == null ? '—' : escText(fbrMoney_(amt))}</b><span class="fbr-u">incl. GST</span>`, 'total')
+           + `</div>`;
+        h += `<div class="fbr-sec">Photos</div><div class="fbr-group">`
+           + row('Requester Item Reference', refs.length ? `<span class="fbr-photos">${refs.map(p => thumb(p.url)).join('')}</span>` : '<span class="fbr-u">None from the requester</span>')
+           + row('Item Photo' + req, `<span class="fbr-photos">${r.photoUrl ? thumb(r.photoUrl) : ''}`
+                 + (ed ? `<button type="button" class="fbr-btn" data-fbr-photo="1">${FBR_ICON.cam}${r.photoUrl ? 'Retake' : 'Upload'}</button>` : (r.photoUrl ? '' : '<span class="fbr-u">—</span>')) + '</span>')
+           + `</div>`;
         if(L.hist.length){
-            h += '<div class="fbr-hist"><div class="fbr-hist-h">Earlier purchases</div>' + L.hist.map(x =>
-                `<div class="fbr-hist-r">Round ${x.roundNo} · ${escText(fbrFmt_(x.qty))} ${uom} · ₹${escText(fbrFmt_(x.rate))} · ${escText(x.supplierName || '')} · ${escText((FBR_STATUS[x.status] || [x.status])[0])}${x.score != null ? ' · Score ' + x.score : ''}${x.inwardNo ? ' · Store ' + escText(x.inwardNo) : ''}</div>`).join('') + '</div>';
+            h += `<div class="fbr-sec">Earlier purchases</div><div class="fbr-group fbr-hist">` + L.hist.map(x =>
+                row('Round ' + x.roundNo + ' · ' + escText((FBR_STATUS[x.status] || [x.status])[0]),
+                    `${escText(fbrFmt_(x.qty))} ${uom} · ₹${escText(fbrFmt_(x.rate))} · ${escText(x.supplierName || '')}${x.score != null ? ' · Score ' + x.score : ''}${x.inwardNo ? ' · Store ' + escText(x.inwardNo) : ''}`)).join('') + '</div>';
         }
         return h + '</div>';
     }
     function fbrRender_(){
         const w = document.getElementById('fbrWrap');
         if(!w || !FBR.data) return;
+        fbrCss_();
         const lines = fbrLines_();
         let net = 0;
         lines.forEach(L => { const a = fbrAmount_(L.cur); if(a != null && L.cur.status !== 'APPROVED') net += a; });
@@ -6806,18 +6923,17 @@
         const todo = lines.filter(L => fbrEditable_(L.cur) && fbrMissing_(L.cur));
         const allDone = lines.length > 0 && lines.every(L => L.cur.status === 'APPROVED' && fbrNum_(L.cur.pending) <= 0);
         const done = !!(FBR.data.pr && FBR.data.pr.done);
-        let h = lines.map((L, i) => fbrCardHtml_(L, i + 1)).join('<div class="fbr-sep"></div>');
-        h += `<div class="fbr-net"><span>NET AMOUNT</span><b data-fbr-net>${escText(fbrMoney_(net))}</b></div>`;
-        if(!modalViewOnly && !done){
-            h += '<div class="fbr-actions">'
-              + (todo.length ? `<div class="fbr-hint">${todo.map(L => escText(L.cur.itemName || 'Item') + ': fill ' + escText(FBR_FIELD[fbrMissing_(L.cur)] || '')).join('<br>')}</div>` : '')
-              + (allDone ? `<button type="button" class="btn fbr-go" data-fbr-confirm="1">Confirm &amp; move to Done</button>`
-                         : `<button type="button" class="btn fbr-go" data-fbr-send="1"${sendable.length ? '' : ' disabled'}>Send for Approval${sendable.length ? ' (' + sendable.length + ')' : ''}</button>`)
-              + '</div>';
-        } else if(done){
-            h += '<div class="fbr-hint">This PR is confirmed and done.</div>';
+        let h = done ? '<div class="fbr-done">This PR is confirmed and done.</div>' : '';
+        h += lines.map((L, i) => fbrCardHtml_(L, i + 1)).join('');
+        if(!modalViewOnly && !done && todo.length){
+            h += `<div class="fbr-hint">${todo.map(L => escText(L.cur.itemName || 'Item') + ': <b>' + escText(FBR_FIELD[fbrMissing_(L.cur)] || '') + '</b>').join('<br>')}</div>`;
         }
-        w.innerHTML = h;
+        h += `<div class="fbr-foot"><div class="fbr-net"><span>Net Amount</span><b data-fbr-net>${escText(fbrMoney_(net))}</b></div>`;
+        if(!modalViewOnly && !done){
+            h += allDone ? `<button type="button" class="fbr-go ok" data-fbr-confirm="1">Confirm &amp; Done</button>`
+                         : `<button type="button" class="fbr-go" data-fbr-send="1"${sendable.length ? '' : ' disabled'}>${FBR_ICON.send}Send${sendable.length ? ' (' + sendable.length + ')' : ''}</button>`;
+        }
+        w.innerHTML = h + '</div>';
     }
     // One card's own bits after a save, without redrawing what has the cursor.
     function fbrSoftPaint_(rid){
@@ -6865,10 +6981,11 @@
     function fbrInput_(el){
         const card = el.closest('[data-fbr-round]'); if(!card) return;
         const rid = card.dataset.fbrRound;
-        if(el.dataset.fbrBasis){
-            const want = el.checked ? el.dataset.fbrBasis : null;
-            card.querySelectorAll('[data-fbr-basis]').forEach(c => { c.checked = c === el && el.checked; });
-            return fbrQueue_(rid, {local: {billBasis: want}, send: {billBasis: want || ''}, now: true});
+        if(el.dataset.fbrBasis){        // segmented control: exactly one, nothing chosen until tapped
+            const want = el.dataset.fbrBasis;
+            card.querySelectorAll('[data-fbr-basis]').forEach(c => c.setAttribute('aria-pressed', String(c === el)));
+            const seg = el.closest('.fbr-seg'); if(seg) seg.classList.remove('need');
+            return fbrQueue_(rid, {local: {billBasis: want}, send: {billBasis: want}, now: true});
         }
         const k = el.dataset.fbrKey; if(!k) return;
         const v = el.value;
@@ -6956,7 +7073,9 @@
         w.addEventListener('input', e => { if(e.target.matches('input[type=number],input[type=text],input[type=tel]')) fbrInput_(e.target); });
         w.addEventListener('click', e => {
             const b = e.target.closest('button'); if(!b) return;
-            if(b.dataset.fbrPhoto){ const c = b.closest('[data-fbr-round]'); if(c) fbrPhoto_(c.dataset.fbrRound); }
+            if(b.disabled) return;
+            if(b.dataset.fbrBasis) fbrInput_(b);
+            else if(b.dataset.fbrPhoto){ const c = b.closest('[data-fbr-round]'); if(c) fbrPhoto_(c.dataset.fbrRound); }
             else if(b.dataset.fbrSend) fbrSend_();
             else if(b.dataset.fbrConfirm) fbrConfirm_();
         });
@@ -6966,6 +7085,7 @@
        rounds, the GM / MD / Admin every Field Boy's (fbr_score_report decides). ── */
     function fbrScoreCanSee_(stage, fb){ return !!fb || stage === 'gm' || stage === 'md'; }
     function fbrScoreSync_(){
+        fbrCss_();
         const b = document.getElementById('fbrScoreBtn');
         if(b) b.style.display = fbrScoreCanSee_(myStage, isFieldBoy()) ? '' : 'none';
     }

@@ -1168,3 +1168,5 @@
 .mpv-bottom .mpv-row { display:flex; align-items:center; gap:8px; }
 .mpv-bottom .mpv-row .mpv-wait { flex:1; }
 .mpv-bottom .mpv-x { flex-shrink:0; padding:10px 16px; border:1px solid #475569; border-radius:10px; background:#1f2937; color:#fff; font-weight:800; font-size:0.85rem; cursor:pointer; }
+
+/* FIELD BOY ROUNDS: the item cards, the Score report and its header button are styled by mobile-core.js itself (FBR_CSS, fbrCss_), so a deploy that misses this file still shows them right. */
