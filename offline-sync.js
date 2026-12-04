@@ -843,6 +843,224 @@
   document.addEventListener('DOMContentLoaded', function () { each(document, attr); [0, 300, 1000, 2500, 5000].forEach(function (ms) { setTimeout(scan, ms); }); });
 })();
 
+/* ═══ SPEED: ONE REQUEST FOR THE SAME READ + READ TIMEOUT (2026-12-04) ═══
+   Two things every page gets for free, both only for READS of this Supabase project (GET / HEAD on /rest/v1/…, and
+   RPCs whose name does not match WRITE_RPC below = the offline cache's rule, keep the two in step):
+     - SAME READ ONCE: while a read is on its way, an identical one (same method, URL, body, Authorization, Range,
+       Prefer, Accept) does not go out again: it waits for the first answer and gets its own copy (Response.clone()).
+       A write to the project empties the waiting list, so a read after a save never gets an answer from before it.
+       Pages that ask the same list twice while loading (two panels, a timer and a button, a double tap) now cost
+       the server one query. Nothing is kept after the answer: the next read goes out as usual (no stale data).
+     - TIMEOUT: a read with no answer after READ_TIMEOUT (30 s) is stopped (AbortError), so a dead mobile
+       connection never leaves a page "Loading…" for ever and a hung read is never shared with later ones.
+       A caller that brings its own signal keeps full control (no timeout, not shared).
+   Writes (POST / PATCH / DELETE on tables, write RPCs), storage and other hosts are never touched. Installed
+   after the other wrappers and before APP SWITCH, which must stay the last one. */
+(function () {
+  'use strict';
+  if (window.__sarvSpeed || !window.fetch || !window.Response) return;
+  window.__sarvSpeed = true;
+  var HOST = 'jdlzgjgxxjkjejkhvdij.supabase.co', READ_TIMEOUT = 30000;
+  var WRITE_RPC = /(save|delete|decide|done|undo|mark|^set_|_set_|_set$|patch|insert|update|create|login|logout|_ack|^ack|sync|claim|change|approve|reject|upload|import|lock|post_|grant|link|reset|signup|forgot|touch|activate|learn|add_|next_|verify|confirm|resolve|compute|_test|fetch_days|_done|_queue|send|register|notify|remind|cancel|release|_apply|ping)/i;
+  var inflight = {}, prev = window.fetch;
+  /* every request to this project is timed for PAGE SPEED (below): {fn, ms}; at most 400 kept per page view */
+  var REQ = window.__sarvReqTimes = [];
+  function fnOf(url) { try { var p = new URL(url, location.href).pathname; return p.indexOf('/rest/v1/rpc/') === 0 ? p.slice(13) : p.replace(/^\/(rest|storage|functions)\/v1\//, '$1:').slice(0, 60); } catch (e) { return '?'; } }
+  function timed(url, p) {
+    var t0 = Date.now(), done = function () { if (REQ.length < 400) REQ.push({ fn: fnOf(url), ms: Date.now() - t0 }); };
+    p.then(done, done); return p;
+  }
+  function hdr(h, n) {
+    if (!h) return '';
+    try {
+      if (typeof h.get === 'function') return h.get(n) || '';
+      if (Array.isArray(h)) { for (var i = 0; i < h.length; i++) if (String(h[i][0]).toLowerCase() === n) return h[i][1]; return ''; }
+      for (var k in h) if (k.toLowerCase() === n) return h[k];
+    } catch (e) { }
+    return '';
+  }
+  function isRead(url, method) {
+    var u; try { u = new URL(url, location.href); } catch (e) { return false; }
+    if (u.hostname !== HOST) return false;
+    var p = u.pathname;
+    if (p.indexOf('/rest/v1/rpc/') === 0) return (method === 'POST' || method === 'GET') && !WRITE_RPC.test(p.slice(13));
+    return p.indexOf('/rest/v1/') === 0 && (method === 'GET' || method === 'HEAD');
+  }
+  window.fetch = function (input, init) {
+    try {
+      if (typeof input !== 'string' && !(window.URL && input instanceof URL)) return prev(input, init);   // Request objects: as they are
+      var o = init || {}, url = String(input), method = String(o.method || 'GET').toUpperCase();
+      if (!isRead(url, method)) {
+        // a WRITE (or anything not a read) to this project: reads asked from now on never join one that started
+        // before it, so a list read right after a save always shows the save (also once the write has finished)
+        if (url.indexOf(HOST) >= 0) {
+          inflight = {}; window.__sarvChgBust = Date.now();          // CHANGE CHECK: a signal read before this write is old
+          var pw = timed(url, prev(input, init)); var cl = function () { inflight = {}; window.__sarvChgBust = Date.now(); }; pw.then(cl, cl); return pw;
+        }
+        return prev(input, init);
+      }
+      if (o.signal || (o.body != null && typeof o.body !== 'string')) return timed(url, prev(input, init));
+      var h = o.headers;
+      var key = method + '|' + url + '|' + (o.body || '') + '|' + hdr(h, 'authorization') + '|' + hdr(h, 'range') + '|' + hdr(h, 'prefer') + '|' + hdr(h, 'accept');
+      var shared = inflight[key];
+      if (!shared) {
+        var ctl = window.AbortController ? new AbortController() : null, t = null, o2 = {};
+        for (var k in o) o2[k] = o[k];
+        if (ctl) { o2.signal = ctl.signal; t = setTimeout(function () { try { ctl.abort(); } catch (e) { } }, READ_TIMEOUT); }
+        shared = inflight[key] = timed(url, prev(input, o2));
+        var mine = shared;
+        var drop = function () { if (t) clearTimeout(t); if (inflight[key] === mine) delete inflight[key]; };
+        shared.then(drop, drop);
+      }
+      return shared.then(function (r) { return r.clone(); });   // every caller (the first too) gets its own copy
+    } catch (e) { return prev(input, init); }
+  };
+  window.sarvSpeedInflight = function () { return Object.keys(inflight).length; };   // console check
+})();
+
+/* ═══ CHANGE CHECK: READ AGAIN ONLY WHEN SOMETHING CHANGED (2026-12-04, sql/CHANGE_SIGNAL_MIGRATION.sql) ═══
+   window.sarvChanged(key, areas[, {maxAge}]) → Promise<boolean>: true = do the full re-read now. One small RPC,
+   sarv_chg_sig(p_token, p_areas), answers a signature per AREA (a group of tables, see the SQL file); this asks for
+   EVERY area any part of the page has used, so the launcher's six tiles share one call. The answer is shared for
+   SHARE_MS (3 s) unless the page wrote something since (the SPEED block sets window.__sarvChgBust on every write,
+   at its start and its end), so a list read right after a save / decision always reads.
+   true when: the first time for this key; the area's signature moved since this key last read; the last read is
+   older than maxAge (default 2 min: "decided in the last 2 days", the date, approver lists); and ALWAYS when the
+   check itself cannot be made (no migration = 404 → off for 10 min, no session, offline, an error): so without the
+   migration every page behaves exactly as before.
+   window.sarvChgTick(key, areas, fn[, opt]) = for a timer: runs fn() only when sarvChanged says so.
+   Use it ONLY on automatic timers: a read after a user's own action / opening a screen calls its load directly. */
+(function () {
+  'use strict';
+  if (window.sarvChanged) return;
+  var URL_ = 'https://jdlzgjgxxjkjejkhvdij.supabase.co';
+  var ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
+  var SHARE_MS = 3000, MAX_AGE = 120000;
+  var all = {}, cache = null, cacheStart = 0, pending = null, off = 0, seen = {}, full = {};
+  function tok() { try { return localStorage.getItem('sarv_sso_token') || ''; } catch (e) { return ''; } }
+  function fetchSig() {
+    if (pending) return pending;
+    var t = tok(), areas = Object.keys(all), start = Date.now();
+    if (!t || !areas.length || navigator.onLine === false) return Promise.resolve(null);
+    pending = window.fetch(URL_ + '/rest/v1/rpc/sarv_chg_sig', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: 'Bearer ' + ANON },
+      body: JSON.stringify({ p_token: t, p_areas: areas })
+    }).then(function (r) {
+      if (r.status === 404) { off = Date.now() + 600000; return null; }
+      return r.ok ? r.json() : null;
+    }).then(function (d) {
+      if (!d || d.success !== true || !d.sig) return null;
+      cache = d.sig; cacheStart = start; return cache;
+    }).catch(function () { return null; }).then(function (v) { pending = null; return v; });
+    return pending;
+  }
+  function getSig(areas) {
+    var miss = false;
+    areas.forEach(function (a) { if (!all[a]) { all[a] = 1; miss = true; } });
+    var fresh = cache && !miss && Date.now() - cacheStart < SHARE_MS && cacheStart > (window.__sarvChgBust || 0);
+    return fresh ? Promise.resolve(cache) : fetchSig();
+  }
+  window.sarvChanged = function (key, areas, opt) {
+    areas = [].concat(areas || []);
+    var maxAge = (opt && opt.maxAge) || MAX_AGE, now = Date.now();
+    if (off > now || !areas.length) return Promise.resolve(true);
+    return getSig(areas).then(function (s) {
+      if (!s) return true;                                         // cannot check: read, as before
+      var cur = areas.map(function (a) { return a + '=' + (s[a] == null ? '' : s[a]); }).join('|');
+      var go = seen[key] !== cur || now - (full[key] || 0) > maxAge;
+      if (go) { seen[key] = cur; full[key] = now; }
+      return go;
+    }, function () { return true; });
+  };
+  window.sarvChanged.forget = function (key) { delete seen[key]; delete full[key]; };
+  window.sarvChgTick = function (key, areas, fn, opt) {
+    return window.sarvChanged(key, areas, opt).then(function (go) { if (go) return fn(); });
+  };
+})();
+
+/* ═══ PAGE SPEED: REAL USERS (2026-12-04, sql/PERF_RUM_MIGRATION.sql) ═══
+   How fast each page really opens for the user, on the real phone / PC and network (no test lab): TTFB, first
+   paint (FCP), main content (LCP), DOM ready, full load, slowest tap / key response (INP), layout shift (CLS),
+   time the page was frozen (long tasks), network type, device memory / cores, screen width, and the Supabase
+   requests of the visit (count, p75, slowest + the 3 slowest by name, timed by the SPEED block above).
+   One row per page view, made when the page is hidden / left, kept on the device (localStorage sarv_rum_q_v1, at
+   most 40) and sent in ONE call (perf_rum_save, fetch keepalive) at most every 10 minutes once 5 rows wait or
+   the oldest is 30 minutes old. Top window only (an ERP iframe is part of the ERP's view). No migration (404) /
+   no session = nothing is sent; a 404 stops sending for a day. Nothing typed on the page is ever read: only
+   timings, the page file name and its #screen. Report: ERP › Admin Panel › System Health › Real users' page speed. */
+(function () {
+  'use strict';
+  try { if (window.top !== window || window.__sarvRum) return; } catch (e) { return; }
+  window.__sarvRum = true;
+  if (!window.PerformanceObserver || !window.fetch || !window.localStorage) return;
+  var URL_ = 'https://jdlzgjgxxjkjejkhvdij.supabase.co';
+  var ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
+  var K_Q = 'sarv_rum_q_v1', K_LAST = 'sarv_rum_last', K_OFF = 'sarv_rum_off', MAX_Q = 40, EVERY = 600000;
+  var m = { fcp: null, lcp: null, cls: 0, inp: 0, longMs: 0 }, made = false;
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { } return null; }
+  function obs(type, fn, extra) { try { var o = new PerformanceObserver(function (l) { l.getEntries().forEach(fn); }); var opt = { type: type, buffered: true }; for (var k in (extra || {})) opt[k] = extra[k]; o.observe(opt); } catch (e) { } }
+  obs('paint', function (e) { if (e.name === 'first-contentful-paint') m.fcp = Math.round(e.startTime); });
+  obs('largest-contentful-paint', function (e) { m.lcp = Math.round(e.startTime); });
+  obs('layout-shift', function (e) { if (!e.hadRecentInput) m.cls += e.value; });
+  obs('event', function (e) { if (e.interactionId && e.duration > m.inp) m.inp = Math.round(e.duration); }, { durationThreshold: 40 });
+  obs('longtask', function (e) { m.longMs += Math.round(e.duration); });
+
+  function pageName() {
+    var f = (location.pathname.split('/').pop() || 'index.html');
+    var h = String(location.hash || '').replace(/[^A-Za-z0-9\/_#-]/g, '').slice(0, 40);
+    if (h === '#' ) h = '';
+    return decodeURIComponent(f).slice(0, 40) + h;
+  }
+  function p75(a) { if (!a.length) return null; a = a.slice().sort(function (x, y) { return x - y; }); return a[Math.min(a.length - 1, Math.ceil(a.length * 0.75) - 1)]; }
+  function row() {
+    var n = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || null;
+    var c = navigator.connection || {}, req = window.__sarvReqTimes || [], ms = req.map(function (r) { return r.ms; });
+    var C = window.Capacitor;
+    return {
+      at: Date.now(), page: pageName(),
+      apk: !!(C && typeof C.isNativePlatform === 'function' && C.isNativePlatform()),
+      nav: n ? n.type : '',
+      ttfb: n && n.responseStart > 0 ? Math.round(n.responseStart) : null,
+      fcp: m.fcp, lcp: m.lcp,
+      dcl: n && n.domContentLoadedEventEnd > 0 ? Math.round(n.domContentLoadedEventEnd) : null,
+      load: n && n.loadEventEnd > 0 ? Math.round(n.loadEventEnd) : null,
+      inp: m.inp || null, cls: Math.round(m.cls * 1000) / 1000, longMs: m.longMs,
+      net: c.effectiveType || '', rtt: c.rtt != null ? c.rtt : null,
+      mem: navigator.deviceMemory || null, cpu: navigator.hardwareConcurrency || null, vw: window.innerWidth || null,
+      reqN: req.length, reqP75: p75(ms), reqMax: ms.length ? Math.max.apply(null, ms) : null,
+      slow: req.slice().sort(function (a, b) { return b.ms - a.ms; }).slice(0, 3)
+    };
+  }
+  function queue() { try { var q = JSON.parse(ls(K_Q) || '[]'); return Array.isArray(q) ? q : []; } catch (e) { return []; } }
+  function keep() {
+    if (made) return; made = true;                   // one row per page view
+    try { var q = queue(); q.push(row()); ls(K_Q, JSON.stringify(q.slice(-MAX_Q))); } catch (e) { }
+  }
+  function send(force) {
+    var tok = ls('sarv_sso_token'); if (!tok) return;
+    var now = Date.now(), q = queue(); if (!q.length) return;
+    if ((+ls(K_OFF) || 0) > now) return;
+    if (!force && now - (+ls(K_LAST) || 0) < EVERY) return;
+    if (!force && q.length < 5 && now - (q[0].at || now) < 1800000) return;
+    ls(K_LAST, String(now));
+    var body = JSON.stringify({ p_token: tok, p_rows: q.slice(-60) });
+    if (body.length > 60000) return ls(K_Q, null);   // keepalive bodies are limited (64 KB): drop an odd big queue
+    window.fetch(URL_ + '/rest/v1/rpc/perf_rum_save', {
+      method: 'POST', keepalive: true,
+      headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: 'Bearer ' + ANON },
+      body: body
+    }).then(function (r) {
+      if (r.status === 404) { ls(K_OFF, String(now + 86400000)); return; }
+      if (r.ok) ls(K_Q, null);
+    }).catch(function () { });
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { keep(); send(false); } });
+  window.addEventListener('pagehide', function () { keep(); send(false); });
+  window.addEventListener('load', function () { setTimeout(function () { send(false); }, 5000); });
+  window.sarvRumNow = function () { return row(); };          // console check
+  window.sarvRumSend = function () { keep(); made = false; send(true); };
+})();
+
 /* ═══ APP SWITCH (2026-11-28) ═══
    ERP › Admin Panel › App Switch turns a whole app OFF / ON (app_settings 'app_off' = {KEY: {off, at, by, reason,
    jobs}}, written by app_switch_set in sql/APP_SWITCH_MIGRATION.sql with the Admin PIN; that RPC also pauses the

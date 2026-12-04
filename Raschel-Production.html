@@ -1,0 +1,3070 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>Sarv India Home Furnishing — Raschel Production</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script>window.tailwind=window.tailwind||{config:{}};</script>
+
+  <!-- Inter Font Fallback for non-Apple devices -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ============================================================
+       APPLE iOS DESIGN SYSTEM TOKENS & NATIVE PHYSICS
+       ============================================================ */
+    :root {
+      --ios-bg: #F2F2F7;
+      --ios-card: #FFFFFF;
+      --ios-card-elevated: #FFFFFF;
+      --ios-text: #000000;
+      --ios-text-secondary: #8E8E93;
+      --ios-separator: rgba(60, 60, 67, 0.14);
+      --ios-blue: #007AFF;
+      --ios-green: #34C759;
+      --ios-orange: #FF9500;
+      --ios-red: #FF3B30;
+      --ios-indigo: #5856D6;
+      --ios-fill: rgba(120, 120, 128, 0.12);
+      --ios-fill-strong: rgba(120, 120, 128, 0.2);
+      --ios-glass: rgba(249, 249, 249, 0.84);
+      --ios-sheet-backdrop: rgba(0, 0, 0, 0.42);
+    }
+
+    .dark {
+      --ios-bg: #000000;
+      --ios-card: #1C1C1E;
+      --ios-card-elevated: #2C2C2E;
+      --ios-text: #FFFFFF;
+      --ios-text-secondary: #8E8E93;
+      --ios-separator: rgba(84, 84, 88, 0.45);
+      --ios-blue: #0A84FF;
+      --ios-green: #30D158;
+      --ios-orange: #FF9F0A;
+      --ios-red: #FF453A;
+      --ios-indigo: #5E5CE6;
+      --ios-fill: rgba(120, 120, 128, 0.28);
+      --ios-fill-strong: rgba(120, 120, 128, 0.38);
+      --ios-glass: rgba(28, 28, 30, 0.82);
+      --ios-sheet-backdrop: rgba(0, 0, 0, 0.65);
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+      background-color: var(--ios-bg);
+      color: var(--ios-text);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    /* Mobile App Shell: Full-bleed on phones, sleek centered iPhone viewport on desktop */
+    .ios-shell {
+      width: 100%;
+      height: 100dvh;
+      max-width: 480px;
+      margin: 0 auto;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--ios-bg);
+      overflow: hidden;
+    }
+
+    @media (min-width: 520px) {
+      body {
+        background: radial-gradient(circle at top, #1f2937 0%, #090d16 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .ios-shell {
+        height: min(94dvh, 880px);
+        border-radius: 44px;
+        box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), 0 0 0 8px rgba(255, 255, 255, 0.08);
+      }
+    }
+
+    /* Native iOS Momentum Scrolling */
+    .ios-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      scroll-behavior: smooth;
+      padding-bottom: 104px;
+    }
+
+    .ios-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Frosted Glass Bars */
+    .ios-glass-bar {
+      background: var(--ios-glass);
+      backdrop-filter: saturate(180%) blur(22px);
+      -webkit-backdrop-filter: saturate(180%) blur(22px);
+      border-bottom: 0.5px solid var(--ios-separator);
+    }
+
+    .ios-tab-bar {
+      background: var(--ios-glass);
+      backdrop-filter: saturate(180%) blur(24px);
+      -webkit-backdrop-filter: saturate(180%) blur(24px);
+      border-top: 0.5px solid var(--ios-separator);
+      padding-bottom: env(safe-area-inset-bottom, 8px);
+    }
+
+    /* iOS Inset Grouped List Cards */
+    .ios-card {
+      background: var(--ios-card);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+    }
+
+    .ios-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 48px;
+      padding: 10px 16px;
+      gap: 10px;
+    }
+
+    .ios-row + .ios-row::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 16px;
+      right: 0;
+      height: 0.5px;
+      background-color: var(--ios-separator);
+    }
+
+    .ios-section-title {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ios-text-secondary);
+      padding: 0 16px 6px;
+    }
+
+    /* iOS Native Inputs */
+    .ios-input, .ios-select {
+      background: transparent;
+      color: var(--ios-text);
+      font-size: 15px;
+      font-weight: 500;
+      outline: none;
+      border: none;
+      text-align: right;
+      width: 100%;
+      user-select: text;
+    }
+
+    .ios-input-box {
+      background: var(--ios-fill);
+      color: var(--ios-text);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 15px;
+      font-weight: 500;
+      outline: none;
+      border: 1.5px solid transparent;
+      width: 100%;
+      transition: border-color 0.2s ease, background-color 0.2s ease;
+      user-select: text;
+    }
+
+    .ios-input-box:focus {
+      border-color: var(--ios-blue);
+      background: var(--ios-card);
+    }
+
+    /* Authentic iOS Switch Toggle */
+    .ios-switch {
+      position: relative;
+      width: 51px;
+      height: 31px;
+      flex-shrink: 0;
+    }
+
+    .ios-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .ios-switch-slider {
+      position: absolute;
+      inset: 0;
+      background-color: var(--ios-fill-strong);
+      border-radius: 999px;
+      transition: background-color 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+      cursor: pointer;
+    }
+
+    .ios-switch-slider::before {
+      content: "";
+      position: absolute;
+      width: 27px;
+      height: 27px;
+      left: 2px;
+      top: 2px;
+      background: #FFFFFF;
+      border-radius: 50%;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16), 0 1px 1px rgba(0, 0, 0, 0.1);
+      transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    .ios-switch input:checked + .ios-switch-slider {
+      background-color: var(--ios-green);
+    }
+
+    .ios-switch input:checked + .ios-switch-slider::before {
+      transform: translateX(20px);
+    }
+
+    /* Smooth Accordion Expand Animation */
+    .ios-expand {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.34s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.25s ease;
+      opacity: 0;
+    }
+
+    .ios-expand.open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+
+    .ios-expand > div {
+      overflow: hidden;
+    }
+
+    /* iOS Stepper (- Value +) */
+    .ios-stepper {
+      display: inline-flex;
+      align-items: center;
+      background: var(--ios-fill);
+      border-radius: 12px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .ios-stepper-btn {
+      width: 38px;
+      height: 36px;
+      border-radius: 9px;
+      background: var(--ios-card);
+      color: var(--ios-blue);
+      font-size: 20px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      transition: transform 0.12s ease, opacity 0.15s ease, background-color 0.15s ease;
+      cursor: pointer;
+      border: none;
+    }
+
+    .ios-stepper-btn:active:not(:disabled) {
+      transform: scale(0.9);
+      background: var(--ios-fill-strong);
+    }
+
+    .ios-stepper-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .ios-stepper-val {
+      min-width: 44px;
+      text-align: center;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ios-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* iOS Tactile Press Feedback */
+    .ios-tap {
+      transition: transform 0.14s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.14s ease;
+    }
+    .ios-tap:active {
+      transform: scale(0.96);
+      opacity: 0.75;
+    }
+
+    /* iOS Bottom Sheet Popup */
+    .ios-sheet-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--ios-sheet-backdrop);
+      z-index: 60;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+
+    .ios-sheet-overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .ios-sheet {
+      background: var(--ios-bg);
+      border-radius: 24px 24px 0 0;
+      max-height: 86%;
+      display: flex;
+      flex-direction: column;
+      transform: translateY(100%);
+      transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+      box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.25);
+    }
+
+    .ios-sheet-overlay.active .ios-sheet {
+      transform: translateY(0);
+    }
+
+    /* iOS Center Alert Popup */
+    .ios-alert-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--ios-sheet-backdrop);
+      z-index: 80;
+      opacity: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      transition: opacity 0.22s ease;
+    }
+
+    .ios-alert-overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .ios-alert-box {
+      width: 100%;
+      max-width: 290px;
+      background: var(--ios-glass);
+      backdrop-filter: saturate(180%) blur(28px);
+      -webkit-backdrop-filter: saturate(180%) blur(28px);
+      border-radius: 16px;
+      overflow: hidden;
+      transform: scale(1.12);
+      opacity: 0;
+      transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s ease;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+    }
+
+    .ios-alert-overlay.active .ios-alert-box {
+      transform: scale(1);
+      opacity: 1;
+    }
+
+    /* Dynamic Island Toast Notification */
+    .ios-toast {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-100px) scale(0.85);
+      z-index: 90;
+      background: #111111;
+      color: #FFFFFF;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      transition: transform 0.42s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.3s ease;
+      opacity: 0;
+      max-width: 90%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+    }
+
+    .ios-toast.show {
+      transform: translateX(-50%) translateY(0) scale(1);
+      opacity: 1;
+    }
+
+    /* Tab Transitions */
+    .tab-pane {
+      display: none;
+      animation: iosFadeSlide 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    .tab-pane.active {
+      display: block;
+    }
+
+    @keyframes iosFadeSlide {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Full-Screen iOS Report Modal & Table Styling */
+    .ios-report-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 75;
+      background: var(--ios-bg);
+      display: flex;
+      flex-direction: column;
+      transform: translateY(100%);
+      transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1);
+      pointer-events: none;
+    }
+
+    .ios-report-overlay.active {
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .report-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border-radius: 14px;
+      border: 0.5px solid var(--ios-separator);
+      background: var(--ios-card);
+    }
+
+    .report-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      min-width: 820px;
+    }
+
+    .report-table th {
+      background: var(--ios-fill);
+      color: var(--ios-text);
+      font-weight: 700;
+      text-transform: uppercase;
+      font-size: 10.5px;
+      letter-spacing: 0.03em;
+      padding: 9px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--ios-separator);
+      white-space: nowrap;
+    }
+
+    .report-table td {
+      padding: 8px 10px;
+      border-bottom: 0.5px solid var(--ios-separator);
+      vertical-align: top;
+      white-space: nowrap;
+    }
+
+    .report-table tr.machine-group-row td {
+      background: rgba(0, 122, 255, 0.1);
+      color: var(--ios-blue);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 7px 10px;
+    }
+
+    .report-table tr.machine-subtotal-row td {
+      background: var(--ios-fill);
+      font-weight: 700;
+      font-size: 11.5px;
+      border-bottom: 1.5px solid var(--ios-separator);
+    }
+
+    .report-table tr.grand-total-row td {
+      background: rgba(52, 199, 89, 0.14);
+      color: var(--ios-text);
+      font-weight: 800;
+      font-size: 12.5px;
+      border-top: 2px solid var(--ios-green);
+    }
+
+    /* Clean Print / Save as PDF Output */
+    @media print {
+      body, html {
+        background: #FFFFFF !important;
+        color: #000000 !important;
+        overflow: visible !important;
+        height: auto !important;
+      }
+      .ios-shell {
+        display: none !important;
+      }
+      .ios-report-overlay {
+        position: static !important;
+        transform: none !important;
+        background: #FFFFFF !important;
+        color: #000000 !important;
+        height: auto !important;
+        display: block !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .report-table-wrap {
+        overflow: visible !important;
+        border: 1px solid #ccc !important;
+      }
+      .report-table {
+        min-width: 100% !important;
+        font-size: 10px !important;
+      }
+      .report-table th, .report-table td {
+        padding: 5px 6px !important;
+        color: #000000 !important;
+        border: 0.5px solid #ccc !important;
+      }
+    }
+  </style>
+<link rel="stylesheet" href="tw/Raschel-Production.css?v=8123eec0" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+</head>
+<body>
+  <div class="ios-shell" id="appShell">
+    <!-- Dynamic Island Style Toast -->
+    <div id="iosToast" class="ios-toast">
+      <span id="iosToastDot" class="w-2.5 h-2.5 rounded-full bg-green-400 shrink-0"></span>
+      <span id="iosToastText">Saved successfully</span>
+    </div>
+
+    <!-- ============================================================
+         STICKY iOS NAVIGATION BAR
+         ============================================================ -->
+    <header class="ios-glass-bar sticky top-0 z-30 px-4 pt-3 pb-2.5 shrink-0">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--ios-blue);">
+            Sarv India Home Furnishing
+          </div>
+          <h1 id="navTitle" class="text-[22px] font-bold tracking-tight truncate leading-tight">
+            Raschel Production
+          </h1>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Machine-Wise Table Report Button -->
+          <button
+            onclick="openReportModal()"
+            class="ios-tap px-3 h-9 rounded-full flex items-center gap-1.5 text-xs font-bold text-white shadow-sm"
+            style="background: var(--ios-blue);"
+            title="Generate Machine-Wise Table Report"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
+            </svg>
+            <span>Report</span>
+          </button>
+          <!-- Dark / Light Mode Toggle -->
+          <button
+            id="themeToggleBtn"
+            onclick="toggleTheme()"
+            class="ios-tap w-9 h-9 rounded-full flex items-center justify-center"
+            style="background: var(--ios-fill); color: var(--ios-text);"
+            title="Switch Light/Dark Mode"
+          >
+            <svg id="themeIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <!-- Edit Mode Banner (Hidden unless editing an entry within 24h) -->
+      <div id="editModeBanner" class="hidden mt-2 px-3 py-1.5 rounded-xl flex items-center justify-between text-xs font-semibold" style="background: rgba(255, 149, 0, 0.16); color: var(--ios-orange);">
+        <span id="editModeBannerText">Editing Entry • 24h Window Active</span>
+        <button onclick="cancelEditMode()" class="underline font-bold ml-2">Cancel</button>
+      </div>
+    </header>
+
+    <!-- ============================================================
+         MAIN SCROLLABLE VIEWPORT
+         ============================================================ -->
+    <main class="ios-scroll" id="mainScroll">
+      <!-- ==================== TAB 1: PRODUCTION ENTRY ==================== -->
+      <section id="tab-entry" class="tab-pane active px-4 pt-4 space-y-5">
+        <!-- Basic Shift & Machine Details -->
+        <div>
+          <div class="ios-section-title">Shift & Machine Details</div>
+          <div class="ios-card">
+            <!-- Date -->
+            <div class="ios-row">
+              <label class="text-[15px] font-medium shrink-0">Date</label>
+              <input type="date" id="entryDate" class="ios-input" style="max-width: 175px;" />
+            </div>
+
+            <!-- Shift Dropdown -->
+            <div class="ios-row">
+              <label class="text-[15px] font-medium shrink-0">Shift</label>
+              <select id="entryShift" class="ios-select" style="max-width: 160px; color: var(--ios-blue);">
+                <option value="Day">Day Shift</option>
+                <option value="Night">Night Shift</option>
+              </select>
+            </div>
+
+            <!-- Machine No (From Machine Master) -->
+            <div class="ios-row">
+              <div class="shrink-0">
+                <div class="text-[15px] font-medium">Machine No</div>
+                <div id="machineMetaBadge" class="text-[11px]" style="color: var(--ios-text-secondary);">Select from Machine Master</div>
+              </div>
+              <select id="entryMachine" onchange="onMachineChange()" class="ios-select" style="max-width: 170px; color: var(--ios-blue);"></select>
+            </div>
+            <!-- Auto-Fetched Custom Standard Inputs for Selected Machine -->
+            <div id="machineCustomFieldsWrap" class="hidden px-4 pb-3 pt-1"></div>
+
+            <!-- Operator Code (From Operator Master + NEW Option) -->
+            <div class="ios-row">
+              <div class="shrink-0">
+                <div class="text-[15px] font-medium">Operator Code</div>
+                <div id="operatorMetaBadge" class="text-[11px]" style="color: var(--ios-text-secondary);">Select or choose NEW</div>
+              </div>
+              <select id="entryOperator" onchange="onOperatorChange()" class="ios-select" style="max-width: 185px; color: var(--ios-blue);"></select>
+            </div>
+
+            <!-- Mandatory New Operator Name Field (Expands when NEW is selected) -->
+            <div id="newOperatorExpand" class="ios-expand">
+              <div class="px-4 pb-3 pt-1">
+                <div class="p-3 rounded-xl space-y-2" style="background: rgba(0, 122, 255, 0.08); border: 1px solid rgba(0, 122, 255, 0.25);">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold" style="color: var(--ios-blue);">NEW OPERATOR DETAILS (REQUIRED)</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-blue-500 text-white">Must Fill</span>
+                  </div>
+                  <input
+                    type="text"
+                    id="newOperatorName"
+                    placeholder="Enter New Operator Full Name *"
+                    class="ios-input-box"
+                  />
+                  <div class="flex items-center justify-between gap-2 pt-0.5">
+                    <select id="newOperatorPayBy" class="ios-input-box text-xs py-2">
+                      <option value="Monthly">Pay By: Monthly</option>
+                      <option value="Piece Rate">Pay By: Piece Rate</option>
+                      <option value="Daily">Pay By: Daily</option>
+                    </select>
+                    <label class="flex items-center gap-1.5 text-xs font-medium shrink-0 cursor-pointer">
+                      <input type="checkbox" id="saveNewOpToMaster" checked class="w-4 h-4 accent-blue-500 rounded" />
+                      <span>Add to Master</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- Auto-Fetched Custom Standard Inputs for Selected Operator -->
+            <div id="operatorCustomFieldsWrap" class="hidden px-4 pb-3 pt-1"></div>
+
+            <!-- Fabric Name (From Fabric Master) -->
+            <div class="ios-row">
+              <div class="shrink-0">
+                <div class="text-[15px] font-medium">Fabric Name</div>
+                <div class="text-[11px]" style="color: var(--ios-text-secondary);">From Fabric Master</div>
+              </div>
+              <select id="entryFabric" onchange="onFabricChange()" class="ios-select" style="max-width: 195px; color: var(--ios-blue);"></select>
+            </div>
+            <!-- Auto-Fetched Custom Standard Inputs for Selected Fabric -->
+            <div id="fabricCustomFieldsWrap" class="hidden px-4 pb-3 pt-1"></div>
+          </div>
+        </div>
+
+        <!-- Production Readings & Live Weight Calculation -->
+        <div>
+          <div class="ios-section-title">Production & Weight Calculation</div>
+          <div class="ios-card">
+            <div class="ios-row">
+              <label class="text-[15px] font-medium shrink-0">Total Reading</label>
+              <input type="number" inputmode="decimal" id="entryReading" placeholder="0" class="ios-input" style="max-width: 150px;" />
+            </div>
+            <div class="ios-row">
+              <label class="text-[15px] font-medium shrink-0">Total Pcs</label>
+              <input type="number" inputmode="decimal" id="entryTotalPcs" oninput="calculateWeight()" placeholder="0" class="ios-input font-semibold" style="max-width: 150px;" />
+            </div>
+            <div class="ios-row">
+              <div class="shrink-0">
+                <div class="text-[15px] font-medium">Per Pcs Weight (kg)</div>
+                <div class="text-[11px]" style="color: var(--ios-text-secondary);">Auto from Fabric Master</div>
+              </div>
+              <input type="number" step="0.001" inputmode="decimal" id="entryPerPcsWt" oninput="calculateWeight()" placeholder="0.000" class="ios-input" style="max-width: 130px;" />
+            </div>
+            <!-- Live Auto-Calculated Weight Highlight -->
+            <div class="ios-row" style="background: rgba(52, 199, 89, 0.08);">
+              <div>
+                <div class="text-[14px] font-bold" style="color: var(--ios-green);">Total Calculated Weight</div>
+                <div class="text-[11px]" style="color: var(--ios-text-secondary);">Total Pcs × Per Pcs Weight</div>
+              </div>
+              <div id="calcWeightDisplay" class="text-[20px] font-extrabold tabular-nums" style="color: var(--ios-green);">
+                0.000 kg
+              </div>
+            </div>
+            <!-- Needle Consumed -->
+            <div class="ios-row">
+              <label class="text-[15px] font-medium shrink-0">Needle Consumed</label>
+              <div class="ios-stepper">
+                <button type="button" class="ios-stepper-btn" onclick="stepNeedle(-1)">−</button>
+                <span id="needleVal" class="ios-stepper-val">0</span>
+                <button type="button" class="ios-stepper-btn" onclick="stepNeedle(1)">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RASCHEL ROLL SEQUENCE (ALWAYS VISIBLE — NO KEYPAD NEEDED) -->
+        <div>
+          <div class="ios-section-title">Raschel Roll Sequence (Running &amp; Auto-Locked Completed)</div>
+          <div class="ios-card p-3.5 space-y-3">
+            <!-- Raschel Running Roll No (ONLY INTERACTIVE INPUT) -->
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[15px] font-bold">Raschel Running Roll No</div>
+                <div id="runningRollSubtext" class="text-[11px]" style="color: var(--ios-text-secondary);">Sirf Running Roll enter karein (− / +)</div>
+              </div>
+              <div class="ios-stepper">
+                <button type="button" class="ios-stepper-btn" id="btnRunRollMinus" onclick="stepRunningRoll(-1)">−</button>
+                <span id="runningRollDisplay" class="ios-stepper-val">1</span>
+                <button type="button" class="ios-stepper-btn" id="btnRunRollPlus" onclick="stepRunningRoll(1)">+</button>
+              </div>
+            </div>
+
+            <div class="h-[0.5px]" style="background: var(--ios-separator);"></div>
+
+            <!-- Raschel Roll Completed No (STRICTLY LOCKED / AUTO-CALCULATED) -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[14px] font-bold" style="color: var(--ios-blue);">Raschel Roll Completed No</span>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full" style="background: var(--ios-fill); color: var(--ios-text-secondary);">🔒 Auto-Locked</span>
+                </div>
+                <div id="compRuleHint" class="text-[11px] mt-0.5" style="color: var(--ios-text-secondary);">Next running enter karte hi previous auto-complete hoga</div>
+              </div>
+              <div
+                id="completedRollDisplay"
+                class="px-3.5 py-2 rounded-xl text-[14px] font-extrabold tabular-nums text-center shrink-0"
+                style="background: var(--ios-fill); color: var(--ios-text); min-width: 82px; border: 1px dashed var(--ios-separator);"
+              >
+                None
+              </div>
+            </div>
+
+            <!-- Live Sequential Flow Banner -->
+            <div id="rollRuleBanner" class="text-[11px] font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5" style="background: var(--ios-fill); color: var(--ios-text);">
+              <span id="rollRuleText">▶ #1 Running • Next running enter karte hi #1 completed hoga (0/2 shift limit)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- MICRO YARN LOADED -->
+        <div>
+          <div class="ios-section-title">Micro Yarn Loading</div>
+          <div class="ios-card">
+            <div class="ios-row">
+              <div>
+                <div class="text-[15px] font-semibold">Micro Yarn Loaded</div>
+                <div id="microStatusTxt" class="text-[12px]" style="color: var(--ios-text-secondary);">NO</div>
+              </div>
+              <label class="ios-switch">
+                <input type="checkbox" id="microLoaded" onchange="toggleYarnSection('micro')" />
+                <span class="ios-switch-slider"></span>
+              </label>
+            </div>
+
+            <div id="microExpand" class="ios-expand">
+              <div class="px-4 pb-4 pt-1">
+                <div class="grid grid-cols-3 gap-2">
+                  <div>
+                    <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Beam Round</label>
+                    <input type="number" inputmode="decimal" id="microBeamRound" placeholder="0" class="ios-input-box text-center" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Beam Ends</label>
+                    <input type="number" inputmode="numeric" id="microBeamEnds" placeholder="0" class="ios-input-box text-center" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Total Beam</label>
+                    <input type="number" inputmode="numeric" id="microTotalBeam" placeholder="0" class="ios-input-box text-center" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ADDITIONAL YARNS: PC-1, PC-2, PO-1, PO-2 -->
+        <div>
+          <div class="ios-section-title">PC & PO Yarn Loading</div>
+          <div class="ios-card" id="extraYarnsContainer">
+            <!-- Dynamically rendered for PC-1, PC-2, PO-1, PO-2 -->
+          </div>
+        </div>
+
+        <!-- Primary iOS Action Button -->
+        <div class="pt-1 pb-4">
+          <button
+            id="saveEntryBtn"
+            onclick="saveProductionEntry()"
+            class="ios-tap w-full py-3.5 rounded-2xl text-white text-[16px] font-bold shadow-lg flex items-center justify-center gap-2"
+            style="background: var(--ios-blue);"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+            <span id="saveEntryBtnText">Save Production Entry</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: MASTER VERIFY & 24H EDIT ==================== -->
+      <section id="tab-verify" class="tab-pane px-4 pt-4 space-y-4">
+        <!-- Summary KPI Cards -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="ios-card p-3 text-center">
+            <div class="text-[11px] font-semibold" style="color: var(--ios-text-secondary);">Entries</div>
+            <div id="statTotalEntries" class="text-[20px] font-extrabold mt-0.5">0</div>
+          </div>
+          <div class="ios-card p-3 text-center">
+            <div class="text-[11px] font-semibold" style="color: var(--ios-text-secondary);">Verified</div>
+            <div id="statVerifiedCount" class="text-[20px] font-extrabold mt-0.5" style="color: var(--ios-green);">0</div>
+          </div>
+          <div class="ios-card p-3 text-center">
+            <div class="text-[11px] font-semibold" style="color: var(--ios-text-secondary);">Total Wt</div>
+            <div id="statTotalWeight" class="text-[17px] font-extrabold mt-1 truncate" style="color: var(--ios-blue);">0.0 kg</div>
+          </div>
+        </div>
+
+        <!-- Search & Report / CSV Actions -->
+        <div class="flex items-center gap-2">
+          <div class="relative flex-1">
+            <input
+              type="search"
+              id="verifySearchInput"
+              oninput="renderVerifyList()"
+              placeholder="Search machine, operator, fabric..."
+              class="ios-input-box pl-8 text-sm py-2"
+            />
+            <svg class="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2" style="color: var(--ios-text-secondary);" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z" />
+            </svg>
+          </div>
+          <button
+            onclick="openReportModal()"
+            class="ios-tap px-3 py-2.5 rounded-xl text-xs font-bold text-white shrink-0 flex items-center gap-1"
+            style="background: var(--ios-blue);"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M3 14h18M9 4v16M5 4h14a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2z" />
+            </svg>
+            Report
+          </button>
+          <button
+            onclick="exportCSV()"
+            class="ios-tap px-3 py-2.5 rounded-xl text-xs font-bold text-white shrink-0 flex items-center gap-1"
+            style="background: var(--ios-green);"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
+            </svg>
+            CSV
+          </button>
+        </div>
+
+        <!-- Entries List -->
+        <div id="verifyListContainer" class="space-y-3 pb-4"></div>
+      </section>
+
+      <!-- ==================== TAB 3: MACHINE MASTER ==================== -->
+      <section id="tab-machines" class="tab-pane px-4 pt-4 space-y-4">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div class="ios-section-title !p-0">Machine Master List</div>
+            <div id="machineSchemaCount" class="text-[11px] mt-0.5" style="color: var(--ios-text-secondary);">0 custom standard inputs</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button
+              onclick="openSchemaSheet('machine')"
+              class="ios-tap px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1"
+              style="background: var(--ios-fill); color: var(--ios-blue);"
+            >
+              <span>⚙</span> Standard Inputs
+            </button>
+            <button
+              onclick="openMasterSheet('machine')"
+              class="ios-tap px-3.5 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-1"
+              style="background: var(--ios-blue);"
+            >
+              <span>＋</span> Add
+            </button>
+          </div>
+        </div>
+        <div id="machineMasterList" class="ios-card"></div>
+      </section>
+
+      <!-- ==================== TAB 4: OPERATOR MASTER ==================== -->
+      <section id="tab-operators" class="tab-pane px-4 pt-4 space-y-4">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div class="ios-section-title !p-0">Operator Master List</div>
+            <div id="operatorSchemaCount" class="text-[11px] mt-0.5" style="color: var(--ios-text-secondary);">0 custom standard inputs</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button
+              onclick="openSchemaSheet('operator')"
+              class="ios-tap px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1"
+              style="background: var(--ios-fill); color: var(--ios-blue);"
+            >
+              <span>⚙</span> Standard Inputs
+            </button>
+            <button
+              onclick="openMasterSheet('operator')"
+              class="ios-tap px-3.5 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-1"
+              style="background: var(--ios-blue);"
+            >
+              <span>＋</span> Add
+            </button>
+          </div>
+        </div>
+        <div id="operatorMasterList" class="ios-card"></div>
+      </section>
+
+      <!-- ==================== TAB 5: FABRIC MASTER ==================== -->
+      <section id="tab-fabrics" class="tab-pane px-4 pt-4 space-y-4">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div class="ios-section-title !p-0">Fabric / Quality Master</div>
+            <div id="fabricSchemaCount" class="text-[11px] mt-0.5" style="color: var(--ios-text-secondary);">0 custom standard inputs</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button
+              onclick="openSchemaSheet('fabric')"
+              class="ios-tap px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1"
+              style="background: var(--ios-fill); color: var(--ios-blue);"
+            >
+              <span>⚙</span> Standard Inputs
+            </button>
+            <button
+              onclick="openMasterSheet('fabric')"
+              class="ios-tap px-3.5 py-1.5 rounded-full text-xs font-bold text-white flex items-center gap-1"
+              style="background: var(--ios-blue);"
+            >
+              <span>＋</span> Add
+            </button>
+          </div>
+        </div>
+        <div id="fabricMasterList" class="ios-card"></div>
+      </section>
+    </main>
+
+    <!-- ============================================================
+         iOS BOTTOM TAB BAR (5 TABS)
+         ============================================================ -->
+    <nav class="ios-tab-bar absolute bottom-0 left-0 right-0 z-40 grid grid-cols-5 pt-2 px-1">
+      <button onclick="switchTab('entry')" id="nav-entry" class="tab-btn flex flex-col items-center gap-0.5 py-1" style="color: var(--ios-blue);">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+        </svg>
+        <span class="text-[10px] font-semibold">Entry</span>
+      </button>
+
+      <button onclick="switchTab('verify')" id="nav-verify" class="tab-btn flex flex-col items-center gap-0.5 py-1 relative" style="color: var(--ios-text-secondary);">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span class="text-[10px] font-semibold">Verify</span>
+        <span id="unverifiedBadge" class="hidden absolute top-0.5 right-3 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center" style="background: var(--ios-red);">0</span>
+      </button>
+
+      <button onclick="switchTab('machines')" id="nav-machines" class="tab-btn flex flex-col items-center gap-0.5 py-1" style="color: var(--ios-text-secondary);">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span class="text-[10px] font-semibold">Machines</span>
+      </button>
+
+      <button onclick="switchTab('operators')" id="nav-operators" class="tab-btn flex flex-col items-center gap-0.5 py-1" style="color: var(--ios-text-secondary);">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <span class="text-[10px] font-semibold">Operators</span>
+      </button>
+
+      <button onclick="switchTab('fabrics')" id="nav-fabrics" class="tab-btn flex flex-col items-center gap-0.5 py-1" style="color: var(--ios-text-secondary);">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+        </svg>
+        <span class="text-[10px] font-semibold">Fabrics</span>
+      </button>
+    </nav>
+
+    <!-- ============================================================
+         iOS SLIDE-UP SHEET POPUP (For Adding/Editing Masters & Details)
+         ============================================================ -->
+    <div id="iosSheetOverlay" class="ios-sheet-overlay" onclick="handleSheetBackdropClick(event)">
+      <div class="ios-sheet" onclick="event.stopPropagation()">
+        <div class="flex justify-center pt-2.5 pb-1">
+          <div class="w-10 h-1 rounded-full" style="background: var(--ios-fill-strong);"></div>
+        </div>
+        <div class="flex items-center justify-between px-4 py-2.5 border-b" style="border-color: var(--ios-separator);">
+          <button onclick="closeSheet()" class="text-[15px] font-medium" style="color: var(--ios-blue);">Cancel</button>
+          <h3 id="sheetTitle" class="text-[16px] font-bold">Add Record</h3>
+          <button id="sheetSaveBtn" onclick="saveMasterSheet()" class="text-[15px] font-bold" style="color: var(--ios-blue);">Save</button>
+        </div>
+        <div id="sheetBody" class="p-4 overflow-y-auto space-y-4"></div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         iOS NATIVE ALERT DIALOG (Replaces window.alert / confirm)
+         ============================================================ -->
+    <div id="iosAlertOverlay" class="ios-alert-overlay">
+      <div class="ios-alert-box">
+        <div class="px-5 pt-5 pb-4 text-center">
+          <h4 id="iosAlertTitle" class="text-[17px] font-bold leading-snug">Notice</h4>
+          <p id="iosAlertMessage" class="text-[13px] mt-1.5 leading-relaxed" style="color: var(--ios-text-secondary);"></p>
+        </div>
+        <div id="iosAlertActions" class="flex border-t" style="border-color: var(--ios-separator);"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       FULL-SCREEN iOS MACHINE-WISE TABLE REPORT MODAL
+       ============================================================ -->
+  <div id="iosReportOverlay" class="ios-report-overlay">
+    <!-- Top Bar (Hidden on Print) -->
+    <div class="no-print ios-glass-bar px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+      <button onclick="closeReportModal()" class="ios-tap text-[15px] font-semibold flex items-center gap-1" style="color: var(--ios-blue);">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+        </svg>
+        Back
+      </button>
+      <div class="text-[16px] font-bold truncate">Machine-Wise Report</div>
+      <div class="flex items-center gap-1.5">
+        <button
+          onclick="exportReportCSV()"
+          class="ios-tap px-2.5 py-1.5 rounded-lg text-xs font-bold text-white"
+          style="background: var(--ios-green);"
+        >
+          CSV
+        </button>
+        <button
+          onclick="printProductionReport()"
+          class="ios-tap px-2.5 py-1.5 rounded-lg text-xs font-bold text-white"
+          style="background: var(--ios-blue);"
+        >
+          Print / PDF
+        </button>
+      </div>
+    </div>
+
+    <!-- Scrollable Report Content -->
+    <div class="ios-scroll px-4 pt-3 pb-10 space-y-4">
+      <!-- Report Filters Card (Hidden on Print) -->
+      <div class="no-print ios-card p-3 space-y-2.5">
+        <!-- View Mode Segmented Control -->
+        <div class="grid grid-cols-2 p-1 rounded-xl" style="background: var(--ios-fill);">
+          <button
+            id="repModeDetailed"
+            onclick="setReportMode('detailed')"
+            class="py-1.5 rounded-lg text-xs font-bold transition-all"
+            style="background: var(--ios-card); color: var(--ios-blue); box-shadow: 0 1px 3px rgba(0,0,0,0.08);"
+          >
+            Machine-Wise Detailed
+          </button>
+          <button
+            id="repModeSummary"
+            onclick="setReportMode('summary')"
+            class="py-1.5 rounded-lg text-xs font-bold transition-all"
+            style="color: var(--ios-text-secondary);"
+          >
+            All Machines Summary
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-semibold mb-0.5" style="color: var(--ios-text-secondary);">From Date</label>
+            <input type="date" id="repFromDate" onchange="renderMachineReport()" class="ios-input-box text-xs py-1.5" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold mb-0.5" style="color: var(--ios-text-secondary);">To Date</label>
+            <input type="date" id="repToDate" onchange="renderMachineReport()" class="ios-input-box text-xs py-1.5" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-semibold mb-0.5" style="color: var(--ios-text-secondary);">Shift</label>
+            <select id="repShiftFilter" onchange="renderMachineReport()" class="ios-input-box text-xs py-1.5">
+              <option value="ALL">All Shifts (Day & Night)</option>
+              <option value="Day">Day Shift Only</option>
+              <option value="Night">Night Shift Only</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold mb-0.5" style="color: var(--ios-text-secondary);">Machine</label>
+            <select id="repMachineFilter" onchange="renderMachineReport()" class="ios-input-box text-xs py-1.5">
+              <option value="ALL">All Machines</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- OFFICIAL PRINTABLE REPORT HEADER -->
+      <div class="ios-card p-4 border-t-4" style="border-top-color: var(--ios-blue);">
+        <div class="text-center space-y-0.5">
+          <div class="text-[11px] font-bold uppercase tracking-widest" style="color: var(--ios-blue);">
+            Sarv India Home Furnishing
+          </div>
+          <h2 class="text-[18px] font-extrabold tracking-tight">
+            RASCHEL PRODUCTION — MACHINE-WISE REPORT
+          </h2>
+          <div id="repHeaderMeta" class="text-[11px] font-medium pt-0.5" style="color: var(--ios-text-secondary);">
+            All Dates • All Shifts • All Machines
+          </div>
+        </div>
+
+        <!-- Quick KPI Strip inside Report Header -->
+        <div class="grid grid-cols-4 gap-2 mt-3 pt-3 border-t text-center" style="border-color: var(--ios-separator);">
+          <div>
+            <div class="text-[10px] font-semibold" style="color: var(--ios-text-secondary);">Machines</div>
+            <div id="repKpiMachines" class="text-[15px] font-extrabold">0</div>
+          </div>
+          <div>
+            <div class="text-[10px] font-semibold" style="color: var(--ios-text-secondary);">Total Reading</div>
+            <div id="repKpiReading" class="text-[15px] font-extrabold">0</div>
+          </div>
+          <div>
+            <div class="text-[10px] font-semibold" style="color: var(--ios-text-secondary);">Total Pcs</div>
+            <div id="repKpiPcs" class="text-[15px] font-extrabold">0</div>
+          </div>
+          <div>
+            <div class="text-[10px] font-semibold" style="color: var(--ios-text-secondary);">Total Wt (kg)</div>
+            <div id="repKpiWeight" class="text-[15px] font-extrabold" style="color: var(--ios-green);">0.00</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MACHINE-WISE TABLE CONTAINER -->
+      <div class="report-table-wrap">
+        <div id="repTableContainer"></div>
+      </div>
+      <div class="no-print text-center text-[11px]" style="color: var(--ios-text-secondary);">
+        Swipe table left/right to view all columns • Tap <strong>Print / PDF</strong> for full-page printout
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       APPLICATION LOGIC & STATE MANAGEMENT
+       ============================================================ -->
+  <script>
+    /*****************************************************************
+     * 1. CONSTANTS & DEFAULT DATA (Aligned with Sarv India PDF Sheet)
+     *****************************************************************/
+    const STORAGE_KEY = "sarv_india_raschel_prod_v1";
+    const EDIT_WINDOW_MS = 24 * 60 * 60 * 1000; // Strictly 24 hours
+    const EXTRA_YARNS = [
+      { key: "pc1", label: "PC-1 Yarn Loaded" },
+      { key: "pc2", label: "PC-2 Yarn Loaded" },
+      { key: "po1", label: "PO-1 Yarn Loaded" },
+      { key: "po2", label: "PO-2 Yarn Loaded" }
+    ];
+
+    const DEFAULT_STATE = {
+      darkMode: false,
+      // User-defined Standard Inputs per Master (Label + Description + Type + Default)
+      masterSchemas: {
+        machine: [],
+        operator: [],
+        fabric: []
+      },
+      machines: [
+        { id: "mc_1", no: "M-01", gauge: "E24", make: "Karl Mayer" },
+        { id: "mc_2", no: "M-02", gauge: "E24", make: "Karl Mayer" },
+        { id: "mc_3", no: "M-03", gauge: "E28", make: "Liba" },
+        { id: "mc_4", no: "M-04", gauge: "E22", make: "Karl Mayer" }
+      ],
+      operators: [
+        { id: "op_1", code: "OP-101", name: "Rajesh Kumar", payBy: "Monthly" },
+        { id: "op_2", code: "OP-102", name: "Suresh Sharma", payBy: "Piece Rate" },
+        { id: "op_3", code: "OP-103", name: "Amit Verma", payBy: "Monthly" },
+        { id: "op_4", code: "OP-104", name: "Vikash Yadav", payBy: "Piece Rate" }
+      ],
+      fabrics: [
+        { id: "fb_1", name: "Mink Blanket Super Soft", perPcsWt: 2.25 },
+        { id: "fb_2", name: "Cloudy Raschel Blanket", perPcsWt: 1.85 },
+        { id: "fb_3", name: "Emboss Velvet Throw", perPcsWt: 1.40 },
+        { id: "fb_4", name: "Double Ply Heavy Blanket", perPcsWt: 3.10 }
+      ],
+      entries: [
+        // Sample 1: Created 2 hours ago (Editable within 24h)
+        {
+          id: "ent_sample_1",
+          createdAt: Date.now() - 2 * 60 * 60 * 1000,
+          date: new Date().toISOString().split("T")[0],
+          shift: "Day",
+          machineId: "mc_1",
+          machineNo: "M-01",
+          gauge: "E24",
+          make: "Karl Mayer",
+          operatorCode: "OP-101",
+          operatorName: "Rajesh Kumar",
+          payBy: "Monthly",
+          fabricId: "fb_1",
+          fabricName: "Mink Blanket Super Soft",
+          reading: 1450,
+          totalPcs: 42,
+          perPcsWt: 2.25,
+          calcWeight: 94.5,
+          needleConsumed: 3,
+          micro: {
+            loaded: true,
+            beamRound: 120,
+            beamEnds: 1680,
+            totalBeam: 4,
+            runningRoll: 5,
+            completedRolls: [4]
+          },
+          pc1: { loaded: true, beamRound: 80, beamEnds: 1200, totalBeam: 2 },
+          pc2: { loaded: false, beamRound: 0, beamEnds: 0, totalBeam: 0 },
+          po1: { loaded: false, beamRound: 0, beamEnds: 0, totalBeam: 0 },
+          po2: { loaded: false, beamRound: 0, beamEnds: 0, totalBeam: 0 },
+          verified: false,
+          verifiedAt: null
+        },
+        // Sample 2: Created 26 hours ago (Locked > 24h to demonstrate 24h Edit Lock)
+        {
+          id: "ent_sample_2",
+          createdAt: Date.now() - 26 * 60 * 60 * 1000,
+          date: new Date(Date.now() - 86400000).toISOString().split("T")[0],
+          shift: "Night",
+          machineId: "mc_2",
+          machineNo: "M-02",
+          gauge: "E24",
+          make: "Karl Mayer",
+          operatorCode: "OP-102",
+          operatorName: "Suresh Sharma",
+          payBy: "Piece Rate",
+          fabricId: "fb_2",
+          fabricName: "Cloudy Raschel Blanket",
+          reading: 1320,
+          totalPcs: 38,
+          perPcsWt: 1.85,
+          calcWeight: 70.3,
+          needleConsumed: 1,
+          micro: {
+            loaded: true,
+            beamRound: 110,
+            beamEnds: 1680,
+            totalBeam: 4,
+            runningRoll: 4,
+            completedRolls: [2, 3]
+          },
+          pc1: { loaded: false, beamRound: 0, beamEnds: 0, totalBeam: 0 },
+          pc2: { loaded: false, beamRound: 0, beamEnds: 0, totalBeam: 0 },
+          po1: { loaded: true, beamRound: 60, beamEnds: 960, totalBeam: 2 },
+          po2: { loaded: false, beamRound: 0, beamEnds: 0, totalBeam: 0 },
+          verified: true,
+          verifiedAt: Date.now() - 20 * 60 * 60 * 1000
+        }
+      ]
+    };
+
+    let state = loadState();
+
+    // Form transient state
+    let editingEntryId = null;
+    let needleCount = 0;
+    let runningRollNo = 1;         // Active running roll entered by user
+    let baseRunningRollNo = 1;     // Roll running at the start of this shift (from machine's last entry)
+    let hasPriorMachineEntry = false; // True if machine already has a previous saved entry
+    let activeSheetContext = null; // { type: 'machine'|'operator'|'fabric', editId: null|string }
+    let toastTimer = null;
+
+    /*****************************************************************
+     * 2. PERSISTENCE & SAFE UTILITIES
+     *****************************************************************/
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(DEFAULT_STATE);
+        const parsed = JSON.parse(raw);
+        return {
+          ...structuredClone(DEFAULT_STATE),
+          ...parsed,
+          masterSchemas: {
+            machine: parsed.masterSchemas?.machine || [],
+            operator: parsed.masterSchemas?.operator || [],
+            fabric: parsed.masterSchemas?.fabric || []
+          },
+          machines: Array.isArray(parsed.machines) ? parsed.machines : structuredClone(DEFAULT_STATE.machines),
+          operators: Array.isArray(parsed.operators) ? parsed.operators : structuredClone(DEFAULT_STATE.operators),
+          fabrics: Array.isArray(parsed.fabrics) ? parsed.fabrics : structuredClone(DEFAULT_STATE.fabrics),
+          entries: Array.isArray(parsed.entries) ? parsed.entries : structuredClone(DEFAULT_STATE.entries)
+        };
+      } catch (err) {
+        console.error("Failed to load state:", err);
+        return structuredClone(DEFAULT_STATE);
+      }
+    }
+
+    function persistState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (err) {
+        console.error("Failed to persist state:", err);
+        showToast("Storage full — export CSV backup", "red");
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    /*****************************************************************
+     * 3. INITIALIZATION, THEME & TAB NAVIGATION
+     *****************************************************************/
+    function initApp() {
+      const today = new Date().toISOString().split("T")[0];
+      document.getElementById("entryDate").value = today;
+
+      applyTheme();
+      renderExtraYarnSections();
+      renderAllMasters();
+      populateMasterDropdowns(false);
+      calculateWeight();
+      syncRollUI();
+      renderVerifyList();
+      updateUnverifiedBadge();
+    }
+
+    function applyTheme() {
+      const root = document.documentElement;
+      const icon = document.getElementById("themeIcon");
+      if (state.darkMode) {
+        root.classList.add("dark");
+        icon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m8.66-10h-1M4.34 12h-1m15.07 6.07l-.71-.71M6.34 6.34l-.71-.71m12.02 0l-.71.71M6.34 17.66l-.71.71M12 8a4 4 0 100 8 4 4 0 000-8z" />`;
+      } else {
+        root.classList.remove("dark");
+        icon.innerHTML = `<path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z" />`;
+      }
+    }
+
+    function toggleTheme() {
+      state.darkMode = !state.darkMode;
+      persistState();
+      applyTheme();
+    }
+
+    function switchTab(tabName) {
+      const titles = {
+        entry: "Raschel Production",
+        verify: "Master Verify",
+        machines: "Machine Master",
+        operators: "Operator Master",
+        fabrics: "Fabric Master"
+      };
+
+      document.querySelectorAll(".tab-pane").forEach((el) => el.classList.remove("active"));
+      const targetPane = document.getElementById(`tab-${tabName}`);
+      if (targetPane) targetPane.classList.add("active");
+
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.style.color = "var(--ios-text-secondary)";
+      });
+      const activeNav = document.getElementById(`nav-${tabName}`);
+      if (activeNav) activeNav.style.color = "var(--ios-blue)";
+
+      document.getElementById("navTitle").textContent = titles[tabName] || "Raschel Production";
+      document.getElementById("mainScroll").scrollTop = 0;
+
+      if (tabName === "verify") {
+        renderVerifyList();
+      }
+    }
+
+    /*****************************************************************
+     * 4. DYNAMIC YARN SECTIONS & MASTER DROPDOWNS
+     *****************************************************************/
+    function renderExtraYarnSections() {
+      const container = document.getElementById("extraYarnsContainer");
+      container.innerHTML = EXTRA_YARNS.map(
+        ({ key, label }, idx) => `
+        <div class="${idx > 0 ? "border-t" : ""}" style="border-color: var(--ios-separator);">
+          <div class="ios-row">
+            <div>
+              <div class="text-[15px] font-semibold">${label}</div>
+              <div id="${key}StatusTxt" class="text-[12px]" style="color: var(--ios-text-secondary);">NO</div>
+            </div>
+            <label class="ios-switch">
+              <input type="checkbox" id="${key}Loaded" onchange="toggleYarnSection('${key}')" />
+              <span class="ios-switch-slider"></span>
+            </label>
+          </div>
+          <div id="${key}Expand" class="ios-expand">
+            <div class="px-4 pb-4 pt-1">
+              <div class="grid grid-cols-3 gap-2">
+                <div>
+                  <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Beam Round</label>
+                  <input type="number" inputmode="decimal" id="${key}BeamRound" placeholder="0" class="ios-input-box text-center" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Beam Ends</label>
+                  <input type="number" inputmode="numeric" id="${key}BeamEnds" placeholder="0" class="ios-input-box text-center" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Total Beam</label>
+                  <input type="number" inputmode="numeric" id="${key}TotalBeam" placeholder="0" class="ios-input-box text-center" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`
+      ).join("");
+    }
+
+    function toggleYarnSection(key) {
+      const checked = document.getElementById(`${key}Loaded`).checked;
+      document.getElementById(`${key}Expand`).classList.toggle("open", checked);
+      const txt = document.getElementById(`${key}StatusTxt`);
+      txt.textContent = checked ? "YES — Enter Beam Details" : "NO";
+      txt.style.color = checked ? "var(--ios-green)" : "var(--ios-text-secondary)";
+    }
+
+    function readYarnInputs(key) {
+      const loaded = document.getElementById(`${key}Loaded`).checked;
+      return {
+        loaded,
+        beamRound: loaded ? parseFloat(document.getElementById(`${key}BeamRound`).value) || 0 : 0,
+        beamEnds: loaded ? parseInt(document.getElementById(`${key}BeamEnds`).value, 10) || 0 : 0,
+        totalBeam: loaded ? parseInt(document.getElementById(`${key}TotalBeam`).value, 10) || 0 : 0
+      };
+    }
+
+    function populateMasterDropdowns(preserveSelection = false) {
+      const mcSel = document.getElementById("entryMachine");
+      const opSel = document.getElementById("entryOperator");
+      const fbSel = document.getElementById("entryFabric");
+
+      const prevMc = preserveSelection ? mcSel.value : "";
+      const prevOp = preserveSelection ? opSel.value : "";
+      const prevFb = preserveSelection ? fbSel.value : "";
+
+      mcSel.innerHTML = state.machines.length
+        ? state.machines.map((m) => `<option value="${m.id}">${escapeHtml(m.no)}</option>`).join("")
+        : `<option value="">-- No Machine --</option>`;
+
+      opSel.innerHTML =
+        state.operators.map((o) => `<option value="${o.id}">${escapeHtml(o.code)} — ${escapeHtml(o.name)}</option>`).join("") +
+        `<option value="__NEW__">＋ NEW (New Operator)</option>`;
+
+      fbSel.innerHTML = state.fabrics.length
+        ? state.fabrics.map((f) => `<option value="${f.id}">${escapeHtml(f.name)}</option>`).join("")
+        : `<option value="">-- No Fabric --</option>`;
+
+      if (prevMc && state.machines.some((m) => m.id === prevMc)) mcSel.value = prevMc;
+      if (prevOp && (prevOp === "__NEW__" || state.operators.some((o) => o.id === prevOp))) opSel.value = prevOp;
+      if (prevFb && state.fabrics.some((f) => f.id === prevFb)) fbSel.value = prevFb;
+
+      onMachineChange();
+      onOperatorChange();
+      onFabricChange(preserveSelection);
+    }
+
+    function onMachineChange() {
+      const mcId = document.getElementById("entryMachine").value;
+      const mc = state.machines.find((m) => m.id === mcId);
+      const badge = document.getElementById("machineMetaBadge");
+      badge.textContent = mc ? `Gauge: ${mc.gauge} • Make: ${mc.make}` : "Add machine in Machine Master";
+      renderMasterCustomInputsOnEntry("machine", mc);
+      if (!editingEntryId && mc) {
+        syncRollFromMachine(mc.id);
+      }
+    }
+
+    function syncRollFromMachine(machineId) {
+      const lastEntry = state.entries.find((e) => e.machineId === machineId);
+      if (lastEntry && (lastEntry.runningRoll || lastEntry.micro?.runningRoll)) {
+        baseRunningRollNo = lastEntry.runningRoll ?? lastEntry.micro?.runningRoll ?? 1;
+        hasPriorMachineEntry = true;
+        runningRollNo = baseRunningRollNo;
+      } else {
+        // Fresh machine: Starts from Roll #1
+        baseRunningRollNo = 1;
+        hasPriorMachineEntry = false;
+        runningRollNo = 1;
+      }
+      syncRollUI();
+    }
+
+    function onOperatorChange() {
+      const val = document.getElementById("entryOperator").value;
+      const expand = document.getElementById("newOperatorExpand");
+      const badge = document.getElementById("operatorMetaBadge");
+
+      if (val === "__NEW__") {
+        expand.classList.add("open");
+        badge.textContent = "New Bharti • Name entry mandatory";
+        renderMasterCustomInputsOnEntry("operator", { customValues: {} });
+      } else {
+        expand.classList.remove("open");
+        const op = state.operators.find((o) => o.id === val);
+        badge.textContent = op ? `${op.name} • Pay By: ${op.payBy}` : "Select or choose NEW";
+        renderMasterCustomInputsOnEntry("operator", op);
+      }
+    }
+
+    function onFabricChange(skipWeightOverwrite = false) {
+      const fbId = document.getElementById("entryFabric").value;
+      const fb = state.fabrics.find((f) => f.id === fbId);
+      if (!skipWeightOverwrite && fb) {
+        document.getElementById("entryPerPcsWt").value = fb.perPcsWt;
+        calculateWeight();
+      }
+      renderMasterCustomInputsOnEntry("fabric", fb);
+    }
+
+    function renderMasterCustomInputsOnEntry(type, item, overrideValues = null) {
+      const wrap = document.getElementById(`${type}CustomFieldsWrap`);
+      const schema = (state.masterSchemas[type] || []).filter((f) => f.showOnEntry !== false);
+      if (!schema.length || !item) {
+        wrap.classList.add("hidden");
+        wrap.innerHTML = "";
+        return;
+      }
+
+      wrap.classList.remove("hidden");
+      wrap.innerHTML = `
+        <div class="p-3 rounded-xl space-y-2.5" style="background: var(--ios-fill);">
+          <div class="text-[10px] font-bold uppercase tracking-wider" style="color: var(--ios-indigo);">
+            ${type} Standard Inputs
+          </div>
+          ${schema
+            .map((f) => {
+              const val =
+                overrideValues && overrideValues[f.id] !== undefined
+                  ? overrideValues[f.id]
+                  : item.customValues?.[f.id] ?? f.defaultValue ?? "";
+              const inputId = `entryCustom_${type}_${f.id}`;
+              let ctrl = "";
+              if (f.inputType === "yesno") {
+                ctrl = `
+                  <select id="${inputId}" class="ios-input-box text-xs py-1.5" style="max-width: 120px;">
+                    <option value="NO" ${val === "NO" ? "selected" : ""}>NO</option>
+                    <option value="YES" ${val === "YES" ? "selected" : ""}>YES</option>
+                  </select>`;
+              } else if (f.inputType === "dropdown") {
+                ctrl = `
+                  <select id="${inputId}" class="ios-input-box text-xs py-1.5" style="max-width: 150px;">
+                    ${(f.options || [])
+                      .map((o) => `<option value="${escapeHtml(o)}" ${String(val) === String(o) ? "selected" : ""}>${escapeHtml(o)}</option>`)
+                      .join("")}
+                  </select>`;
+              } else {
+                const htmlType = f.inputType === "number" ? "number" : "text";
+                const mode = f.inputType === "number" ? 'inputmode="decimal" step="any"' : "";
+                ctrl = `<input type="${htmlType}" ${mode} id="${inputId}" value="${escapeHtml(val)}" placeholder="${escapeHtml(f.label)}" class="ios-input-box text-xs py-1.5" style="max-width: 150px;" />`;
+              }
+              return `
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[12px] font-semibold truncate">${escapeHtml(f.label)}</div>
+                    ${f.description ? `<div class="text-[10px] truncate" style="color: var(--ios-text-secondary);">${escapeHtml(f.description)}</div>` : ""}
+                  </div>
+                  ${ctrl}
+                </div>`;
+            })
+            .join("")}
+        </div>`;
+    }
+
+    function readEntryCustomInputs(type) {
+      const schema = (state.masterSchemas[type] || []).filter((f) => f.showOnEntry !== false);
+      return schema.map((f) => {
+        const el = document.getElementById(`entryCustom_${type}_${f.id}`);
+        return {
+          fieldId: f.id,
+          label: f.label,
+          description: f.description || "",
+          value: el ? el.value.trim() : ""
+        };
+      });
+    }
+
+    function calculateWeight() {
+      const pcs = parseFloat(document.getElementById("entryTotalPcs").value) || 0;
+      const perWt = parseFloat(document.getElementById("entryPerPcsWt").value) || 0;
+      const total = pcs * perWt;
+      document.getElementById("calcWeightDisplay").textContent = `${total.toFixed(3)} kg`;
+      return Number(total.toFixed(3));
+    }
+
+    function stepNeedle(delta) {
+      needleCount = Math.max(0, needleCount + delta);
+      document.getElementById("needleVal").textContent = needleCount;
+    }
+
+    /*****************************************************************
+     * 5. RASCHEL RUNNING & AUTO-LOCKED COMPLETED ROLL LOGIC
+     *    Rule 1: User ONLY enters/steps Running Roll No ("-" / "+")
+     *    Rule 2: Completed Roll No is LOCKED & auto-calculated from
+     *            previous running roll(s)
+     *    Rule 3: Maximum 2 lots can be completed in a single shift
+     *****************************************************************/
+    function getCompletedRolls() {
+      if (runningRollNo <= 1) return [];
+
+      if (hasPriorMachineEntry) {
+        const diff = runningRollNo - baseRunningRollNo;
+        if (diff <= 0) return [];
+        if (diff === 1) return [baseRunningRollNo];
+        return [baseRunningRollNo, baseRunningRollNo + 1];
+      }
+
+      // Fresh machine (first-ever entry for this machine)
+      if (runningRollNo === 2) return [1];
+      if (runningRollNo === 3) return [1, 2];
+      // If user jumps directly to Roll #4+ on a fresh machine, previous roll is auto-completed
+      return [runningRollNo - 1];
+    }
+
+    function stepRunningRoll(delta) {
+      if (delta > 0) {
+        if (hasPriorMachineEntry && runningRollNo >= baseRunningRollNo + 2) {
+          showToast("Ek shift me 2 se zyada lot complete nahi ho sakte", "red");
+          return;
+        }
+        runningRollNo += 1;
+      } else if (delta < 0) {
+        const minAllowed = hasPriorMachineEntry ? baseRunningRollNo : 1;
+        if (runningRollNo <= minAllowed) {
+          showToast(
+            hasPriorMachineEntry
+              ? `Last shift Running #${baseRunningRollNo} se kam nahi ho sakta`
+              : "Roll #1 se kam nahi ho sakta",
+            "orange"
+          );
+          return;
+        }
+        runningRollNo -= 1;
+      }
+      syncRollUI();
+    }
+
+    function syncRollUI() {
+      const completedRolls = getCompletedRolls();
+      const minAllowed = hasPriorMachineEntry ? baseRunningRollNo : 1;
+      const maxAllowed = hasPriorMachineEntry ? baseRunningRollNo + 2 : Infinity;
+
+      document.getElementById("runningRollDisplay").textContent = runningRollNo;
+      document.getElementById("completedRollDisplay").textContent =
+        completedRolls.length ? completedRolls.map((r) => `#${r}`).join(", ") : "None";
+      document.getElementById("completedRollDisplay").style.color =
+        completedRolls.length ? "var(--ios-green)" : "var(--ios-text-secondary)";
+
+      document.getElementById("btnRunRollMinus").disabled = runningRollNo <= minAllowed;
+      document.getElementById("btnRunRollPlus").disabled = runningRollNo >= maxAllowed;
+
+      const subtext = document.getElementById("runningRollSubtext");
+      const compHint = document.getElementById("compRuleHint");
+      const ruleText = document.getElementById("rollRuleText");
+
+      subtext.textContent = hasPriorMachineEntry
+        ? `Shift start: #${baseRunningRollNo} • Max #${baseRunningRollNo + 2} (2 lots/shift)`
+        : "Sirf Running Roll enter karein (− / +)";
+
+      if (completedRolls.length === 0) {
+        compHint.textContent = `Running #${runningRollNo + 1} karte hi #${runningRollNo} auto-complete hoga`;
+        ruleText.textContent = `▶ #${runningRollNo} Running • Is shift me abhi 0/2 lot completed`;
+      } else {
+        const compStr = completedRolls.map((r) => `#${r}`).join(" → ");
+        compHint.textContent = `Auto-filled from Running #${runningRollNo} (Locked)`;
+        ruleText.textContent = `✓ ${compStr} Auto-Completed → ▶ #${runningRollNo} Running (${completedRolls.length}/2 shift limit)`;
+      }
+    }
+
+    /*****************************************************************
+     * 6. SAVE, RESET & 24-HOUR EDIT PRODUCTION ENTRY
+     *****************************************************************/
+    function saveProductionEntry() {
+      const date = document.getElementById("entryDate").value;
+      const shift = document.getElementById("entryShift").value;
+      const mcId = document.getElementById("entryMachine").value;
+      const opVal = document.getElementById("entryOperator").value;
+      const fbId = document.getElementById("entryFabric").value;
+
+      if (!date) return showIOSAlert("Date Required", "Production date select karein.");
+
+      const mc = state.machines.find((m) => m.id === mcId);
+      if (!mc) return showIOSAlert("Machine Required", "Machine Master se valid machine select karein.");
+
+      const fb = state.fabrics.find((f) => f.id === fbId);
+      if (!fb) return showIOSAlert("Fabric Required", "Fabric Master se valid fabric select karein.");
+
+      let operatorCode = "";
+      let operatorName = "";
+      let payBy = "Monthly";
+
+      if (opVal === "__NEW__") {
+        const newName = document.getElementById("newOperatorName").value.trim();
+        payBy = document.getElementById("newOperatorPayBy").value;
+        if (!newName) {
+          document.getElementById("newOperatorName").focus();
+          return showIOSAlert("New Operator Name Required", "New operator select karne par Name enter karna mandatory hai.");
+        }
+        operatorName = newName;
+        const autoCode = `NEW-${101 + state.operators.length}`;
+        operatorCode = autoCode;
+
+        if (document.getElementById("saveNewOpToMaster").checked) {
+          state.operators.push({
+            id: `op_${Date.now()}`,
+            code: autoCode,
+            name: newName,
+            payBy,
+            customValues: {}
+          });
+        }
+      } else {
+        const op = state.operators.find((o) => o.id === opVal);
+        if (!op) return showIOSAlert("Operator Required", "Valid operator select karein.");
+        operatorCode = op.code;
+        operatorName = op.name;
+        payBy = op.payBy;
+      }
+
+      const reading = parseFloat(document.getElementById("entryReading").value) || 0;
+      const totalPcs = parseFloat(document.getElementById("entryTotalPcs").value) || 0;
+      const perPcsWt = parseFloat(document.getElementById("entryPerPcsWt").value) || 0;
+      const calcWeight = calculateWeight();
+
+      // Raschel Running & Completed Roll Validation (Always Active — Strict Sequence)
+      const microBase = readYarnInputs("micro");
+      const completedRolls = getCompletedRolls();
+
+      if (completedRolls.length > 2) {
+        showIOSAlert("Shift Limit Exceeded", "Ek shift me 2 se zyada lot complete nahi ho sakte.");
+        return;
+      }
+      if (completedRolls.some((r) => r >= runningRollNo)) {
+        showIOSAlert("Invalid Roll Sequence", `Running Roll #${runningRollNo} hai, completed roll isse kam hona chahiye.`);
+        return;
+      }
+
+      const payload = {
+        date,
+        shift,
+        machineId: mc.id,
+        machineNo: mc.no,
+        gauge: mc.gauge,
+        make: mc.make,
+        operatorCode,
+        operatorName,
+        payBy,
+        fabricId: fb.id,
+        fabricName: fb.name,
+        reading,
+        totalPcs,
+        perPcsWt,
+        calcWeight,
+        needleConsumed: needleCount,
+        runningRoll: runningRollNo,
+        completedRolls,
+        micro: {
+          ...microBase,
+          runningRoll: runningRollNo,
+          completedRolls
+        },
+        pc1: readYarnInputs("pc1"),
+        pc2: readYarnInputs("pc2"),
+        po1: readYarnInputs("po1"),
+        po2: readYarnInputs("po2"),
+        customData: {
+          machine: readEntryCustomInputs("machine"),
+          operator: readEntryCustomInputs("operator"),
+          fabric: readEntryCustomInputs("fabric")
+        }
+      };
+
+      if (editingEntryId) {
+        const idx = state.entries.findIndex((e) => e.id === editingEntryId);
+        if (idx === -1) return cancelEditMode();
+        const existing = state.entries[idx];
+        if (Date.now() - existing.createdAt > EDIT_WINDOW_MS) {
+          cancelEditMode();
+          return showIOSAlert("24-Hour Edit Window Expired", "Yeh entry 24 ghante se purani hai aur ab edit nahi ho sakti.");
+        }
+        state.entries[idx] = { ...existing, ...payload, updatedAt: Date.now() };
+        persistState();
+        cancelEditMode();
+        renderVerifyList();
+        updateUnverifiedBadge();
+        showToast("Production Entry Updated ✓", "green");
+      } else {
+        state.entries.unshift({
+          id: `ent_${Date.now()}`,
+          createdAt: Date.now(),
+          verified: false,
+          verifiedAt: null,
+          ...payload
+        });
+        persistState();
+        renderAllMasters();
+        populateMasterDropdowns(true);
+        resetEntryForm();
+        renderVerifyList();
+        updateUnverifiedBadge();
+        showToast("Production Entry Saved ✓", "green");
+      }
+    }
+
+    function resetEntryForm() {
+      document.getElementById("entryReading").value = "";
+      document.getElementById("entryTotalPcs").value = "";
+      document.getElementById("newOperatorName").value = "";
+      needleCount = 0;
+      document.getElementById("needleVal").textContent = "0";
+
+      ["micro", "pc1", "pc2", "po1", "po2"].forEach((key) => {
+        document.getElementById(`${key}Loaded`).checked = false;
+        document.getElementById(`${key}BeamRound`).value = "";
+        document.getElementById(`${key}BeamEnds`).value = "";
+        document.getElementById(`${key}TotalBeam`).value = "";
+        toggleYarnSection(key);
+      });
+
+      onFabricChange(true);
+      calculateWeight();
+      const mcId = document.getElementById("entryMachine").value;
+      if (mcId) syncRollFromMachine(mcId);
+      document.getElementById("mainScroll").scrollTop = 0;
+    }
+
+    function startEditEntry(entryId) {
+      const entry = state.entries.find((e) => e.id === entryId);
+      if (!entry) return;
+
+      if (Date.now() - entry.createdAt > EDIT_WINDOW_MS) {
+        return showIOSAlert(
+          "Edit Locked (> 24 Hours)",
+          "Master rule ke anusaar entry sirf 24 ghante ke andar edit ki ja sakti hai."
+        );
+      }
+
+      editingEntryId = entryId;
+      document.getElementById("editModeBanner").classList.remove("hidden");
+      document.getElementById("editModeBannerText").textContent = `Editing ${entry.machineNo} • ${formatRemaining24h(entry.createdAt)}`;
+      document.getElementById("saveEntryBtnText").textContent = "Update Production Entry";
+      document.getElementById("saveEntryBtn").style.background = "var(--ios-orange)";
+
+      switchTab("entry");
+
+      document.getElementById("entryDate").value = entry.date;
+      document.getElementById("entryShift").value = entry.shift;
+      document.getElementById("entryMachine").value = entry.machineId;
+      onMachineChange();
+
+      const matchedOp = state.operators.find((o) => o.code === entry.operatorCode);
+      if (matchedOp) {
+        document.getElementById("entryOperator").value = matchedOp.id;
+        onOperatorChange();
+      } else {
+        document.getElementById("entryOperator").value = "__NEW__";
+        onOperatorChange();
+        document.getElementById("newOperatorName").value = entry.operatorName;
+        document.getElementById("newOperatorPayBy").value = entry.payBy || "Monthly";
+      }
+
+      document.getElementById("entryFabric").value = entry.fabricId;
+      onFabricChange(true);
+
+      // Restore Custom Standard Input overrides if present
+      ["machine", "operator", "fabric"].forEach((type) => {
+        const list = entry.customData?.[type];
+        if (Array.isArray(list) && list.length) {
+          const map = {};
+          list.forEach((c) => {
+            map[c.fieldId] = c.value;
+          });
+          const item =
+            type === "machine"
+              ? state.machines.find((m) => m.id === entry.machineId)
+              : type === "operator"
+              ? matchedOp || { customValues: {} }
+              : state.fabrics.find((f) => f.id === entry.fabricId);
+          renderMasterCustomInputsOnEntry(type, item, map);
+        }
+      });
+
+      document.getElementById("entryReading").value = entry.reading ?? "";
+      document.getElementById("entryTotalPcs").value = entry.totalPcs ?? "";
+      document.getElementById("entryPerPcsWt").value = entry.perPcsWt ?? "";
+      calculateWeight();
+
+      needleCount = entry.needleConsumed || 0;
+      document.getElementById("needleVal").textContent = needleCount;
+
+      // Restore Micro Yarn & Roll Sequence
+      const micro = entry.micro || { loaded: false };
+      document.getElementById("microLoaded").checked = !!micro.loaded;
+      document.getElementById("microBeamRound").value = micro.beamRound || "";
+      document.getElementById("microBeamEnds").value = micro.beamEnds || "";
+      document.getElementById("microTotalBeam").value = micro.totalBeam || "";
+      toggleYarnSection("micro");
+
+      runningRollNo = entry.runningRoll ?? micro.runningRoll ?? 1;
+      const comps = entry.completedRolls ?? micro.completedRolls ?? [];
+      hasPriorMachineEntry = true;
+      baseRunningRollNo = Math.max(1, runningRollNo - Math.min(2, comps.length));
+      syncRollUI();
+
+      // Restore PC1, PC2, PO1, PO2
+      EXTRA_YARNS.forEach(({ key }) => {
+        const y = entry[key] || { loaded: false };
+        document.getElementById(`${key}Loaded`).checked = !!y.loaded;
+        document.getElementById(`${key}BeamRound`).value = y.beamRound || "";
+        document.getElementById(`${key}BeamEnds`).value = y.beamEnds || "";
+        document.getElementById(`${key}TotalBeam`).value = y.totalBeam || "";
+        toggleYarnSection(key);
+      });
+    }
+
+    function cancelEditMode() {
+      editingEntryId = null;
+      document.getElementById("editModeBanner").classList.add("hidden");
+      document.getElementById("saveEntryBtnText").textContent = "Save Production Entry";
+      document.getElementById("saveEntryBtn").style.background = "var(--ios-blue)";
+      resetEntryForm();
+    }
+
+    /*****************************************************************
+     * 7. MASTER VERIFY TAB & 24-HOUR LOCK DISPLAY
+     *****************************************************************/
+    function formatRemaining24h(createdAt) {
+      const leftMs = EDIT_WINDOW_MS - (Date.now() - createdAt);
+      if (leftMs <= 0) return "Locked (>24h)";
+      const hrs = Math.floor(leftMs / 3600000);
+      const mins = Math.floor((leftMs % 3600000) / 60000);
+      return `${hrs}h ${mins}m left`;
+    }
+
+    function toggleVerifyEntry(entryId) {
+      const entry = state.entries.find((e) => e.id === entryId);
+      if (!entry) return;
+      entry.verified = !entry.verified;
+      entry.verifiedAt = entry.verified ? Date.now() : null;
+      persistState();
+      renderVerifyList();
+      updateUnverifiedBadge();
+      showToast(entry.verified ? "Master Verified ✓" : "Verification Removed", entry.verified ? "green" : "orange");
+    }
+
+    function updateUnverifiedBadge() {
+      const count = state.entries.filter((e) => !e.verified).length;
+      const badge = document.getElementById("unverifiedBadge");
+      if (count > 0) {
+        badge.textContent = count;
+        badge.classList.remove("hidden");
+      } else {
+        badge.classList.add("hidden");
+      }
+    }
+
+    function renderVerifyList() {
+      const query = (document.getElementById("verifySearchInput")?.value || "").trim().toLowerCase();
+      const filtered = state.entries.filter((e) => {
+        if (!query) return true;
+        return (
+          e.machineNo.toLowerCase().includes(query) ||
+          e.operatorName.toLowerCase().includes(query) ||
+          e.operatorCode.toLowerCase().includes(query) ||
+          e.fabricName.toLowerCase().includes(query) ||
+          e.date.includes(query)
+        );
+      });
+
+      // Update Summary Stats
+      document.getElementById("statTotalEntries").textContent = state.entries.length;
+      document.getElementById("statVerifiedCount").textContent = state.entries.filter((e) => e.verified).length;
+      const totalWt = state.entries.reduce((sum, e) => sum + (e.calcWeight || 0), 0);
+      document.getElementById("statTotalWeight").textContent = `${totalWt.toFixed(1)} kg`;
+
+      const container = document.getElementById("verifyListContainer");
+      if (!filtered.length) {
+        container.innerHTML = `
+          <div class="ios-card p-8 text-center">
+            <div class="text-3xl mb-2">📋</div>
+            <div class="text-[15px] font-semibold">No Production Entries</div>
+            <div class="text-xs mt-1" style="color: var(--ios-text-secondary);">Create a new entry from the Entry tab.</div>
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = filtered
+        .map((e) => {
+          const isEditable = Date.now() - e.createdAt <= EDIT_WINDOW_MS;
+          const timeBadge = formatRemaining24h(e.createdAt);
+          const loadedYarns = [];
+          if (e.micro?.loaded) loadedYarns.push("Micro");
+          if (e.pc1?.loaded) loadedYarns.push("PC-1");
+          if (e.pc2?.loaded) loadedYarns.push("PC-2");
+          if (e.po1?.loaded) loadedYarns.push("PO-1");
+          if (e.po2?.loaded) loadedYarns.push("PO-2");
+          const runRoll = e.runningRoll ?? e.micro?.runningRoll;
+          const compRolls = e.completedRolls ?? e.micro?.completedRolls ?? [];
+          const rollSummary = runRoll
+            ? `Running #${runRoll} • Completed: ${compRolls.length ? compRolls.map((r) => "#" + r).join(", ") : "None"}`
+            : "Roll: Not Set";
+
+          const allCustomChips = [
+            ...(e.customData?.machine || []),
+            ...(e.customData?.operator || []),
+            ...(e.customData?.fabric || [])
+          ].filter((c) => c.value !== "" && c.value !== null && c.value !== undefined);
+
+          return `
+            <div class="ios-card p-3.5 space-y-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="text-[15px] font-bold">${e.machineNo}</span>
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full" style="background: var(--ios-fill); color: var(--ios-text);">
+                      ${e.shift}
+                    </span>
+                    <span class="text-[11px]" style="color: var(--ios-text-secondary);">${e.date}</span>
+                  </div>
+                  <div class="text-[13px] font-medium mt-0.5">${e.fabricName}</div>
+                  <div class="text-[12px]" style="color: var(--ios-text-secondary);">
+                    ${e.operatorCode} • ${e.operatorName} (${e.payBy})
+                  </div>
+                </div>
+                <span class="text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0" style="background: ${e.verified ? "rgba(52,199,89,0.16)" : "rgba(255,149,0,0.16)"}; color: ${e.verified ? "var(--ios-green)" : "var(--ios-orange)"};">
+                  ${e.verified ? "✓ Verified" : "Pending"}
+                </span>
+              </div>
+
+              <!-- Key Metrics Strip -->
+              <div class="grid grid-cols-4 gap-1.5 p-2 rounded-xl text-center" style="background: var(--ios-fill);">
+                <div>
+                  <div class="text-[10px]" style="color: var(--ios-text-secondary);">Reading</div>
+                  <div class="text-[13px] font-bold">${e.reading}</div>
+                </div>
+                <div>
+                  <div class="text-[10px]" style="color: var(--ios-text-secondary);">Pcs</div>
+                  <div class="text-[13px] font-bold">${e.totalPcs}</div>
+                </div>
+                <div>
+                  <div class="text-[10px]" style="color: var(--ios-text-secondary);">Weight</div>
+                  <div class="text-[13px] font-bold" style="color: var(--ios-green);">${e.calcWeight}kg</div>
+                </div>
+                <div>
+                  <div class="text-[10px]" style="color: var(--ios-text-secondary);">Needle</div>
+                  <div class="text-[13px] font-bold">${e.needleConsumed}</div>
+                </div>
+              </div>
+
+              <!-- Roll & Yarn Pills -->
+              <div class="flex items-center justify-between flex-wrap gap-1.5 text-[11px]">
+                <span class="font-semibold" style="color: var(--ios-blue);">${rollSummary}</span>
+                <div class="flex gap-1 flex-wrap">
+                  ${loadedYarns.map((y) => `<span class="px-1.5 py-0.5 rounded-md font-semibold" style="background: rgba(88,86,214,0.14); color: var(--ios-indigo);">${y}</span>`).join("")}
+                </div>
+              </div>
+
+              ${
+                allCustomChips.length
+                  ? `<div class="flex flex-wrap gap-1.5 pt-0.5">
+                      ${allCustomChips
+                        .map(
+                          (c) =>
+                            `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md" style="background: var(--ios-fill); color: var(--ios-text);">${escapeHtml(c.label)}: <span style="color: var(--ios-blue);">${escapeHtml(c.value)}</span></span>`
+                        )
+                        .join("")}
+                    </div>`
+                  : ""
+              }
+
+              <!-- Master Verify & 24-Hour Edit Action Row -->
+              <div class="flex items-center gap-2 pt-1 border-t" style="border-color: var(--ios-separator);">
+                <button
+                  onclick="toggleVerifyEntry('${e.id}')"
+                  class="ios-tap flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5"
+                  style="background: ${e.verified ? "var(--ios-fill)" : "var(--ios-green)"}; color: ${e.verified ? "var(--ios-text)" : "#FFFFFF"};"
+                >
+                  ${e.verified ? "Unverify Entry" : "✓ Master Verify"}
+                </button>
+
+                <button
+                  onclick="startEditEntry('${e.id}')"
+                  class="ios-tap flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1"
+                  style="background: ${isEditable ? "rgba(0,122,255,0.14)" : "var(--ios-fill)"}; color: ${isEditable ? "var(--ios-blue)" : "var(--ios-text-secondary)"};"
+                >
+                  <span>${isEditable ? "✎ Edit" : "🔒 Locked"}</span>
+                  <span class="text-[10px] opacity-80">(${timeBadge})</span>
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    /*****************************************************************
+     * 8. CSV EXPORT (Matches Sarv India PDF Sheet Format)
+     *****************************************************************/
+    function exportCSV() {
+      if (!state.entries.length) {
+        showIOSAlert("No Data", "Export karne ke liye koi production entry nahi hai.");
+        return;
+      }
+      const headers = [
+        "Month", "Date", "SHIFT", "MC.NO", "GUAGE", "MAKE", "NAME", "PAY BY", "CODE",
+        "READING", "QUALITY", "PIECE", "PER PCS WEIGHT", "CALC WEIGHT", "Needle",
+        "MICRO LOADED", "RUNNING ROLL", "COMPLETED ROLLS", "PC-1", "PC-2", "PO-1", "PO-2", "MASTER STANDARD INPUTS", "MASTER VERIFIED"
+      ];
+
+      const rows = state.entries.map((e) => {
+        const monthName = new Date(e.date + "T00:00:00").toLocaleString("en-IN", { month: "short", year: "numeric" });
+        const fmtYarn = (y) => (y?.loaded ? `YES (R:${y.beamRound}/E:${y.beamEnds}/B:${y.totalBeam})` : "NO");
+        const customSummary = [
+          ...(e.customData?.machine || []),
+          ...(e.customData?.operator || []),
+          ...(e.customData?.fabric || [])
+        ]
+          .filter((c) => c.value !== "")
+          .map((c) => `${c.label}:${c.value}`)
+          .join(" | ");
+        return [
+          monthName, e.date, e.shift, e.machineNo, e.gauge, e.make, e.operatorName, e.payBy, e.operatorCode,
+          e.reading, e.fabricName, e.totalPcs, e.perPcsWt, e.calcWeight, e.needleConsumed,
+          fmtYarn(e.micro), e.runningRoll ?? e.micro?.runningRoll ?? "", (e.completedRolls ?? e.micro?.completedRolls ?? []).join(" & "),
+          fmtYarn(e.pc1), fmtYarn(e.pc2), fmtYarn(e.po1), fmtYarn(e.po2), customSummary,
+          e.verified ? "VERIFIED" : "PENDING"
+        ].map((val) => `"${String(val).replace(/"/g, '""')}"`).join(",");
+      });
+
+      const csv = [headers.join(","), ...rows].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Sarv_India_Raschel_Production_${new Date().toISOString().split("T")[0]}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("CSV Report Downloaded", "green");
+    }
+
+    /*****************************************************************
+     * 8B. MACHINE-WISE TABLE REPORT GENERATOR (DETAILED & SUMMARY)
+     *****************************************************************/
+    let currentReportMode = "detailed"; // 'detailed' | 'summary'
+
+    function openReportModal() {
+      // Populate Machine filter dropdown with all machines from Machine Master
+      const mcFilter = document.getElementById("repMachineFilter");
+      const prevVal = mcFilter.value || "ALL";
+      mcFilter.innerHTML =
+        `<option value="ALL">All Machines (${state.machines.length})</option>` +
+        state.machines
+          .map((m) => `<option value="${m.id}">${escapeHtml(m.no)} (${escapeHtml(m.gauge)} • ${escapeHtml(m.make)})</option>`)
+          .join("");
+      if (prevVal === "ALL" || state.machines.some((m) => m.id === prevVal)) {
+        mcFilter.value = prevVal;
+      }
+
+      renderMachineReport();
+      document.getElementById("iosReportOverlay").classList.add("active");
+    }
+
+    function closeReportModal() {
+      document.getElementById("iosReportOverlay").classList.remove("active");
+    }
+
+    function setReportMode(mode) {
+      currentReportMode = mode;
+      const btnDet = document.getElementById("repModeDetailed");
+      const btnSum = document.getElementById("repModeSummary");
+
+      if (mode === "detailed") {
+        btnDet.style.background = "var(--ios-card)";
+        btnDet.style.color = "var(--ios-blue)";
+        btnDet.style.boxShadow = "0 1px 3px rgba(0,0,0,0.08)";
+        btnSum.style.background = "transparent";
+        btnSum.style.color = "var(--ios-text-secondary)";
+        btnSum.style.boxShadow = "none";
+      } else {
+        btnSum.style.background = "var(--ios-card)";
+        btnSum.style.color = "var(--ios-blue)";
+        btnSum.style.boxShadow = "0 1px 3px rgba(0,0,0,0.08)";
+        btnDet.style.background = "transparent";
+        btnDet.style.color = "var(--ios-text-secondary)";
+        btnDet.style.boxShadow = "none";
+      }
+      renderMachineReport();
+    }
+
+    function getFilteredReportData() {
+      const fromDate = document.getElementById("repFromDate").value;
+      const toDate = document.getElementById("repToDate").value;
+      const shift = document.getElementById("repShiftFilter").value;
+      const machineId = document.getElementById("repMachineFilter").value;
+
+      const filteredEntries = state.entries.filter((e) => {
+        if (fromDate && e.date < fromDate) return false;
+        if (toDate && e.date > toDate) return false;
+        if (shift !== "ALL" && e.shift !== shift) return false;
+        if (machineId !== "ALL" && e.machineId !== machineId) return false;
+        return true;
+      });
+
+      // Build ordered list of machines (all machines from Machine Master, or selected machine)
+      const machinesList =
+        machineId === "ALL"
+          ? [...state.machines]
+          : state.machines.filter((m) => m.id === machineId);
+
+      // Include any historical machine from entries that may have been deleted from Master
+      filteredEntries.forEach((e) => {
+        if (!machinesList.some((m) => m.id === e.machineId)) {
+          machinesList.push({ id: e.machineId, no: e.machineNo, gauge: e.gauge, make: e.make });
+        }
+      });
+
+      return { fromDate, toDate, shift, machineId, filteredEntries, machinesList };
+    }
+
+    function renderMachineReport() {
+      const { fromDate, toDate, shift, machineId, filteredEntries, machinesList } = getFilteredReportData();
+
+      // Update Report Header Metadata
+      const dateTxt =
+        fromDate && toDate
+          ? `${fromDate} to ${toDate}`
+          : fromDate
+          ? `From ${fromDate}`
+          : toDate
+          ? `Up to ${toDate}`
+          : "All Dates";
+      const shiftTxt = shift === "ALL" ? "All Shifts" : `${shift} Shift`;
+      const mcTxt =
+        machineId === "ALL"
+          ? `All Machines (${machinesList.length})`
+          : machinesList[0]?.no || "Selected Machine";
+      const genTime = new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+      document.getElementById("repHeaderMeta").textContent = `${dateTxt} • ${shiftTxt} • ${mcTxt} • Generated: ${genTime}`;
+
+      // Calculate Grand KPIs
+      let grandReading = 0;
+      let grandPcs = 0;
+      let grandWeight = 0;
+      let grandNeedle = 0;
+      let grandCompletedLots = 0;
+
+      filteredEntries.forEach((e) => {
+        grandReading += Number(e.reading) || 0;
+        grandPcs += Number(e.totalPcs) || 0;
+        grandWeight += Number(e.calcWeight) || 0;
+        grandNeedle += Number(e.needleConsumed) || 0;
+        grandCompletedLots += (e.completedRolls ?? e.micro?.completedRolls ?? []).length;
+      });
+
+      document.getElementById("repKpiMachines").textContent = machinesList.length;
+      document.getElementById("repKpiReading").textContent = grandReading.toFixed(0);
+      document.getElementById("repKpiPcs").textContent = grandPcs.toFixed(0);
+      document.getElementById("repKpiWeight").textContent = grandWeight.toFixed(2);
+
+      const container = document.getElementById("repTableContainer");
+
+      if (currentReportMode === "summary") {
+        // ALL MACHINES SUMMARY TABLE (1 Row per Machine)
+        const rowsHtml = machinesList
+          .map((m, idx) => {
+            const mcEntries = filteredEntries.filter((e) => e.machineId === m.id);
+            const sumReading = mcEntries.reduce((s, e) => s + (Number(e.reading) || 0), 0);
+            const sumPcs = mcEntries.reduce((s, e) => s + (Number(e.totalPcs) || 0), 0);
+            const sumWt = mcEntries.reduce((s, e) => s + (Number(e.calcWeight) || 0), 0);
+            const sumNeedle = mcEntries.reduce((s, e) => s + (Number(e.needleConsumed) || 0), 0);
+            const sumLots = mcEntries.reduce((s, e) => s + ((e.completedRolls ?? e.micro?.completedRolls ?? []).length), 0);
+            const verifiedCount = mcEntries.filter((e) => e.verified).length;
+            const latestFabric = mcEntries[0]?.fabricName || "—";
+
+            return `
+              <tr>
+                <td class="font-semibold">${idx + 1}</td>
+                <td class="font-bold" style="color: var(--ios-blue);">${escapeHtml(m.no)}</td>
+                <td>${escapeHtml(m.gauge)} / ${escapeHtml(m.make)}</td>
+                <td class="text-center font-semibold">${mcEntries.length}</td>
+                <td>${escapeHtml(latestFabric)}</td>
+                <td class="text-right font-semibold">${sumReading}</td>
+                <td class="text-right font-semibold">${sumPcs}</td>
+                <td class="text-right font-bold" style="color: var(--ios-green);">${sumWt.toFixed(3)}</td>
+                <td class="text-right">${sumNeedle}</td>
+                <td class="text-center">${sumLots}</td>
+                <td class="text-center">${verifiedCount}/${mcEntries.length}</td>
+              </tr>`;
+          })
+          .join("");
+
+        container.innerHTML = `
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>MC.NO</th>
+                <th>Gauge / Make</th>
+                <th class="text-center">Shifts</th>
+                <th>Last Fabric / Quality</th>
+                <th class="text-right">Total Reading</th>
+                <th class="text-right">Total Pcs</th>
+                <th class="text-right">Total Weight (kg)</th>
+                <th class="text-right">Needle</th>
+                <th class="text-center">Lots Comp.</th>
+                <th class="text-center">Verified</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+              <tr class="grand-total-row">
+                <td colspan="3">GRAND TOTAL (${machinesList.length} MACHINES)</td>
+                <td class="text-center">${filteredEntries.length}</td>
+                <td>—</td>
+                <td class="text-right">${grandReading}</td>
+                <td class="text-right">${grandPcs}</td>
+                <td class="text-right">${grandWeight.toFixed(3)}</td>
+                <td class="text-right">${grandNeedle}</td>
+                <td class="text-center">${grandCompletedLots}</td>
+                <td class="text-center">${filteredEntries.filter((e) => e.verified).length}/${filteredEntries.length}</td>
+              </tr>
+            </tbody>
+          </table>`;
+      } else {
+        // MACHINE-WISE DETAILED TABLE (Grouped by Every Machine with Machine Subtotals)
+        let bodyHtml = "";
+        const fmtYarns = (e) => {
+          const list = [];
+          if (e.pc1?.loaded) list.push(`PC1(${e.pc1.totalBeam}B)`);
+          if (e.pc2?.loaded) list.push(`PC2(${e.pc2.totalBeam}B)`);
+          if (e.po1?.loaded) list.push(`PO1(${e.po1.totalBeam}B)`);
+          if (e.po2?.loaded) list.push(`PO2(${e.po2.totalBeam}B)`);
+          return list.length ? list.join(", ") : "—";
+        };
+
+        machinesList.forEach((m) => {
+          const mcEntries = filteredEntries
+            .filter((e) => e.machineId === m.id)
+            .sort((a, b) => (a.date < b.date ? 1 : -1));
+
+          // Machine Group Header Row
+          bodyHtml += `
+            <tr class="machine-group-row">
+              <td colspan="12">
+                MACHINE: ${escapeHtml(m.no)} &nbsp;|&nbsp; Gauge: ${escapeHtml(m.gauge)} &nbsp;|&nbsp; Make: ${escapeHtml(m.make)} &nbsp;|&nbsp; Entries: ${mcEntries.length}
+              </td>
+            </tr>`;
+
+          if (!mcEntries.length) {
+            bodyHtml += `
+              <tr>
+                <td colspan="12" class="text-center italic" style="color: var(--ios-text-secondary);">
+                  No production entry recorded for ${escapeHtml(m.no)} in selected filter.
+                </td>
+              </tr>`;
+          } else {
+            let mcReading = 0;
+            let mcPcs = 0;
+            let mcWt = 0;
+            let mcNeedle = 0;
+
+            mcEntries.forEach((e) => {
+              mcReading += Number(e.reading) || 0;
+              mcPcs += Number(e.totalPcs) || 0;
+              mcWt += Number(e.calcWeight) || 0;
+              mcNeedle += Number(e.needleConsumed) || 0;
+              const runRoll = e.runningRoll ?? e.micro?.runningRoll;
+              const compRolls = e.completedRolls ?? e.micro?.completedRolls ?? [];
+              const rollInfo = runRoll
+                ? `Run #${runRoll} / Comp: ${compRolls.length ? compRolls.map((r) => "#" + r).join(",") : "0"}`
+                : "—";
+
+              bodyHtml += `
+                <tr>
+                  <td>${escapeHtml(e.date)}</td>
+                  <td>${escapeHtml(e.shift)}</td>
+                  <td>${escapeHtml(e.operatorCode)} — ${escapeHtml(e.operatorName)}</td>
+                  <td>${escapeHtml(e.payBy)}</td>
+                  <td class="font-medium">${escapeHtml(e.fabricName)}</td>
+                  <td class="text-right">${e.reading}</td>
+                  <td class="text-right font-semibold">${e.totalPcs}</td>
+                  <td class="text-right">${Number(e.perPcsWt).toFixed(3)}</td>
+                  <td class="text-right font-bold" style="color: var(--ios-green);">${Number(e.calcWeight).toFixed(3)}</td>
+                  <td class="text-right">${e.needleConsumed}</td>
+                  <td>${escapeHtml(rollInfo)}<br/><span style="color: var(--ios-text-secondary); font-size: 10px;">${escapeHtml(fmtYarns(e))}</span></td>
+                  <td class="text-center font-bold" style="color: ${e.verified ? "var(--ios-green)" : "var(--ios-orange)"};">
+                    ${e.verified ? "✓ Verified" : "Pending"}
+                  </td>
+                </tr>`;
+            });
+
+            // Machine Subtotal Row
+            bodyHtml += `
+              <tr class="machine-subtotal-row">
+                <td colspan="5">SUBTOTAL — ${escapeHtml(m.no)} (${mcEntries.length} ${mcEntries.length === 1 ? "Entry" : "Entries"})</td>
+                <td class="text-right">${mcReading}</td>
+                <td class="text-right">${mcPcs}</td>
+                <td class="text-right">—</td>
+                <td class="text-right" style="color: var(--ios-green);">${mcWt.toFixed(3)}</td>
+                <td class="text-right">${mcNeedle}</td>
+                <td colspan="2"></td>
+              </tr>`;
+          }
+        });
+
+        container.innerHTML = `
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Shift</th>
+                <th>Operator (Code & Name)</th>
+                <th>Pay By</th>
+                <th>Fabric / Quality</th>
+                <th class="text-right">Reading</th>
+                <th class="text-right">Total Pcs</th>
+                <th class="text-right">Per Pcs Wt</th>
+                <th class="text-right">Calc Wt (kg)</th>
+                <th class="text-right">Needle</th>
+                <th>Micro Rolls & PC/PO</th>
+                <th class="text-center">Verify</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${bodyHtml}
+              <tr class="grand-total-row">
+                <td colspan="5">GRAND TOTAL (${machinesList.length} MACHINES • ${filteredEntries.length} ENTRIES)</td>
+                <td class="text-right">${grandReading}</td>
+                <td class="text-right">${grandPcs}</td>
+                <td class="text-right">—</td>
+                <td class="text-right">${grandWeight.toFixed(3)}</td>
+                <td class="text-right">${grandNeedle}</td>
+                <td colspan="2" class="text-center">Lots Completed: ${grandCompletedLots}</td>
+              </tr>
+            </tbody>
+          </table>`;
+      }
+    }
+
+    function printProductionReport() {
+      window.print();
+    }
+
+    function exportReportCSV() {
+      const { filteredEntries, machinesList } = getFilteredReportData();
+      let headers = [];
+      let rows = [];
+
+      if (currentReportMode === "summary") {
+        headers = ["MC.NO", "GAUGE", "MAKE", "SHIFTS", "TOTAL READING", "TOTAL PCS", "TOTAL WEIGHT (KG)", "NEEDLE", "LOTS COMPLETED", "VERIFIED"];
+        rows = machinesList.map((m) => {
+          const mcEntries = filteredEntries.filter((e) => e.machineId === m.id);
+          return [
+            m.no,
+            m.gauge,
+            m.make,
+            mcEntries.length,
+            mcEntries.reduce((s, e) => s + (Number(e.reading) || 0), 0),
+            mcEntries.reduce((s, e) => s + (Number(e.totalPcs) || 0), 0),
+            mcEntries.reduce((s, e) => s + (Number(e.calcWeight) || 0), 0).toFixed(3),
+            mcEntries.reduce((s, e) => s + (Number(e.needleConsumed) || 0), 0),
+            mcEntries.reduce((s, e) => s + ((e.completedRolls ?? e.micro?.completedRolls ?? []).length), 0),
+            `${mcEntries.filter((e) => e.verified).length}/${mcEntries.length}`
+          ];
+        });
+      } else {
+        headers = ["MC.NO", "GAUGE", "MAKE", "DATE", "SHIFT", "OPERATOR CODE", "OPERATOR NAME", "PAY BY", "FABRIC", "READING", "TOTAL PCS", "PER PCS WT", "CALC WT (KG)", "NEEDLE", "RUNNING ROLL", "COMPLETED ROLLS", "VERIFIED"];
+        machinesList.forEach((m) => {
+          const mcEntries = filteredEntries.filter((e) => e.machineId === m.id);
+          mcEntries.forEach((e) => {
+            rows.push([
+              m.no, m.gauge, m.make, e.date, e.shift, e.operatorCode, e.operatorName, e.payBy,
+              e.fabricName, e.reading, e.totalPcs, e.perPcsWt, e.calcWeight, e.needleConsumed,
+              e.runningRoll ?? e.micro?.runningRoll ?? "", (e.completedRolls ?? e.micro?.completedRolls ?? []).join(" & "),
+              e.verified ? "VERIFIED" : "PENDING"
+            ]);
+          });
+        });
+      }
+
+      const csv = [
+        headers.join(","),
+        ...rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      ].join("\n");
+
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Sarv_India_Machine_Wise_${currentReportMode}_Report_${new Date().toISOString().split("T")[0]}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("Machine-Wise CSV Downloaded", "green");
+    }
+
+    /*****************************************************************
+     * 9. MASTER TABS (MACHINES, OPERATORS, FABRICS) & iOS SHEET CRUD
+     *****************************************************************/
+    function renderAllMasters() {
+      renderMachineMaster();
+      renderOperatorMaster();
+      renderFabricMaster();
+      updateSchemaCountBadges();
+    }
+
+    function updateSchemaCountBadges() {
+      ["machine", "operator", "fabric"].forEach((type) => {
+        const count = (state.masterSchemas[type] || []).length;
+        const el = document.getElementById(`${type}SchemaCount`);
+        if (el) {
+          el.textContent =
+            count === 0
+              ? "Tap ⚙ Standard Inputs to set custom fields"
+              : `${count} custom standard input${count > 1 ? "s" : ""} active`;
+        }
+      });
+    }
+
+    function renderCustomPillsForMasterItem(type, item) {
+      const schema = state.masterSchemas[type] || [];
+      if (!schema.length) return "";
+      const pills = schema
+        .map((f) => {
+          const val = item.customValues?.[f.id] ?? f.defaultValue ?? "";
+          if (val === "") return "";
+          return `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md" style="background: var(--ios-fill); color: var(--ios-blue);">${escapeHtml(f.label)}: ${escapeHtml(val)}</span>`;
+        })
+        .filter(Boolean);
+      if (!pills.length) return "";
+      return `<div class="flex flex-wrap gap-1 mt-1">${pills.join("")}</div>`;
+    }
+
+    function renderMachineMaster() {
+      const el = document.getElementById("machineMasterList");
+      if (!state.machines.length) {
+        el.innerHTML = `<div class="p-6 text-center text-sm" style="color: var(--ios-text-secondary);">No machines added yet.</div>`;
+        return;
+      }
+      el.innerHTML = state.machines
+        .map(
+          (m) => `
+          <div class="ios-row">
+            <div class="min-w-0">
+              <div class="text-[15px] font-bold">${escapeHtml(m.no)}</div>
+              <div class="text-[12px]" style="color: var(--ios-text-secondary);">Gauge: ${escapeHtml(m.gauge)} • Make: ${escapeHtml(m.make)}</div>
+              ${renderCustomPillsForMasterItem("machine", m)}
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="openMasterSheet('machine', '${m.id}')" class="ios-tap px-2.5 py-1 rounded-lg text-xs font-semibold" style="background: var(--ios-fill); color: var(--ios-blue);">Edit</button>
+              <button onclick="confirmDeleteMaster('machine', '${m.id}', '${escapeHtml(m.no)}')" class="ios-tap px-2.5 py-1 rounded-lg text-xs font-semibold" style="background: rgba(255,59,48,0.12); color: var(--ios-red);">Del</button>
+            </div>
+          </div>`
+        )
+        .join("");
+    }
+
+    function renderOperatorMaster() {
+      const el = document.getElementById("operatorMasterList");
+      if (!state.operators.length) {
+        el.innerHTML = `<div class="p-6 text-center text-sm" style="color: var(--ios-text-secondary);">No operators added yet.</div>`;
+        return;
+      }
+      el.innerHTML = state.operators
+        .map(
+          (o) => `
+          <div class="ios-row">
+            <div class="min-w-0">
+              <div class="text-[15px] font-bold">${escapeHtml(o.name)}</div>
+              <div class="text-[12px]" style="color: var(--ios-text-secondary);">Code: ${escapeHtml(o.code)} • Pay By: ${escapeHtml(o.payBy)}</div>
+              ${renderCustomPillsForMasterItem("operator", o)}
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="openMasterSheet('operator', '${o.id}')" class="ios-tap px-2.5 py-1 rounded-lg text-xs font-semibold" style="background: var(--ios-fill); color: var(--ios-blue);">Edit</button>
+              <button onclick="confirmDeleteMaster('operator', '${o.id}', '${escapeHtml(o.name)}')" class="ios-tap px-2.5 py-1 rounded-lg text-xs font-semibold" style="background: rgba(255,59,48,0.12); color: var(--ios-red);">Del</button>
+            </div>
+          </div>`
+        )
+        .join("");
+    }
+
+    function renderFabricMaster() {
+      const el = document.getElementById("fabricMasterList");
+      if (!state.fabrics.length) {
+        el.innerHTML = `<div class="p-6 text-center text-sm" style="color: var(--ios-text-secondary);">No fabrics added yet.</div>`;
+        return;
+      }
+      el.innerHTML = state.fabrics
+        .map(
+          (f) => `
+          <div class="ios-row">
+            <div class="min-w-0">
+              <div class="text-[15px] font-bold">${escapeHtml(f.name)}</div>
+              <div class="text-[12px]" style="color: var(--ios-text-secondary);">Per Pcs Weight: ${f.perPcsWt} kg</div>
+              ${renderCustomPillsForMasterItem("fabric", f)}
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button onclick="openMasterSheet('fabric', '${f.id}')" class="ios-tap px-2.5 py-1 rounded-lg text-xs font-semibold" style="background: var(--ios-fill); color: var(--ios-blue);">Edit</button>
+              <button onclick="confirmDeleteMaster('fabric', '${f.id}', '${escapeHtml(f.name)}')" class="ios-tap px-2.5 py-1 rounded-lg text-xs font-semibold" style="background: rgba(255,59,48,0.12); color: var(--ios-red);">Del</button>
+            </div>
+          </div>`
+        )
+        .join("");
+    }
+
+    /*****************************************************************
+     * 9B. STANDARD INPUTS BUILDER SHEET (PER MASTER)
+     *     User enters Description & Field Name -> Automatically set
+     *     as a Standard Input for that Master & Entry Form
+     *****************************************************************/
+    function openSchemaSheet(type) {
+      activeSheetContext = { mode: "schema", type };
+      const labelMap = { machine: "Machine", operator: "Operator", fabric: "Fabric" };
+      document.getElementById("sheetTitle").textContent = `${labelMap[type]} Standard Inputs`;
+      const saveBtn = document.getElementById("sheetSaveBtn");
+      saveBtn.textContent = "Done";
+      renderSchemaSheetBody(type);
+      document.getElementById("iosSheetOverlay").classList.add("active");
+    }
+
+    function renderSchemaSheetBody(type) {
+      const schema = state.masterSchemas[type] || [];
+      const bodyEl = document.getElementById("sheetBody");
+
+      const existingHtml = schema.length
+        ? schema
+            .map(
+              (f) => `
+              <div class="ios-row">
+                <div class="min-w-0 pr-2">
+                  <div class="text-[14px] font-bold truncate">${escapeHtml(f.label)}</div>
+                  <div class="text-[11px]" style="color: var(--ios-text-secondary);">
+                    ${escapeHtml(f.description || "No description")} • <span class="uppercase font-semibold">${f.inputType}</span>${f.defaultValue ? ` • Default: ${escapeHtml(f.defaultValue)}` : ""}
+                  </div>
+                </div>
+                <button onclick="deleteCustomFieldFromSchema('${type}', '${f.id}')" class="ios-tap px-2.5 py-1 rounded-lg text-xs font-bold shrink-0" style="background: rgba(255,59,48,0.12); color: var(--ios-red);">
+                  Remove
+                </button>
+              </div>`
+            )
+            .join("")
+        : `<div class="p-4 text-center text-xs" style="color: var(--ios-text-secondary);">Abhi koi custom standard input set nahi hai. Neeche description daal kar set karein.</div>`;
+
+      bodyEl.innerHTML = `
+        <div class="space-y-4">
+          <!-- Add New Standard Input Card -->
+          <div class="ios-card p-3.5 space-y-3">
+            <div class="text-xs font-bold uppercase tracking-wider" style="color: var(--ios-blue);">
+              ＋ Set New Standard Input
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Input Name / Label *</label>
+              <input id="scFieldLabel" placeholder="e.g. Multiply Factor, RPM, GSM, Mobile No" class="ios-input-box" />
+            </div>
+
+            <div>
+              <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Description (Aapka Instruction / Note) *</label>
+              <input id="scFieldDesc" placeholder="e.g. Master standard multiply factor ya specification" class="ios-input-box" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Input Type</label>
+                <select id="scFieldType" onchange="toggleSchemaDropdownOpts()" class="ios-input-box text-sm">
+                  <option value="text">Text</option>
+                  <option value="number">Number</option>
+                  <option value="dropdown">Dropdown List</option>
+                  <option value="yesno">YES / NO</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Default Value (Optional)</label>
+                <input id="scFieldDefault" placeholder="Standard value" class="ios-input-box text-sm" />
+              </div>
+            </div>
+
+            <div id="scDropdownOptsWrap" class="hidden">
+              <label class="block text-[11px] font-semibold mb-1" style="color: var(--ios-text-secondary);">Dropdown Options (Comma se alag karein)</label>
+              <input id="scFieldOptions" placeholder="e.g. Option A, Option B, Option C" class="ios-input-box text-sm" />
+            </div>
+
+            <label class="flex items-center gap-2 text-xs font-medium cursor-pointer pt-0.5">
+              <input type="checkbox" id="scShowOnEntry" checked class="w-4 h-4 accent-blue-500 rounded" />
+              <span>Production Entry form par auto-fetch & show karein</span>
+            </label>
+
+            <button
+              type="button"
+              onclick="addCustomFieldToSchema('${type}')"
+              class="ios-tap w-full py-2.5 rounded-xl text-white text-xs font-bold"
+              style="background: var(--ios-blue);"
+            >
+              Set Standard Input for Master
+            </button>
+          </div>
+
+          <!-- Active Standard Inputs List -->
+          <div>
+            <div class="ios-section-title !px-1">Active Standard Inputs (${schema.length})</div>
+            <div class="ios-card">${existingHtml}</div>
+          </div>
+        </div>`;
+    }
+
+    function toggleSchemaDropdownOpts() {
+      const type = document.getElementById("scFieldType").value;
+      document.getElementById("scDropdownOptsWrap").classList.toggle("hidden", type !== "dropdown");
+    }
+
+    function addCustomFieldToSchema(type) {
+      const label = document.getElementById("scFieldLabel").value.trim();
+      const description = document.getElementById("scFieldDesc").value.trim();
+      const inputType = document.getElementById("scFieldType").value;
+      const defaultValue = document.getElementById("scFieldDefault").value.trim();
+      const showOnEntry = document.getElementById("scShowOnEntry").checked;
+
+      if (!label && !description) {
+        return showIOSAlert("Required", "Kam se kam Input Name ya Description zaroor enter karein.");
+      }
+
+      const finalLabel = label || description;
+      let options = [];
+      if (inputType === "dropdown") {
+        options = document
+          .getElementById("scFieldOptions")
+          .value.split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (!options.length) {
+          return showIOSAlert("Options Required", "Dropdown ke liye comma-separated options enter karein.");
+        }
+      }
+
+      state.masterSchemas[type].push({
+        id: `fld_${Date.now()}`,
+        label: finalLabel,
+        description,
+        inputType,
+        defaultValue,
+        options,
+        showOnEntry
+      });
+
+      persistState();
+      renderSchemaSheetBody(type);
+      renderAllMasters();
+      populateMasterDropdowns(true);
+      showToast(`"${finalLabel}" set in Master`, "green");
+    }
+
+    function deleteCustomFieldFromSchema(type, fieldId) {
+      state.masterSchemas[type] = (state.masterSchemas[type] || []).filter((f) => f.id !== fieldId);
+      persistState();
+      renderSchemaSheetBody(type);
+      renderAllMasters();
+      populateMasterDropdowns(true);
+      showToast("Standard Input Removed", "orange");
+    }
+
+    function renderCustomFieldsForMasterSheet(type, item) {
+      const schema = state.masterSchemas[type] || [];
+      if (!schema.length) return "";
+      const fieldsHtml = schema
+        .map((f) => {
+          const val = item.customValues?.[f.id] ?? f.defaultValue ?? "";
+          let ctrl = "";
+          if (f.inputType === "yesno") {
+            ctrl = `
+              <select id="shCustom_${f.id}" class="ios-input-box">
+                <option value="NO" ${val === "NO" ? "selected" : ""}>NO</option>
+                <option value="YES" ${val === "YES" ? "selected" : ""}>YES</option>
+              </select>`;
+          } else if (f.inputType === "dropdown") {
+            ctrl = `<select id="shCustom_${f.id}" class="ios-input-box">${(f.options || [])
+              .map((o) => `<option value="${escapeHtml(o)}" ${String(val) === String(o) ? "selected" : ""}>${escapeHtml(o)}</option>`)
+              .join("")}</select>`;
+          } else {
+            const htmlType = f.inputType === "number" ? "number" : "text";
+            const mode = f.inputType === "number" ? 'inputmode="decimal" step="any"' : "";
+            ctrl = `<input type="${htmlType}" ${mode} id="shCustom_${f.id}" value="${escapeHtml(val)}" placeholder="${escapeHtml(f.description || f.label)}" class="ios-input-box" />`;
+          }
+          return `
+            <div>
+              <label class="block text-xs font-semibold mb-0.5">${escapeHtml(f.label)}</label>
+              ${f.description ? `<div class="text-[11px] mb-1" style="color: var(--ios-text-secondary);">${escapeHtml(f.description)}</div>` : ""}
+              ${ctrl}
+            </div>`;
+        })
+        .join("");
+
+      return `
+        <div class="pt-3 mt-2 border-t space-y-3" style="border-color: var(--ios-separator);">
+          <div class="text-[11px] font-bold uppercase tracking-wider" style="color: var(--ios-indigo);">Custom Standard Inputs</div>
+          ${fieldsHtml}
+        </div>`;
+    }
+
+    function readCustomFieldsFromMasterSheet(type) {
+      const schema = state.masterSchemas[type] || [];
+      const customValues = {};
+      schema.forEach((f) => {
+        const el = document.getElementById(`shCustom_${f.id}`);
+        if (el) customValues[f.id] = el.value.trim();
+      });
+      return customValues;
+    }
+
+    function openMasterSheet(type, editId = null) {
+      activeSheetContext = { mode: "item", type, editId };
+      const titleEl = document.getElementById("sheetTitle");
+      const bodyEl = document.getElementById("sheetBody");
+      document.getElementById("sheetSaveBtn").textContent = "Save";
+
+      if (type === "machine") {
+        const item = editId ? state.machines.find((m) => m.id === editId) : { no: "", gauge: "E24", make: "Karl Mayer", customValues: {} };
+        titleEl.textContent = editId ? "Edit Machine" : "Add Machine";
+        bodyEl.innerHTML = `
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold mb-1" style="color: var(--ios-text-secondary);">Machine No *</label>
+              <input id="shMcNo" value="${escapeHtml(item.no)}" placeholder="e.g. M-05" class="ios-input-box" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1" style="color: var(--ios-text-secondary);">Gauge</label>
+              <input id="shMcGauge" value="${escapeHtml(item.gauge)}" placeholder="e.g. E24" class="ios-input-box" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1" style="color: var(--ios-text-secondary);">Make</label>
+              <input id="shMcMake" value="${escapeHtml(item.make)}" placeholder="e.g. Karl Mayer" class="ios-input-box" />
+            </div>
+            ${renderCustomFieldsForMasterSheet("machine", item)}
+          </div>`;
+      } else if (type === "operator") {
+        const item = editId
+          ? state.operators.find((o) => o.id === editId)
+          : { code: `OP-${101 + state.operators.length}`, name: "", payBy: "Monthly", customValues: {} };
+        titleEl.textContent = editId ? "Edit Operator" : "Add Operator";
+        bodyEl.innerHTML = `
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold mb-1" style="color: var(--ios-text-secondary);">Operator Code *</label>
+              <input id="shOpCode" value="${escapeHtml(item.code)}" placeholder="e.g. OP-105" class="ios-input-box" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1" style="color: var(--ios-text-secondary);">Operator Name *</label>
+              <input id="shOpName" value="${escapeHtml(item.name)}" placeholder="Full Name" class="ios-input-box" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1" style="color: var(--ios-text-secondary);">Pay By</label>
+              <select id="shOpPay" class="ios-input-box">
+                <option value="Monthly" ${item.payBy === "Monthly" ? "selected" : ""}>Monthly</option>
+                <option value="Piece Rate" ${item.payBy === "Piece Rate" ? "selected" : ""}>Piece Rate</option>
+                <option value="Daily" ${item.payBy === "Daily" ? "selected" : ""}>Daily</option>
+              </select>
+            </div>
+            ${renderCustomFieldsForMasterSheet("operator", item)}
+          </div>`;
+      } else if (type === "fabric") {
+        const item = editId ? state.fabrics.find((f) => f.id === editId) : { name: "", perPcsWt: "", customValues: {} };
+        titleEl.textContent = editId ? "Edit Fabric" : "Add Fabric";
+        bodyEl.innerHTML = `
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold mb-1" style="color: var(--ios-text-secondary);">Fabric / Quality Name *</label>
+              <input id="shFbName" value="${escapeHtml(item.name)}" placeholder="e.g. Mink Blanket" class="ios-input-box" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1" style="color: var(--ios-text-secondary);">Default Per Pcs Weight (kg) *</label>
+              <input type="number" step="0.001" inputmode="decimal" id="shFbWt" value="${item.perPcsWt}" placeholder="e.g. 2.250" class="ios-input-box" />
+            </div>
+            ${renderCustomFieldsForMasterSheet("fabric", item)}
+          </div>`;
+      }
+
+      document.getElementById("iosSheetOverlay").classList.add("active");
+    }
+
+    function saveMasterSheet() {
+      if (!activeSheetContext) return;
+      if (activeSheetContext.mode === "schema") {
+        closeSheet();
+        return;
+      }
+      const { type, editId } = activeSheetContext;
+      const customValues = readCustomFieldsFromMasterSheet(type);
+
+      if (type === "machine") {
+        const no = document.getElementById("shMcNo").value.trim();
+        const gauge = document.getElementById("shMcGauge").value.trim() || "E24";
+        const make = document.getElementById("shMcMake").value.trim() || "Karl Mayer";
+        if (!no) return showIOSAlert("Required", "Machine No enter karein.");
+
+        if (editId) {
+          const m = state.machines.find((x) => x.id === editId);
+          if (m) Object.assign(m, { no, gauge, make, customValues });
+        } else {
+          state.machines.push({ id: `mc_${Date.now()}`, no, gauge, make, customValues });
+        }
+        renderMachineMaster();
+      } else if (type === "operator") {
+        const code = document.getElementById("shOpCode").value.trim();
+        const name = document.getElementById("shOpName").value.trim();
+        const payBy = document.getElementById("shOpPay").value;
+        if (!code || !name) return showIOSAlert("Required", "Operator Code aur Name dono zaroori hain.");
+
+        if (editId) {
+          const o = state.operators.find((x) => x.id === editId);
+          if (o) Object.assign(o, { code, name, payBy, customValues });
+        } else {
+          state.operators.push({ id: `op_${Date.now()}`, code, name, payBy, customValues });
+        }
+        renderOperatorMaster();
+      } else if (type === "fabric") {
+        const name = document.getElementById("shFbName").value.trim();
+        const perPcsWt = parseFloat(document.getElementById("shFbWt").value) || 0;
+        if (!name || perPcsWt <= 0) return showIOSAlert("Required", "Valid Fabric Name aur Per Pcs Weight enter karein.");
+
+        if (editId) {
+          const f = state.fabrics.find((x) => x.id === editId);
+          if (f) Object.assign(f, { name, perPcsWt, customValues });
+        } else {
+          state.fabrics.push({ id: `fb_${Date.now()}`, name, perPcsWt, customValues });
+        }
+        renderFabricMaster();
+      }
+
+      persistState();
+      populateMasterDropdowns(true);
+      closeSheet();
+      showToast("Master Saved", "green");
+    }
+
+    function confirmDeleteMaster(type, id, label) {
+      showIOSAlert(
+        `Delete ${label}?`,
+        "Kya aap is record ko Master list se delete karna chahte hain?",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+            onClick: () => {
+              if (type === "machine") state.machines = state.machines.filter((x) => x.id !== id);
+              if (type === "operator") state.operators = state.operators.filter((x) => x.id !== id);
+              if (type === "fabric") state.fabrics = state.fabrics.filter((x) => x.id !== id);
+              persistState();
+              renderAllMasters();
+              populateMasterDropdowns(true);
+              showToast("Deleted", "red");
+            }
+          }
+        ]
+      );
+    }
+
+    function closeSheet() {
+      document.getElementById("iosSheetOverlay").classList.remove("active");
+      activeSheetContext = null;
+    }
+
+    function handleSheetBackdropClick(e) {
+      if (e.target.id === "iosSheetOverlay") closeSheet();
+    }
+
+    /*****************************************************************
+     * 10. iOS NATIVE ALERT & DYNAMIC ISLAND TOAST
+     *****************************************************************/
+    function showIOSAlert(title, message, buttons = [{ text: "OK", style: "default" }]) {
+      document.getElementById("iosAlertTitle").textContent = title;
+      document.getElementById("iosAlertMessage").textContent = message;
+
+      const actionsEl = document.getElementById("iosAlertActions");
+      actionsEl.innerHTML = "";
+      buttons.forEach((btn, i) => {
+        const el = document.createElement("button");
+        el.textContent = btn.text;
+        el.className = "flex-1 py-3 text-[16px] active:opacity-60 transition-opacity";
+        el.style.fontWeight = btn.style === "cancel" ? "500" : "700";
+        el.style.color = btn.style === "destructive" ? "var(--ios-red)" : "var(--ios-blue)";
+        if (i > 0) el.style.borderLeft = "0.5px solid var(--ios-separator)";
+        el.onclick = () => {
+          document.getElementById("iosAlertOverlay").classList.remove("active");
+          if (btn.onClick) btn.onClick();
+        };
+        actionsEl.appendChild(el);
+      });
+
+      document.getElementById("iosAlertOverlay").classList.add("active");
+    }
+
+    function showToast(text, tone = "green") {
+      const toast = document.getElementById("iosToast");
+      const dot = document.getElementById("iosToastDot");
+      document.getElementById("iosToastText").textContent = text;
+
+      const colors = { green: "#34C759", orange: "#FF9500", red: "#FF3B30", blue: "#007AFF" };
+      dot.style.background = colors[tone] || colors.green;
+
+      toast.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove("show");
+      }, 2600);
+    }
+
+    // Boot Application
+    window.addEventListener("DOMContentLoaded", initApp);
+  </script>
+</body>
+</html>

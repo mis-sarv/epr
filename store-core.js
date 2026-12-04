@@ -982,7 +982,8 @@ function sarvDupOpen_(){
   };});
 }
 setTimeout(()=>{sarvDupRefresh_().catch(()=>{});},6000);
-setInterval(()=>{sarvDupWorker_();},(window.sarvSyncMs?sarvSyncMs('dup',20000):20000));
+// CHANGE CHECK (offline-sync.js, sql/CHANGE_SIGNAL_MIGRATION.sql): the timer asks the queue + list only when a duplicate request changed (or every 2 min)
+setInterval(()=>{if(window.sarvChgTick)sarvChgTick('erp:dup',['dup'],sarvDupWorker_);else sarvDupWorker_();},(window.sarvSyncMs?sarvSyncMs('dup',20000):20000));
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sarvDupWorker_();});
 
 /* ══ ISSUE RETURN (sql/ISSUE_RETURN_MIGRATION.sql) ══════════════════════
@@ -8674,7 +8675,7 @@ const SARV_TABS=[
   {key:'PK_TAB_QUICKPACK',label:'Quick Pack',hint:'Drafts assigned to Data Entry. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_VEHICLES',label:'Vehicles',hint:'Vehicle list, documents, photo, Standard Tare. Default: every Packing role',def:'ALL',pk:'ALL'},
   {key:'PK_TAB_SHIFTING',label:'Shifting',hint:'Shifting entries. Default: every Packing role',def:'ALL',pk:'ALL'},
-  {key:'PK_TAB_FIXPDF',label:'Fix PDFs',hint:'Rebuild missing slip PDFs. Default: Admin, MD',def:'ALL',pk:['ADMIN','MD']},
+  {key:'PK_TAB_FIXPDF',label:'Fix PDFs',hint:'Custom PDF (any copy of saved slips): Admin, MD, Packing Incharge. Repair Missing PDFs: Admin, MD only',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_REPORTS',label:'Reports',hint:'Dispatch Report inside Packing. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_FREIGHT',label:'Freight',hint:'Tempu payment sheet. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_TEMPOBILL',label:'Tempo-Bill',hint:'Tempo-Bill per Dharam Kanta trip. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
@@ -8911,14 +8912,14 @@ const SARV_FEATURE_HIDE={
   DOWNLOAD_CSV:['[onclick^="exportTableCSV"]','#excelDownloadBtn'],
   ADD_EMPLOYEE:['#p_reqAddEmpBtn','[onclick^="addMasterEmployee"]'],
   ADD_MACHINE:['[onclick^="addMasterMachine"]'],
-  EXPORT_CSV:['#itLeCsvBtn','#p_exportCsvBtn','#p_poRepCsvBtn','#pod_csv'],
+  EXPORT_CSV:['#itLeCsvBtn','#p_exportCsvBtn','#p_poRepCsvBtn','#p_poRepDlBtn','#pod_csv'],
   PDF_VIEW:['#itLePdfBtn'],
 };
 const SARV_CLICK_GUARDS=[
   ['#submitBtn','SUBMIT_INWARD'],
   ['#outSubmitBtn',()=>(byId('outEntryTypeSelect')?.value==='ISSUE'?'SUBMIT_ISSUE':'SUBMIT_OUTWARD')],
   ['#itLeRunBtn','ITEM_LEDGER'],
-  ['#itLeCsvBtn,#p_exportCsvBtn,#p_poRepCsvBtn,#pod_csv','EXPORT_CSV'],
+  ['#itLeCsvBtn,#p_exportCsvBtn,#p_poRepCsvBtn,#p_poRepDlBtn,#pod_csv','EXPORT_CSV'],
   ['a[data-doc="PR"]','PR_PDF'],
   ['#itLePdfBtn,#searchResultsBody a[href],#p_poListBody a[href],a.fu-doc[href],#itLeResults a.it-doc','PDF_VIEW'],
   ['[onclick^="exportTableCSV"],#excelDownloadBtn','DOWNLOAD_CSV'],
@@ -28435,6 +28436,18 @@ async function saveRequirementWithPdf(){
        +'<button type="button" class="btn btn-success" style="height:28px;padding:0 12px;font-size:11.5px;" onclick="poFollowupToggleReceived()">Fetch Received Data</button>';
    }
  }
+ /* PR → PO Follow-up › Download Report (po-followup-report.js): the rows already read for the sheet, and a way to load
+    the fully received PRs too (the popup offers it when Received / Closed (Short) is ticked). Same right as Export CSV. */
+ function sarvPoFuReportOpen_(){
+   if(!window.PoFuReport){showToast('The report file (po-followup-report.js) is missing. Upload it with index.html.','error');return;}
+   if(!sarvPoFollowupGroups.length&&!sarvPoFollowupWithReceived){showToast('The follow-up report has not loaded yet. Press Reload and try again.','error');return;}
+   PoFuReport.open({
+     groups:()=>sarvPoFollowupGroups,
+     full:()=>sarvPoFollowupWithReceived,
+     loadReceived:async()=>{if(!sarvPoFollowupWithReceived){sarvPoFollowupWithReceived=true;poFollowupRecvUi_();await refreshPoFollowupReport();}},
+     user:()=>(sarvCurrentUser&&sarvCurrentUser.name)||''
+   });
+ }
  function poFollowupToggleReceived(){
    sarvPoFollowupWithReceived=!sarvPoFollowupWithReceived;
    poFollowupRecvUi_();
@@ -30856,6 +30869,7 @@ async function saveRequirementWithPdf(){
    // ── PR → PO → Inward follow-up report ───────────────────────
    on('p_poRepRefreshBtn',()=>refreshPoFollowupReport().catch(dbError));
    on('p_poRepCsvBtn',exportPoFollowupCsv);
+   on('p_poRepDlBtn',sarvPoFuReportOpen_);
    // Same rule as the other two sub-panels: the filters work the loaded
    // rows, Reload is what goes back to the database.
    ['p_poRepSearch','p_poRepStatus','p_poRepRequester','p_poRepPending']
@@ -37715,8 +37729,58 @@ function sarvHlRender_(){
   // photos + biggest tables
   h+='<div class="hl-sec">Photos inside the database <small>moved to file storage step by step (each table needs its own screens updated first)</small></div>'
     +'<table><thead><tr><th>Table</th><th>Size</th></tr></thead><tbody>'+(d.photos||[]).map(p=>'<tr><td>'+escText(p.table)+'</td><td>'+hlBytes_(p.bytes)+'</td></tr>').join('')+'</tbody></table>';
+  // real users' page speed (PAGE SPEED in offline-sync.js, sql/PERF_RUM_MIGRATION.sql): read on its own, so a missing
+  // migration never breaks the rest of this tab
+  h+='<div class="hl-sec">Real users\' page speed <small>how fast each page really opened for the users, on their own phones / PCs and networks. Each figure = the 75th percentile: 3 users out of 4 got this or better. Green good · amber needs work · red poor.</small>'
+    +'<span style="flex:1;"></span><select id="hl_rumDays" style="height:28px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;">'
+    +[[1,'Last 24 h'],[7,'Last 7 days'],[30,'Last 30 days']].map(o=>'<option value="'+o[0]+'"'+((HL.rumDays||7)===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'
+    +'<div id="hl_rum"><div class="ap-empty">Loading…</div></div>';
+  box.innerHTML=h;
+  sarvHlRumLoad_(false);
+}
+/* ── Real users' page speed ── perf_rum_report (Admin only), kept 5 minutes (this tab redraws every minute) */
+async function sarvHlRumLoad_(force){
+  const days=HL.rumDays||7, c=HL.rum;
+  if(!force&&c&&c.days===days&&Date.now()-c.at<300000)return sarvHlRumPaint_();
+  try{
+    const r=await SB.rpc('perf_rum_report',{p_token:srsToken_(),p_days:days});
+    if(r.error)throw r.error;
+    HL.rum={days,at:Date.now(),d:r.data||{}};
+  }catch(e){
+    const m=String(e.message||e);
+    HL.rum={days,at:Date.now(),err:/perf_rum|schema cache|does not exist|Could not find/i.test(m)?'Needs sql/PERF_RUM_MIGRATION.sql (run it in the Supabase SQL Editor); the pages start sending their figures after it.':'Not read: '+m};
+  }
+  sarvHlRumPaint_();
+}
+function sarvHlRumPaint_(){
+  const box=byId('hl_rum'),c=HL.rum;if(!box||!c)return;
+  if(c.err)return void(box.innerHTML='<div class="ap-warn" style="display:block;">'+escText(c.err)+'</div>');
+  const d=c.d||{};
+  if(d.success===false)return void(box.innerHTML='<div class="ap-warn" style="display:block;">'+escText(d.error==='NOT_ADMIN'?'Admin only.':'Not read: '+(d.error||''))+'</div>');
+  if(!d.total)return void(box.innerHTML='<div class="ap-empty">No figures yet. Every page sends its own after a few page views (at most every 10 minutes per device).</div>');
+  // web-vitals limits: [good up to, needs work up to]
+  const LIM={ttfb:[800,1800],fcp:[1800,3000],lcp:[2500,4000],load:[3000,8000],inp:[200,500],cls:[0.1,0.25],longMs:[200,600],reqP75:[500,1500]};
+  const ms=v=>v==null?'—':v>=1000?(Math.round(v/100)/10)+' s':v+' ms';
+  const cell=(k,v,txt)=>{if(v==null)return '<td style="color:#94a3b8;">—</td>';const l=LIM[k],col=!l?'':v<=l[0]?'#15803d':v<=l[1]?'#b45309':'#b91c1c';return '<td style="font-weight:700;color:'+col+';">'+(txt!=null?txt:ms(v))+'</td>';};
+  let h='<div style="font-size:12px;color:#475569;margin-bottom:6px;"><b>'+(d.total||0)+'</b> page views by <b>'+(d.users||0)+'</b> users</div>'
+    +'<div style="overflow:auto;"><table><thead><tr><th>Page</th><th>Views</th><th>Users</th><th>APK</th><th title="Server answered the page (Time To First Byte)">TTFB</th><th title="First thing drawn">First paint</th><th title="Main content drawn (Largest Contentful Paint)">Main content</th><th>Fully loaded</th><th title="Slowest tap / key response (Interaction to Next Paint)">Tap response</th><th title="Things jumping around while loading (Cumulative Layout Shift)">Layout jump</th><th title="Time the page was frozen by long tasks">Frozen</th><th title="Supabase requests of the visit, 75th percentile">Server calls</th><th title="Views with main content over 4 s or load over 8 s">Slow views</th></tr></thead><tbody>'
+    +(d.pages||[]).map(p=>'<tr><td>'+escText(p.page)+'</td><td>'+p.views+'</td><td>'+p.users+'</td><td>'+(p.apkPct!=null?p.apkPct+'%':'—')+'</td>'
+      +cell('ttfb',p.ttfb)+cell('fcp',p.fcp)+cell('lcp',p.lcp)+cell('load',p.load)+cell('inp',p.inp)+cell('cls',p.cls,p.cls!=null?String(p.cls):null)
+      +cell('longMs',p.longMs)+cell('reqP75',p.reqP75)
+      +'<td style="font-weight:700;color:'+((p.slowPct||0)>25?'#b91c1c':(p.slowPct||0)>10?'#b45309':'#15803d')+';">'+(p.slowPct||0)+'%</td></tr>').join('')
+    +'</tbody></table></div>';
+  const small=(title,rows,cols)=>'<div style="flex:1 1 260px;min-width:0;"><div style="font-size:12px;font-weight:800;margin:10px 0 4px;">'+title+'</div><table><thead><tr>'+cols.map(x=>'<th>'+x[0]+'</th>').join('')+'</tr></thead><tbody>'
+    +(rows||[]).map(r=>'<tr>'+cols.map(x=>x[2]?cell(x[2],r[x[1]]):'<td>'+escText(r[x[1]]==null?'—':r[x[1]])+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  h+='<div style="display:flex;flex-wrap:wrap;gap:14px;">'
+    +small('By device',d.devices,[['Device','kind'],['Views','views'],['Main content','lcp','lcp'],['Tap response','inp','inp'],['Fully loaded','load','load']])
+    +small('By network',d.nets,[['Network','net'],['Views','views'],['Main content','lcp','lcp'],['Fully loaded','load','load']])
+    +'</div>';
+  h+=(d.slowCalls&&d.slowCalls.length)
+    ?small('Slowest server calls (1 s or more, among the 3 slowest of a page view)',d.slowCalls,[['Function / table','fn'],['Times slow','times'],['75th pct','p75','reqP75'],['Slowest','max','reqP75']])
+    :'<div style="font-size:12px;color:#15803d;margin-top:10px;">No server call took 1 s or more.</div>';
   box.innerHTML=h;
 }
+document.addEventListener('change',e=>{if(e.target&&e.target.id==='hl_rumDays'){HL.rumDays=+e.target.value||7;sarvHlRumLoad_(true);}});
 document.addEventListener('click',async e=>{
   const pane=e.target.closest&&e.target.closest('#ap_hlPane');if(!pane)return;
   if(e.target.closest('#hl_reload')){HL.draftLim={};HL.draftSync={};HL.jobEdit=null;return sarvHlLoad_();}

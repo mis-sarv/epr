@@ -273,7 +273,9 @@
   window.frameReqTile = function () { paint(false); refresh(); start(); };
   function start() {
     if (timer) return;
-    timer = setInterval(function () { if (document.visibilityState !== 'hidden') refresh(); }, POLL_MS);
+    timer = setInterval(function () { if (document.visibilityState !== 'hidden') tick(); }, POLL_MS);
+  // CHANGE CHECK (offline-sync.js, sql/CHANGE_SIGNAL_MIGRATION.sql): the timer reads the list only when area 'dfr' changed (or every 2 min); a read after an action / on coming back calls refresh() directly
+  function tick() { if (window.sarvChgTick) window.sarvChgTick('launcher:dfr', ['dfr'], refresh); else refresh(); }
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) refresh(); });

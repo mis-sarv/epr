@@ -86,8 +86,8 @@
 
   /* ══ LOCK ══════════════════════════════════════════════════════════════ */
   var LOCKED = false, lockEl = null, pin = '', busy = false, waitUntil = 0, lockTick = null, autoT = null;
-  /* Wrong PINs here add up with the login card's (same key as launcher-login.js): the n-th wrong try in a row = n minutes
-     of waiting (at most 60), until a PIN is right. Kept per user on this device, so a reload does not clear it. */
+  /* Wrong PINs here add up with the login card's (same key as launcher-login.js): the 1st and 2nd wrong tries in a row cost
+     no wait, from the 3rd the wait is n - 2 minutes (at most 60; window.sarvPinWaitMins of launcher-login.js), until a PIN is right. Kept per user on this device, so a reload does not clear it. */
   var K_FAIL = 'sarv_login_fail:', AUTO_MS = 600;
   function fget() { try { var x = JSON.parse(store(K_FAIL + (me().id || '')) || 'null'); return x && typeof x === 'object' ? x : { n: 0, until: 0 }; } catch (e) { return { n: 0, until: 0 }; } }
   function fset(x) { store(K_FAIL + (me().id || ''), x ? JSON.stringify(x) : null); }
@@ -163,10 +163,12 @@
     if (r === 'nosession') { toast('Your session has ended. Please log in again.'); removeLock(true); setTimeout(function () { location.reload(); }, 600); return; }
     pin = '';
     if (r === 'net') { paintDots(); setErr('No connection: the PIN could not be checked.'); return; }
-    var n = (fget().n || 0) + 1, mins = Math.min(60, n);
-    fset({ n: n, until: Date.now() + mins * 60000 }); waitUntil = Date.now() + mins * 60000;
+    var n = (fget().n || 0) + 1;
+    var mins = window.sarvPinWaitMins ? window.sarvPinWaitMins(n) : (n < 3 ? 0 : Math.min(60, n - 2));
+    fset({ n: n, until: mins ? Date.now() + mins * 60000 : 0 }); waitUntil = mins ? Date.now() + mins * 60000 : 0;
     buzz([14, 50, 14]); paintDots('bad'); var d = $('lsDots'); if (d) { d.classList.add('shake'); }
-    setKeys(false); tickLock();       // the timer starts: "Incorrect PIN. Try again in 1:00"
+    if (mins) { setKeys(false); tickLock(); }       // the timer starts: "Incorrect PIN. Try again in 1:00"
+    else { var lf = 3 - n; setErr('Incorrect PIN. ' + lf + ' more wrong tr' + (lf > 1 ? 'ies' : 'y') + ' and it waits.'); }
     setTimeout(function () { if (!busy && !pin.length) paintDots(); }, 650);
   }
   /* The PIN is only CHECKED, never used to log in again. */

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261203a"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261204c"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script>
@@ -11,7 +11,7 @@
      paints, so a reload never flashes the other theme. -->
 <script>(function(){try{var t=localStorage.getItem('sarv_theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=t==='light'?'#eef2f7':'#0b1220';}}catch(e){}})();</script>
 <title>Sarv India — Apps</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
 <!-- OTA update: draws the "Check for Update" pill and swaps the app over the
      air from Supabase. Self-contained IIFE; safe to load here. -->
 <script src="version-update.js"></script>
@@ -446,6 +446,8 @@ a.app .go{font-size:15px; color:var(--txt-3); flex:0 0 auto; transition:transfor
 a.app:hover .go{color:var(--a); transform:translateX(3px);}
 /* My SOPs: first, across the full width, with the number still to read. */
 a.app.sop{grid-column:1 / -1;}
+/* All Approvals (launcher-approvals.js): the same full width as My SOPs (2026-12-04) */
+#apTile{grid-column:1 / -1;}
 a.app .cnt{
   flex:0 0 auto; min-width:24px; height:24px; padding:0 8px; border-radius:999px;
   background:#f59e0b; color:#1f1300; font-size:12px; font-weight:800;
@@ -1340,7 +1342,7 @@ async function doLogin(){
   const u = (list.length === 1) ? list[0] : list.find(x => String(x.id) === pickedId);
   if (!u){ syncPicks(list); return showErr('This code has ' + list.length + ' accounts. Choose your account above.'); }
   if (!pin) return showErr('Please enter your PIN');
-  // launcher-login.js: an account that is waiting after wrong PINs is not tried (1 min, 2 min, 3 min ... per wrong try)
+  // launcher-login.js: an account that is waiting after wrong PINs is not tried (no wait for the 1st and 2nd wrong try, then 1 min, 2 min, 3 min ...)
   if (window.LoginGuard && LoginGuard.blocked(u)) return;
 
   const roles = (u.roles && u.roles.length ? u.roles : [u.role]).filter(Boolean);
@@ -2266,26 +2268,28 @@ async function fillEmpDatalist(){
 }
 </script>
 <!-- Lock (Ctrl+Alt+L) and Screen Saver (Ctrl+Shift+S). Needs the launcher's SB client above, so it comes after it. -->
-<script src="launcher-lock.js?v=20261118a"></script>
-<script src="launcher-login.js?v=20261118a"></script>
-<script src="launcher-visitor.js?v=20261202a"></script>
+<script src="launcher-lock.js?v=20261204a"></script>
+<script src="launcher-login.js?v=20261204a"></script>
+<script src="launcher-visitor.js?v=20261204a"></script>
 <!-- Pending counts on the tiles and browser notifications for the reminders (sql/REMINDERS_BEHALF_MIGRATION.sql) -->
 <script src="launcher-reminders.js?v=20261202a"></script>
 <script src="web-push.js?v=20261202a"></script>
 <!-- Item Requests (launcher-itemreq.js, sql/ITEM_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new Item Master item -->
-<script src="launcher-itemreq.js?v=20261202a"></script>
+<script src="launcher-itemreq.js?v=20261204a"></script>
 <!-- Edit / Cancel Requests (launcher-changereq.js, sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql): the MD approves / rejects a request to edit or cancel a saved Store bill -->
-<script src="launcher-changereq.js?v=20261201a"></script>
+<script src="launcher-changereq.js?v=20261204a"></script>
 <!-- Frame Approvals (launcher-framereq.js, sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql): approve / reject a Design Frames change -->
-<script src="launcher-framereq.js?v=20261202a"></script>
+<script src="launcher-framereq.js?v=20261204a"></script>
 <!-- Duplicate Entry Requests (launcher-dupreq.js, sql/DUPLICATE_APPROVAL_MIGRATION.sql) -->
-<script src="launcher-dupreq.js?v=20261202a"></script>
+<script src="launcher-dupreq.js?v=20261204a"></script>
 <!-- All Approvals (launcher-approvals.js): one home button for every approval tile; after the scripts that make them -->
 <script src="launcher-approvals.js?v=20261202c"></script>
+<!-- Find an app (launcher-find.js): floating search bar at the bottom middle of the home screen -->
+<script src="launcher-find.js?v=20261204a"></script>
 <!-- Data Recovery (launcher-recovery.js, 2026-11-28): sends this device's saved ERP / app data to public.recovery_uploads after the accidental restore; gone after 05-12-2026 -->
 <script src="launcher-recovery.js?v=20261128b"></script>
 <!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->
-<script src="sys-health-pill.js?v=20261127a" defer></script>
+<script src="sys-health-pill.js?v=20261204a" defer></script>
 <!-- The splash that prevents the login screen from flashing does not run on
      this page (sso-preboot.js skips the launcher); the login screen must show
      here. -->
@@ -2469,6 +2473,7 @@ async function fillEmpDatalist(){
     var el=e.target.closest?e.target.closest('a.app'):null; if(!el)return;
     if(moved){e.preventDefault();e.stopPropagation();moved=false;return;}
     var i=items.indexOf(el);
+    if(e.__lsFind)return;                         // FIND AN APP (launcher-find.js): a pick from the search opens at once
     if(i>=0&&i!==active){e.preventDefault();e.stopPropagation();toItem(i);}
   },true);
 

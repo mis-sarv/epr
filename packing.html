@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261203a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261204c"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -1267,6 +1267,106 @@
 
 <!-- PDF Repair Panel (Admin only) -->
 <div class="container" id="pdf-repair-panel">
+    <!-- CUSTOM PDF (2026-12-04, CUSTOM PDF block in the script): any copy of saved packing slips made again from the
+         database with a chosen layout. Preview / Download / Print only: the stored PDFs and the slip never change. -->
+    <style>
+        #cp-card .cp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 10px; margin: 8px 0; }
+        #cp-card label.cp-f { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; color: #475569; }
+        #cp-card label.cp-f input, #cp-card label.cp-f select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 13px; font-weight: 600; color: #0f172a; background: #fff; }
+        #cp-card .cp-h { font-size: 11px; font-weight: 800; color: #1e293b; text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 2px; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+        #cp-card .cp-chk { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; font-weight: 600; color: #1e293b; }
+        #cp-card .cp-chk label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+        #cp-card .cp-copy { padding: 4px 10px; border-radius: 7px; border: 1.5px solid #cbd5e1; }
+        #cp-list { max-height: 34vh; overflow: auto; border: 1px solid #e2e8f0; border-radius: 8px; margin-top: 6px; }
+        #cp-list table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        #cp-list th { position: sticky; top: 0; background: #f8fafc; text-align: left; padding: 6px 8px; font-size: 11px; color: #475569; border-bottom: 1px solid #e2e8f0; }
+        #cp-list td { padding: 5px 8px; border-bottom: 1px solid #f1f5f9; }
+        #cp-list tr.on td { background: #eff6ff; }
+        #cp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    </style>
+    <div class="card" id="cp-card" style="border:2px solid #2563eb;">
+        <div class="card-title">Custom PDF · Packing Slips already made</div>
+        <div style="font-size:11px;color:var(--text-muted);line-height:1.7;margin-bottom:6px;">
+            Make any copy (<b>Original, Duplicate, Triplicate</b>) of saved slips again from the database with your own layout:
+            paper, margins, columns per page, size, fit on one or more pages, party details on every page, sections on / off.
+            <b>Preview, Download or Print only</b>: the stored PDFs and the slip are never changed. Your settings are remembered on this device.
+        </div>
+        <div class="cp-h" style="border-top:none;margin-top:4px;padding-top:0;">1 · Slips</div>
+        <div class="cp-grid">
+            <label class="cp-f" style="grid-column:span 2;">Slip no. or party<input type="text" id="cp-q" placeholder="PS-1200, NB-45, party name..." autocomplete="off" onkeydown="if(event.key==='Enter')cpSearch()"></label>
+            <label class="cp-f">Type<select id="cp-type"><option value="">All</option><option value="Billed">Billed</option><option value="Non-Bill">Non-Bill</option></select></label>
+            <label class="cp-f">Slip date from<input type="date" id="cp-from"></label>
+            <label class="cp-f">to<input type="date" id="cp-to"></label>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="rp-btn" onclick="cpSearch()">Search</button>
+            <button type="button" class="rp-btn" onclick="cpSelAll(true)">Select all shown</button>
+            <button type="button" class="rp-btn" onclick="cpSelAll(false)">Clear</button>
+            <span id="cp-selcount" style="font-size:12px;font-weight:700;color:#1d4ed8;"></span>
+        </div>
+        <div id="cp-list"><div style="padding:14px;text-align:center;color:#64748b;font-size:12px;">Search to list the slips (newest first, 200 at a time).</div></div>
+
+        <div class="cp-h">2 · Copies</div>
+        <div class="cp-chk">
+            <label class="cp-copy" style="border-color:#05f209;"><input type="checkbox" id="cp-c-o" checked> Original</label>
+            <label class="cp-copy" style="border-color:#eaf205;"><input type="checkbox" id="cp-c-d" checked> Duplicate</label>
+            <label class="cp-copy" style="border-color:#f27b05;"><input type="checkbox" id="cp-c-t"> Triplicate <span style="font-weight:500;color:#64748b;">(needs Save Rates)</span></label>
+        </div>
+
+        <div class="cp-h">3 · Layout</div>
+        <div class="cp-grid">
+            <label class="cp-f">Start from<select id="cp-preset" onchange="cpPreset(this.value)">
+                <option value="">— keep my settings —</option><option value="standard">Standard (as stored)</option>
+                <option value="compact">Compact: each copy on one page</option><option value="large">Large print</option>
+                <option value="landscape">Landscape, wide</option></select></label>
+            <label class="cp-f">Paper<select id="cp-format"><option value="a4">A4</option><option value="a5">A5</option><option value="letter">Letter</option><option value="legal">Legal</option></select></label>
+            <label class="cp-f">Orientation<select id="cp-orient"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+            <label class="cp-f">Size (zoom %)<input type="number" id="cp-zoom" min="50" max="200" step="5" value="100"></label>
+            <label class="cp-f">Margin top (mm)<input type="number" id="cp-mt" min="0" max="40" step="0.5" value="4"></label>
+            <label class="cp-f">Margin right (mm)<input type="number" id="cp-mr" min="0" max="40" step="0.5" value="3"></label>
+            <label class="cp-f">Margin bottom (mm)<input type="number" id="cp-mb" min="0" max="40" step="0.5" value="0"></label>
+            <label class="cp-f">Margin left (mm)<input type="number" id="cp-ml" min="0" max="40" step="0.5" value="3"></label>
+            <label class="cp-f">Quality columns per page<input type="number" id="cp-cols" min="1" max="20" step="1" value="9"></label>
+            <label class="cp-f">Rows per column<input type="number" id="cp-rows" min="5" max="80" step="1" value="30"></label>
+            <label class="cp-f">Cell padding (px, empty = normal)<input type="number" id="cp-pad" min="0" max="12" step="0.5" placeholder="normal"></label>
+            <label class="cp-f">Fit<select id="cp-fit" onchange="cpSync_()"><option value="">As stored (Triplicate on one page)</option><option value="auto">Natural (as many pages as needed)</option>
+                <option value="one">Each copy on ONE page</option><option value="pages">Each copy on N pages</option></select></label>
+            <label class="cp-f" id="cp-fitn-w">N pages per copy<input type="number" id="cp-fitn" min="1" max="10" step="1" value="2"></label>
+            <label class="cp-f">On later pages of a copy<select id="cp-repeat"><option value="none">Tables only (as stored)</option>
+                <option value="company">Repeat company header</option><option value="full">Repeat company header + party details</option></select></label>
+        </div>
+        <div class="cp-chk"><label><input type="checkbox" id="cp-tbreak"> Each table page on a new page</label></div>
+
+        <div class="cp-h">4 · What to print</div>
+        <div class="cp-chk">
+            <label><input type="checkbox" id="cp-s-logo" checked> Logo</label>
+            <label><input type="checkbox" id="cp-s-info" checked> Party details</label>
+            <label><input type="checkbox" id="cp-s-qr" checked> Gate QR</label>
+            <label><input type="checkbox" id="cp-s-type" checked> Pack-type summary</label>
+            <label><input type="checkbox" id="cp-s-rem" checked> Remarks</label>
+            <label><input type="checkbox" id="cp-s-sign" checked> Signatures</label>
+            <label><input type="checkbox" id="cp-s-tri" checked> Triplicate: amounts, vehicle, labour</label>
+        </div>
+        <div class="cp-grid">
+            <label class="cp-f">Time on the slip<select id="cp-stamp"><option value="saved">Original save time</option><option value="now">Now</option></select></label>
+            <label class="cp-f">Mark<select id="cp-mark"><option value="reprint">"REPRINT · date time · by"</option><option value="">No mark</option></select></label>
+            <label class="cp-f">Watermark (optional)<input type="text" id="cp-wm" maxlength="24" placeholder="e.g. COPY, CANCELLED"></label>
+            <label class="cp-f">Image quality<select id="cp-qual"><option value="std">Standard</option><option value="high">High (bigger file)</option><option value="small">Small file</option></select></label>
+            <label class="cp-f">Several slips<select id="cp-merge"><option value="one">One PDF for all</option><option value="each">One PDF per slip</option></select></label>
+        </div>
+        <div id="cp-actions">
+            <button type="button" class="rp-btn" id="cp-prev-btn" onclick="cpRun('preview')">Preview</button>
+            <button type="button" class="rp-btn go" id="cp-dl-btn" onclick="cpRun('download')">Download PDF</button>
+            <button type="button" class="rp-btn" id="cp-print-btn" onclick="cpRun('print')">Print</button>
+            <button type="button" class="rp-btn danger" id="cp-stop-btn" onclick="CP.stop=true" style="display:none;">✖ Stop</button>
+            <span style="flex:1"></span>
+            <button type="button" class="rp-btn" onclick="cpSaveCfg(true)" title="Remember these settings on this device">Save as my default</button>
+        </div>
+        <div class="rp-summary" id="cp-status" style="margin-top:8px;"></div>
+    </div>
+
+    <!-- The repair part uploads PDFs and changes the slip's links: Admin / MD only (pdfRepairAllowed; shown by showPdfRepairPanel) -->
+    <div id="rp-section">
     <div class="card">
         <div class="card-title">Repair Missing PDFs</div>
         <div style="font-size:11px;color:var(--text-muted);line-height:1.7;margin-bottom:10px;">
@@ -1306,26 +1406,8 @@
     <button type="button" class="rp-btn go" id="rp-repair-all-btn" onclick="repairAllMissingPdfs()" disabled style="margin-top:10px;">
         Repair All Missing PDFs
     </button>
+    </div><!-- /rp-section -->
 
-    <!-- Move the PDFs still stored in the OLD packing project (mvScan / mvStart) -->
-    <div class="card" style="margin-top:14px;border:2px solid #7c3aed;">
-        <div class="card-title">Move old-project PDFs to this project</div>
-        <div style="font-size:11px;color:var(--text-muted);line-height:1.7;margin-bottom:10px;">
-            Slips copied from the old packing project still open their PDFs from <b>its</b> storage
-            (hghomygvryyihezvmrjj). This copies each of those PDFs into this project's
-            <b>packing-slips</b> bucket (folder <code>old/</code>, same file names) and points the slip's
-            link to the copy. Nothing is deleted anywhere. Stop any time; Scan + Move again continues with
-            what is left. <b>Delete the old project only when the scan says 0 left.</b>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="rp-btn" id="mv-scan-btn" onclick="mvScan()">Scan</button>
-            <button type="button" class="rp-btn go" id="mv-start-btn" onclick="mvStart()" disabled>Move PDFs</button>
-            <button type="button" class="rp-btn danger" id="mv-stop-btn" onclick="mvStop()" style="display:none;">✖ Stop</button>
-        </div>
-        <div class="rp-progress-wrap" id="mv-progress-wrap"><div class="rp-progress-bar" id="mv-progress-bar"></div></div>
-        <div class="rp-summary" id="mv-summary">Press Scan to count the PDFs still in the old project.</div>
-        <div id="mv-log" style="max-height:32vh;overflow:auto;font-size:11px;line-height:1.6;margin-top:6px;"></div>
-    </div>
 </div>
 
 
@@ -1955,7 +2037,7 @@
     <div id="order-list"></div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script>
 // ╔══════════════════════════════════════════════════════════════════════════╗
@@ -3561,7 +3643,8 @@ function buildInfoGrid(header, dispatch, slipNo, deliveryAddr, items) {
 // (buildTriplicatePdfForSlip), because only then are the amounts known.
 // billing (optional, Triplicate only): { invoiceNo, total, taxable, gstAmt, other }
 // — printed in the Remarks box right under the Grand total bar.
-async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, grandQty, grandWt, packingType, copyFilter, preparedBy, signatureImg, savedAtIso, billing) {
+// layout (optional, CUSTOM PDF): see pkPdfLayout_; left out = the normal slip, exactly as before.
+async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, grandQty, grandWt, packingType, copyFilter, preparedBy, signatureImg, savedAtIso, billing, layout) {
     // Sanity guard: a blank PDF with zero items is a DATA problem, not a
     // rendering bug — fail loudly here instead of silently producing blank pages.
     if (!items || !items.length) {
@@ -3590,10 +3673,11 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         if (dispatch.checkedBy === undefined) dispatch.checkedBy = _slx.checkedBy;
     }
     var otherW = pkOwNorm_(dispatch.otherWeights), otherTot = pkOwTotal_(otherW);
+    var L = pkPdfLayout_(layout);   // CUSTOM PDF: every layout choice; the defaults are the normal slip
 
     // 9 quality columns per page (all copies): 10 ran past the printer's margin
-    var MAX_COLS = 9;
-    var MAX_ROWS_PER_COL = 30;
+    var MAX_COLS = L.maxCols;          // default 9
+    var MAX_ROWS_PER_COL = L.maxRows;  // default 30
     var COMPANY_NAME = 'SARV INDIA HOME FURNISHING';
     var COMPANY_ADDR = 'Sanoli Road, 11K.M Stone, Near Kurar Village Trun,<br>V.P.O Jalalpur-1, Distt. Panipat- 132103 (Haryana)';
     var COMPANY_URL  = 'https://www.sarvindia.com';
@@ -3603,7 +3687,10 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
     // TRIPLICATE ONE PAGE (2026-12-03): the Triplicate alone (billing set) is always ONE A4 page. With 30 rows of
     // weights + the Vehicle / Tempo-Bill table + the Loading Contractor Labour table the signatures used to fall on
     // a page 2; now the rendered copy is scaled down as a whole to fit (pkFitOnePage_). Original / Duplicate unchanged.
-    var fitOne = copies.length === 1 && !!billing;
+    // CUSTOM PDF: fit one copy on fitN pages (1 = pkFitOnePage_, the Triplicate's own rule when no layout says otherwise)
+    var fitN = L.fit === 'one' ? 1 : L.fit === 'pages' ? L.fitPages : L.fit === 'auto' ? 0 : (copies.length === 1 && !!billing ? 1 : 0);
+    if (copies.length > 1) fitN = 0;   // fitting works on one copy at a time (the Custom PDF renders each copy alone for it)
+    var fitOne = fitN > 0;
 
     // ── Timestamp ──
     // For a LIVE save this is "now", which IS the save moment. For any REPRINT
@@ -3612,7 +3699,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
     // ORIGINAL save time. Without this a reprint silently claims it was made
     // today, and two copies of the same slip disagree with each other.
     var now = new Date();
-    if (savedAtIso) {
+    if (savedAtIso && L.stamp !== 'now') {
         var _parsedTs = new Date(savedAtIso);
         if (!isNaN(_parsedTs.getTime())) now = _parsedTs;
         else console.warn('Unparseable savedAtIso, falling back to now:', savedAtIso);
@@ -3706,10 +3793,11 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         '.pdf-page:last-child { border-bottom: none !important; }',
         'hr { display: none !important; }',
         'body { border: none !important; outline: none !important; }'
-    ].join('\n');
+    ].join('\n') + pkPdfLayoutCss_(L);
 
     // ── Build item tables (shared across all copies) ──
     var itemTablesHtml = '';
+    var tableParts = [];   // CUSTOM PDF: each page's table alone (repeat header / table page break)
     pages.forEach(function(pageVCs, pageIdx) {
         var colHeaders = '<th style="width:22px;">SR</th>';
         var skipCount = 0;
@@ -3770,12 +3858,13 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
             fi += mergeCount;
         }
 
-        itemTablesHtml += (pageIdx > 0 ? '<div style="margin-top:6px;"></div>' : '') +
-            '<table class="items-table"><thead><tr>' + colHeaders + '</tr></thead><tbody>' + dataRows + '</tbody><tfoot><tr>' + colFooters + '</tr></tfoot></table>';
+        var _tbl = '<table class="items-table"><thead><tr>' + colHeaders + '</tr></thead><tbody>' + dataRows + '</tbody><tfoot><tr>' + colFooters + '</tr></tfoot></table>';
+        tableParts.push(_tbl);
+        itemTablesHtml += (pageIdx > 0 ? '<div style="margin-top:6px;"></div>' : '') + _tbl;
     });
 
     // ── Company header + logo (Billed only) + info grid ──
-    var showLogo = packingType === 'Billed';
+    var showLogo = packingType === 'Billed' && L.show.logo;
     var displayName = packingType === 'Billed' ? COMPANY_NAME : 'SI';
     var displayAddr = packingType === 'Billed' ? COMPANY_ADDR : 'Panipat';
     var logoHtml = showLogo ? '<a href="' + COMPANY_URL + '" target="_blank"><img class="co-logo" src="data:image/png;base64,' + LOGO_B64 + '" alt="SARV"></a>' : '';
@@ -3783,9 +3872,10 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         '<div class="co-header"><div class="co-left">' + logoHtml +
             '<div><div class="co-name">' + displayName + '</div><div class="co-addr">' + displayAddr + '</div></div>' +
         // Triplicate only (billing set): the Gate Pass No. of the gate's Dispatch Packing Slip under the timestamp
-        '</div><div class="slip-badge"><div class="slip-no">PACKING SLIP — ' + escapeHtmlJs(slipNo) + '</div><div class="slip-ts">' + ts + '</div>' +
-            (billing && String(billing.gatePassNo || '').trim() ? '<div class="slip-gp">GATE PASS NO.: ' + escapeHtmlJs(String(billing.gatePassNo).trim()) + '</div>' : '') + '</div></div>' +
-        buildInfoGrid(header, dispatch, slipNo, header.thirdPartyName || '', items);
+        '</div><div class="slip-badge"><div class="slip-no">PACKING SLIP — ' + escapeHtmlJs(slipNo) + '</div><div class="slip-ts">' + ts + '</div>' + (L.reprint ? '<div class="slip-ts" style="color:#b91c1c;font-weight:800;">' + escapeHtmlJs(L.reprint) + '</div>' : '') +
+            (billing && String(billing.gatePassNo || '').trim() ? '<div class="slip-gp">GATE PASS NO.: ' + escapeHtmlJs(String(billing.gatePassNo).trim()) + '</div>' : '') + '</div></div>';
+    var coHeadOnlyHtml = companyHeaderHtml;   // CUSTOM PDF: the company band alone (repeat on later pages)
+    if (L.show.info) companyHeaderHtml += buildInfoGrid(header, dispatch, slipNo, header.thirdPartyName || '', items);
 
     // ── Grand total bar ──
     // PVC types (PVC BAG, or any future "PVC ..." type) are kept apart:
@@ -3923,8 +4013,10 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
                 '<span style="display:block;font-size:7.5px;font-weight:700;color:#334155;margin-top:1px;text-align:center;">Scan at Gate-2</span>';
         }
     } catch (e) { console.warn('[packing] gate QR skipped', e); }
+    if (!L.show.qr) gateQrHtml = '';
     // The box under the Grand Total bar: the type lines left, the QR right (Original / Duplicate Copy only)
     function typeBarFor(copyLabel) {
+        if (!L.show.typeBar) return '';
         var withQr = gateQrHtml && (copyLabel === 'Original Copy' || copyLabel === 'Duplicate Copy');
         if (!withQr) return typeBarHtml;
         return '<div style="margin-top:3px;border:1.5px solid #000;padding:4px 8px;font-size:10px;font-weight:600;line-height:1.6;' +
@@ -3936,16 +4028,31 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
     // ── Exact colors extracted from the original 1px PNGs (real browser: plain CSS, no image hack needed) ──
     var copyColors = { 'Original Copy': '#05f209', 'Duplicate Copy': '#eaf205', 'Triplicate Copy': '#f27b05' };
 
+    // CUSTOM PDF: the item tables of one copy, with the header repeated / a page break before each later table page
+    function pkTablesFor_(copyLabel) {
+        if (L.repeatHeader === 'none' && !L.tableBreak) return itemTablesHtml;
+        return tableParts.map(function(t, i) {
+            if (i === 0) return t;
+            var brk = '<div class="page-break"></div>';
+            var bar = '<div class="copy-bar" style="background:' + (copyColors[copyLabel] || '#e2e8f0') + ';">— ' + copyLabel.toUpperCase() + ' (CONTD.) —</div>';
+            if (L.repeatHeader === 'full') return brk + bar + companyHeaderHtml + t;
+            if (L.repeatHeader === 'company') return brk + bar + coHeadOnlyHtml + t;
+            return brk + '<div style="margin-top:6px;"></div>' + t;
+        }).join('');
+    }
     var fullBody = '';
     copies.forEach(function(copyLabel, copyIdx) {
         if (copyIdx > 0) fullBody += '<div class="page-break"></div>';
         fullBody += '<div class="pdf-page">' +
+            (L.watermark ? '<div class="pk-wm">' + escapeHtmlJs(L.watermark) + '</div>' : '') +
             '<div class="copy-bar" style="background:' + (copyColors[copyLabel] || '#e2e8f0') + ';">— ' + copyLabel.toUpperCase() + ' —</div>' +
-            companyHeaderHtml + itemTablesHtml + grandBar +
-            (copyLabel === 'Triplicate Copy' ? tempoHtml : '') +
-            (copyLabel === 'Triplicate Copy' && billingHtml ? billingHtml : typeBarFor(copyLabel) + remarksHtml);
+            companyHeaderHtml + pkTablesFor_(copyLabel) + grandBar +
+            (copyLabel === 'Triplicate Copy' && L.show.triExtras ? tempoHtml : '') +
+            (copyLabel === 'Triplicate Copy' && billingHtml && L.show.triExtras ? billingHtml : typeBarFor(copyLabel) + (L.show.remarks ? remarksHtml : ''));
 
-        if (copyLabel === 'Duplicate Copy') {
+        if (!L.show.signatures) {
+            // CUSTOM PDF: signatures switched off
+        } else if (copyLabel === 'Duplicate Copy') {
             fullBody += '<div class="slip-footer">' +
                 '<div class="sign-box">' + preparedBySign + '<br>Signature &amp; Stamps<br>(Prepared By)</div>' +
                 '<div class="sign-box">__________________<br>Signature &amp; Stamps<br>(Received By)</div>' +
@@ -3971,12 +4078,12 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
 
     var fullHtml = '<!DOCTYPE html><html><head><meta charset="utf-8">' +
         '<style>' + css + '</s' + 'tyle>' +
-        '<style>body{margin:0 auto;padding:0 4px;width:740px;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;box-sizing:border-box;}</s' + 'tyle>' +
+        '<style>body{margin:0 auto;padding:0 4px;width:' + L._bodyW + 'px;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;box-sizing:border-box;}</s' + 'tyle>' +
         '</head><body>' + fullBody + '</body></html>';
 
     var pdfBlob = await new Promise(function(resolve, reject) {
         var iframe = document.createElement('iframe');
-        iframe.style.cssText = 'position:fixed;left:-9999px;top:0;width:750px;height:600px;border:none;visibility:hidden;';
+        iframe.style.cssText = 'position:fixed;left:-9999px;top:0;width:' + (L._bodyW + 10) + 'px;height:600px;border:none;visibility:hidden;';
         document.body.appendChild(iframe);
 
         var iWin = iframe.contentWindow;
@@ -4000,15 +4107,15 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
                 return new Promise(function(r) { setTimeout(r, 500); });
             }).then(function() {
                 iframe.style.height = iDoc.body.scrollHeight + 'px';
-                iframe.style.width = '750px';
+                iframe.style.width = (L._bodyW + 10) + 'px';
 
                 // Create opt INSIDE iframe context to avoid cross-frame Array.isArray() failure
                 var opt = iWin.JSON.parse(JSON.stringify({
-                    margin: [4, 3, 0, 3],
+                    margin: L.margin,   // [top, left, bottom, right] mm; default [4, 3, 0, 3]
                     filename: 'Packing_Slip.pdf',
-                    image: { type: 'jpeg', quality: 0.92 },
-                    html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false, windowWidth: 730 },
-                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+                    image: { type: 'jpeg', quality: L.quality },
+                    html2canvas: { scale: L.scale, useCORS: true, backgroundColor: '#ffffff', logging: false, windowWidth: L._bodyW - 10 },
+                    jsPDF: { unit: 'mm', format: L.format, orientation: L.orientation },
                     // TRIPLICATE ONE PAGE: no page-break spacers, the whole copy is fitted to one A4 below
                     pagebreak: fitOne ? { mode: ['none'] } : { mode: ['css', 'legacy'] }
                 }));
@@ -4017,7 +4124,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
                 var cvRef = null;
                 return iWin.html2pdf().set(opt).from(iDoc.body).toPdf()
                     .get('canvas', function(cv) { cvRef = cv; })
-                    .get('pdf').then(function(pdf) { return pkFitOnePage_(pdf, cvRef, opt.margin); });
+                    .get('pdf').then(function(pdf) { return fitN > 1 ? pkFitPages_(pdf, cvRef, opt.margin, fitN) : pkFitOnePage_(pdf, cvRef, opt.margin); });
             }).then(function(blob) {
                 console.log('PDF generated in iframe:', blob ? blob.size : 0, 'bytes');
                 try { document.body.removeChild(iframe); } catch(e) {}
@@ -4040,6 +4147,73 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
     }
 
     return pdfBlob;
+}
+
+/* CUSTOM PDF layout. Every option of a packing slip PDF in one object; the defaults ARE the normal slip (A4 portrait,
+   margins [4, 3, 0, 3] mm = [top, left, bottom, right], 9 quality columns, 30 rows a column, the 740 px body for the
+   204 mm printable width). A new option = one key here + its use in generatePackingSlipPdfClient + one control in the
+   Custom PDF section. zoom: the body is drawn narrower (bigger print) or wider (smaller) and html2pdf scales it to the
+   printable width, so text, columns and the QR grow / shrink together. */
+function pkPdfLayout_(L) {
+    // paper sizes in mm (inside the function: it may run before the rest of the script has been read)
+    var PK_PAPER = { a4: [210, 297], a5: [148, 210], letter: [215.9, 279.4], legal: [215.9, 355.6] };
+    L = L || {};
+    var o = { format: 'a4', orientation: 'portrait', margin: [4, 3, 0, 3], maxCols: 9, maxRows: 30, zoom: 100, cellPad: null,
+              fit: null, fitPages: 1, repeatHeader: 'none', tableBreak: false, stamp: 'saved', reprint: '', watermark: '', scale: 2, quality: 0.92 };
+    Object.keys(o).forEach(function (k) { if (L[k] !== undefined && L[k] !== null && L[k] !== '') o[k] = L[k]; });
+    o.show = Object.assign({ logo: true, info: true, qr: true, typeBar: true, remarks: true, signatures: true, triExtras: true }, L.show || {});
+    var cl = function (v, a, b, d) { v = Number(v); return isFinite(v) ? Math.min(b, Math.max(a, v)) : d; };
+    o.maxCols = Math.round(cl(o.maxCols, 1, 20, 9)); o.maxRows = Math.round(cl(o.maxRows, 5, 80, 30));
+    o.zoom = cl(o.zoom, 50, 200, 100); o.fitPages = Math.round(cl(o.fitPages, 1, 10, 1));
+    o.scale = cl(o.scale, 1, 4, 2); o.quality = cl(o.quality, 0.5, 1, 0.92);
+    o.cellPad = o.cellPad === null ? null : cl(o.cellPad, 0, 12, null);
+    o.margin = (Array.isArray(o.margin) && o.margin.length === 4 ? o.margin : [4, 3, 0, 3]).map(function (m) { return cl(m, 0, 40, 3); });
+    if (!PK_PAPER[o.format]) o.format = 'a4';
+    if (o.orientation !== 'landscape') o.orientation = 'portrait';
+    if (['none', 'company', 'full'].indexOf(o.repeatHeader) < 0) o.repeatHeader = 'none';
+    var p = PK_PAPER[o.format], pw = o.orientation === 'landscape' ? p[1] : p[0];
+    o._bodyW = Math.max(300, Math.round(740 * Math.max(40, pw - o.margin[1] - o.margin[3]) / 204 * 100 / o.zoom));
+    return o;
+}
+// Extra CSS a layout needs; '' for the default layout, so the normal slip is unchanged.
+function pkPdfLayoutCss_(L) {
+    var c = '';
+    if (L.cellPad !== null) c += '\n.items-table th, .items-table td { padding-top: ' + L.cellPad + 'px !important; padding-bottom: ' + L.cellPad + 'px !important; }';
+    if (L.watermark) c += '\n.pdf-page { position: relative; }\n.pk-wm { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: 80px; font-weight: 900; letter-spacing: 6px; color: rgba(220,38,38,0.13); transform: rotate(-24deg); white-space: nowrap; pointer-events: none; }';
+    return c;
+}
+/* CUSTOM PDF "fit on N pages": the whole canvas of ONE copy is scaled down (never up) until it fits n pages of the
+   printable area, then cut into those pages (rows may be cut at a page edge). n = 1 is the same as pkFitOnePage_. */
+function pkFitPages_(pdf, cv, margin, n) {
+    if (!cv || !cv.width || !cv.height) return pdf.output('blob');
+    var M = Array.isArray(margin) && margin.length === 4 ? margin.map(Number) : [4, 3, 0, 3];   // [top, left, bottom, right]
+    var used = cv.height;
+    try {
+        var ctx = cv.getContext('2d'), W = cv.width;
+        for (var y = cv.height - 1; y > 0; y -= 4) {
+            var px = ctx.getImageData(0, y, W, 1).data, ink = false;
+            for (var i = 0; i < px.length; i += 16) { if (px[i] < 235 || px[i + 1] < 235 || px[i + 2] < 235) { ink = true; break; } }
+            if (ink) { used = Math.min(cv.height, y + 12); break; }
+        }
+    } catch (e) { used = cv.height; }
+    var pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
+    var aw = pw - M[1] - M[3], ah = ph - M[0] - M[2] - 1;
+    var H = used * aw / cv.width, s = Math.min(1, n * ah / H);
+    var pages = Math.max(1, Math.ceil(H * s / ah - 1e-6));
+    var slice = Math.floor(ah / s * cv.width / aw);   // canvas px on one page
+    var had = pdf.internal.getNumberOfPages();
+    for (var a = 0; a < pages; a++) pdf.addPage();
+    for (var p = had; p >= 1; p--) pdf.deletePage(p);
+    for (var k = 0; k < pages; k++) {
+        var y0 = k * slice, h = Math.min(slice, used - y0);
+        if (h <= 0) break;
+        var c = document.createElement('canvas'); c.width = cv.width; c.height = h;
+        c.getContext('2d').drawImage(cv, 0, y0, cv.width, h, 0, 0, cv.width, h);
+        pdf.setPage(k + 1);
+        var w2 = aw * s, h2 = h * aw / cv.width * s;
+        pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', M[1] + (aw - w2) / 2, M[0], w2, h2);
+    }
+    return pdf.output('blob');
 }
 
 /* TRIPLICATE ONE PAGE: html2pdf has cut the canvas into A4 pages; when there is more than one, every page is
@@ -12681,10 +12855,9 @@ async function pkTempoDetailsForSlip_(row) {
 // totals stored on the slip by save_slip_charges are used (e.g. after the
 // invoice no changes). The Actual Invoice No always comes from the DB row.
 // Returns { url, blob, fileName, warn }. Throws only if the PDF itself fails.
-async function buildTriplicatePdfForSlip(slipId, billing) {
-    if (!slipId) throw new Error('Slip id missing. Reload the Verify tab.');
-    var src = await loadSlipPdfInputsFromDb(slipId);
-    var row = src.slipRow;
+// The Triplicate's billing figures of a saved slip (amounts from Save Rates, expenses, rate lines, labour, gate pass,
+// tempo). Used by buildTriplicatePdfForSlip and the Custom PDF. Throws when the slip has no saved amount yet.
+async function pkTriBillingFill_(row, src, billing) {
     if (!billing) {
         if (row.total_amount === null || row.total_amount === undefined) {
             throw new Error('No saved amount for this slip yet. Press Save Rates first.');
@@ -12704,6 +12877,14 @@ async function buildTriplicatePdfForSlip(slipId, billing) {
     // Grand Total bar. Both come from the gate; a slip with neither prints exactly as before.
     billing.gatePassNo = String(row.chalan_no || '').trim();
     billing.tempo = await pkTempoDetailsForSlip_(row);
+    return billing;
+}
+
+async function buildTriplicatePdfForSlip(slipId, billing) {
+    if (!slipId) throw new Error('Slip id missing. Reload the Verify tab.');
+    var src = await loadSlipPdfInputsFromDb(slipId);
+    var row = src.slipRow;
+    billing = await pkTriBillingFill_(row, src, billing);
 
     var sigImg = await getSignatureForUsername(row.prepared_by);
     var blob = await generatePackingSlipPdfClient(
@@ -13826,12 +14007,259 @@ var _repairRunning = false;  // true while a batch run is in flight
 var _repairStop    = false;  // set by the Stop button; checked between slips
 
 // Fix PDFs: Admin and MD (pdfRepairAllowed; the nav button follows the same rule in updateNavButtons)
+/* ══ CUSTOM PDF (Fix PDFs › first section, 2026-12-04) ═════════════════════════════
+   Any copy (Original / Duplicate / Triplicate) of saved packing slips, made again from the database with a chosen
+   layout. ONE generator for every slip PDF: generatePackingSlipPdfClient(..., layout); pkPdfLayout_ holds every option
+   and its defaults ARE the normal slip, so "Standard" prints like the stored PDF. Nothing is uploaded and the slip is
+   never changed (Preview / Download / Print only). Settings per user on this device: localStorage pk_cpdf_v1:<user>.
+   A new option = one key in pkPdfLayout_ + one control in the section + one line in cpCfg_ / cpApply_.
+   Fit (one / N pages) works on one copy at a time, so each copy is rendered alone and the parts are joined with
+   pdf-lib (cdnjs, loaded on first use). The Triplicate always needs its saved amounts (Save Rates). */
+var CP = { rows: [], sel: {}, busy: false, stop: false };
+var CP_PRESETS = {
+    standard:  { format: 'a4', orientation: 'portrait', zoom: 100, margin: [4, 3, 0, 3], maxCols: 9, maxRows: 30, cellPad: '', fit: '', fitPages: 2, repeatHeader: 'none', tableBreak: false },
+    compact:   { format: 'a4', orientation: 'portrait', zoom: 90, margin: [3, 3, 3, 3], maxCols: 12, maxRows: 30, cellPad: 1, fit: 'one', fitPages: 1, repeatHeader: 'none', tableBreak: false },
+    large:     { format: 'a4', orientation: 'portrait', zoom: 125, margin: [6, 6, 6, 6], maxCols: 6, maxRows: 30, cellPad: '', fit: 'auto', fitPages: 2, repeatHeader: 'full', tableBreak: true },
+    landscape: { format: 'a4', orientation: 'landscape', zoom: 100, margin: [5, 5, 5, 5], maxCols: 14, maxRows: 25, cellPad: '', fit: 'auto', fitPages: 2, repeatHeader: 'full', tableBreak: true }
+};
+var CP_QUAL = { std: { scale: 2, quality: 0.92 }, high: { scale: 3, quality: 0.97 }, small: { scale: 1.5, quality: 0.8 } };
+var CP_SHOW = { logo: 'cp-s-logo', info: 'cp-s-info', qr: 'cp-s-qr', typeBar: 'cp-s-type', remarks: 'cp-s-rem', signatures: 'cp-s-sign', triExtras: 'cp-s-tri' };
+function cpEl_(id) { return document.getElementById(id); }
+function cpKey_() { return 'pk_cpdf_v1:' + ((session && (session.username || session.userId || session.id)) || 'user'); }
+function cpNum_(id) { var v = String((cpEl_(id) || {}).value || '').trim(); return v === '' ? '' : Number(v); }
+// The form -> { copies, layout, merge }
+function cpCfg_() {
+    var copies = [];
+    if (cpEl_('cp-c-o').checked) copies.push('Original Copy');
+    if (cpEl_('cp-c-d').checked) copies.push('Duplicate Copy');
+    if (cpEl_('cp-c-t').checked) copies.push('Triplicate Copy');
+    var q = CP_QUAL[cpEl_('cp-qual').value] || CP_QUAL.std, show = {};
+    Object.keys(CP_SHOW).forEach(function (k) { show[k] = !!cpEl_(CP_SHOW[k]).checked; });
+    var fit = cpEl_('cp-fit').value;
+    var layout = {
+        format: cpEl_('cp-format').value, orientation: cpEl_('cp-orient').value, zoom: cpNum_('cp-zoom'),
+        // the form asks top / right / bottom / left; html2pdf wants [top, left, bottom, right]
+        margin: [cpNum_('cp-mt'), cpNum_('cp-ml'), cpNum_('cp-mb'), cpNum_('cp-mr')].map(function (v) { return v === '' ? 0 : v; }),
+        maxCols: cpNum_('cp-cols'), maxRows: cpNum_('cp-rows'), cellPad: cpNum_('cp-pad') === '' ? null : cpNum_('cp-pad'),
+        fit: fit || null, fitPages: cpNum_('cp-fitn'), repeatHeader: cpEl_('cp-repeat').value, tableBreak: !!cpEl_('cp-tbreak').checked,
+        show: show, stamp: cpEl_('cp-stamp').value, watermark: String(cpEl_('cp-wm').value || '').trim(),
+        scale: q.scale, quality: q.quality
+    };
+    return { copies: copies, layout: layout, mark: cpEl_('cp-mark').value, qual: cpEl_('cp-qual').value, merge: cpEl_('cp-merge').value };
+}
+// Saved / preset settings -> the form
+function cpApply_(c) {
+    if (!c) return;
+    var L = c.layout || c, set = function (id, v) { if (v !== undefined && v !== null && cpEl_(id)) cpEl_(id).value = v; };
+    set('cp-format', L.format); set('cp-orient', L.orientation); set('cp-zoom', L.zoom);
+    if (Array.isArray(L.margin)) { set('cp-mt', L.margin[0]); set('cp-ml', L.margin[1]); set('cp-mb', L.margin[2]); set('cp-mr', L.margin[3]); }
+    set('cp-cols', L.maxCols); set('cp-rows', L.maxRows); set('cp-pad', L.cellPad === null ? '' : L.cellPad);
+    set('cp-fit', L.fit || ''); set('cp-fitn', L.fitPages); set('cp-repeat', L.repeatHeader);
+    if (L.tableBreak !== undefined) cpEl_('cp-tbreak').checked = !!L.tableBreak;
+    if (L.show) Object.keys(CP_SHOW).forEach(function (k) { if (L.show[k] !== undefined) cpEl_(CP_SHOW[k]).checked = !!L.show[k]; });
+    set('cp-stamp', L.stamp); set('cp-wm', L.watermark);
+    if (c.copies) { cpEl_('cp-c-o').checked = c.copies.indexOf('Original Copy') >= 0; cpEl_('cp-c-d').checked = c.copies.indexOf('Duplicate Copy') >= 0; cpEl_('cp-c-t').checked = c.copies.indexOf('Triplicate Copy') >= 0; }
+    if (c.mark !== undefined) set('cp-mark', c.mark);
+    if (c.qual) set('cp-qual', c.qual);
+    if (c.merge) set('cp-merge', c.merge);
+    cpSync_();
+}
+function cpSync_() { var w = cpEl_('cp-fitn-w'); if (w) w.style.display = cpEl_('cp-fit').value === 'pages' ? '' : 'none'; }
+function cpPreset(name) { if (CP_PRESETS[name]) cpApply_({ layout: CP_PRESETS[name] }); cpEl_('cp-preset').value = ''; cpSaveCfg(false); }
+function cpSaveCfg(say) {
+    try { localStorage.setItem(cpKey_(), JSON.stringify(cpCfg_())); } catch (e) { }
+    if (say) cpSay_('Settings saved on this device.', 'ok');
+}
+function cpInit() {
+    if (CP.inited) return;
+    CP.inited = true;
+    try { cpApply_(JSON.parse(localStorage.getItem(cpKey_()) || 'null')); } catch (e) { }
+    cpSync_();
+    var card = cpEl_('cp-card');
+    if (card) card.addEventListener('change', function (e) { if (e.target && e.target.id !== 'cp-preset' && !/^cp-sel/.test(e.target.className || '')) cpSaveCfg(false); });
+}
+function cpSay_(html, kind) {
+    var el = cpEl_('cp-status'); if (!el) return;
+    el.innerHTML = html; el.style.color = kind === 'bad' ? '#b91c1c' : kind === 'ok' ? '#15803d' : '';
+}
+// ── slips ──
+async function cpSearch() {
+    var list = cpEl_('cp-list');
+    list.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;font-size:12px;">Loading...</div>';
+    var q = supabaseClient.from('packing_slips').select('id, slip_no, packing_type, slip_date, party_name, total_qty, total_weight, total_amount')
+        .order('id', { ascending: false }).limit(200);
+    var t = cpEl_('cp-type').value, f = cpEl_('cp-from').value, to = cpEl_('cp-to').value;
+    var txt = String(cpEl_('cp-q').value || '').replace(/[,()*%\\]/g, ' ').trim();
+    if (t) q = q.eq('packing_type', t);
+    if (f) q = q.gte('slip_date', f);
+    if (to) q = q.lte('slip_date', to);
+    if (txt) q = q.or('slip_no.ilike.*' + txt + '*,party_name.ilike.*' + txt + '*');
+    var r = await q;
+    if (r.error) { list.innerHTML = '<div style="padding:14px;color:#b91c1c;font-size:12px;">Could not load: ' + escapeHtmlJs(r.error.message) + '</div>'; return; }
+    CP.rows = r.data || [];
+    cpPaintList_();
+}
+function cpPaintList_() {
+    var list = cpEl_('cp-list');
+    if (!CP.rows.length) { list.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;font-size:12px;">No slip found.</div>'; cpCount_(); return; }
+    list.innerHTML = '<table><thead><tr><th></th><th>Slip</th><th>Type</th><th>Date</th><th>Party</th><th style="text-align:right;">Packs</th><th style="text-align:right;">Weight</th><th>Triplicate</th></tr></thead><tbody>' +
+        CP.rows.map(function (x) {
+            var on = !!CP.sel[x.id];
+            return '<tr class="' + (on ? 'on' : '') + '"><td><input type="checkbox" class="cp-sel" data-id="' + x.id + '"' + (on ? ' checked' : '') + ' onchange="cpPick(' + x.id + ', this.checked)"></td>' +
+                '<td style="font-weight:800;">' + escapeHtmlJs(x.slip_no) + '</td><td>' + escapeHtmlJs(x.packing_type) + '</td>' +
+                '<td style="white-space:nowrap;">' + escapeHtmlJs(x.slip_date ? formatSlipDate(String(x.slip_date).slice(0, 10)) : '') + '</td>' +
+                '<td>' + escapeHtmlJs(x.party_name || '') + '</td><td style="text-align:right;">' + escapeHtmlJs(x.total_qty == null ? '' : x.total_qty) + '</td>' +
+                '<td style="text-align:right;">' + (Number(x.total_weight) || 0).toFixed(1) + '</td>' +
+                '<td>' + (x.total_amount == null ? '<span style="color:#94a3b8;">no rates</span>' : '<span style="color:#15803d;font-weight:700;">ready</span>') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    cpCount_();
+}
+function cpPick(id, on) {
+    if (on) CP.sel[id] = CP.rows.find(function (x) { return x.id === id; }) || { id: id }; else delete CP.sel[id];
+    var cb = document.querySelector('#cp-list input[data-id="' + id + '"]'); if (cb) cb.closest('tr').classList.toggle('on', !!on);
+    cpCount_();
+}
+function cpSelAll(on) {
+    if (on) CP.rows.forEach(function (x) { CP.sel[x.id] = x; }); else CP.sel = {};
+    cpPaintList_();
+}
+function cpCount_() { var n = Object.keys(CP.sel).length; cpEl_('cp-selcount').textContent = n ? n + ' slip(s) selected' : ''; }
+// ── making the PDF ──
+function cpLoadPdfLib_() {
+    if (window.PDFLib) return Promise.resolve();
+    if (CP._lib) return CP._lib;
+    CP._lib = new Promise(function (ok, bad) {
+        var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
+        sc.onload = function () { ok(); }; sc.onerror = function () { CP._lib = null; bad(new Error('pdf-lib could not be loaded (internet?)')); };
+        document.head.appendChild(sc);
+    });
+    return CP._lib;
+}
+async function cpMerge_(blobs) {
+    if (blobs.length === 1) return blobs[0];
+    await cpLoadPdfLib_();
+    var out = await PDFLib.PDFDocument.create();
+    for (var i = 0; i < blobs.length; i++) {
+        var src = await PDFLib.PDFDocument.load(await blobs[i].arrayBuffer());
+        (await out.copyPages(src, src.getPageIndices())).forEach(function (p) { out.addPage(p); });
+    }
+    return new Blob([await out.save()], { type: 'application/pdf' });
+}
+function cpMark_(cfg) {
+    if (cfg.mark !== 'reprint') return '';
+    var d = new Date(), p = function (n) { return String(n).padStart(2, '0'); };
+    var who = (session && (session.fullName || session.full_name || session.username)) || '';
+    return 'REPRINT ' + p(d.getDate()) + '-' + p(d.getMonth() + 1) + '-' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + (who ? ' · ' + who : '');
+}
+// One slip -> { blob, name, note }. Original / Duplicate together (or one by one when fitted), the Triplicate on its own.
+async function cpSlipPdf_(id, cfg) {
+    var src = await loadSlipPdfInputsFromDb(id), row = src.slipRow;
+    var sig = await getSignatureForUsername(row.prepared_by);
+    var L = Object.assign({}, cfg.layout, { reprint: cpMark_(cfg) });
+    var od = cfg.copies.filter(function (c) { return c !== 'Triplicate Copy'; });
+    var fitted = L.fit === 'one' || L.fit === 'pages';
+    var groups = fitted ? od.map(function (c) { return [c]; }) : (od.length ? [od] : []);
+    var parts = [], note = '';
+    for (var g = 0; g < groups.length; g++) {
+        parts.push(await generatePackingSlipPdfClient(row.slip_no, src.header, src.items, src.dispatch, row.total_pcs, row.total_weight,
+            row.packing_type, groups[g], row.prepared_by_name || '', sig, row.created_at, null, L));
+    }
+    if (cfg.copies.indexOf('Triplicate Copy') >= 0) {
+        if (row.total_amount === null || row.total_amount === undefined) note = 'no Triplicate (Save Rates not done)';
+        else {
+            var billing = await pkTriBillingFill_(row, src, null);
+            parts.push(await generatePackingSlipPdfClient(row.slip_no, src.header, src.items, src.dispatch, row.total_pcs, row.total_weight,
+                row.packing_type, ['Triplicate Copy'], row.prepared_by_name || '', sig, row.created_at, billing, L));
+        }
+    }
+    if (!parts.length) return { blob: null, name: row.slip_no, note: note || 'nothing to print' };
+    var tag = cfg.copies.map(function (c) { return c.charAt(0); }).join('');
+    return { blob: await cpMerge_(parts), name: row.slip_no + '_' + tag + '_CUSTOM.pdf', note: note };
+}
+async function cpRun(how) {
+    if (CP.busy) return;
+    var ids = Object.keys(CP.sel).map(Number);
+    if (!ids.length) { cpSay_('Select at least one slip.', 'bad'); return; }
+    var cfg = cpCfg_();
+    if (!cfg.copies.length) { cpSay_('Tick at least one copy.', 'bad'); return; }
+    if (how === 'preview' || how === 'print') ids = ids.slice(0, how === 'preview' ? 1 : 30);
+    if (ids.length > 50) { cpSay_('At most 50 slips at a time.', 'bad'); return; }
+    cpSaveCfg(false);
+    CP.busy = true; CP.stop = false;
+    var btns = ['cp-prev-btn', 'cp-dl-btn', 'cp-print-btn'];
+    btns.forEach(function (b) { cpEl_(b).disabled = true; });
+    cpEl_('cp-stop-btn').style.display = ids.length > 1 ? '' : 'none';
+    var made = [], notes = [];
+    try {
+        for (var i = 0; i < ids.length; i++) {
+            if (CP.stop) { notes.push('stopped'); break; }
+            var sel = CP.sel[ids[i]] || {};
+            cpSay_('Making ' + (i + 1) + ' of ' + ids.length + (sel.slip_no ? ' · ' + escapeHtmlJs(sel.slip_no) : '') + '...');
+            try {
+                var r = await cpSlipPdf_(ids[i], cfg);
+                if (r.note) notes.push((sel.slip_no || ids[i]) + ': ' + r.note);
+                if (r.blob) made.push(r);
+            } catch (e) { notes.push((sel.slip_no || ids[i]) + ': ' + (e.message || e)); }
+        }
+        if (!made.length) { cpSay_('Nothing made. ' + escapeHtmlJs(notes.join(' · ')), 'bad'); return; }
+        if (how === 'download' && cfg.merge === 'each') {
+            made.forEach(function (m, k) { setTimeout(function () { downloadPdfBlob(m.blob, m.name); }, k * 400); });
+        } else {
+            var blob = await cpMerge_(made.map(function (m) { return m.blob; }));
+            var name = made.length === 1 ? made[0].name : 'Packing_Slips_' + made.length + '_CUSTOM.pdf';
+            if (how === 'download') downloadPdfBlob(blob, name);
+            else if (how === 'print') cpPrint_(blob);
+            else cpPreview_(blob, name);
+        }
+        cpSay_(made.length + ' slip(s) done.' + (notes.length ? ' <span style="color:#b45309;">' + escapeHtmlJs(notes.join(' · ')) + '</span>' : ''), 'ok');
+    } catch (e) {
+        cpSay_('Failed: ' + escapeHtmlJs(e.message || String(e)), 'bad');
+    } finally {
+        CP.busy = false;
+        btns.forEach(function (b) { cpEl_(b).disabled = false; });
+        cpEl_('cp-stop-btn').style.display = 'none';
+    }
+}
+function cpPreview_(blob, name) {
+    var ov = cpEl_('cpOv');
+    if (!ov) {
+        ov = document.createElement('div'); ov.id = 'cpOv';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.6);display:flex;flex-direction:column;padding:12px;';
+        document.body.appendChild(ov);
+    }
+    if (CP.url) URL.revokeObjectURL(CP.url);
+    CP.url = URL.createObjectURL(blob);
+    ov.innerHTML = '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;"><b style="color:#fff;flex:1;">' + escapeHtmlJs(name) + '</b>' +
+        '<button type="button" class="rp-btn go" id="cp-ov-dl">Download</button><button type="button" class="rp-btn" id="cp-ov-close">✕ Close</button></div>' +
+        '<iframe src="' + CP.url + '" style="flex:1;border:0;border-radius:8px;background:#fff;"></iframe>';
+    ov.style.display = 'flex';
+    cpEl_('cp-ov-dl').onclick = function () { downloadPdfBlob(blob, name); };
+    cpEl_('cp-ov-close').onclick = function () { ov.style.display = 'none'; ov.innerHTML = ''; };
+}
+function cpPrint_(blob) {
+    var fr = cpEl_('cpPrintFrame');
+    if (fr) fr.remove();
+    fr = document.createElement('iframe'); fr.id = 'cpPrintFrame';
+    fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+    if (CP.purl) URL.revokeObjectURL(CP.purl);
+    CP.purl = URL.createObjectURL(blob);
+    fr.onload = function () { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { cpPreview_(blob, 'Print.pdf'); } };
+    fr.src = CP.purl;
+    document.body.appendChild(fr);
+}
+/* ══ END CUSTOM PDF ══ */
+
 function pdfRepairAllowed() { var r = session ? String(session.role || '').toUpperCase() : ''; return r === 'ADMIN' || r === 'MD'; }
+// The Fix PDFs tab: the Custom PDF section for Admin / MD / Packing Incharge (or anyone the Admin switched the tab ON
+// for), the Repair Missing PDFs part for Admin / MD only. Custom PDF only reads slips; nothing is uploaded or changed.
+function cpAllowed_() { var r = session ? String(session.role || '').toUpperCase() : ''; return r === 'ADMIN' || r === 'MD' || r === 'PACKING_INCHARGE' || pkTabOn_('PK_TAB_FIXPDF'); }
 function showPdfRepairPanel() {
-    if (!pdfRepairAllowed()) { alert('Admin / MD only!'); return; }
+    if (!pdfRepairAllowed() && !cpAllowed_()) { alert('Admin / MD / Packing Incharge only!'); return; }
     hideAllPanels();
     document.getElementById('pdf-repair-panel').style.display = 'block';
+    var rps = document.getElementById('rp-section'); if (rps) rps.style.display = pdfRepairAllowed() ? '' : 'none';
     updateNavButtons('pdf-repair-panel');
+    cpInit();   // CUSTOM PDF: settings back from this device
     if (slipSyncInterval) { clearInterval(slipSyncInterval); slipSyncInterval = null; }
     stopAutoSaveDraft();
 }
@@ -14110,166 +14538,6 @@ async function repairAllMissingPdfs() {
         '<br>Run Scan again to confirm.';
     renderRepairList();
 }
-
-// ══════════════════════════════════════════════════════════════
-// MOVE OLD-PROJECT PDFs (Admin › Fix PDFs)
-// Slips copied from the old packing project keep pdf_link / full_pdf_link
-// (and possibly triplicate_pdf_link) pointing at ITS storage. Before that
-// project is deleted, each such PDF is downloaded from its public link and
-// uploaded into THIS project's packing-slips bucket under old/<same path>
-// (the old/ folder means a file made here can never be overwritten), then the
-// slip's link is switched to the copy — verified, like the PDF Repair.
-// One URL is copied once even if two link columns share it. No secret keys:
-// the old files are public, the upload uses this app's own login.
-// Stop / reload any time: a scan only finds links still pointing at the old
-// project, so the next run continues with what is left.
-// ══════════════════════════════════════════════════════════════
-var MV_OLD_HOST = 'hghomygvryyihezvmrjj.supabase.co';
-var MV_LINK_COLS = ['pdf_link', 'full_pdf_link', 'triplicate_pdf_link'];
-var MV_WORKERS = 3;            // files moved in parallel
-var _mv = { rows: [], running: false, stop: false, done: 0, failed: 0, missing: 0, files: 0 };
-
-function mvIsOld(u) { return !!u && String(u).indexOf(MV_OLD_HOST) >= 0; }
-
-// ".../storage/v1/object/public/<bucket>/<path>?..." → { bucket, path }
-function mvParse(u) {
-    var m = String(u || '').match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^\/]+)\/([^?#]+)/);
-    if (!m) return null;
-    try { return { bucket: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) }; }
-    catch (e) { return { bucket: m[1], path: m[2] }; }
-}
-
-function mvLog(html) {
-    var box = document.getElementById('mv-log');
-    if (!box) return;
-    var d = document.createElement('div');
-    d.innerHTML = html;
-    box.insertBefore(d, box.firstChild);
-    while (box.childNodes.length > 300) box.removeChild(box.lastChild);
-}
-
-function mvProgress(done, total) {
-    var wrap = document.getElementById('mv-progress-wrap');
-    var bar = document.getElementById('mv-progress-bar');
-    if (wrap) wrap.style.display = total ? 'block' : 'none';
-    if (bar) bar.style.width = (total ? Math.round(done * 100 / total) : 0) + '%';
-}
-
-async function mvScan() {
-    if (!session || session.role !== 'ADMIN') { alert('Admin only!'); return; }
-    if (_mv.running) return;
-    var btn = document.getElementById('mv-scan-btn');
-    var sum = document.getElementById('mv-summary');
-    btn.disabled = true; btn.textContent = 'Scanning...';
-    sum.textContent = 'Scanning every slip...';
-    try {
-        var all = await pkFetchPaged(function() {
-            return supabaseClient.from('packing_slips').select('*').order('id', { ascending: false });
-        });
-        var urls = {};
-        _mv.rows = all.filter(function(s) {
-            var hit = false;
-            MV_LINK_COLS.forEach(function(c) { if (mvIsOld(s[c])) { hit = true; urls[s[c]] = true; } });
-            return hit;
-        });
-        _mv.files = Object.keys(urls).length;
-        sum.innerHTML = 'Scanned <b>' + all.length + '</b> slips — <b style="color:' + (_mv.rows.length ? '#7c3aed' : '#059669') + ';">' +
-            _mv.rows.length + '</b> slip(s) still open a PDF from the old project (' + _mv.files + ' file(s) to move).' +
-            (_mv.rows.length ? '' : '<br><b style="color:#059669;">0 left: no slip depends on the old project\'s storage any more.</b>');
-        document.getElementById('mv-start-btn').disabled = !_mv.rows.length;
-        mvProgress(0, 0);
-    } catch (e) {
-        sum.textContent = 'Scan failed: ' + (e.message || e);
-    } finally {
-        btn.disabled = false; btn.textContent = 'Scan';
-    }
-}
-
-// One file: old public URL → this bucket, old/<path>. Returns the new URL.
-async function mvCopyFile(url) {
-    var p = mvParse(url);
-    if (!p) throw new Error('not a storage link');
-    var res = await fetch(url, { cache: 'no-store' });
-    if (res.status === 404 || res.status === 400) { var nf = new Error('not found in the old storage'); nf.missing = true; throw nf; }
-    if (!res.ok) throw new Error('download HTTP ' + res.status);
-    var blob = await res.blob();
-    if (!blob || !blob.size) throw new Error('empty file');
-    var newPath = 'old/' + p.path.replace(/^\/+/, '');
-    var { error } = await supabaseClient.storage.from('packing-slips')
-        .upload(newPath, blob, { contentType: 'application/pdf', upsert: true });
-    if (error) throw new Error('upload: ' + error.message);
-    return supabaseClient.storage.from('packing-slips').getPublicUrl(newPath).data.publicUrl;
-}
-
-async function mvStart() {
-    if (!session || session.role !== 'ADMIN') { alert('Admin only!'); return; }
-    if (_mv.running || !_mv.rows.length) return;
-    if (!confirm('Move ' + _mv.files + ' PDF file(s) of ' + _mv.rows.length + ' slip(s) into this project\'s storage?\n\n' +
-                 'Nothing is deleted. You can stop at any time and continue later.')) return;
-    _mv.running = true; _mv.stop = false; _mv.done = 0; _mv.failed = 0; _mv.missing = 0;
-    var startBtn = document.getElementById('mv-start-btn'), stopBtn = document.getElementById('mv-stop-btn');
-    startBtn.disabled = true; stopBtn.style.display = '';
-    document.getElementById('mv-scan-btn').disabled = true;
-    document.getElementById('mv-log').innerHTML = '';
-    var sum = document.getElementById('mv-summary');
-    var cache = {};                        // old URL → Promise<new URL>
-    var queue = _mv.rows.slice(), total = queue.length;
-
-    var copyOnce = function(url) {
-        if (!cache[url]) cache[url] = mvCopyFile(url);
-        return cache[url];
-    };
-
-    var worker = async function() {
-        while (queue.length && !_mv.stop) {
-            var s = queue.shift();
-            var upd = {}, problems = [];
-            for (var i = 0; i < MV_LINK_COLS.length; i++) {
-                var c = MV_LINK_COLS[i];
-                if (!mvIsOld(s[c])) continue;
-                try { upd[c] = await copyOnce(s[c]); }
-                catch (e) { problems.push(c + ': ' + (e.message || e)); if (e.missing) _mv.missing++; }
-            }
-            if (Object.keys(upd).length) {
-                try {
-                    var { data, error } = await supabaseClient.from('packing_slips').update(upd).eq('id', s.id).select('id');
-                    if (error) throw error;
-                    if (!data || !data.length) throw new Error('link update matched no row (session expired? log in again)');
-                    Object.keys(upd).forEach(function(c) { s[c] = upd[c]; });
-                } catch (e2) { problems.push('link update: ' + (e2.message || e2)); }
-            }
-            if (problems.length) {
-                _mv.failed++;
-                mvLog('<span style="color:#dc2626;">✕ ' + escapeHtmlJs(s.packing_type + ' ' + s.slip_no) + ' — ' + escapeHtmlJs(problems.join('; ')) + '</span>');
-            } else {
-                mvLog('<span style="color:#059669;">✓ ' + escapeHtmlJs(s.packing_type + ' ' + s.slip_no) + '</span>');
-            }
-            _mv.done++;
-            mvProgress(_mv.done, total);
-            sum.innerHTML = 'Moving... <b>' + _mv.done + '</b> / ' + total + ' slips' + (_mv.failed ? ' — <b style="color:#dc2626;">' + _mv.failed + ' with a problem</b>' : '');
-        }
-    };
-
-    try {
-        var ws = [];
-        for (var w = 0; w < MV_WORKERS; w++) ws.push(worker());
-        await Promise.all(ws);
-    } finally {
-        _mv.running = false;
-        startBtn.disabled = false; stopBtn.style.display = 'none';
-        document.getElementById('mv-scan-btn').disabled = false;
-        sum.innerHTML = (_mv.stop ? 'Stopped' : 'Done') + ': <b>' + _mv.done + '</b> / ' + total + ' slips handled' +
-            (_mv.failed ? ', <b style="color:#dc2626;">' + _mv.failed + ' with a problem</b> (listed below)' : '') +
-            (_mv.missing ? '. ' + _mv.missing + ' file(s) were not found in the old storage: use Repair above (clear that link) to rebuild them.' : '') +
-            '<br>Press <b>Scan</b> again: delete the old project only when it says 0 left.';
-    }
-}
-
-function mvStop() {
-    _mv.stop = true;
-    document.getElementById('mv-summary').innerHTML = 'Stopping after the slips in progress...';
-}
-
 
 function stopPdfRepair() {
     _repairStop = true;
@@ -18697,7 +18965,8 @@ var PK_TABS = [
     { key: 'PK_TAB_QUICKPACK', btn: 'packOrdersNavBtn', panel: 'pack-orders-panel',  show: 'showPackOrdersPanel',  def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_VEHICLES',  btn: 'vehicleNavBtn',    panel: 'vehicle-panel',      show: 'showVehiclePanel',     def: 'ALL' },
     { key: 'PK_TAB_SHIFTING',  btn: 'shiftNavBtn',      panel: 'shifting-panel',     show: 'showShiftingPanel',    def: 'ALL' },
-    { key: 'PK_TAB_FIXPDF',    btn: 'repairPdfNavBtn',  panel: 'pdf-repair-panel',   show: 'showPdfRepairPanel',   def: ['ADMIN', 'MD'] },
+    // Fix PDFs: Packing Incharge too since 2026-12-04, for the Custom PDF section only (the repair part stays Admin / MD)
+    { key: 'PK_TAB_FIXPDF',    btn: 'repairPdfNavBtn',  panel: 'pdf-repair-panel',   show: 'showPdfRepairPanel',   def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_REPORTS',   btn: 'reportsNavBtn',    panel: 'reports-panel',      show: 'showReportsPanel',     def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_FREIGHT',   btn: 'freightNavBtn',    panel: 'freight-panel',      show: 'showFreightPanel',     def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_TEMPOBILL', btn: 'tempoBillNavBtn',  panel: 'tempo-bill-panel',   show: 'showTempoBillPanel',   def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },

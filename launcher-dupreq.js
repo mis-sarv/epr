@@ -226,7 +226,9 @@
   }
 
   window.dupReqTile = function () { paint(false); refresh(); start(); };
-  function start() { if (timer) return; timer = setInterval(function () { if (document.visibilityState !== 'hidden') refresh(); }, POLL_MS); }
+  function start() { if (timer) return; timer = setInterval(function () { if (document.visibilityState !== 'hidden') tick(); }, POLL_MS);
+  // CHANGE CHECK (offline-sync.js, sql/CHANGE_SIGNAL_MIGRATION.sql): the timer reads the list only when area 'dup' changed (or every 2 min); a read after an action / on coming back calls refresh() directly
+  function tick() { if (window.sarvChgTick) window.sarvChgTick('launcher:dup', ['dup'], refresh); else refresh(); } }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
   if (loggedIn()) window.dupReqTile();
 })();

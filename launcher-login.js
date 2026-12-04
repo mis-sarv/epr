@@ -9,9 +9,10 @@
       4-digit PIN logs in at once and a 6-digit one is not tried at 4 digits
       (that would count as a wrong try).
    4. Wrong PIN: an alert popup; OK clears the PIN and puts the cursor back in
-      it. Waiting time per account, on this device: 1st wrong try 1 minute,
-      2nd 2 minutes, 3rd 3 minutes ... (n minutes, at most 60), until a login
-      succeeds. Kept in localStorage sarv_login_fail:<user id>. It is a
+      it. Waiting time per account, on this device (2026-12-04): the 1st and
+      2nd wrong tries in a row cost no wait (the alert says how many are left);
+      from the 3rd the wait starts: 3rd 1 minute, 4th 2 minutes, 5th 3 minutes
+      ... (n - 2 minutes, at most 60), until a login succeeds. Kept in localStorage sarv_login_fail:<user id>. It is a
       deterrent on this browser only: the PIN itself is checked on the server.
    5. A Help button (top right of the login card): "Contact to Mr. Manjeet -
       7496968446 ..." with a green Call button (tel: link: the dialer opens
@@ -24,7 +25,7 @@
   if (window.self !== window.top) return;
 
   var HELP_NAME = 'Mr. Manjeet', HELP_NO = '7496968446', HELP_TEL = 'tel:+91' + HELP_NO, HELP_FROM = 9, HELP_TO = 19;   // 9:00 am to 7:00 pm
-  var MAX_MIN = 60, AUTO_MS = 600, K_FAIL = 'sarv_login_fail:';
+  var MAX_MIN = 60, FREE_TRIES = 3, AUTO_MS = 600, K_FAIL = 'sarv_login_fail:';
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { } return null; }
@@ -77,6 +78,10 @@
   function fkey(u) { return K_FAIL + String(u && u.id != null ? u.id : ''); }
   function fget(u) { try { var x = JSON.parse(store(fkey(u)) || 'null'); return x && typeof x === 'object' ? x : { n: 0, until: 0 }; } catch (e) { return { n: 0, until: 0 }; } }
   function fset(u, x) { store(fkey(u), x ? JSON.stringify(x) : null); }
+  /* The wait after the n-th wrong PIN in a row: none for the first FREE_TRIES - 1, then 1, 2, 3 ... minutes (at most MAX_MIN).
+     The Lock screen (launcher-lock.js) uses this same rule through window.sarvPinWaitMins. */
+  function pinWaitMins(n) { return n < FREE_TRIES ? 0 : Math.min(MAX_MIN, n - FREE_TRIES + 1); }
+  window.sarvPinWaitMins = pinWaitMins;
   function leftMs(u) { return Math.max(0, (fget(u).until || 0) - Date.now()); }
   function fmtLeft(ms) { var s = Math.ceil(ms / 1000), m = Math.floor(s / 60); return m + ':' + (s % 60 < 10 ? '0' : '') + (s % 60); }
   function curUser() { var l = find(($('nameBox') || {}).value); if (l.length === 1) return l[0]; if (l.length > 1) { try { return l.find(function (x) { return String(x.id) === pickedId; }) || null; } catch (e) { return null; } } return null; }
@@ -100,13 +105,16 @@
   window.LoginGuard = {
     // doLogin asks first: a locked account is not tried at all
     blocked: function (u) { var ms = leftMs(u); if (ms > 0) { paintWait(); alertBox({ icon: 'err', title: 'Please wait', html: 'Too many wrong PIN tries. Try again in <strong>' + fmtLeft(ms) + '</strong> minutes.', onOk: function () { paintWait(); } }); return true; } return false; },
-    // a wrong PIN: n-th wrong try in a row = n minutes
+    // a wrong PIN: tries 1 and 2 in a row = no wait; from the 3rd = (n - 2) minutes (window.sarvPinWaitMins, shared with launcher-lock.js)
     wrong: function (u) {
-      var x = fget(u), n = (x.n || 0) + 1, mins = Math.min(MAX_MIN, n);
-      fset(u, { n: n, until: Date.now() + mins * 60000 });
+      var x = fget(u), n = (x.n || 0) + 1, mins = pinWaitMins(n), left = FREE_TRIES - n;
+      fset(u, { n: n, until: mins ? Date.now() + mins * 60000 : 0 });
       alertBox({
         icon: 'err', title: 'Incorrect PIN',
-        html: 'The PIN you entered is wrong. You can try again after <strong>' + mins + ' minute' + (mins > 1 ? 's' : '') + '</strong>.' + (n > 1 ? '<br>Wrong tries in a row: ' + n : '') + '<br>Forgotten it? Use <strong>Forgot PIN?</strong>',
+        html: 'The PIN you entered is wrong. '
+          + (mins ? 'You can try again after <strong>' + mins + ' minute' + (mins > 1 ? 's' : '') + '</strong>.'
+                  : 'Try again: <strong>' + left + ' more wrong tr' + (left > 1 ? 'ies' : 'y') + '</strong> and the login waits.')
+          + (n > 1 ? '<br>Wrong tries in a row: ' + n : '') + '<br>Forgotten it? Use <strong>Forgot PIN?</strong>',
         onOk: function () { var p = $('pinBox'); if (p) { p.value = ''; } paintWait(); if (p && !p.readOnly) { try { p.focus(); } catch (e) { } } else if (p) { try { p.focus(); } catch (e) { } } }
       });
     },

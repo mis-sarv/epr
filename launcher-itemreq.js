@@ -90,7 +90,7 @@
   var GST = ['0', '5', '12', '18', '28'];
   var STATUS = { PENDING: ['Waiting', ''], APPROVED: ['Approved', 'ok'], REJECTED: ['Rejected', 'no'], CANCELLED: ['Withdrawn', 'gr'] };
   var ERR = {
-    WRONG_PIN: 'Incorrect PIN', REASON_REQUIRED: 'Write the reason first', NOT_ALLOWED: 'Only the item approvers (or the Admin) can decide',
+    WRONG_PIN: 'Incorrect PIN', REASON_REQUIRED: 'Write the reason first', NOT_ALLOWED: 'Only the chosen approver (or the Admin) can decide',
     NOT_FOUND: 'This request no longer exists', NO_SESSION: 'Your session ended. Log in again.', NET: 'No internet. Try again.',
     NO_MIGRATION: 'The server needs ITEM_ADD_APPROVAL_MIGRATION.sql (Admin)',
     NAME_REQUIRED: 'The Item Name cannot be empty', NAME_TOO_LONG: 'The Item Name is too long (200 characters at most)',
@@ -186,8 +186,8 @@
     var chip = kind === 'pending' ? '<span class="lv-chip">' + esc(ago(r.requestedAt)) + '</span>'
       : '<span class="lv-chip ' + st[1] + '">' + esc(st[0]) + '</span>';
     if (r.edited && r.status === 'APPROVED') chip += '<span class="lv-chip gr">Edited</span>';
-    var line = kind === 'pending' ? 'By ' + (r.requestedBy || '-') + (r.requestedEmp ? ' (' + r.requestedEmp + ')' : '') + ' · ' + when(r.requestedAt)
-      : kind === 'mine' ? when(r.requestedAt) + (r.decidedBy && r.status !== 'CANCELLED' ? ' · ' + (r.status === 'APPROVED' ? 'approved' : 'rejected') + ' by ' + r.decidedBy : '') + (r.status === 'REJECTED' && r.remarks ? ' · ' + r.remarks : '')
+    var line = kind === 'pending' ? 'By ' + (r.requestedBy || '-') + (r.requestedEmp ? ' (' + r.requestedEmp + ')' : '') + ' · ' + when(r.requestedAt) + (r.approver ? ' · sent to ' + r.approver : '')
+      : kind === 'mine' ? when(r.requestedAt) + (r.status === 'PENDING' && r.approver ? ' · sent to ' + r.approver : '') + (r.decidedBy && r.status !== 'CANCELLED' ? ' · ' + (r.status === 'APPROVED' ? 'approved' : 'rejected') + ' by ' + r.decidedBy : '') + (r.status === 'REJECTED' && r.remarks ? ' · ' + r.remarks : '')
       : (r.decidedBy ? 'By ' + r.decidedBy + ' · ' : '') + when(r.decidedAt) + ' · asked by ' + (r.requestedBy || '-');
     return '<button class="lv-row" data-id="' + esc(r.id) + '">'
       + '<span class="lv-av' + (r.status === 'REJECTED' ? ' r' : r.status === 'APPROVED' || r.status === 'PENDING' ? '' : ' g') + '">' + esc((String(it.name || '?').trim().charAt(0) || '?').toUpperCase()) + '</span>'
@@ -272,6 +272,7 @@
         + FIELDS.map(function (f) { var v = it[f.k]; return kv(f.l, v == null || v === '' ? '' : esc(v)); }).join('') + '</div>';
       h += '<div class="lv-sec">Request</div><div class="lv-group">'
         + kv('Status', esc(st[0]))
+        + kv('Sent to', r.approver ? esc(r.approver) + (r.approverEmp ? ' (' + esc(r.approverEmp) + ')' : '') : '')
         + kv('Decided by', r.decidedBy ? esc(r.decidedBy) + (r.decidedEmp ? ' (' + esc(r.decidedEmp) + ')' : '') : '')
         + kv('When', r.decidedAt ? esc(when(r.decidedAt)) : '')
         + kv('Remarks', r.remarks ? esc(r.remarks) : '')
@@ -377,7 +378,9 @@
   window.itemReqTile = function () { paint(false); refresh(); start(); };
   function start() {
     if (timer) return;
-    timer = setInterval(function () { if (document.visibilityState !== 'hidden') refresh(); }, POLL_MS);
+    timer = setInterval(function () { if (document.visibilityState !== 'hidden') tick(); }, POLL_MS);
+  // CHANGE CHECK (offline-sync.js, sql/CHANGE_SIGNAL_MIGRATION.sql): the timer reads the list only when area 'item_req' changed (or every 2 min); a read after an action / on coming back calls refresh() directly
+  function tick() { if (window.sarvChgTick) window.sarvChgTick('launcher:item_req', ['item_req'], refresh); else refresh(); }
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) refresh(); });

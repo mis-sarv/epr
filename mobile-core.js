@@ -2042,7 +2042,10 @@
         liveSetStatus_('Live', true);
         liveSubscribe_();
         if(livePollTimer) clearInterval(livePollTimer);
-        livePollTimer = setInterval(() => liveRefresh_(), LIVE_POLL_MS);
+        /* CHANGE CHECK (offline-sync.js, sql/CHANGE_SIGNAL_MIGRATION.sql): the polling floor re-reads the lists only when a
+           PR / PO / receipt / store check / approval table changed, or every 2 min anyway; Realtime nudges and the pending
+           repaint still call liveRefresh_ directly. */
+        livePollTimer = setInterval(() => { if (window.sarvChgTick) sarvChgTick('mobile:purchase', ['purchase'], () => liveRefresh_()); else liveRefresh_(); }, LIVE_POLL_MS);
     }
     function liveStop(){
         liveOn = false;

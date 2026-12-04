@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261203a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261204c"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <meta charset="UTF-8">
     <script src="date-dmy.js"></script>
@@ -29,8 +29,8 @@
       in this browser's localStorage; that data can be imported once from the
       banner on the home screen.
     -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
+    <script>window.tailwind=window.tailwind||{config:{}};</script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web" defer></script>
     <style>
@@ -230,6 +230,7 @@
 #modalOkBtn:hover { background: rgba(0, 0, 0, .035) !important; }
 #modalOkBtn:active { background: rgba(0, 0, 0, .09) !important; }
 </style>
+<link rel="stylesheet" href="tw/task_manager.css?v=aa986479" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-slate-800 antialiased min-h-screen flex flex-col selection:bg-indigo-200">
 
@@ -1405,6 +1406,7 @@
                     <div class="inline-flex bg-slate-100 border border-slate-200 rounded-xl p-1 gap-1" role="tablist">
                         <button type="button" id="etTabTasks" role="tab" onclick="etTab('tasks')" class="et-tab px-4 py-2 rounded-lg text-sm font-extrabold"><i class="ph-bold ph-clock-countdown mr-1"></i>Employee Tasks</button>
                         <button type="button" id="etTabList" role="tab" onclick="etTab('list')" class="et-tab px-4 py-2 rounded-lg text-sm font-extrabold"><i class="ph-bold ph-list-bullets mr-1"></i>Directory</button>
+                        <button type="button" id="etTabAtt" role="tab" onclick="etTab('att')" class="et-tab px-4 py-2 rounded-lg text-sm font-extrabold"><i class="ph-bold ph-identification-card mr-1"></i>Employee Attendance</button>
                     </div>
                 </div>
                 <div id="etPaneTasks" class="p-6">
@@ -1478,6 +1480,40 @@
                         <tbody id="employeeListBody" class="divide-y divide-slate-200 bg-white"></tbody>
                     </table>
                     <div id="dirSearchNone" style="display:none" class="text-center py-8 mt-3 border-2 border-dashed border-slate-200 rounded-2xl text-slate-400 font-bold">Nothing matches the search.</div>
+                </div>
+                <!-- EMPLOYEE ATTENDANCE (attRender): every employee's Present / Absent with check-in / check-out times, from the
+                     Live Photo check-in / check-out tasks, Leave / Holiday / Emergency and Office Timing. Day view + register. -->
+                <div id="etPaneAtt" class="p-6 hidden">
+                    <div class="flex flex-wrap items-end gap-2 mb-3">
+                        <div class="inline-flex bg-slate-100 border border-slate-200 rounded-xl p-1 gap-1" role="tablist">
+                            <button type="button" id="attVDay" onclick="attView('day')" class="et-tab px-3 py-1.5 rounded-lg text-xs font-extrabold">Day</button>
+                            <button type="button" id="attVReg" onclick="attView('reg')" class="et-tab px-3 py-1.5 rounded-lg text-xs font-extrabold">Register</button>
+                        </div>
+                        <label id="attDayW" class="flex flex-col text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Date
+                            <span class="flex items-center gap-1"><button type="button" onclick="attStep(-1)" class="et-nav" title="Previous day" aria-label="Previous day"><i class="ph-bold ph-caret-left"></i></button>
+                            <input type="date" id="attDay" onchange="attSet('day', this.value)" class="px-2 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-slate-800">
+                            <button type="button" onclick="attStep(1)" class="et-nav" title="Next day" aria-label="Next day"><i class="ph-bold ph-caret-right"></i></button></span></label>
+                        <label id="attFromW" class="flex flex-col text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">From<input type="date" id="attFrom" onchange="attSet('from', this.value)" class="px-2 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-slate-800"></label>
+                        <label id="attToW" class="flex flex-col text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">To<input type="date" id="attTo" onchange="attSet('to', this.value)" class="px-2 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-slate-800"></label>
+                        <span id="attQuick" class="flex flex-wrap gap-1"></span>
+                    </div>
+                    <div class="flex flex-wrap items-end gap-2 mb-4">
+                        <div class="relative w-full md:w-64"><div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400"><i class="ph-bold ph-magnifying-glass"></i></div>
+                            <input type="text" id="attQ" oninput="attSet('q', this.value)" autocomplete="off" placeholder="Search name, code, dept" class="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-sky-500 font-bold text-sm"></div>
+                        <select id="attUnit" onchange="attSet('unit', this.value)" class="px-2 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-700 bg-white"></select>
+                        <select id="attDept" onchange="attSet('dept', this.value)" class="px-2 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-700 bg-white max-w-[12rem]"></select>
+                        <select id="attStatus" onchange="attSet('status', this.value)" class="px-2 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-700 bg-white"></select>
+                        <label class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600"><input type="checkbox" id="attAll" onchange="attSet('untracked', this.checked)"> Also employees without a check-in task</label>
+                        <span class="md:ml-auto flex flex-wrap gap-2">
+                            <button type="button" onclick="attRender(true)" class="text-xs font-extrabold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl px-3 py-2"><i class="ph-bold ph-arrows-clockwise"></i> Refresh</button>
+                            <button type="button" onclick="attCsv()" class="text-xs font-extrabold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl px-3 py-2"><i class="ph-bold ph-file-csv"></i> CSV</button>
+                            <select id="attPdfType" class="px-2 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 bg-white" title="Which report"></select>
+                            <button type="button" id="attPdfBtn" onclick="attPdf()" class="text-xs font-extrabold text-white bg-sky-600 hover:bg-sky-700 rounded-xl px-3 py-2"><i class="ph-bold ph-file-pdf"></i> Download PDF</button>
+                        </span>
+                    </div>
+                    <div id="attTiles" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 mb-4"></div>
+                    <div id="attBody"></div>
+                    <div class="mt-3 text-[11px] font-bold text-slate-400 leading-relaxed">Present = the Live Photo check-in was done; Late / Early = after the check-in / before the check-out target time plus the grace of Score Master (Live photo). Absent = a working day of the person's Office Timing with no check-in and no Leave / Holiday / Emergency. A night-shift check-out is taken from the next morning.</div>
                 </div>
             </div>
         </div>
@@ -2161,6 +2197,10 @@
             tmAutoBusy = true;
             const keep = { ready: appState.dbReady, err: appState.dbError }, screen = appState.currentScreen;
             try {
+                /* CHANGE CHECK (offline-sync.js, sql/CHANGE_SIGNAL_MIGRATION.sql): tm_load (the heaviest read of the app) only when a
+                   tm_* table changed, or every 2 min anyway (the date, app_users, office time); a read after the user's own action
+                   calls loadData directly, and the user's own save makes the next check read. */
+                if (window.sarvChanged && !(await window.sarvChanged('tm:' + appState.loadedFrom + ':' + appState.loadedTo, ['tm']))) return;
                 const res = await loadData(appState.loadedFrom, appState.loadedTo);
                 if (!res.ok) { appState.dbReady = keep.ready; appState.dbError = keep.err; return; }
                 const sig = JSON.stringify(res.data);
@@ -3579,7 +3619,7 @@
         };
 
         // --- Directory / Delete Flow ---
-        function renderEmployeeList() { etRender(); const b=document.getElementById('employeeListBody'); if(!appState.employees.length){b.innerHTML='<tr><td colspan="5" class="p-8 text-center font-bold text-slate-400 bg-white">Directory is empty.</td></tr>';tmApplySearch('dir');return;} b.innerHTML = appState.employees.map(e=>`<tr data-hay="${esc(tmEmpHay(e, true))}" class="hover:bg-slate-50 transition-colors"><td class="p-5 font-extrabold text-slate-800">${esc(e.empName)}</td><td class="p-5"><span class="bg-slate-100 text-slate-600 font-mono text-xs px-2.5 py-1.5 rounded-lg font-bold border border-slate-200 shadow-inner">${esc(e.empCode)}</span></td><td class="p-5"><div class="text-xs font-extrabold text-indigo-700">${esc(e.dept||'-')}</div><div class="text-[10px] text-slate-500 font-bold uppercase mt-0.5 tracking-wider">${esc(e.desig||'-')}</div></td><td class="p-5 text-center font-extrabold text-emerald-600 text-lg">${e.tasks.filter(t=>t.active!==false).length}</td><td class="p-5 text-center"><button onclick="viewEmployeeTasksFromDirectory('${esc(e.empCode)}')" class="text-indigo-600 bg-white hover:bg-indigo-50 p-2.5 rounded-xl transition-all mr-2 border border-slate-200 shadow-sm active:scale-95"><i class="ph-bold ph-calendar-check text-lg"></i></button><button onclick="deleteEmployee('${esc(e.empCode)}')" class="text-red-500 bg-white hover:bg-red-50 p-2.5 rounded-xl transition-all border border-slate-200 shadow-sm active:scale-95"><i class="ph-bold ph-trash text-lg"></i></button></td></tr>`).join(''); tmApplySearch('dir'); }
+        function renderEmployeeList() { etRender(); if (ET.tab === 'att') attRender(); const b=document.getElementById('employeeListBody'); if(!appState.employees.length){b.innerHTML='<tr><td colspan="5" class="p-8 text-center font-bold text-slate-400 bg-white">Directory is empty.</td></tr>';tmApplySearch('dir');return;} b.innerHTML = appState.employees.map(e=>`<tr data-hay="${esc(tmEmpHay(e, true))}" class="hover:bg-slate-50 transition-colors"><td class="p-5 font-extrabold text-slate-800">${esc(e.empName)}</td><td class="p-5"><span class="bg-slate-100 text-slate-600 font-mono text-xs px-2.5 py-1.5 rounded-lg font-bold border border-slate-200 shadow-inner">${esc(e.empCode)}</span></td><td class="p-5"><div class="text-xs font-extrabold text-indigo-700">${esc(e.dept||'-')}</div><div class="text-[10px] text-slate-500 font-bold uppercase mt-0.5 tracking-wider">${esc(e.desig||'-')}</div></td><td class="p-5 text-center font-extrabold text-emerald-600 text-lg">${e.tasks.filter(t=>t.active!==false).length}</td><td class="p-5 text-center"><button onclick="viewEmployeeTasksFromDirectory('${esc(e.empCode)}')" class="text-indigo-600 bg-white hover:bg-indigo-50 p-2.5 rounded-xl transition-all mr-2 border border-slate-200 shadow-sm active:scale-95"><i class="ph-bold ph-calendar-check text-lg"></i></button><button onclick="deleteEmployee('${esc(e.empCode)}')" class="text-red-500 bg-white hover:bg-red-50 p-2.5 rounded-xl transition-all border border-slate-200 shadow-sm active:scale-95"><i class="ph-bold ph-trash text-lg"></i></button></td></tr>`).join(''); tmApplySearch('dir'); }
 
         window.deleteEmployee = function(c) {
             pendingDeleteEmpCode = c;
@@ -3596,6 +3636,394 @@
             if (!res.ok) return tmErr(res);
             closeDeleteConfirmModal(); await refreshAndRerender(); showCustomModal("Removed", "Employee has been removed. Past records stay saved.");
         }
+
+        /* ═══ EMPLOYEE ATTENDANCE (Employee Directory, third tab, 2026-12-04) ═══════════════
+           Every employee's Present / Absent, day by day, with the check-in / check-out times. The source is Task
+           Manager itself: the Live Photo check-in tasks (t.live) and check-out tasks (t.liveOut) and their records
+           (done moment = doneMomentOf), the Leave / Holiday / Emergency days (tm_day_offs; a score reset is NOT an
+           absence) and Office Timing (OfficeTime: a weekday the person's office is closed = Weekly off).
+           The HR machine attendance (hr_attendance) is not used: it stopped being filled in October 2026.
+           Per day (attDay):
+             Present   a check-in was done (also on a day off: "Present" with the day off named)
+             Late      first check-in after the check-in target time + the live grace (Score Master, else Daily)
+             Early     last check-out before the check-out target time - the grace
+             No out    checked in, a check-out was due (target + grace passed) and not done
+             Leave / Holiday / Emergency, Weekly off, Not yet (today, before the target + grace),
+             No check-in task (no Live Photo check-in that day), Absent (the rest).
+           A night-shift check-out (target earlier than every check-in, as isNightOut) is the NEXT morning's record.
+           Data: appState when the range (+1 day for night shifts) is already loaded, else tm_load for that range
+           (the same rights decide who is listed; read only, max 62 days, cached 2 minutes). Views: Day (one date,
+           tiles + table) and Register (employee x date). Download PDF: Day report / Register (max 31 days) /
+           Detailed (each employee's days with times); CSV of what is on screen. Choices per device in
+           localStorage tm_att_v1. A new status = one entry in ATT_ST + its rule in attDay. */
+        const ATT = { view: 'day', day: '', from: '', to: '', q: '', unit: '', dept: '', status: '', untracked: false, cache: null, last: null, tk: 0 };
+        try { const v = JSON.parse(localStorage.getItem('tm_att_v1') || '{}'); if (v.view === 'reg') ATT.view = 'reg'; ['unit', 'dept', 'status'].forEach(k => { if (typeof v[k] === 'string') ATT[k] = v[k]; }); ATT.untracked = v.untracked === true; } catch (e) {}
+        function attKeep() { try { localStorage.setItem('tm_att_v1', JSON.stringify({ view: ATT.view, unit: ATT.unit, dept: ATT.dept, status: ATT.status, untracked: ATT.untracked })); } catch (e) {} }
+        // label, short code (register), screen classes, PDF fill colour
+        const ATT_ST = {
+            P:  { label: 'Present', short: 'P', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', rgb: [209, 250, 229] },
+            A:  { label: 'Absent', short: 'A', cls: 'bg-rose-50 text-rose-700 border-rose-200', rgb: [254, 205, 211] },
+            LEAVE: { label: 'Leave', short: 'L', cls: 'bg-amber-50 text-amber-800 border-amber-200', rgb: [254, 243, 199] },
+            HOLIDAY: { label: 'Holiday', short: 'H', cls: 'bg-sky-50 text-sky-800 border-sky-200', rgb: [224, 242, 254] },
+            EMERGENCY: { label: 'Emergency', short: 'E', cls: 'bg-orange-50 text-orange-800 border-orange-200', rgb: [255, 237, 213] },
+            WO: { label: 'Weekly off', short: 'WO', cls: 'bg-slate-100 text-slate-600 border-slate-200', rgb: [241, 245, 249] },
+            NY: { label: 'Not yet', short: '.', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200', rgb: [238, 242, 255] },
+            NT: { label: 'No check-in task', short: '-', cls: 'bg-white text-slate-400 border-slate-200', rgb: [255, 255, 255] },
+            FU: { label: '', short: '', cls: 'bg-white text-slate-300 border-slate-100', rgb: [255, 255, 255] }
+        };
+        const ATT_LATE_RGB = [253, 230, 138];
+        const attAddDays = (ds, n) => { const d = dateAt(ds); d.setDate(d.getDate() + n); return ymd(d); };
+        const attDays = (a, b) => { const out = []; for (let d = a; d <= b && out.length < 400; d = attAddDays(d, 1)) out.push(d); return out; };
+        const attDmy = ds => String(ds || '').replace(/(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1');
+        const attDow = ds => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dateAt(ds).getDay()];
+        const attHm = d => d ? fmtClock(d.toISOString ? d.toISOString() : d) : '';
+        const attHrs = h => { if (h == null || !isFinite(h)) return ''; const m = Math.round(h * 60); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
+        function attGrace() {
+            const lg = appState.liveGrace || {}, dg = Math.round((((appState.scoreSettings || {}).daily || {}).graceHours || 0) * 60);
+            return { inMin: lg.inMin == null ? dg : Number(lg.inMin) || 0, outMin: lg.outMin == null ? dg : Number(lg.outMin) || 0 };
+        }
+        // The person's office closed on that weekday (Office Timing); without the settings Sunday is the weekly off.
+        function attWeekOff(code, ds) {
+            const dow = dateAt(ds).getDay();
+            const c = window.OfficeTime && OfficeTime.ready && OfficeTime.cfg ? OfficeTime.cfg() : null;
+            if (!c) return dow === 0;
+            const k = String(code || '').trim().toUpperCase();
+            const wk = (c.users && c.users[k] && c.users[k].days) || (c.company && c.company.days) || c.days;
+            const d = wk && wk[String(dow)];
+            return d ? !d.on : dow === 0;
+        }
+        // The data for from..to (+1 day: a night shift's check-out is the next morning's record).
+        async function attData(from, to, force) {
+            const need = attAddDays(to, 1);
+            if (!force && appState.loadedFrom && from >= appState.loadedFrom && need <= appState.loadedTo)
+                return { emps: appState.employees, off: (c, ds) => dayOffOf(c, ds) };
+            const key = from + '|' + need;
+            if (!force && ATT.cache && ATT.cache.key === key && Date.now() - ATT.cache.at < 120000) return ATT.cache.v;
+            const r = await tmRpc('tm_load', { p_from: from, p_to: need });
+            if (!r.ok) throw new Error(TM_ERR[r.error] || ('The attendance could not be read: ' + r.error));
+            const d = r.data || {}, m = new Map();
+            (d.dayOffs || []).forEach(o => { if (o.active !== false) m.set(o.empCode + '|' + o.date, o); });
+            const v = { emps: (d.employees || []).map(e => ({ ...e, dept: e.dept || '', desig: e.desig || '', tasks: e.tasks || [], records: e.records || {} })),
+                        off: (c, ds) => (c && m.get(c + '|' + ds)) || m.get('*|' + ds) || null };
+            ATT.cache = { key, at: Date.now(), v };
+            return v;
+        }
+        // One employee, one day -> the attendance row
+        function attDay(e, ds, src, now, today, grace) {
+            const next = attAddDays(ds, 1);
+            const live = (t, d) => t.active !== false || (!!t.deactivatedAt && d < ymd(new Date(t.deactivatedAt)));
+            const on = (t, d) => { const [a, b, c] = d.split('-').map(Number); return live(t, d) && taskAppliesToDate(t, a, b, c); };
+            const rec = (d, t) => e.records && e.records[d] && e.records[d][t.id];
+            const insAll = (e.tasks || []).filter(t => t.live && !t.liveOut), outsAll = (e.tasks || []).filter(t => t.live && t.liveOut);
+            const insMins = insAll.filter(t => t.active !== false).map(t => liveTimeMin(t.time)).filter(x => x != null);
+            const isNight = t => { const o = liveTimeMin(t.time); return o != null && insMins.length > 0 && o < Math.min(...insMins); };
+            const ins = insAll.filter(t => on(t, ds));
+            const outs = outsAll.filter(t => on(t, isNight(t) ? next : ds));
+            const raw = src.off(e.empCode, ds), off = raw && raw.kind !== 'RESET' ? raw : null;
+            const row = { ds, st: 'A', off, in: null, out: null, hrs: null, lateMin: 0, earlyMin: 0, late: false, early: false, noOut: false, night: outs.some(isNight), inT: null, outT: null };
+            const tgt = (t, d) => { const p = parse12h(t.time); return p ? dateAt(d, p.h, p.m) : null; };
+            ins.forEach(t => { const a = tgt(t, ds); if (a && (!row.inT || a < row.inT)) row.inT = a; });
+            outs.forEach(t => { const a = tgt(t, isNight(t) ? next : ds); if (a && (!row.outT || a > row.outT)) row.outT = a; });
+            ins.forEach(t => { const r = rec(ds, t); if (r && r.checked) { const w = doneMomentOf(r, ds); if (!row.in || w < row.in) row.in = w; } });
+            outs.forEach(t => { const d = isNight(t) ? next : ds, r = rec(d, t); if (r && r.checked) { const w = doneMomentOf(r, d); if (!row.out || w > row.out) row.out = w; } });
+            if (row.out && row.in && row.out < row.in) row.out = null;   // a check-out before the check-in is not this shift's
+            if (row.in) {
+                row.st = 'P';
+                if (row.inT) { row.lateMin = Math.round((row.in - row.inT) / 60000); row.late = row.lateMin > grace.inMin; }
+                if (row.out && row.outT) { row.earlyMin = Math.round((row.outT - row.out) / 60000); row.early = row.earlyMin > grace.outMin; }
+                if (row.out) row.hrs = (row.out - row.in) / 3600000;
+                row.noOut = !row.out && outs.length > 0 && !!row.outT && now > new Date(row.outT.getTime() + grace.outMin * 60000);
+                return row;
+            }
+            if (off) { row.st = ATT_ST[off.kind] ? off.kind : 'LEAVE'; return row; }
+            if (ds > today) { row.st = 'FU'; return row; }
+            if (!ins.length) { row.st = 'NT'; return row; }
+            if (attWeekOff(e.empCode, ds)) { row.st = 'WO'; return row; }
+            if (ds === today && row.inT && now < new Date(row.inT.getTime() + grace.inMin * 60000)) { row.st = 'NY'; return row; }
+            row.st = 'A';
+            return row;
+        }
+        function attSum(rows) {
+            const c = { P: 0, A: 0, LEAVE: 0, HOLIDAY: 0, EMERGENCY: 0, WO: 0, NY: 0, NT: 0, late: 0, early: 0, noOut: 0, hrs: 0 };
+            rows.forEach(r => { if (c[r.st] != null) c[r.st]++; if (r.late) c.late++; if (r.early) c.early++; if (r.noOut) c.noOut++; if (r.hrs) c.hrs += r.hrs; });
+            return c;
+        }
+        // Employees of the filters, A-Z, each with its rows for the days asked
+        function attBuild(src, days, now) {
+            now = now || new Date();
+            const today = todayStr(), grace = attGrace();
+            const emps = src.emps.slice().sort((a, b) => String(a.empName || '').localeCompare(String(b.empName || ''), 'en', { sensitivity: 'base' }) || String(a.empCode).localeCompare(String(b.empCode)));
+            const out = [];
+            emps.forEach(e => {
+                if (ATT.unit && unitOf(e.empCode) !== ATT.unit) return;
+                if (ATT.dept && deptKey(e.dept) !== ATT.dept) return;
+                if (ATT.q && !tmSearchMatch([e.empName, e.empCode, e.dept, e.desig], ATT.q)) return;
+                const rows = days.map(ds => attDay(e, ds, src, now, today, grace));
+                if (!ATT.untracked && rows.every(r => r.st === 'NT' || r.st === 'FU')) return;
+                out.push({ e, rows, sum: attSum(rows) });
+            });
+            return out;
+        }
+        function attStatusOk(r) {
+            const f = ATT.status; if (!f) return true;
+            if (f === 'late') return r.late; if (f === 'early') return r.early; if (f === 'noOut') return r.noOut;
+            if (f === 'OFF') return r.st === 'LEAVE' || r.st === 'HOLIDAY' || r.st === 'EMERGENCY';
+            return r.st === f;
+        }
+        const ATT_STATUS_OPTS = [['', 'All statuses'], ['P', 'Present'], ['late', 'Late'], ['early', 'Early out'], ['noOut', 'No check-out'], ['A', 'Absent'], ['OFF', 'Leave / Holiday / Emergency'], ['WO', 'Weekly off'], ['NY', 'Not yet'], ['NT', 'No check-in task']];
+        function attInit() {
+            const t = todayStr();
+            if (!ATT.day) ATT.day = t;
+            if (!ATT.from) { ATT.from = t.slice(0, 8) + '01'; ATT.to = t; }
+            const set = (id, v) => { const el = document.getElementById(id); if (el && el.value !== v) el.value = v; };
+            set('attDay', ATT.day); set('attFrom', ATT.from); set('attTo', ATT.to);
+            const u = document.getElementById('attUnit');
+            if (u) u.innerHTML = '<option value="">All units</option>' + TM_UNITS.map(x => '<option value="' + x[0] + '"' + (ATT.unit === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('');
+            const depts = [...new Set(appState.employees.map(e => deptKey(e.dept)).filter(Boolean))].sort();
+            const d = document.getElementById('attDept');
+            if (d) d.innerHTML = '<option value="">All departments</option>' + depts.map(x => '<option value="' + esc(x) + '"' + (ATT.dept === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
+            const st = document.getElementById('attStatus');
+            if (st) st.innerHTML = ATT_STATUS_OPTS.map(x => '<option value="' + x[0] + '"' + (ATT.status === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('');
+            const all = document.getElementById('attAll'); if (all) all.checked = ATT.untracked;
+            const pt = document.getElementById('attPdfType');
+            if (pt && !pt.options.length) { pt.innerHTML = '<option value="day">PDF: Day report</option><option value="reg">PDF: Register</option><option value="detail">PDF: Detailed (times)</option>'; pt.value = ATT.view === 'reg' ? 'reg' : 'day'; }
+            const q = document.getElementById('attQuick');
+            if (q && !q.innerHTML) q.innerHTML = [['today', 'Today'], ['yday', 'Yesterday'], ['month', 'This month'], ['last', 'Last month']].map(x => '<button type="button" onclick="attQuick(\'' + x[0] + '\')" class="text-[11px] font-extrabold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg px-2 py-1">' + x[1] + '</button>').join('');
+        }
+        window.attView = function(v) { ATT.view = v === 'reg' ? 'reg' : 'day'; const pt = document.getElementById('attPdfType'); if (pt) pt.value = ATT.view === 'reg' ? 'reg' : 'day'; attKeep(); attRender(); };
+        window.attSet = function(k, v) {
+            if (k === 'untracked') ATT.untracked = !!v; else ATT[k] = String(v || '');
+            if (k === 'from' && ATT.to && ATT.from > ATT.to) ATT.to = ATT.from;
+            if (k === 'to' && ATT.from && ATT.to < ATT.from) ATT.from = ATT.to;
+            attKeep();
+            if (k === 'q') { clearTimeout(ATT.qt); ATT.qt = setTimeout(() => attRender(), 250); } else attRender();
+        };
+        window.attStep = function(n) { ATT.day = attAddDays(ATT.day || todayStr(), n); attRender(); };
+        window.attQuick = function(k) {
+            const t = todayStr(), d = dateAt(t);
+            if (k === 'today') { ATT.view = 'day'; ATT.day = t; }
+            else if (k === 'yday') { ATT.view = 'day'; ATT.day = attAddDays(t, -1); }
+            else if (k === 'month') { ATT.view = 'reg'; ATT.from = t.slice(0, 8) + '01'; ATT.to = t; }
+            else if (k === 'last') { ATT.view = 'reg'; ATT.from = ymd(new Date(d.getFullYear(), d.getMonth() - 1, 1)); ATT.to = ymd(new Date(d.getFullYear(), d.getMonth(), 0)); }
+            const pt = document.getElementById('attPdfType'); if (pt) pt.value = ATT.view === 'reg' ? 'reg' : 'day';
+            attKeep(); attRender();
+        };
+        function attRange() { return ATT.view === 'day' ? [ATT.day, ATT.day] : [ATT.from, ATT.to]; }
+        window.attRender = async function(force) {
+            attInit();
+            const body = document.getElementById('attBody'), tiles = document.getElementById('attTiles'); if (!body) return;
+            [['attVDay', 'day'], ['attVReg', 'reg']].forEach(([id, k]) => { const b = document.getElementById(id); if (b) b.classList.toggle('on', ATT.view === k); });
+            const dw = document.getElementById('attDayW'); if (dw) dw.classList.toggle('hidden', ATT.view !== 'day');
+            ['attFromW', 'attToW'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', ATT.view !== 'reg'); });
+            const [from, to] = attRange();
+            if (!from || !to) return;
+            if (attDays(from, to).length > 62) { tiles.innerHTML = ''; body.innerHTML = '<div class="p-8 text-center font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-2xl">Choose at most 62 days.</div>'; return; }
+            const tk = ++ATT.tk;
+            body.innerHTML = '<div class="p-8 text-center font-bold text-slate-400"><i class="ph-bold ph-spinner animate-spin"></i> Reading the attendance…</div>';
+            let src;
+            try { src = await attData(from, to, !!force); }
+            catch (e) { if (tk === ATT.tk) body.innerHTML = '<div class="p-8 text-center font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-2xl">' + esc(e.message || e) + '</div>'; return; }
+            if (tk !== ATT.tk) return;   // a newer request is on its way
+            const days = attDays(from, to), list = attBuild(src, days);
+            ATT.last = { from, to, days, list };
+            if (ATT.view === 'day') attPaintDay(list, tiles, body); else attPaintReg(list, days, tiles, body);
+        };
+        function attChip(r) {
+            const k = ATT_ST[r.st] || ATT_ST.A;
+            const lab = r.st === 'P' && r.off ? 'Present · on ' + dayOffKind(r.off.kind).label : k.label;
+            return '<span class="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border ' + k.cls + '">' + esc(lab) + '</span>'
+                + (r.late ? ' <span class="inline-block text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-md border bg-amber-100 text-amber-800 border-amber-300">Late</span>' : '')
+                + (r.early ? ' <span class="inline-block text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-md border bg-orange-100 text-orange-800 border-orange-300">Early</span>' : '')
+                + (r.noOut ? ' <span class="inline-block text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-md border bg-rose-100 text-rose-800 border-rose-300">No out</span>' : '');
+        }
+        function attRemark(r) {
+            const a = [];
+            if (r.off) a.push(dayOffTitle(r.off));
+            if (r.night) a.push('Night shift');
+            if (r.st === 'NY' && r.inT) a.push('Check-in due ' + attHm(r.inT));
+            return a.join(' · ');
+        }
+        function attTile(label, n, cls, f) {
+            const act = f !== null;
+            return '<' + (act ? 'button type="button" onclick="attSet(\'status\', \'' + (ATT.status === f ? '' : f) + '\')"' : 'div') + ' class="text-left rounded-xl border px-3 py-2 ' + cls + (act && ATT.status === f && f ? ' ring-2 ring-sky-400' : '') + '">'
+                + '<div class="text-[10px] font-extrabold uppercase tracking-wider opacity-80">' + label + '</div><div class="text-xl font-extrabold">' + n + '</div></' + (act ? 'button' : 'div') + '>';
+        }
+        function attPaintDay(list, tiles, body) {
+            const rows = list.map(x => ({ e: x.e, r: x.rows[0] })), c = attSum(rows.map(x => x.r));
+            tiles.innerHTML = attTile('Employees', rows.length, 'bg-white border-slate-200 text-slate-800', '')
+                + attTile('Present', c.P, 'bg-emerald-50 border-emerald-200 text-emerald-800', 'P')
+                + attTile('Late', c.late, 'bg-amber-50 border-amber-200 text-amber-800', 'late')
+                + attTile('Absent', c.A, 'bg-rose-50 border-rose-200 text-rose-800', 'A')
+                + attTile('Leave / Holiday', c.LEAVE + c.HOLIDAY + c.EMERGENCY, 'bg-sky-50 border-sky-200 text-sky-800', 'OFF')
+                + attTile('Weekly off', c.WO, 'bg-slate-50 border-slate-200 text-slate-700', 'WO')
+                + attTile('No check-out', c.noOut, 'bg-orange-50 border-orange-200 text-orange-800', 'noOut')
+                + attTile('Not yet', c.NY, 'bg-indigo-50 border-indigo-200 text-indigo-800', 'NY');
+            const shown = rows.filter(x => attStatusOk(x.r));
+            if (!shown.length) { body.innerHTML = '<div class="p-8 text-center font-bold text-slate-400 border-2 border-dashed border-slate-200 rounded-2xl">' + (rows.length ? 'No employee matches the filter.' : 'No employee with a Live Photo check-in task. Tick "Also employees without a check-in task" to list everybody.') + '</div>'; return; }
+            body.innerHTML = '<div class="text-xs font-extrabold text-slate-500 mb-2">' + esc(attDow(ATT.day) + ', ' + attDmy(ATT.day)) + ' · ' + shown.length + ' of ' + rows.length + ' shown</div>'
+                + '<div class="overflow-x-auto rounded-2xl border border-slate-200"><table class="w-full text-left text-sm"><thead><tr class="bg-slate-900 text-white text-xs">'
+                + ['#', 'Employee', 'Department', 'Status', 'Check-in', 'Check-out', 'Hours', 'Late', 'Early', 'Remarks'].map(h => '<th class="px-3 py-2.5 font-extrabold whitespace-nowrap">' + h + '</th>').join('')
+                + '</tr></thead><tbody class="divide-y divide-slate-100 bg-white">'
+                + shown.map((x, i) => '<tr class="hover:bg-slate-50"><td class="px-3 py-2 text-slate-400 font-bold">' + (i + 1) + '</td>'
+                    + '<td class="px-3 py-2"><div class="font-extrabold text-slate-800">' + esc(x.e.empName) + '</div><div class="text-[11px] font-bold text-slate-400">' + esc(x.e.empCode) + (unitOf(x.e.empCode) ? ' · ' + esc(unitLabel(unitOf(x.e.empCode))) : '') + '</div></td>'
+                    + '<td class="px-3 py-2 text-xs font-bold text-slate-600">' + esc(x.e.dept || '-') + '</td>'
+                    + '<td class="px-3 py-2 whitespace-nowrap">' + attChip(x.r) + '</td>'
+                    + '<td class="px-3 py-2 font-extrabold whitespace-nowrap ' + (x.r.late ? 'text-amber-700' : 'text-slate-800') + '">' + esc(attHm(x.r.in)) + (x.r.inT ? '<div class="text-[10px] font-bold text-slate-400">due ' + esc(attHm(x.r.inT)) + '</div>' : '') + '</td>'
+                    + '<td class="px-3 py-2 font-extrabold whitespace-nowrap ' + (x.r.early ? 'text-orange-700' : 'text-slate-800') + '">' + esc(attHm(x.r.out)) + (x.r.outT ? '<div class="text-[10px] font-bold text-slate-400">due ' + esc(attHm(x.r.outT)) + '</div>' : '') + '</td>'
+                    + '<td class="px-3 py-2 font-bold text-slate-700">' + esc(attHrs(x.r.hrs)) + '</td>'
+                    + '<td class="px-3 py-2 text-xs font-bold text-amber-700 whitespace-nowrap">' + (x.r.late ? x.r.lateMin + ' min' : '') + '</td>'
+                    + '<td class="px-3 py-2 text-xs font-bold text-orange-700 whitespace-nowrap">' + (x.r.early ? x.r.earlyMin + ' min' : '') + '</td>'
+                    + '<td class="px-3 py-2 text-xs font-bold text-slate-500">' + esc(attRemark(x.r)) + '</td></tr>').join('')
+                + '</tbody></table></div>';
+        }
+        function attPaintReg(list, days, tiles, body) {
+            const c = attSum(list.flatMap(x => x.rows));
+            tiles.innerHTML = attTile('Employees', list.length, 'bg-white border-slate-200 text-slate-800', null)
+                + attTile('Present days', c.P, 'bg-emerald-50 border-emerald-200 text-emerald-800', null)
+                + attTile('Late', c.late, 'bg-amber-50 border-amber-200 text-amber-800', null)
+                + attTile('Absent days', c.A, 'bg-rose-50 border-rose-200 text-rose-800', null)
+                + attTile('Leave / Holiday', c.LEAVE + c.HOLIDAY + c.EMERGENCY, 'bg-sky-50 border-sky-200 text-sky-800', null)
+                + attTile('Weekly off', c.WO, 'bg-slate-50 border-slate-200 text-slate-700', null)
+                + attTile('No check-out', c.noOut, 'bg-orange-50 border-orange-200 text-orange-800', null)
+                + attTile('Hours', attHrs(c.hrs), 'bg-white border-slate-200 text-slate-800', null);
+            if (!list.length) { body.innerHTML = '<div class="p-8 text-center font-bold text-slate-400 border-2 border-dashed border-slate-200 rounded-2xl">No employee to show.</div>'; return; }
+            const cell = r => {
+                const k = ATT_ST[r.st] || ATT_ST.A;
+                const tip = [attDmy(r.ds), k.label || 'Coming', r.in ? 'In ' + attHm(r.in) : '', r.out ? 'Out ' + attHm(r.out) : '', r.hrs ? attHrs(r.hrs) + ' h' : '', r.late ? 'Late ' + r.lateMin + ' min' : '', r.early ? 'Early ' + r.earlyMin + ' min' : '', r.noOut ? 'No check-out' : '', r.off ? dayOffTitle(r.off) : ''].filter(Boolean).join(' · ');
+                return '<td title="' + esc(tip) + '" class="px-0.5 py-1 text-center text-[10px] font-extrabold border-l border-slate-100 ' + (r.late ? 'bg-amber-100 text-amber-800' : k.cls.replace(/border-\S+/g, '')) + '">' + esc(k.short) + (r.noOut ? '<sup>*</sup>' : '') + '</td>';
+            };
+            body.innerHTML = '<div class="overflow-auto rounded-2xl border border-slate-200 max-h-[65vh]"><table class="text-sm border-collapse"><thead class="sticky top-0 z-10"><tr class="bg-slate-900 text-white text-[10px]">'
+                + '<th class="px-2 py-2 text-left font-extrabold sticky left-0 bg-slate-900 min-w-[11rem]">Employee</th>'
+                + days.map(d => '<th class="px-0.5 py-1 font-extrabold text-center min-w-[1.7rem] ' + (dateAt(d).getDay() === 0 ? 'bg-slate-700' : '') + '">' + d.slice(8) + '<div class="font-bold opacity-70">' + attDow(d).charAt(0) + '</div></th>').join('')
+                + ['P', 'A', 'L/H/E', 'WO', 'Late', 'Hours'].map(h => '<th class="px-2 py-1 font-extrabold text-center bg-slate-800">' + h + '</th>').join('')
+                + '</tr></thead><tbody class="bg-white">'
+                + list.map(x => '<tr class="border-t border-slate-100"><td class="px-2 py-1 sticky left-0 bg-white"><div class="text-xs font-extrabold text-slate-800 truncate max-w-[11rem]">' + esc(x.e.empName) + '</div><div class="text-[10px] font-bold text-slate-400">' + esc(x.e.empCode) + (x.e.dept ? ' · ' + esc(x.e.dept) : '') + '</div></td>'
+                    + x.rows.map(cell).join('')
+                    + '<td class="px-2 text-center text-xs font-extrabold text-emerald-700">' + x.sum.P + '</td><td class="px-2 text-center text-xs font-extrabold text-rose-700">' + x.sum.A + '</td>'
+                    + '<td class="px-2 text-center text-xs font-extrabold text-sky-700">' + (x.sum.LEAVE + x.sum.HOLIDAY + x.sum.EMERGENCY) + '</td><td class="px-2 text-center text-xs font-extrabold text-slate-500">' + x.sum.WO + '</td>'
+                    + '<td class="px-2 text-center text-xs font-extrabold text-amber-700">' + x.sum.late + '</td><td class="px-2 text-center text-xs font-extrabold text-slate-700 whitespace-nowrap">' + attHrs(x.sum.hrs) + '</td></tr>').join('')
+                + '</tbody></table></div>'
+                + '<div class="flex flex-wrap gap-2 mt-2 text-[10px] font-extrabold">' + ['P', 'A', 'LEAVE', 'HOLIDAY', 'EMERGENCY', 'WO', 'NY', 'NT'].map(k => '<span class="px-2 py-0.5 rounded border ' + ATT_ST[k].cls + '">' + esc(ATT_ST[k].short) + ' = ' + esc(ATT_ST[k].label) + '</span>').join('')
+                + '<span class="px-2 py-0.5 rounded border bg-amber-100 text-amber-800 border-amber-300">Yellow = late</span><span class="px-2 py-0.5 rounded border bg-white text-slate-600 border-slate-200">* = no check-out</span><span class="px-2 py-0.5 rounded border bg-white text-slate-600 border-slate-200">Point at a box for the times</span></div>';
+        }
+        function attFilterLine() {
+            const so = ATT_STATUS_OPTS.find(x => x[0] === ATT.status);
+            return [ATT.unit ? unitLabel(ATT.unit) : 'All units', ATT.dept || 'All departments', ATT.q ? 'Search: ' + ATT.q : '', ATT.status && so ? 'Status: ' + so[1] : '', ATT.untracked ? 'incl. employees without a check-in task' : ''].filter(Boolean).join(' | ');
+        }
+        // CSV of what is on screen (day rows or the register)
+        window.attCsv = function() {
+            const L = ATT.last; if (!L || !L.list.length) return showCustomModal('Nothing to export', 'There is no attendance on screen.', true);
+            const q = v => { v = String(v == null ? '' : v); if (/^[=+@]|^-\D/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+            let lines;
+            if (ATT.view === 'day') {
+                lines = [['Date', 'Emp Code', 'Name', 'Department', 'Unit', 'Status', 'Check-in', 'Check-in due', 'Check-out', 'Check-out due', 'Hours', 'Late (min)', 'Early (min)', 'No check-out', 'Remarks']]
+                    .concat(L.list.filter(x => attStatusOk(x.rows[0])).map(x => { const r = x.rows[0]; return [attDmy(r.ds), x.e.empCode, x.e.empName, x.e.dept, unitLabel(unitOf(x.e.empCode)), (ATT_ST[r.st] || {}).label, attHm(r.in), attHm(r.inT), attHm(r.out), attHm(r.outT), attHrs(r.hrs), r.late ? r.lateMin : '', r.early ? r.earlyMin : '', r.noOut ? 'YES' : '', attRemark(r)]; }));
+            } else {
+                lines = [['Emp Code', 'Name', 'Department'].concat(L.days.map(attDmy), ['Present', 'Absent', 'Leave/Holiday/Emergency', 'Weekly off', 'Late', 'Hours'])]
+                    .concat(L.list.map(x => [x.e.empCode, x.e.empName, x.e.dept].concat(x.rows.map(r => (ATT_ST[r.st] || {}).short + (r.late ? ' late' : '') + (r.in ? ' ' + attHm(r.in) : '') + (r.out ? '-' + attHm(r.out) : '')),
+                        [x.sum.P, x.sum.A, x.sum.LEAVE + x.sum.HOLIDAY + x.sum.EMERGENCY, x.sum.WO, x.sum.late, attHrs(x.sum.hrs)])));
+            }
+            const blob = new Blob(['﻿' + lines.map(l => l.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+            a.download = 'Attendance_' + (ATT.view === 'day' ? L.from : L.from + '_to_' + L.to) + '.csv';
+            document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+        };
+        // ── PDF: Day report / Register / Detailed ──
+        window.attPdf = async function() {
+            const btn = document.getElementById('attPdfBtn'); if (!btn || btn.dataset.busy) return;
+            const type = (document.getElementById('attPdfType') || {}).value || 'day';
+            let from, to;
+            if (type === 'day') { from = to = ATT.view === 'day' ? ATT.day : (ATT.to || todayStr()); }
+            else if (ATT.view === 'reg') { from = ATT.from; to = ATT.to; }
+            else { from = to = ATT.day; }
+            if (type === 'reg' && attDays(from, to).length > 31) return showCustomModal('Too many days', 'A register PDF covers at most 31 days. Choose a shorter range (e.g. one month).', true);
+            const old = btn.innerHTML; btn.dataset.busy = '1'; btn.disabled = true; btn.innerHTML = '<i class="ph-bold ph-spinner animate-spin"></i> Making PDF…';
+            try {
+                await etLoadPdf();
+                const src = await attData(from, to), days = attDays(from, to), list = attBuild(src, days);
+                if (!list.length) throw new Error('No employee to print for these filters.');
+                const doc = attPdfDoc(type, from, to, days, list);
+                doc.save('Attendance_' + (type === 'day' ? from : from + '_to_' + to) + '_' + type + '.pdf');
+            } catch (e) { showCustomModal('PDF not made', esc(e.message || e), true); }
+            finally { delete btn.dataset.busy; btn.disabled = false; btn.innerHTML = old; }
+        };
+        // The PDF itself (jsPDF + autotable already loaded); kept apart from the button so it can be checked on its own.
+        function attPdfDoc(type, from, to, days, list) {
+            // the standard PDF fonts are Latin only: plain signs, no Hindi (shown as ?)
+            const P = v => String(v == null ? '' : v).replace(/[–—]/g, '-').replace(/[·•]/g, '|').replace(/[‹›]/g, '').replace(/…/g, '...').replace(/[^\x20-\x7E]/g, '?');
+            const land = type !== 'day';
+            const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: land ? 'landscape' : 'portrait', compress: true });
+            const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 10;
+            const who = P((appState.me && (appState.me.name || appState.me.empName)) || ''), made = new Date();
+            const title = type === 'day' ? 'Daily Attendance Report - ' + attDow(from) + ', ' + attDmy(from)
+                : (type === 'reg' ? 'Attendance Register' : 'Attendance - Detailed') + ' - ' + attDmy(from) + ' to ' + attDmy(to);
+            const head = () => {
+                doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(15, 23, 42); doc.text('SARV INDIA HOME FURNISHING', M, 12);
+                doc.setFontSize(11); doc.text(P(title), M, 18);
+                doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100, 116, 139); doc.text(P(attFilterLine()), M, 23);
+            };
+            const fill = r => r.late ? ATT_LATE_RGB : (ATT_ST[r.st] || ATT_ST.A).rgb;
+            const status = r => P(((ATT_ST[r.st] || {}).label || '') + (r.st === 'P' && r.off ? ' (on ' + dayOffKind(r.off.kind).label + ')' : '') + (r.late ? ' (late)' : '') + (r.noOut ? ' (no out)' : ''));
+            head();
+            if (type === 'day') {
+                const rows = list.map(x => ({ e: x.e, r: x.rows[0] })).filter(x => attStatusOk(x.r)), c = attSum(rows.map(x => x.r));
+                doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(15, 23, 42);
+                doc.text('Employees ' + rows.length + '   Present ' + c.P + '   Late ' + c.late + '   Absent ' + c.A + '   Leave/Holiday ' + (c.LEAVE + c.HOLIDAY + c.EMERGENCY) + '   Weekly off ' + c.WO + '   No check-out ' + c.noOut, M, 29);
+                doc.autoTable({
+                    startY: 32, margin: { left: M, right: M, top: 28, bottom: 12 }, theme: 'grid',
+                    head: [['#', 'Code', 'Name', 'Department', 'Status', 'In', 'Out', 'Hours', 'Late', 'Early', 'Remarks']],
+                    body: rows.map((x, i) => [i + 1, P(x.e.empCode), P(x.e.empName), P(x.e.dept || '-'), status(x.r), P(attHm(x.r.in)), P(attHm(x.r.out)), P(attHrs(x.r.hrs)), x.r.late ? x.r.lateMin + 'm' : '', x.r.early ? x.r.earlyMin + 'm' : '', P(attRemark(x.r))]),
+                    styles: { fontSize: 8, cellPadding: 1.4, lineColor: [203, 213, 225], lineWidth: 0.1, textColor: [15, 23, 42] },
+                    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold' },
+                    columnStyles: { 0: { cellWidth: 7 }, 1: { cellWidth: 14 }, 4: { cellWidth: 26 }, 5: { cellWidth: 15 }, 6: { cellWidth: 15 }, 7: { cellWidth: 11 }, 8: { cellWidth: 10 }, 9: { cellWidth: 10 } },
+                    didParseCell: d => { if (d.section === 'body' && d.column.index === 4) d.cell.styles.fillColor = fill(rows[d.row.index].r); },
+                    didDrawPage: () => head()
+                });
+            } else if (type === 'reg') {
+                doc.autoTable({
+                    startY: 27, margin: { left: M, right: M, top: 27, bottom: 12 }, theme: 'grid',
+                    head: [['Employee'].concat(days.map(d => d.slice(8) + '\n' + attDow(d).charAt(0)), ['P', 'A', 'L/H/E', 'WO', 'Late', 'Hrs'])],
+                    body: list.map(x => [P(x.e.empName) + '\n' + P(x.e.empCode)].concat(x.rows.map(r => (ATT_ST[r.st] || {}).short + (r.noOut ? '*' : '')),
+                        [x.sum.P, x.sum.A, x.sum.LEAVE + x.sum.HOLIDAY + x.sum.EMERGENCY, x.sum.WO, x.sum.late, attHrs(x.sum.hrs)])),
+                    styles: { fontSize: 6.5, cellPadding: 0.8, halign: 'center', valign: 'middle', lineColor: [203, 213, 225], lineWidth: 0.1, textColor: [15, 23, 42] },
+                    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold', fontSize: 6.5 },
+                    columnStyles: { 0: { halign: 'left', cellWidth: 34, fontStyle: 'bold' } },
+                    didParseCell: d => { if (d.section === 'body' && d.column.index >= 1 && d.column.index <= days.length) d.cell.styles.fillColor = fill(list[d.row.index].rows[d.column.index - 1]); },
+                    didDrawPage: () => head()
+                });
+                let y = doc.lastAutoTable.finalY + 5; if (y > H - 20) { doc.addPage(); head(); y = 30; }
+                doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(51, 65, 85);
+                doc.text('P = Present   A = Absent   L = Leave   H = Holiday   E = Emergency   WO = Weekly off   . = Not yet   - = No check-in task   Yellow = late   * = no check-out', M, y);
+            } else {
+                let y = 29;
+                list.forEach((x, k) => {
+                    const rows = x.rows.filter(r => r.st !== 'FU');
+                    if (y > H - 40) { doc.addPage(); head(); y = 29; }
+                    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(15, 23, 42);
+                    doc.text(P((k + 1) + '. ' + x.e.empName + '  (' + x.e.empCode + ')' + (x.e.dept ? '  |  ' + x.e.dept : '')), M, y);
+                    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(71, 85, 105);
+                    doc.text('Present ' + x.sum.P + '   Absent ' + x.sum.A + '   Leave/Holiday ' + (x.sum.LEAVE + x.sum.HOLIDAY + x.sum.EMERGENCY) + '   Weekly off ' + x.sum.WO + '   Late ' + x.sum.late + '   Early ' + x.sum.early + '   No check-out ' + x.sum.noOut + '   Hours ' + attHrs(x.sum.hrs), M, y + 4.5);
+                    doc.autoTable({
+                        startY: y + 7, margin: { left: M, right: M, top: 28, bottom: 12 }, theme: 'grid',
+                        head: [['Date', 'Day', 'Status', 'In', 'In due', 'Out', 'Out due', 'Hours', 'Late', 'Early', 'Remarks']],
+                        body: rows.map(r => [attDmy(r.ds), attDow(r.ds), status(r), P(attHm(r.in)), P(attHm(r.inT)), P(attHm(r.out)), P(attHm(r.outT)), P(attHrs(r.hrs)), r.late ? r.lateMin + 'm' : '', r.early ? r.earlyMin + 'm' : '', P(attRemark(r))]),
+                        styles: { fontSize: 7.5, cellPadding: 1, lineColor: [203, 213, 225], lineWidth: 0.1, textColor: [15, 23, 42] },
+                        headStyles: { fillColor: [51, 65, 85], textColor: 255, fontStyle: 'bold' },
+                        didParseCell: d => { if (d.section === 'body' && d.column.index === 2) d.cell.styles.fillColor = fill(rows[d.row.index]); },
+                        didDrawPage: () => head()
+                    });
+                    y = doc.lastAutoTable.finalY + 8;
+                });
+            }
+            const n = doc.internal.getNumberOfPages();
+            for (let i = 1; i <= n; i++) {
+                doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100, 116, 139);
+                doc.text('Source: Task Manager Live Photo check-in / check-out, Leave / Holiday, Office Timing. Made ' + P(made.toLocaleString('en-IN')) + (who ? ' by ' + who : ''), M, H - 5);
+                doc.text('Page ' + i + ' of ' + n, W - M, H - 5, { align: 'right' });
+            }
+            return doc;
+        }
+        /* ═══ END EMPLOYEE ATTENDANCE ═══ */
 
         function showMdSheet(e, scroll) {
             appState.mdSelectedCode = e.empCode;
@@ -3625,7 +4053,7 @@
            kinds), jsPDF + autotable loaded on first use. */
         const ET_KINDS = [{ k: 'daily', label: 'Daily' }, { k: 'live', label: 'Live photo' }, { k: 'weekly', label: 'Weekly' }, { k: 'monthly', label: 'Monthly' }, { k: 'yearly', label: 'Yearly' }, { k: 'ea', label: 'EA Tasks' }];
         const ET = { tab: 'tasks', code: '', hide: {}, free: false, hi: 0, opts: [] };
-        try { const v = JSON.parse(localStorage.getItem('tm_et_v1') || '{}'); if (v.tab === 'list') ET.tab = 'list'; if (v.ea === false) ET.hide.ea = true; if (Array.isArray(v.hide)) v.hide.forEach(k => { if (ET_KINDS.some(x => x.k === k)) ET.hide[k] = true; }); if (v.free === true) ET.free = true; if (v.code) ET.code = String(v.code); } catch (e) {}
+        try { const v = JSON.parse(localStorage.getItem('tm_et_v1') || '{}'); if (v.tab === 'list' || v.tab === 'att') ET.tab = v.tab; if (v.ea === false) ET.hide.ea = true; if (Array.isArray(v.hide)) v.hide.forEach(k => { if (ET_KINDS.some(x => x.k === k)) ET.hide[k] = true; }); if (v.free === true) ET.free = true; if (v.code) ET.code = String(v.code); } catch (e) {}
         function etKeep() { try { localStorage.setItem('tm_et_v1', JSON.stringify({ tab: ET.tab, code: ET.code, hide: Object.keys(ET.hide).filter(k => ET.hide[k]), free: ET.free })); } catch (e) {} }
         function etKind(t) { if (t.live) return 'live'; const f = t.frequency || 'daily'; return ET_KINDS.some(x => x.k === f) ? f : 'daily'; }
         function etKindCls(k) { return etFreqCls(k === 'live' ? { live: true } : { frequency: k }); }
@@ -3690,9 +4118,10 @@
         function etTabPaint() {
             const p1 = document.getElementById('etPaneTasks'), p2 = document.getElementById('etPaneList'); if (!p1 || !p2) return;
             p1.classList.toggle('hidden', ET.tab !== 'tasks'); p2.classList.toggle('hidden', ET.tab !== 'list');
-            [['etTabTasks', 'tasks'], ['etTabList', 'list']].forEach(([id, k]) => { const b = document.getElementById(id); if (!b) return; b.classList.toggle('on', ET.tab === k); b.setAttribute('aria-selected', ET.tab === k ? 'true' : 'false'); });
+            const p3 = document.getElementById('etPaneAtt'); if (p3) p3.classList.toggle('hidden', ET.tab !== 'att');
+            [['etTabTasks', 'tasks'], ['etTabList', 'list'], ['etTabAtt', 'att']].forEach(([id, k]) => { const b = document.getElementById(id); if (!b) return; b.classList.toggle('on', ET.tab === k); b.setAttribute('aria-selected', ET.tab === k ? 'true' : 'false'); });
         }
-        window.etTab = function(k) { ET.tab = k === 'list' ? 'list' : 'tasks'; etKeep(); etTabPaint(); if (ET.tab === 'tasks') etRender(); };
+        window.etTab = function(k) { ET.tab = k === 'list' || k === 'att' ? k : 'tasks'; etKeep(); etTabPaint(); if (ET.tab === 'tasks') etRender(); if (ET.tab === 'att') attRender(); };
         function etRender() {
             etTabPaint();
             const body = document.getElementById('etBody'); if (!body) return;
