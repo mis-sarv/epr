@@ -106,20 +106,24 @@ function tmRulesFor(t, ds) {
 }
 function tmDeadline(t, ds, rec) { const fu = rec && (rec.status === 'pending-reschedule' || rec.status === 'rescheduled-done') && rec.time; const p = tmParse12h(fu || t.time); return p ? tmDateAt(ds, p.h, p.m) : tmDateAt(ds, 23, 59); }
 function tmDoneMoment(rec, ds) { if (rec.doneAt) return new Date(rec.doneAt); const p = tmParse12h(rec.legacyTime); const day = rec.completedDate || ds; if (p) return tmDateAt(day, p.h, p.m); return rec.updatedAt ? new Date(rec.updatedAt) : tmDateAt(day, 23, 59); }
-function tmScoreAt(t, ds, rec, when) {
+// emp = the doer's Emp Code (OFFICE TIME, office-time.js: the same rule as task_manager.html scoreAt, keep in step)
+function tmScoreAt(t, ds, rec, when, emp) {
   const r = tmRulesFor(t, ds); const base = r.baseScore, gMs = r.graceHours * 3600000, unitMs = (r.type === 'day' ? 1440 : 60) * 60000;
-  const dl = tmDeadline(t, ds, rec), graceEnd = new Date(dl.getTime() + gMs);
+  const OT = window.OfficeTime, otOn = !!(OT && OT.applies(ds));
+  const dl = tmDeadline(t, ds, rec), graceEnd = otOn ? OT.add(emp || null, dl, gMs) : new Date(dl.getTime() + gMs);
   const postpones = (t.frequency === 'ea' && t.isPostponed) ? Math.max(1, (t.postponeHistory || []).length - 1) : 0; const extra = postpones * (r.postponePenalty || 0);
   let phase, cut = 0, units = 0;
-  if (when <= dl) phase = 'on-time'; else if (when <= graceEnd && gMs > 0) { phase = 'grace'; cut = r.live ? 0 : r.gracePenalty; } else { phase = 'late'; cut = r.gracePenalty; units = Math.max(1, Math.ceil((when - graceEnd) / unitMs)); }
+  if (when <= dl) phase = 'on-time'; else if (when <= graceEnd && gMs > 0) { phase = 'grace'; cut = r.live ? 0 : r.gracePenalty; } else { phase = 'late'; cut = r.gracePenalty;
+    units = otOn ? Math.max(1, r.type === 'day' ? OT.days(emp || null, graceEnd, when) : Math.ceil(OT.ms(emp || null, graceEnd, when) / unitMs))
+                 : Math.max(1, Math.ceil((when - graceEnd) / unitMs)); }
   const raw = base - cut - units * r.penalty - extra; const pts = r.minPoints != null && raw <= r.minPoints ? r.minPoints : raw;
   return { pts, base, phase, deadline: dl, extra };
 }
 // done / upcoming / overdue / missed / moved — as Task Manager shows it.
-function tmTaskScore(t, ds, rec, now) {
+function tmTaskScore(t, ds, rec, now, emp) {
   if (rec && rec.status === 'rescheduled') return { state: 'moved', pts: 0, base: 0 };
-  if (rec && rec.checked) { const w = tmDoneMoment(rec, ds); return Object.assign({ state: 'done', doneAt: w }, tmScoreAt(t, ds, rec, w)); }
-  const s = tmScoreAt(t, ds, rec, now);
+  if (rec && rec.checked) { const w = tmDoneMoment(rec, ds); return Object.assign({ state: 'done', doneAt: w }, tmScoreAt(t, ds, rec, w, emp)); }
+  const s = tmScoreAt(t, ds, rec, now, emp);
   if (now <= s.deadline) return Object.assign({}, s, { state: 'upcoming' });
   return Object.assign({}, s, { state: ds < TT.tm.today ? 'missed' : 'overdue' });
 }
@@ -196,9 +200,9 @@ function ttTasks() {
         days.forEach(ds => {
           const rec = (emp.records[ds] || {})[t.id];
           if (!tmOccurs(t, ds, rec)) return;
-          const sc = tmTaskScore(t, ds, rec, now); if (sc.state === 'moved') return;
           // A buddy does the owner's work on those days; a personal (self) task stays with its owner.
           const bd = kind !== 'self' && buddyOf(emp.empCode, ds); const doer = bd ? ttNameOfEmp(bd.buddyEmpCode, bd.buddyEmpCode) : owner;
+          const sc = tmTaskScore(t, ds, rec, now, bd ? bd.buddyEmpCode : emp.empCode); if (sc.state === 'moved') return;
           // The doer's Leave / Holiday / Emergency: neutral in Task Manager, so no row here either (not delayed, not scored).
           const dc = bd ? bd.buddyEmpCode : emp.empCode;
           if (kind !== 'self' && (TT.tm.dayOffs.has(dc + '|' + ds) || TT.tm.dayOffs.has('*|' + ds))) return;

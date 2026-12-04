@@ -1183,14 +1183,12 @@
        tabRows both read it before the script has finished evaluating. */
     const REJPO_VIEW = 'rejectedpo';
     const VIEWS_FOR_TAB = {
-        /* PO Receipts carries a fourth section that is NOT a receipt state:
-           Inward Approval (MD login only), where the MD clears a store receipt that
-           went past its PO (excess qty, a changed rate, an item the PO never
-           ordered). It sits in this tab because it is the same question the
-           other three answer — what is arriving against my orders — and it is
-           the only thing on this tab anyone can act on. See INWAPP_VIEW. */
-        RECV:  [{v:'pending', l:'Pending'}, {v:'partial', l:'Partially Received'}, {v:'received', l:'Received'},
-                {v:'inwapproval', l:'Inward Approval'}],
+        RECV:  [{v:'pending', l:'Pending'}, {v:'partial', l:'Partially Received'}, {v:'received', l:'Received'}],
+        /* MD Approval carries a third section that is NOT a PO stage: Inward Approval, where the MD clears a store
+           receipt that went past its PO (excess qty, a changed rate, an item the PO never ordered). It sat in PO
+           Receipts until 2026-12-04; it is the MD's decision, so it lives in the MD's own tab now. Its visibility key
+           stays M_RECV_inwapproval, so the Tab Visibility already set for it keeps working. See INWAPP_VIEW. */
+        MD:    [{v:'pending', l:'Pending'}, {v:'done', l:'Done'}, {v:INWAPP_VIEW, l:'Inward Approval'}],
         STORE: [{v:'pending', l:'Pending'}, {v:'done', l:'Complete'}],
         /* Rejected PO comes after Done because that is the order the work runs
            in: the PR is signed (Done), its PO goes to MD, and only then can it
@@ -1780,7 +1778,8 @@
                that tab anybody has to DO, so leaving it out of the badge would
                hide the one item that needs a tap. */
             let n = myStage ? tabRows(t, 'pending').length : 0;
-            if(myStage && t === 'RECV') n += tabRows('RECV', INWAPP_VIEW).filter(inwAppPending).length;
+            // the MD's tab also counts the Inward Approvals waiting (the store cannot save those receipts until then)
+            if(myStage && t === 'MD') n += tabRows('MD', INWAPP_VIEW).filter(inwAppPending).length;
             /* This is how the Purchaser is TOLD a PO of theirs came back: the
                rejection happens on the MD's phone, so without it on this badge
                nothing on their screen would change and the PR would sit in the
@@ -1820,12 +1819,12 @@
                exception: it IS a job, and a blocking one — the store cannot
                save the receipt until it is cleared. So it gets the "your
                work" note the other three sections deliberately do not. */
-            else if(currentStageTab === 'RECV' && currentView === INWAPP_VIEW){
-                if(myRoleKey() === 'purchaser'){
+            else if(currentStageTab === 'MD' && currentView === INWAPP_VIEW){
+                if(myRoleKey() === 'md'){
                     note.textContent = 'Qty above the PO / different rate / extra item: open it and Approve or Reject';
                     note.className = 'access-note act';
                 }else{
-                    note.textContent = 'View only; the decision is the Purchaser\'s';
+                    note.textContent = 'View only; the decision is the MD\'s';
                     note.className = 'access-note view';
                 }
             }
@@ -2653,6 +2652,12 @@
 
     function tabRows(tab, view){
         const {prs, pos, store} = dash;
+        /* Inward Approval (MD Approval tab): a work queue of approval requests, not POs — the ones waiting first,
+           then those already decided, so a decision can still be read back. */
+        if(view === INWAPP_VIEW){
+            const mine = (dash.inwApprovals||[]).filter(inwAppVisibleToMe);
+            return mine.filter(inwAppPending).concat(mine.filter(r => !inwAppPending(r)));
+        }
         const pending = view !== 'done';
         switch(tab){
             /* Store Check is per ROLE, not per entry: an entry the GM has signed
@@ -2664,13 +2669,6 @@
                state, so the view name is matched against it directly. A dead PO
                is never going to be received, so it is left out of all three. */
             case 'RECV': {
-                /* The fourth section is a work queue, not a receipt state:
-                   requests waiting on this Purchaser first, then the ones they
-                   have already decided, so a decision can still be read back. */
-                if(view === INWAPP_VIEW){
-                    const mine = (dash.inwApprovals||[]).filter(inwAppVisibleToMe);
-                    return mine.filter(inwAppPending).concat(mine.filter(r => !inwAppPending(r)));
-                }
                 const want = ['pending','partial','received'].includes(view) ? view : 'pending';
                 return (pos||[]).filter(p => !PO_DEAD(p) && poReceiptBucket(p) === want);
             }
@@ -3832,7 +3830,7 @@
                 listDiv.innerHTML = `<p class="empty-msg">${escText(tl)}: no entries in this section. Check the other sub-tabs.</p>`;
                 return;
             }
-            if(cfg.module === 'RECV' && currentView === INWAPP_VIEW){
+            if(currentView === INWAPP_VIEW){
                 listDiv.innerHTML = inwAppTableMissing
                     ? `<p class="empty-msg">The <b>inward_approvals</b> table has not been created yet. Run <b>INWARD_APPROVAL_MIGRATION.sql</b> in Supabase.</p>`
                     : `<p class="empty-msg">No Inward approvals pending.</p>`;
@@ -3870,9 +3868,8 @@
         // The two new tabs carry record shapes the PR/PO card below knows nothing
         // about, so they draw their own cards and return.
         if(cfg.module === 'STORE'){ paintStoreList_(listDiv, rows); return; }
-        // PO Receipts' fourth section holds approval requests, not POs — a
-        // different record shape, so a different card.
-        if(cfg.module === 'RECV' && currentView === INWAPP_VIEW){ paintInwAppList_(listDiv, rows); return; }
+        // MD Approval › Inward Approval holds approval requests, not POs — a different record shape, so a different card.
+        if(currentView === INWAPP_VIEW){ paintInwAppList_(listDiv, rows); return; }
         if(cfg.module === 'RECV'){ paintRecvList_(listDiv, rows); return; }
         // PO Follow-up: a PO card whose point is the chase history, not the
         // order — its own card, and its own modal.
@@ -6635,16 +6632,24 @@
        requester (the score does not move then either). */
     function fbrCountdown_(r, nowMs){
         // time = the big figure, cap = the line under it; label = the whole sentence (screen readers, tests)
-        const mk = (time, cap, late, stopped) => ({time, cap, late, stopped: !!stopped,
+        const mk = (time, cap, late, stopped, note) => ({time, cap: cap + (note || ''), late, stopped: !!stopped,
             label: !time ? cap : late ? (cap === 'date late' ? 'Date late by ' : 'Late by ') + time : time + ' ' + cap});
         if(!r || r.status === 'APPROVED') return mk('', 'Done', false, true);
         if(r.status === 'SENT') return mk('', 'With the requester', false, true);
+        /* OFFICE TIME (sql/OFFICE_TIME_MIGRATION.sql): the server sends the office seconds
+           left of the 2 free hours (setLeftSecs) and the office seconds late so far (lateSecs), worked
+           out with Task Manager's office timing + holidays, plus officeOpen. Between two reads the
+           figure moves only while the office is open. Older servers send none: the wall clock as before. */
+        const since = (r.officeOpen && FBR.at) ? Math.max(0, nowMs - FBR.at) : 0;
+        const shut = r.officeOpen === false ? ' · office closed' : '';
         if(!r.dueAt){
-            const left = new Date(r.clockStart).getTime() + 7200e3 - nowMs;
-            return left >= 0 ? mk(fbrHm_(left), 'left to set the date', false) : mk(fbrHm_(-left), 'date late', true);
+            const left = r.setLeftSecs != null ? r.setLeftSecs * 1000 - since : new Date(r.clockStart).getTime() + 7200e3 - nowMs;
+            return left >= 0 ? mk(fbrHm_(left), 'left to set the date', false, false, shut) : mk(fbrHm_(-left), 'date late', true, false, shut);
         }
         const left = new Date(r.dueAt).getTime() - nowMs;
-        return left >= 0 ? mk(fbrHm_(left), 'left', false) : mk(fbrHm_(-left), 'late', true);
+        if(left >= 0) return mk(fbrHm_(left), 'left', false);
+        const late = r.lateSecs != null ? r.lateSecs * 1000 + since : -left;
+        return mk(fbrHm_(late), 'late', true, false, shut);
     }
     // Amount shown on the card = (rate − disc %) × qty or weight, + GST (the sheet's AMOUNT).
     function fbrAmount_(r){
@@ -6703,7 +6708,7 @@
         }
         if(!d.newFlow) return old();
         if(currentEntry !== entry) return false;          // another record opened meanwhile
-        FBR.req = entry; FBR.data = d;
+        FBR.req = entry; FBR.data = d; FBR.at = Date.now();
         try{ await loadViSuppliers(); }catch(e){}
         fbrShowOld_(false);
         fbrRender_();
@@ -6721,7 +6726,7 @@
         const req = FBR.req;
         const d = await fbrRpc_('fbr_list', {p_token: fbrTok_(), p_req_no: req.req_no});
         if(FBR.req !== req) return;
-        FBR.data = d; fbrRender_();
+        FBR.data = d; FBR.at = Date.now(); fbrRender_();
     }
     function fbrBusy_(){
         const w = document.getElementById('fbrWrap');

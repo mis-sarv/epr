@@ -8758,7 +8758,7 @@ const SARV_TABS=[
   {key:'M_RECV_pending',label:'PO Receipts › Pending',def:'ALL'},
   {key:'M_RECV_partial',label:'PO Receipts › Partially Received',def:'ALL'},
   {key:'M_RECV_received',label:'PO Receipts › Received',def:'ALL'},
-  {key:'M_RECV_inwapproval',label:'PO Receipts › Inward Approval',hint:'Only the MD can Approve / Reject',def:['USER_MD_PIN','ADMIN_PIN']},
+  {key:'M_RECV_inwapproval',label:'MD Approval › Inward Approval',hint:'Only the MD can Approve / Reject (shown in the MD Approval tab since 2026-12-04; key kept)',def:['USER_MD_PIN','ADMIN_PIN']},
   /* The two follow-up sections are not a pair of stages; both hold the SAME
      POs (sent to the vendor, material not fully received). The only split is
      whether a call is needed today. Hence the names "Due" and "Awaited". */

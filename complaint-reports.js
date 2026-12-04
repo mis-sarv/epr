@@ -100,14 +100,27 @@
 
   /* ── figures ───────────────────────────────────────────────────────── */
   function resolvedAt(r) { return r.completed_at || r.closed_at || ''; }
+  /* OFFICE TIME (office-time.js, Task Manager › Leave / Holiday › Office Timing): from its Apply-from date
+     on, Hours Required and Delay count only the HOST's office hours (own or company timing, lunch out,
+     Leave / Holiday / Emergency closed); the host = his ERP login's Emp Code (cmpEmp), unknown = the
+     company week. Older complaints, or no settings, keep the 24-hour count. */
+  function istDay(v) { var t = Date.parse(v); return isFinite(t) ? new Date(t + 19800000).toISOString().slice(0, 10) : ''; }
+  function spanH(r, a, b) {
+    var OT = window.OfficeTime;
+    if (OT && OT.applies(istDay(r.problem_date || r.created_at))) {
+      var sign = b >= a ? 1 : -1;
+      return sign * OT.ms(OT.empOfCmp(r.host_user_id), Math.min(a, b), Math.max(a, b)) / 3.6e6;
+    }
+    return (b - a) / 3.6e6;
+  }
   function hoursRequired(r) {
     var a = Date.parse(r.assigned_at), e = Date.parse(r.expected_completion);
     if (!isFinite(a) || !isFinite(e)) return '';
-    return hrs((e - a) / 3.6e6);
+    return hrs(spanH(r, a, e));
   }
   function delayOf(r) {
     var e = Date.parse(r.expected_completion); if (!isFinite(e)) return '';
-    var done = Date.parse(resolvedAt(r)), end = isFinite(done) ? done : Date.now(), h = (end - e) / 3.6e6;
+    var done = Date.parse(resolvedAt(r)), end = isFinite(done) ? done : Date.now(), h = spanH(r, e, end);
     if (h <= 0) return isFinite(done) ? 'On time' : 'Not due yet';
     return hrs(h) + ' h late' + (isFinite(done) ? '' : ' (still open)');
   }
@@ -193,7 +206,15 @@
     }
     return out;
   }
+  function officeLoad() {
+    var OT = window.OfficeTime; if (!OT || !C.sb) return Promise.resolve(false);
+    return OT.load(function () {
+      var tok = (window.SARV_GATE && SARV_GATE.token) || (function () { try { return localStorage.getItem('sarv_sso_token'); } catch (e) { return null; } })();
+      return C.sb.rpc('tm_office_hours_get', { p_token: tok }).then(function (r) { return r && !r.error ? r.data : null; });
+    }).catch(function () { return false; });
+  }
   async function loadData() {
+    await officeLoad();
     var key = S.dk + '|' + S.from + '|' + S.to, hit = CACHE[key];
     if (hit && Date.now() - hit.at < 60000) return hit;
     var sb = C.sb, table = TABLES[S.dk], cols = COMMON + ',' + SUBJECT[S.dk], from = S.from, to = S.to;

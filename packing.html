@@ -1090,6 +1090,8 @@
             <input type="text" id="vf-search" placeholder="Search slip no, party, ship to, invoice no, marka..." oninput="vfOnSearchInput()" autocomplete="off">
             <button type="button" class="ord-f-toggle" id="vf-toggle" onclick="vfToggleFilters()">Filters ▾</button>
             <button type="button" class="ord-f-reset" onclick="vfResetFilters()">✕ Reset</button>
+            <!-- PACKING SLIP CANCEL: the cancelled slips' own list (Admin / MD / Packing Incharge; pkCxlBtnSync_) -->
+            <button type="button" class="ord-f-reset" id="vf-cxl-btn" style="display:none;color:#b91c1c;border-color:#fecaca;" onclick="pkCxlReport()">Cancelled Slips</button>
         </div>
         <div class="ord-f-grid" id="vf-grid">
             <!-- dropdowns are built from VF_FILTERS by vfBuildFilterControls() -->
@@ -8572,6 +8574,7 @@ var _verifyMatchTotal = 0;   // slips the list could show (all pending, or the f
 // page asks the server for just those 20 ids, so the full slip data (quality
 // rows, rates) is never read for slips that are not shown.
 async function fetchVerificationSlips(loadMore, keepIndex) {
+    pkCxlBtnSync_();
     var list = document.getElementById('verify-slip-list');
     if (loadMore && (_verifyLoading || !_verifyHasMore)) return;
     var seq = loadMore ? _verifySeq : ++_verifySeq;
@@ -8829,7 +8832,10 @@ function renderVerificationList(resetPage) {
                     : '') +
                 (pkCanEditSlip()
                     ? '<a href="javascript:void(0)" onclick="event.stopPropagation();loadSlipForEdit(\'' + escapeHtmlJs(s.packingType) + '\',\'' + escapeHtmlJs(s.slipNo) + '\')" ' +
-                        'style="font-size:11px;font-weight:700;color:#7c3aed;text-decoration:none;margin-left:6px;padding:2px 7px;border:1.5px solid #7c3aed;border-radius:4px;background:#faf5ff;" title="Edit this packing slip (MD / Admin)">Edit</a>'
+                        'style="font-size:11px;font-weight:700;color:#7c3aed;text-decoration:none;margin-left:6px;padding:2px 7px;border:1.5px solid #7c3aed;border-radius:4px;background:#faf5ff;" title="Edit this packing slip (MD / Admin)">Edit</a>' +
+                      // PACKING SLIP CANCEL (MD / Admin): the slip then counts nowhere; the Admin can restore it
+                      '<a href="javascript:void(0)" onclick="event.stopPropagation();pkCxlSlip(\'' + escapeHtmlJs(String(s.id || '')) + '\')" ' +
+                        'style="font-size:11px;font-weight:700;color:#b91c1c;text-decoration:none;margin-left:6px;padding:2px 7px;border:1.5px solid #dc2626;border-radius:4px;background:#fef2f2;" title="Cancel this packing slip (MD / Admin)">Cancel</a>'
                     : '') +
             '</div>';
 
@@ -9405,6 +9411,150 @@ function formatWaDate(dateStr) {
 // ── ADMIN: Regenerate PDF from Database ──
 // MD / Admin: Load saved packing slip into form for editing (pkCanEditSlip; Admin added 2026-11-24,
 // server side sql/PACKING_EDIT_SLIP_ADMIN_MIGRATION.sql when edit_packing_slip checks the role)
+/* ── PACKING SLIP CANCEL (sql/PACKING_SLIP_CANCEL_MIGRATION.sql) ─────────
+   The Admin / MD cancel a slip from its Verify card (reason compulsory; the server checks the role again). A cancelled
+   slip stays in the database but counts NOWHERE: the database hides it from every list of this page and from the
+   report views, the server's reports / order packed qty (the order goes back to Pending) / gate loaded weight skip it,
+   and its number is never given to another slip. packing_type stays Billed / Non-Bill; the reports call it
+   "Billed · Cancelled". A saved Tempo-Bill is locked and keeps the slip (the confirm says so).
+   Its own list: Cancelled Slips (Admin / MD / Packing Incharge), CSV; the Admin can Restore. */
+var PK_CXL = { rows: [], log: [], canRestore: false };
+var PK_CXL_ERR = {
+    NOT_ALLOWED: 'Only the Admin or the MD can cancel a packing slip (only the Admin can restore one).',
+    BAD_REASON: 'Write the reason (5 to 300 letters).', ALREADY_CANCELLED: 'This slip is already cancelled.',
+    NOT_CANCELLED: 'This slip is not cancelled.', NOT_FOUND: 'This slip was not found. Refresh the list.',
+    SLIP_CANCELLED: 'This slip is cancelled; the Admin can restore it first.'
+};
+function pkCxlErr_(e) {
+    var t = String(e || ''), code = t.split(':')[0].trim();
+    if (/PGRST202|Could not find the function|does not exist/i.test(t)) return 'Cancel is not set up on the server yet. Admin: run sql/PACKING_SLIP_CANCEL_MIGRATION.sql.';
+    return PK_CXL_ERR[code] || t || 'Unknown error';
+}
+function pkCxlRole_() { return session ? String(session.role || '').toUpperCase() : ''; }
+function pkCxlBtnSync_() {
+    var b = document.getElementById('vf-cxl-btn');
+    if (b) b.style.display = ['ADMIN', 'MD', 'PACKING_INCHARGE'].indexOf(pkCxlRole_()) >= 0 ? '' : 'none';
+}
+function pkCxlNum_(v, d) { var n = Number(v); return isFinite(n) ? n.toFixed(d || 0) : '-'; }
+async function pkCxlSlip(id) {
+    if (!pkCanEditSlip()) { alert('MD / Admin only!'); return; }
+    var r = await supabaseClient.rpc('slip_cancel_info', { p_slip_id: Number(id) });
+    if (r.error) { alert('Could not read the slip: ' + pkCxlErr_(r.error.code === 'PGRST202' ? 'PGRST202' : r.error.message)); return; }
+    var d = r.data || {};
+    if (!d.success) { alert(pkCxlErr_(d.error)); return; }
+    var L = ['Cancel packing slip ' + d.slipNo + ' (' + (d.packingType || '') + ')?', '',
+        'Party: ' + (d.party || '-') + '  ·  Date: ' + (d.slipDate ? formatSlipDate(String(d.slipDate).slice(0, 10)) : '-'),
+        'Packs: ' + (d.packs == null ? '-' : d.packs) + '  ·  Weight: ' + pkCxlNum_(d.weight, 1) + ' Kg' + (d.amount != null ? '  ·  Amount: ' + formatInr(d.amount) : ''), '',
+        'It will count nowhere: its order quantities go back to Pending, and it leaves stock, dispatch reports, freight / labour and the Tempo-Bill working.'];
+    if ((d.tempoBills || []).length) L.push('', 'NOTE: it is on saved Tempo-Bill ' + d.tempoBills.join(', ') + '. A saved Tempo-Bill does not change.');
+    if (d.invoiceNo) L.push('Actual Invoice No ' + d.invoiceNo + ' is entered on it.');
+    L.push('', 'The number ' + d.slipNo + ' is never given to another slip. Only the Admin can restore it.');
+    if (!confirm(L.join('\n'))) return;
+    var why = prompt('Why is ' + d.slipNo + ' cancelled? (at least 5 letters)');
+    if (why == null) return;
+    why = String(why).trim();
+    if (why.length < 5) { alert(PK_CXL_ERR.BAD_REASON); return; }
+    var c = await supabaseClient.rpc('cancel_slip', { p_slip_id: Number(id), p_reason: why });
+    if (c.error || !c.data || !c.data.success) { alert('Not cancelled: ' + pkCxlErr_(c.error ? c.error.message : c.data && c.data.error)); return; }
+    alert('Packing slip ' + d.slipNo + ' is cancelled. It is listed under Cancelled Slips.');
+    try { await fetchVerificationSlips(false); } catch (e) { }
+}
+async function pkCxlReport() {
+    var ov = document.getElementById('pkCxlOv');
+    if (!ov) {
+        ov = document.createElement('div'); ov.id = 'pkCxlOv'; ov.setAttribute('data-no-caps', '');
+        ov.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto;';
+        document.body.appendChild(ov);
+    }
+    var inp = 'padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;';
+    ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:1280px;width:100%;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.25);">' +
+        '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;"><b style="font-size:17px;flex:1;">Cancelled Packing Slips</b>' +
+        '<button type="button" onclick="pkCxlClose()" title="Close" style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:8px;padding:6px 11px;cursor:pointer;">✕</button></div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px;">' +
+        '<label style="font-size:11px;font-weight:700;color:#475569;">Slip date from<br><input type="date" id="pkCxlFrom" style="' + inp + '"></label>' +
+        '<label style="font-size:11px;font-weight:700;color:#475569;">to<br><input type="date" id="pkCxlTo" style="' + inp + '"></label>' +
+        '<button type="button" onclick="pkCxlLoad()" style="' + inp + 'background:#0f172a;color:#fff;border-color:#0f172a;cursor:pointer;font-weight:700;">Show</button>' +
+        '<input type="text" id="pkCxlQ" placeholder="Search slip, party, reason..." oninput="pkCxlPaint()" autocomplete="off" style="' + inp + 'flex:1;min-width:160px;">' +
+        '<button type="button" onclick="pkCxlCsv()" style="' + inp + 'background:#fff;cursor:pointer;font-weight:700;">CSV</button></div>' +
+        '<div id="pkCxlBody" style="overflow:auto;">Loading...</div><div id="pkCxlLog" style="margin-top:14px;"></div></div>';
+    ov.style.display = 'flex';
+    await pkCxlLoad();
+}
+function pkCxlClose() { var ov = document.getElementById('pkCxlOv'); if (ov) { ov.style.display = 'none'; ov.innerHTML = ''; } }
+async function pkCxlLoad() {
+    var f = (document.getElementById('pkCxlFrom') || {}).value || null, t = (document.getElementById('pkCxlTo') || {}).value || null;
+    var body = document.getElementById('pkCxlBody'); if (body) body.textContent = 'Loading...';
+    var r = await supabaseClient.rpc('pk_cancelled_slips', { p_from: f, p_to: t });
+    if (r.error || !r.data || !r.data.success) { if (body) body.textContent = 'Could not load: ' + pkCxlErr_(r.error ? r.error.message : r.data && r.data.error); return; }
+    PK_CXL = { rows: r.data.slips || [], log: r.data.log || [], canRestore: !!r.data.canRestore };
+    pkCxlPaint();
+}
+function pkCxlShown_() {
+    var words = String((document.getElementById('pkCxlQ') || {}).value || '').toLowerCase().split(/\s+/).filter(Boolean);
+    return PK_CXL.rows.filter(function (x) {
+        var hay = [x.slipNo, x.typeLabel, x.party, x.shipTo, x.dispatchTo, x.tempo, x.invoiceNo, x.cancelledBy, x.reason, (x.tempoBills || []).join(' ')].join(' ').toLowerCase();
+        return words.every(function (w) { return hay.indexOf(w) >= 0; });
+    });
+}
+function pkCxlWhen_(v) { return v ? new Date(v).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; }
+function pkCxlPaint() {
+    var body = document.getElementById('pkCxlBody'); if (!body) return;
+    var rows = pkCxlShown_(), th = 'padding:7px 8px;border-bottom:2px solid #e2e8f0;text-align:left;font-size:11px;color:#475569;white-space:nowrap;background:#f8fafc;position:sticky;top:0;';
+    var td = 'padding:7px 8px;border-bottom:1px solid #f1f5f9;font-size:12.5px;vertical-align:top;';
+    if (!rows.length) { body.innerHTML = '<div style="padding:30px;text-align:center;color:#64748b;font-weight:700;">' + (PK_CXL.rows.length ? 'Nothing matches the search.' : 'No cancelled packing slip in this period.') + '</div>'; }
+    else {
+        var tot = { p: 0, c: 0, w: 0, a: 0 };
+        body.innerHTML = '<table style="border-collapse:collapse;width:100%;"><thead><tr>' +
+            ['Slip No', 'Packing Type', 'Slip Date', 'Party', 'Dispatch To', 'Tempo', 'Packs', 'Pcs', 'Weight (Kg)', 'Amount', 'Tempo-Bill', 'Cancelled', 'By', 'Reason', ''].map(function (h) { return '<th style="' + th + '">' + h + '</th>'; }).join('') +
+            '</tr></thead><tbody>' + rows.map(function (x) {
+                tot.p += Number(x.packs) || 0; tot.c += Number(x.pcs) || 0; tot.w += Number(x.weight) || 0; tot.a += Number(x.amount) || 0;
+                return '<tr><td style="' + td + 'font-weight:800;">' + escapeHtmlJs(x.slipNo) + '</td>' +
+                    '<td style="' + td + 'color:#b91c1c;font-weight:700;white-space:nowrap;">' + escapeHtmlJs(x.typeLabel) + '</td>' +
+                    '<td style="' + td + 'white-space:nowrap;">' + escapeHtmlJs(x.slipDate ? formatSlipDate(String(x.slipDate).slice(0, 10)) : '') + '</td>' +
+                    '<td style="' + td + '">' + escapeHtmlJs(x.party || '') + (x.shipTo ? '<div style="color:#64748b;font-size:11px;">' + escapeHtmlJs(x.shipTo) + '</div>' : '') + '</td>' +
+                    '<td style="' + td + '">' + escapeHtmlJs(x.dispatchTo || '') + '</td><td style="' + td + '">' + escapeHtmlJs(x.tempo || '') + '</td>' +
+                    '<td style="' + td + 'text-align:right;">' + escapeHtmlJs(x.packs == null ? '' : x.packs) + '</td><td style="' + td + 'text-align:right;">' + escapeHtmlJs(x.pcs == null ? '' : x.pcs) + '</td>' +
+                    '<td style="' + td + 'text-align:right;">' + pkCxlNum_(x.weight, 2) + '</td><td style="' + td + 'text-align:right;white-space:nowrap;">' + (x.amount == null ? '' : formatInr(x.amount)) + '</td>' +
+                    '<td style="' + td + '">' + escapeHtmlJs((x.tempoBills || []).join(', ')) + '</td>' +
+                    '<td style="' + td + 'white-space:nowrap;">' + escapeHtmlJs(pkCxlWhen_(x.cancelledAt)) + '</td><td style="' + td + '">' + escapeHtmlJs(x.cancelledBy || '') + '</td>' +
+                    '<td style="' + td + '">' + escapeHtmlJs(x.reason || '') + '</td>' +
+                    '<td style="' + td + '">' + (PK_CXL.canRestore ? '<button type="button" onclick="pkCxlRestore(\'' + escapeHtmlJs(String(x.id)) + '\')" style="border:1px solid #16a34a;color:#15803d;background:#f0fdf4;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;">Restore</button>' : '') + '</td></tr>';
+            }).join('') +
+            '<tr style="font-weight:800;background:#f8fafc;"><td style="' + td + '" colspan="6">TOTAL · ' + rows.length + ' slip(s)</td><td style="' + td + 'text-align:right;">' + tot.p + '</td><td style="' + td + 'text-align:right;">' + pkCxlNum_(tot.c, 0) + '</td><td style="' + td + 'text-align:right;">' + pkCxlNum_(tot.w, 2) + '</td><td style="' + td + 'text-align:right;">' + formatInr(tot.a) + '</td><td colspan="5" style="' + td + '"></td></tr>' +
+            '</tbody></table>';
+    }
+    var lg = document.getElementById('pkCxlLog');
+    if (lg) lg.innerHTML = PK_CXL.log.length ? '<div style="font-size:11px;font-weight:800;color:#475569;text-transform:uppercase;margin-bottom:6px;">Cancel / restore log</div>' +
+        PK_CXL.log.slice(0, 100).map(function (l) {
+            return '<div style="font-size:12px;padding:4px 0;border-bottom:1px solid #f1f5f9;"><b style="color:' + (l.action === 'CANCEL' ? '#b91c1c' : '#15803d') + ';">' + escapeHtmlJs(l.action === 'CANCEL' ? 'Cancelled' : 'Restored') + '</b> ' +
+                escapeHtmlJs(l.slipNo || '') + ' (' + escapeHtmlJs(l.packingType || '') + ') · ' + escapeHtmlJs(l.by || '') + (l.role ? ' (' + escapeHtmlJs(l.role) + ')' : '') + ' · ' + escapeHtmlJs(pkCxlWhen_(l.at)) + ' · ' + escapeHtmlJs(l.reason || '') + '</div>';
+        }).join('') : '';
+}
+async function pkCxlRestore(id) {
+    var x = PK_CXL.rows.find(function (r) { return String(r.id) === String(id); }); if (!x) return;
+    var why = prompt('Restore packing slip ' + x.slipNo + '? It counts again everywhere (orders, stock, reports).\n\nWhy? (at least 5 letters)');
+    if (why == null) return;
+    why = String(why).trim();
+    if (why.length < 5) { alert(PK_CXL_ERR.BAD_REASON); return; }
+    var r = await supabaseClient.rpc('restore_slip', { p_slip_id: Number(id), p_reason: why });
+    if (r.error || !r.data || !r.data.success) { alert('Not restored: ' + pkCxlErr_(r.error ? r.error.message : r.data && r.data.error)); return; }
+    alert('Packing slip ' + x.slipNo + ' is restored.');
+    await pkCxlLoad();
+    try { await fetchVerificationSlips(false); } catch (e) { }
+}
+function pkCxlCsv() {
+    var rows = pkCxlShown_(); if (!rows.length) { alert('Nothing to export.'); return; }
+    var q = function (v) { v = String(v == null ? '' : v); if (/^[=+@]|^-\D/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+    var head = ['Slip No', 'Packing Type', 'Slip Date', 'Party', 'Ship To', 'Dispatch To', 'Tempo', 'Packs', 'Pcs', 'Weight (Kg)', 'Amount', 'Actual Invoice No', 'Tempo-Bill', 'Cancelled At', 'Cancelled By', 'Reason'];
+    var lines = [head.map(q).join(',')].concat(rows.map(function (x) {
+        return [x.slipNo, x.typeLabel, x.slipDate, x.party, x.shipTo, x.dispatchTo, x.tempo, x.packs, x.pcs, x.weight, x.amount, x.invoiceNo, (x.tempoBills || []).join(' '), pkCxlWhen_(x.cancelledAt), x.cancelledBy, x.reason].map(q).join(',');
+    }));
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Cancelled_Packing_Slips.csv';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+/* ── END PACKING SLIP CANCEL ── */
+
 function pkCanEditSlip() { var r = session ? String(session.role || '').toUpperCase() : ''; return r === 'MD' || r === 'ADMIN'; }
 var _editMode = false;
 var _editSlipNo = '';

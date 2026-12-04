@@ -6,7 +6,7 @@
     <script src="date-dmy.js"></script>
     <script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
     <script src="sso-preboot.js"></script>
-    <script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+    <script src="sso-gate.js"></script><script src="office-time.js?v=20261204a"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sarv India Home Furnishing - Task Manager</title>
     <!--
@@ -620,7 +620,32 @@
                     </div>
                     <button onclick="navigate('home')" class="text-slate-400 hover:text-slate-800 transition-colors bg-white p-2.5 rounded-xl border shadow-sm shrink-0"><i class="ph-bold ph-x text-xl"></i></button>
                 </div>
-                <div class="grid grid-cols-1 lg:grid-cols-5">
+                <!-- OFFICE TIMING (sql/OFFICE_TIME_MIGRATION.sql, OFFICE TIMING block in the script):
+                     the open hours of each weekday. The Field Boy purchase score (mobile.html) counts only
+                     these hours, minus the HOLIDAY days marked below (All employees, or the Field Boy). -->
+                <div id="ohCard" class="border-b border-slate-200 p-5 bg-white">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                            <div class="text-sm font-extrabold text-slate-800 flex items-center"><i class="ph-bold ph-clock mr-2 text-amber-600 text-lg"></i> Office Timing</div>
+                            <p class="text-[11px] font-medium text-slate-500 mt-0.5 max-w-3xl">Every late / score count (Task Manager tasks, Complaints, FMS, Field Boy purchases) runs only in these hours; the lunch break is not counted. A <b>Leave / Holiday / Emergency</b> marked below closes that day for the person (or for everyone).</p>
+                        </div>
+                        <span id="ohMeta" class="text-[11px] font-bold text-slate-400"></span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 mt-3">
+                        <div class="inline-flex bg-slate-100 rounded-xl p-1 gap-1">
+                            <button type="button" data-oh-tab="C" onclick="ohTab('C')" class="px-3 py-1.5 rounded-lg text-xs font-extrabold">Company</button>
+                            <button type="button" data-oh-tab="U" onclick="ohTab('U')" class="px-3 py-1.5 rounded-lg text-xs font-extrabold">User-wise</button>
+                        </div>
+                        <label class="ml-auto flex items-center gap-2 text-[11px] font-bold text-slate-500" title="Tasks, complaints and FMS steps dated before this keep the old 24-hour count, so old score cards do not change.">Apply from
+                            <input type="date" id="ohApplyFrom" onchange="ohApply(this.value)" class="px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-amber-400"></label>
+                    </div>
+                    <div id="ohBody" class="mt-3"><div class="text-xs font-bold text-slate-400">Loading…</div></div>
+                    <div class="flex flex-wrap items-center gap-3 mt-3">
+                        <span id="ohMsg" class="text-[11px] font-bold"></span>
+                        <button id="ohSaveBtn" onclick="ohSave()" class="ml-auto bg-amber-600 hover:bg-amber-700 text-white font-bold px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm flex items-center"><i class="ph-bold ph-check-circle mr-2"></i> Save Office Timing</button>
+                    </div>
+                </div>
+<div class="grid grid-cols-1 lg:grid-cols-5">
                     <!-- New entry -->
                     <div class="lg:col-span-2 border-b lg:border-b-0 lg:border-r border-slate-200 p-5 bg-slate-50/50 space-y-4">
                         <div>
@@ -789,11 +814,11 @@
                 <!-- Search (every word: item, complaint no., machine / process, unit, person, Emp Code, PR no.) + state filter -->
                 <div class="px-4 pt-3 bg-slate-50/50 flex gap-2">
                     <div class="relative flex-1 min-w-0"><i class="ph-bold ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
-                        <input id="sqSearch" type="search" oninput="sqRender()" placeholder="Search item, complaint, person, PR…" autocomplete="off"
+                        <input id="sqSearch" type="search" oninput="sqRender()" placeholder="Search item, complaint, SRQ, person, PR…" autocomplete="off"
                             class="w-full pl-9 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-400"></div>
                     <select id="sqFilter" onchange="sqRender()" class="shrink-0 px-2 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-extrabold text-slate-700 outline-none">
                         <option value="">All</option><option value="Open">Waiting for Store</option><option value="redecide">PR cancelled</option>
-                        <option value="PR Raised">PR raised</option><option value="Received">Received</option><option value="Withdrawn">Withdrawn</option>
+                        <option value="PR Raised">PR raised</option><option value="Received">Received</option><option value="Withdrawn">Withdrawn</option><option value="Rejected">Rejected</option>
                     </select>
                 </div>
                 <div id="sqCount" class="px-4 pt-2 bg-slate-50/50 text-[11px] font-bold text-slate-400"></div>
@@ -2029,10 +2054,16 @@
             return [ymd(w < ms ? w : ms), ymd(new Date(t.getFullYear(), t.getMonth() + 1, 0))];
         }
 
+        /* OFFICE TIME: the office settings (Leave / Holiday › Office Timing) read with the data, at most once
+           per 10 minutes (office-time.js keeps a device copy); never blocks or fails the load. */
+        function tmOfficeLoad_() {
+            if (!window.OfficeTime) return Promise.resolve(false);
+            return OfficeTime.load(async () => { const r = await tmRpc('tm_office_hours_get', {}); return r.ok ? r.data : null; }).catch(() => false);
+        }
         async function loadData(from, to) {
             if (!from || !to) [from, to] = defaultRange();
             // The employees' Units are read alongside (coordinator assignment + PC Follow-up filter); ready before any score is worked out.
-            const [res] = await Promise.all([tmRpc('tm_load', { p_from: from, p_to: to }), loadUnitMap()]);
+            const [res] = await Promise.all([tmRpc('tm_load', { p_from: from, p_to: to }), loadUnitMap(), tmOfficeLoad_()]);
             if (!res.ok) { appState.dbReady = false; appState.dbError = res.error; return res; }
             const d = res.data;
             appState.dbReady = true; appState.dbError = '';
@@ -3924,13 +3955,25 @@
         function scoreAt(t, ds, rec, when) {
             const r = rulesFor(t, ds);
             const base = r.baseScore, gMs = Math.round(r.graceHours * 3600000), unitMs = (r.type === 'day' ? 1440 : 60) * 60000;
-            const dl = deadlineOf(t, ds, rec), graceEnd = new Date(dl.getTime() + gMs);
+            /* OFFICE TIME (office-time.js, Task Manager › Leave / Holiday › Office Timing): from the
+               Apply-from date on, the grace and the late hours / days run only while the DOER's office
+               is open (company or own timing, lunch out, Leave / Holiday / Emergency days closed). The
+               target itself does not move. Before that date, or without the settings, the 24-hour count. */
+            const OT = window.OfficeTime, otOn = !!(OT && OT.applies(ds)), emp = t.doerCode || t.ownerCode || null;
+            const dl = deadlineOf(t, ds, rec), graceEnd = otOn ? OT.add(emp, dl, gMs) : new Date(dl.getTime() + gMs);
             const postpones = (t.frequency === 'ea' && t.isPostponed) ? Math.max(1, (t.postponeHistory || []).length - 1) : 0;
             const extra = postpones * (r.postponePenalty || 0);
             let phase, cut = 0, units = 0, nextDrop = null;
             if (when <= dl) { phase = 'on-time'; nextDrop = dl; }
             // A Live Photo Check-in / Check-out grace is a pure relaxation: nothing is cut until it has run out.
             else if (when <= graceEnd && gMs > 0) { phase = 'grace'; cut = r.live ? 0 : r.gracePenalty; nextDrop = graceEnd; }
+            else if (otOn) {
+                phase = 'late'; cut = r.gracePenalty;
+                if (r.type === 'day') {   // office DAYS started after the grace; the next cut = the first office minute of the next office day
+                    units = Math.max(1, OT.days(emp, graceEnd, when));
+                    const nd = dateAt(ymd(when), 23, 59); nextDrop = OT.add(emp, new Date(nd.getTime() + 60000), 1);
+                } else { units = Math.max(1, Math.ceil(OT.ms(emp, graceEnd, when) / unitMs)); nextDrop = OT.add(emp, graceEnd, units * unitMs); }
+            }
             else { phase = 'late'; cut = r.gracePenalty; units = Math.max(1, Math.ceil((when - graceEnd) / unitMs)); nextDrop = new Date(graceEnd.getTime() + units * unitMs); }
             const raw = base - cut - units * r.penalty - extra;
             const floored = r.minPoints != null && raw <= r.minPoints;
@@ -5816,8 +5859,115 @@
             sel.innerHTML = '<option value="">-- Select employee --</option><option value="*">ALL EMPLOYEES (company holiday)</option>'
                 + appState.employees.slice().sort((a, b) => a.empName.localeCompare(b.empName)).map(e => `<option value="${esc(e.empCode)}">${esc(e.empName)} (${esc(e.empCode)})</option>`).join('');
             const m = document.getElementById('doMonth'); if (!m.value) m.value = td.slice(0, 7);
-            doChips(); doLoadList();
+            doChips(); doLoadList(); ohLoad();
         };
+        /* ══ OFFICE TIMING (2026-12-04, sql/OFFICE_TIME_MIGRATION.sql, office-time.js) ══
+           Company week + user-wise weeks (a person's own shift) + lunch + Apply from,
+           kept in tm_settings 'office_hours'. Every late / score count runs only in
+           these hours (office-time.js in the pages, office_secs_ on the server), and a
+           Leave / Holiday / Emergency of this screen closes that day. Read by
+           tm_office_hours_get (any login), saved by tm_office_hours_save (right
+           TM_DAY_OFF); without the right the card is read only. */
+        const OH = { company: null, users: {}, applyFrom: '', canEdit: false, tab: 'C' };
+        const OH_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const OH_ORDER = [1, 2, 3, 4, 5, 6, 0];
+        const ohOk = t => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(String(t || ''));
+        const ohCopy = d => JSON.parse(JSON.stringify(d || {}));
+        const ohWeek = s => s === 'C' ? OH.company : OH.users[s];
+        window.ohLoad = async function() {
+            const res = await tmRpc('tm_office_hours_get', {});
+            const body = document.getElementById('ohBody'), meta = document.getElementById('ohMeta'), btn = document.getElementById('ohSaveBtn');
+            if (!res.ok) {
+                body.innerHTML = `<div class="text-xs font-bold ${res.error === 'NO_MIGRATION' ? 'text-amber-700' : 'text-red-700'}">${res.error === 'NO_MIGRATION' ? 'Not set up on the server yet: run sql/OFFICE_TIME_MIGRATION.sql in the Supabase SQL Editor.' : esc(TM_ERR[res.error] || res.error)}</div>`;
+                btn.style.display = 'none'; if (meta) meta.textContent = ''; return;
+            }
+            const d = res.data, c = d.cfg || {};
+            if (window.OfficeTime) OfficeTime.use(d);       // every score on this page follows the new settings at once
+            OH.company = ohCopy((c.company && c.company.days) || {});
+            OH.users = {}; Object.entries(c.users || {}).forEach(([k, v]) => { OH.users[k] = ohCopy(v && v.days); });
+            OH.applyFrom = c.applyFrom || ''; OH.canEdit = !!d.canEdit;
+            if (meta) meta.textContent = d.default ? 'Default timing (not saved yet)' : ('Saved' + (c.savedBy ? ' by ' + c.savedBy : '') + (c.savedAt ? ' · ' + fmtDay(String(c.savedAt).slice(0, 10)) : ''));
+            const af = document.getElementById('ohApplyFrom'); af.value = OH.applyFrom; af.disabled = !OH.canEdit;
+            btn.style.display = OH.canEdit ? '' : 'none';
+            ohRender();
+        };
+        // The seven weekday rows of one week (scope 'C' = company, else an Emp Code).
+        function ohDayRows(scope, days) {
+            const ro = OH.canEdit ? '' : ' disabled', s = esc(scope);
+            const tbox = (k, key, v, off) => `<input type="time" data-oh="${s}|${k}|${key}" value="${esc(v || '')}"${ro}${off ? ' disabled' : ''} onchange="ohSet('${s}',${k},'${key}',this.value)" class="w-[5.5rem] px-1.5 py-1 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-amber-400">`;
+            return '<div class="grid grid-cols-1 xl:grid-cols-2 gap-1.5">' + OH_ORDER.map(k => { const x = days[k] || { on: false, from: '09:00', to: '19:00' }, on = !!x.on;
+                return `<div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border ${on ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200 bg-slate-50'} px-3 py-2">
+                    <label class="flex items-center gap-2 w-32 cursor-pointer select-none"><input type="checkbox" data-oh="${s}|${k}|on"${on ? ' checked' : ''}${ro} onchange="ohSet('${s}',${k},'on',this.checked)" class="w-4 h-4 accent-amber-600">
+                        <span data-oh-day class="text-xs font-extrabold ${on ? 'text-slate-800' : 'text-slate-400'}">${OH_NAMES[k]}</span></label>
+                    <span class="flex items-center gap-1 ${on ? '' : 'opacity-40'}">${tbox(k, 'from', x.from, !on)}<span class="text-[10px] font-bold text-slate-400">to</span>${tbox(k, 'to', x.to, !on)}</span>
+                    <span class="flex items-center gap-1 ${on ? '' : 'opacity-40'}"><span class="text-[10px] font-bold text-slate-400 uppercase">Lunch</span>${tbox(k, 'lunchFrom', x.lunchFrom, !on)}<span class="text-[10px] font-bold text-slate-400">to</span>${tbox(k, 'lunchTo', x.lunchTo, !on)}</span>
+                    ${on ? '' : '<span class="text-[10px] font-bold text-slate-400">Closed</span>'}</div>`; }).join('') + '</div>';
+        }
+        function ohRender() {
+            const body = document.getElementById('ohBody'); if (!body || !OH.company) return;
+            document.querySelectorAll('#ohCard [data-oh-tab]').forEach(b => { const on = b.dataset.ohTab === OH.tab;
+                b.className = 'px-3 py-1.5 rounded-lg text-xs font-extrabold ' + (on ? 'bg-white text-amber-800 shadow-sm' : 'text-slate-500');
+                if (b.dataset.ohTab === 'U') b.textContent = 'User-wise (' + Object.keys(OH.users).length + ')'; });
+            if (OH.tab === 'C') { body.innerHTML = ohDayRows('C', OH.company); return; }
+            const listed = Object.keys(OH.users).sort((x, y) => empName(x).localeCompare(empName(y)));
+            const free = (appState.employees || []).filter(e => !OH.users[e.empCode]).slice().sort((x, y) => x.empName.localeCompare(y.empName));
+            let h = OH.canEdit ? `<div class="flex flex-wrap items-center gap-2 mb-3"><select id="ohUserSel" class="flex-grow min-w-[12rem] max-w-md px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-700"><option value="">-- Employee with his own timing --</option>`
+                + free.map(e => `<option value="${esc(e.empCode)}">${esc(e.empName)} (${esc(e.empCode)})</option>`).join('')
+                + `</select><button type="button" onclick="ohAddUser()" class="text-xs font-extrabold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-2 rounded-xl uppercase tracking-wider">+ Add</button></div>` : '';
+            if (!listed.length) h += '<div class="text-xs font-bold text-slate-400 py-3">Nobody has an own timing: everyone follows the Company timing.</div>';
+            h += listed.map(code => `<div class="border border-slate-200 rounded-2xl p-3 mb-2"><div class="flex flex-wrap items-center gap-2 mb-2">
+                    <span class="text-sm font-extrabold text-slate-800">${esc(empName(code))}</span><span class="text-[11px] font-bold text-slate-400">${esc(code)}</span>
+                    ${OH.canEdit ? `<button type="button" onclick="ohCopyCompany('${esc(code)}')" class="ml-auto text-[11px] font-bold text-slate-600 bg-slate-50 border border-slate-200 px-2 py-1 rounded-lg">Copy company timing</button>
+                    <button type="button" onclick="ohRemoveUser('${esc(code)}')" class="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 px-2 py-1 rounded-lg">Remove</button>` : ''}</div>
+                    ${ohDayRows(code, OH.users[code])}</div>`).join('');
+            body.innerHTML = h;
+        }
+        function ohDirty() { const m = document.getElementById('ohMsg'); if (m) { m.className = 'text-[11px] font-bold text-amber-700'; m.textContent = 'Not saved yet.'; } }
+        window.ohTab = function(t) { OH.tab = t === 'U' ? 'U' : 'C'; ohRender(); };
+        window.ohApply = function(v) { OH.applyFrom = v || ''; ohDirty(); };
+        window.ohSet = function(scope, k, key, v) {
+            const w = ohWeek(scope); if (!w || !OH.canEdit) return;
+            w[k] = Object.assign({ on: false, from: '09:00', to: '19:00' }, w[k] || {}, { [key]: v });
+            if ((key === 'lunchFrom' || key === 'lunchTo') && !v) delete w[k][key];
+            ohDirty(); if (key === 'on') ohRender();
+        };
+        window.ohAddUser = function(code) {
+            if (!OH.canEdit) return;
+            code = code || (document.getElementById('ohUserSel') || {}).value; if (!code || OH.users[code]) return;
+            OH.users[code] = ohCopy(OH.company); ohDirty(); OH.tab = 'U'; ohRender();
+        };
+        window.ohCopyCompany = function(code) { if (!OH.canEdit || !OH.users[code]) return; OH.users[code] = ohCopy(OH.company); ohDirty(); ohRender(); };
+        window.ohRemoveUser = function(code) { if (!OH.canEdit) return; delete OH.users[code]; ohDirty(); ohRender(); };
+        // What is wrong in one week ('' = fine): an open day needs From < To; a lunch needs both ends, inside From-To.
+        function ohCheck(days, who) {
+            const bad = [];
+            for (let k = 0; k < 7; k++) { const x = days[k] || {}, n = (who ? who + ' · ' : '') + OH_NAMES[k];
+                if (!ohOk(x.from) || !ohOk(x.to) || x.from >= x.to) { bad.push(n + ': From must be earlier than To.'); continue; }
+                const lf = x.lunchFrom || '', lt = x.lunchTo || '';
+                if (!lf && !lt) continue;
+                if (!ohOk(lf) || !ohOk(lt)) bad.push(n + ': give both lunch times, or clear both.');
+                else if (lf >= lt || lf < x.from || lt > x.to) bad.push(n + ': the lunch break must be inside the office time.');
+            }
+            return bad;
+        }
+        const ohClean = days => { const o = {}; for (let k = 0; k < 7; k++) { const x = days[k] || {}; o[k] = { on: !!x.on, from: x.from || '09:00', to: x.to || '19:00' };
+            if (x.lunchFrom || x.lunchTo) { o[k].lunchFrom = x.lunchFrom || ''; o[k].lunchTo = x.lunchTo || ''; } } return o; };
+        window.ohSave = async function() {
+            if (!OH.company || !OH.canEdit) return;
+            const company = ohClean(OH.company), users = {};
+            Object.keys(OH.users).forEach(c => { users[c] = { days: ohClean(OH.users[c]) }; });
+            const bad = ohCheck(company, '').concat(...Object.keys(users).map(c => ohCheck(users[c].days, empName(c))));
+            if (bad.length) return showCustomModal('Please check', bad.map(esc).join('<br>'), true);
+            if (!Object.values(company).some(x => x.on)) return showCustomModal('Please check', 'At least one day of the Company timing must be open.', true);
+            setBusy('ohSaveBtn', true);
+            const res = await tmRpc('tm_office_hours_save', { p_cfg: { company: { days: company }, users, applyFrom: OH.applyFrom || null } });
+            setBusy('ohSaveBtn', false);
+            if (!res.ok) return tmErr(res, 'Office Timing not saved');
+            if (res.data && res.data.success === false) return showCustomModal('Not saved', 'Please check the times' + (res.data.where ? ' (' + esc(res.data.where) + ')' : '') + '.', true);
+            const m = document.getElementById('ohMsg'); if (m) { m.className = 'text-[11px] font-bold text-emerald-700'; m.textContent = 'Saved. Late counts now follow these hours.'; }
+            ohLoad();
+        };
+/* ══ END OFFICE TIMING ══ */
         window.doPickKind = function(k) {
             DO.kind = k;
             document.querySelectorAll('#doKinds [data-kind]').forEach(b => { const on = b.dataset.kind === k, x = DAY_OFF_KINDS[b.dataset.kind];
@@ -6028,7 +6178,9 @@
             MACHINE: 'Choose the machine.', MACHINE_NOT_FOUND: 'Choose the machine from the Machine Master list.',
             PIN_INVALID: 'Wrong PIN. Enter your own login PIN.', TOO_MANY_ATTEMPTS: 'Too many wrong PIN tries. Wait 15 minutes and try again.',
             PIN_CHECK_UNAVAILABLE: 'The PIN could not be checked right now. Try again.', PR_NO_BUSY: 'A PR number could not be given right now. Try again.',
-            NOT_FOUND: 'This request no longer exists. The list is refreshed.'
+            NOT_FOUND: 'This request no longer exists. The list is refreshed.',
+            BAD_REASON: 'Write why it is rejected (5 to 300 letters).',
+            NOT_STORE_REQUEST: 'A complaint\'s request cannot be rejected here.'
         };
         function sqMsg(res) {
             const e = String(res.error || ''), code = e.split(':')[0];
@@ -6077,26 +6229,32 @@
             // Search: every typed word must appear somewhere (any order, any case); the select narrows by state.
             const words = String((document.getElementById('sqSearch') || {}).value || '').toLowerCase().split(/\s+/).filter(Boolean);
             const f = (document.getElementById('sqFilter') || {}).value || '';
-            const hay = r => [r.itemText, r.complaintNo, r.subject, r.unit, r.state, r.requester && r.requester.name, r.requester && r.requester.empCode,
+            const hay = r => [r.itemText, r.complaintNo, r.batchNo, r.subject, r.unit, r.state, r.requester && r.requester.name, r.requester && r.requester.empCode,
                               (r.prs || []).map(p => p.reqNo).join(' '), r.closedNote].join(' ').toLowerCase();
             const rows = all.filter(r => (!f || (f === 'redecide' ? (r.needsRedecide && r.state === 'Open') : r.state === f)) && words.every(w => hay(r).includes(w)));
             const cnt = document.getElementById('sqCount'); if (cnt) cnt.textContent = (words.length || f) ? rows.length + ' of ' + all.length + ' shown' : '';
             if (!rows.length) { box.innerHTML = `<div class="text-center p-10 bg-white border border-dashed border-slate-300 rounded-2xl text-slate-400 font-bold">${all.length ? 'No request matches the search / filter.' : (SQ.tab === 'open' ? 'No request is waiting.' : 'Nothing done in the last 7 days.')}</div>`; return; }
-            const chip = s => `<span class="text-[10px] font-extrabold uppercase px-2 py-1 rounded-lg border ${s === 'Open' ? 'bg-amber-50 text-amber-800 border-amber-200' : s === 'PR Raised' ? 'bg-violet-50 text-violet-800 border-violet-200' : s === 'Received' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-50 text-slate-600 border-slate-200'}">${esc(s)}</span>`;
+            const chip = s => `<span class="text-[10px] font-extrabold uppercase px-2 py-1 rounded-lg border ${s === 'Open' ? 'bg-amber-50 text-amber-800 border-amber-200' : s === 'PR Raised' ? 'bg-violet-50 text-violet-800 border-violet-200' : s === 'Received' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : s === 'Rejected' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-50 text-slate-600 border-slate-200'}">${esc(s)}</span>`;
             box.innerHTML = rows.map(r => {
-                const open = SQ.tab === 'open' && r.state === 'Open';
+                const open = SQ.tab === 'open' && r.state === 'Open', store = r.source === 'store';
+                /* STORE ITEM REQUESTS (sql/STORE_ITEM_REQUEST_MIGRATION.sql): a row from My Requests › Request Items has no
+                   complaint; it carries its send's number (SRQ-0001) and can also be REJECTED with a reason. */
+                const where = store
+                    ? `<span class="inline-block text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200 mr-1">My Requests</span>${esc(r.batchNo || '')}${r.unit ? ' · ' + esc(r.unit) : ''}`
+                    : `${esc(r.complaintNo || '')}${r.unit ? ' · ' + esc(r.unit) : ''}${r.subject ? ' · ' + esc(r.subject) : ''}`;
                 return `<div class="bg-white rounded-2xl border ${r.needsRedecide ? 'border-amber-300 shadow-md' : 'border-slate-200 shadow-sm'} p-4">`
                     + `<div class="flex items-start justify-between gap-2"><div class="min-w-0"><div class="font-extrabold text-slate-800 break-words">${esc(r.itemText)}</div>`
-                    + `<div class="text-[11px] font-bold text-slate-500">${esc(r.complaintNo || '')}${r.unit ? ' · ' + esc(r.unit) : ''}${r.subject ? ' · ' + esc(r.subject) : ''}</div></div>${chip(r.state)}</div>`
+                    + `<div class="text-[11px] font-bold text-slate-500">${where}</div></div>${chip(r.state)}</div>`
                     + `<div class="text-xs font-bold text-slate-700 mt-2">Qty ${esc(r.qty)} · issued ${esc(r.issuedQty)} · balance <b>${esc(r.balance)}</b></div>`
                     + `<div class="text-[11px] font-bold text-slate-400">${esc((r.requester && r.requester.name) || '')} (${esc((r.requester && r.requester.empCode) || '—')}) · asked ${esc(fmtDur(Date.now() - new Date(r.requestedAt).getTime()))} ago</div>`
                     + (r.prs || []).map(p => `<div class="text-[11px] font-bold text-violet-700 mt-1">PR ${esc(p.reqNo)} · qty ${esc(p.qty)} · ${esc(p.state)}</div>`).join('')
                     + (r.needsRedecide && r.state === 'Open' ? `<div class="text-[11px] font-extrabold text-amber-700 mt-1">The PR was cancelled: decide again (issue or a new PR).</div>` : '')
-                    + (r.closedNote ? `<div class="text-[11px] font-bold text-slate-500 mt-1">${esc(r.closedNote)}</div>` : '')
+                    + (r.closedNote ? `<div class="text-[11px] font-bold ${r.state === 'Rejected' ? 'text-rose-700' : 'text-slate-500'} mt-1">${r.state === 'Rejected' ? 'Rejected' + (r.decidedBy ? ' by ' + esc(r.decidedBy) : '') + ': ' : ''}${esc(r.closedNote)}</div>` : '')
                     + `<div class="flex flex-wrap gap-2 mt-3">`
                     + `<button onclick="sqTrack(${r.id})" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-extrabold text-slate-700"><i class="ph-bold ph-images"></i> Details &amp; Photos</button>`
                     + (open ? `<button onclick="sqIssue(${r.id})" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold"><i class="ph-bold ph-hand-arrow-down"></i> Issue</button>`
-                            + `<button onclick="sqNewPr(${r.id})" class="px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-extrabold"><i class="ph-bold ph-file-plus"></i> New PR</button>` : '')
+                            + `<button onclick="sqNewPr(${r.id})" class="px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-extrabold"><i class="ph-bold ph-file-plus"></i> New PR</button>`
+                            + (store ? `<button onclick="sqReject(${r.id})" class="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-extrabold"><i class="ph-bold ph-x-circle"></i> Reject</button>` : '') : '')
                     + `</div></div>`;
             }).join('');
         }
@@ -6118,20 +6276,22 @@
             const sec = (t, body) => `<div class="rounded-2xl border border-slate-200 p-3"><div class="text-[11px] font-extrabold text-slate-500 uppercase tracking-wide mb-2">${t}</div>${body}</div>`;
             const tabCls = cm.tab === 'Completed' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : cm.tab === 'Awaiting' || cm.tab === 'MaintInfo' ? 'bg-violet-50 text-violet-800 border-violet-200' : 'bg-amber-50 text-amber-800 border-amber-200';
             const reqPh = (d.photos || []).filter(p => p.kind === 'request'), issPh = (d.photos || []).filter(p => p.kind === 'issue');
+            const hasC = !!d.complaint;   // a My Requests row (STORE ITEM REQUESTS) has no complaint: those sections are left out
             sqSheet('Request details',
                 `<div><div class="text-base font-extrabold text-slate-800 break-words">${esc(r.itemText || '')}</div>`
-                + `<div class="text-xs font-bold text-slate-500">${esc(cm.no || r.complaintNo || '')}${cm.unit ? ' · ' + esc(cm.unit) : ''}${r.subject ? ' · ' + esc(r.subject) : ''}</div>`
+                + `<div class="text-xs font-bold text-slate-500">${hasC ? esc(cm.no || r.complaintNo || '') + (cm.unit ? ' · ' + esc(cm.unit) : '') + (r.subject ? ' · ' + esc(r.subject) : '') : 'My Requests · ' + esc(r.batchNo || '') + (r.unit ? ' · ' + esc(r.unit) : '')}</div>`
                 + `<div class="text-xs font-bold text-slate-600 mt-1">Asked ${esc(r.qty)} · issued ${esc(r.issuedQty)} · ${esc(r.state || '')} · by ${esc((r.requester && r.requester.name) || '')}</div></div>`
-                + sec('Complaint now',
+                + (!hasC ? '' : sec('Complaint now',
                     `<div class="flex flex-wrap items-center gap-2"><span class="text-[11px] font-extrabold uppercase px-2 py-1 rounded-lg border ${tabCls}">${esc(SQ_TAB[cm.tab] || cm.status || '')}</span>${cm.host ? `<span class="text-xs font-bold text-slate-600">Host: ${esc(cm.host)}</span>` : ''}</div>`
                     + (cm.problem ? `<div class="text-xs font-bold text-slate-500 mt-2">${esc(cm.problem)}</div>` : '')
                     + (cm.completedAt ? `<div class="text-xs font-bold text-emerald-700 mt-2">Completed ${esc(sqWhen(cm.completedAt))}${cm.completionRemarks ? ' · ' + esc(cm.completionRemarks) : ''}</div>` : `<div class="text-xs font-bold text-slate-400 mt-2">Not completed yet</div>`)
                     + (cm.closedAt ? `<div class="text-xs font-bold text-emerald-700">Closed ${esc(sqWhen(cm.closedAt))}${cm.feedbackRemarks ? ' · ' + esc(cm.feedbackRemarks) : ''}</div>` : ''))
-                + sec('Completion photos', thumbs(d.completionPhotos))
-                + sec('Maintenance Info', (d.maintInfo || []).length ? (d.maintInfo || []).map(m =>
+                + sec('Completion photos', thumbs(d.completionPhotos)))
+                + (!hasC ? '' : sec('Maintenance Info', (d.maintInfo || []).length ? (d.maintInfo || []).map(m =>
                     `<div class="mb-2 last:mb-0"><div class="text-sm font-extrabold text-slate-700">${esc(m.actionType || '')}${m.item ? ' · ' + esc(m.item) : ''}${m.qty != null ? ' · ' + esc(m.qty) + ' ' + esc(m.uom || '') : ''}</div>`
                     + `<div class="text-[11px] font-bold text-slate-400 mb-1">${esc(m.by || '')}${m.role ? ' (' + esc(m.role) + ')' : ''} · ${esc(sqWhen(m.at))}</div>${m.photo ? thumbs([{ image: m.photo }]) : ''}</div>`).join('')
-                    : `<div class="text-xs font-bold text-slate-400">Not filled yet</div>`)
+                    : `<div class="text-xs font-bold text-slate-400">Not filled yet</div>`))
+                + (r.state === 'Rejected' ? sec('Rejected', `<div class="text-xs font-bold text-rose-700">${esc(r.closedNote || '')}${r.decidedBy ? ' · ' + esc(r.decidedBy) : ''}${r.decidedAt ? ' · ' + esc(sqWhen(r.decidedAt)) : ''}</div>`) : '')
                 + sec('Issued by the Store', (d.issues || []).length ? (d.issues || []).map(i =>
                     `<div class="mb-2 last:mb-0"><div class="text-sm font-extrabold text-slate-700">${esc(i.qty)} against the request · ${esc(i.by || '')} · ${esc(sqWhen(i.at))}</div>`
                     + ((i.lines || []).length ? `<div class="text-xs font-bold text-slate-600">${(i.lines || []).map(l => esc(l.item) + ' ' + esc(l.qty) + ' ' + esc(l.uom || '')).join(' · ')}</div>` : '')
@@ -6140,8 +6300,8 @@
                 + ((r.prs || []).length ? sec('PRs', (r.prs || []).map(p => `<div class="text-xs font-bold text-violet-700">PR ${esc(p.reqNo)} · qty ${esc(p.qty)} · ${esc(p.state)}</div>`).join('')) : '')
                 + sec('Item photos (asked)', thumbs(reqPh))
                 + sec('Store issue proof', thumbs(issPh))
-                + sec('Complaint photos', thumbs(d.complaintPhotos))
-                + sec('History', (d.history || []).map(h => `<div class="text-[11px] font-bold text-slate-600">${h.fromTab ? esc(SQ_TAB[h.fromTab] || h.fromTab) + ' → ' : ''}${esc(SQ_TAB[h.toTab] || h.toTab)} · ${esc(sqWhen(h.at))}${h.by ? ' · ' + esc(h.by) : ''}</div>`).join('') || '<div class="text-xs font-bold text-slate-400">None</div>'));
+                + (!hasC ? '' : sec('Complaint photos', thumbs(d.complaintPhotos))
+                + sec('History', (d.history || []).map(h => `<div class="text-[11px] font-bold text-slate-600">${h.fromTab ? esc(SQ_TAB[h.fromTab] || h.fromTab) + ' → ' : ''}${esc(SQ_TAB[h.toTab] || h.toTab)} · ${esc(sqWhen(h.at))}${h.by ? ' · ' + esc(h.by) : ''}</div>`).join('') || '<div class="text-xs font-bold text-slate-400">None</div>')));
         };
         // Bottom sheet for the two forms (data-no-caps: Item Master names must match exactly).
         function sqSheet(title, html) {
@@ -6203,7 +6363,7 @@
             if (!(await sqMasters())) return;
             SQ.photo = null;
             sqSheet('Issue from stock',
-                `<div class="text-sm font-extrabold text-slate-700 break-words">${esc(r.itemText)}</div><div class="text-xs font-bold text-slate-500">${esc(r.complaintNo || '')} · balance ${esc(r.balance)}</div>`
+                `<div class="text-sm font-extrabold text-slate-700 break-words">${esc(r.itemText)}</div><div class="text-xs font-bold text-slate-500">${esc(r.source === 'store' ? (r.batchNo || '') : (r.complaintNo || ''))} · balance ${esc(r.balance)}</div>`
                 + `<div>${sqLbl('Items handed over (Item Master)')}<div id="sqIssLines" class="space-y-2"></div>`
                 + `<button type="button" onclick="sqIssAddLine()" class="mt-2 w-full py-2.5 rounded-xl border border-dashed border-amber-300 bg-amber-50/50 text-amber-800 text-sm font-extrabold"><i class="ph-bold ph-plus"></i> Add item</button>`
                 + `<datalist id="sqIssItems">${[...SQ.items.keys()].map(k => `<option value="${esc(k)}"></option>`).join('')}</datalist></div>`
@@ -6256,7 +6416,7 @@
             setBusy('sqIssBtn', false, 'Save issue');
             if (!res.ok) { if (/^(ALREADY_DONE|NOT_FOUND)/.test(res.error || '')) { sqClose(); sqBoot(); } return showCustomModal('Not saved', esc(sqMsg(res)), true); }
             sqClose(); await sqBoot();
-            showCustomModal('Saved', Number(res.data.balance) > 0 ? `Issued. ${esc(res.data.balance)} still to supply.` : 'Issued in full. The complaint now shows Material Received.');
+            showCustomModal('Saved', Number(res.data.balance) > 0 ? `Issued. ${esc(res.data.balance)} still to supply.` : (r && r.source === 'store' ? 'Issued in full. The asker sees it in My Requests.' : 'Issued in full. The complaint now shows Material Received.'));
         };
         // "KM-04 | 12" (Machine Master) vs the complaint's "KM-04 12": same machine when only spaces / bars differ.
         const sqMachKey = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -6265,11 +6425,12 @@
             const r = sqFind(id); if (!r) return sqBoot();
             if (!(await sqMasters())) return;
             const M = SQ.masters, d = new Date(); d.setDate(d.getDate() + 3);
+            const store = r.source === 'store', subj = store ? '' : r.subject;   // a My Requests row names no machine
             const mach = (M.machines || []).length
-                ? `<select id="sqPrMach" class="${SQ_IN}"><option value="">Choose…</option>${M.machines.map(x => `<option value="${esc(x)}" ${sqMachKey(x) === sqMachKey(r.subject) ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
-                : `<input id="sqPrMach" type="text" class="${SQ_IN}" value="${esc(r.subject || '')}">`;
+                ? `<select id="sqPrMach" class="${SQ_IN}"><option value="">Choose…</option>${M.machines.map(x => `<option value="${esc(x)}" ${subj && sqMachKey(x) === sqMachKey(subj) ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
+                : `<input id="sqPrMach" type="text" class="${SQ_IN}" value="${esc(subj || '')}">`;
             sqSheet('New PR',
-                `<div class="rounded-xl bg-violet-50 border border-violet-200 p-3 text-xs font-bold text-violet-900">Raised in the name of <b>${esc((r.requester && r.requester.name) || '')}</b> (${esc((r.requester && r.requester.empCode) || '—')}), who asked for it on ${esc(r.complaintNo || '')}. They track it in My Requests; the complaint moves on when it is received.</div>`
+                `<div class="rounded-xl bg-violet-50 border border-violet-200 p-3 text-xs font-bold text-violet-900">Raised in the name of <b>${esc((r.requester && r.requester.name) || '')}</b> (${esc((r.requester && r.requester.empCode) || '—')}), who asked for it on ${esc(store ? (r.batchNo || '') : (r.complaintNo || ''))}. They track it in My Requests${store ? '' : '; the complaint moves on when it is received'}.</div>`
                 + `<div class="text-sm font-extrabold text-slate-700 break-words">${esc(r.itemText)}</div>`
                 + `<div>${sqLbl('Item (Item Master)')}<input id="sqPrItem" list="sqPrItems" oninput="sqPrItemPicked()" placeholder="Type to search…" class="${SQ_IN}"><datalist id="sqPrItems">${[...SQ.items.keys()].map(k => `<option value="${esc(k)}"></option>`).join('')}</datalist><div id="sqPrItemInfo" class="text-[11px] font-bold text-slate-500 mt-1"></div></div>`
                 + `<div class="grid grid-cols-2 gap-2"><div>${sqLbl('Qty')}<input id="sqPrQty" type="number" min="0" step="any" inputmode="decimal" value="${esc(r.balance)}" class="${SQ_IN}"></div><div>${sqLbl('Priority')}<select id="sqPrPrio" class="${SQ_IN}"><option>Normal</option><option>Urgent</option><option>Critical</option></select></div></div>`
@@ -6304,7 +6465,27 @@
             setBusy('sqPrBtn', false, 'Raise PR');
             if (!res.ok) { if (/^(ALREADY_DONE|NOT_FOUND)/.test(res.error || '')) { sqClose(); sqBoot(); } return showCustomModal('PR not raised', esc(sqMsg(res)), true); }
             sqClose(); await sqBoot();
-            showCustomModal('PR raised', `PR <b>${esc(res.data.reqNo)}</b> raised for <b>${esc(res.data.requester || '')}</b>. It follows the normal PR / PO steps; the complaint moves to Material Received when the material is received.`);
+            showCustomModal('PR raised', `PR <b>${esc(res.data.reqNo)}</b> raised for <b>${esc(res.data.requester || '')}</b>. It follows the normal PR / PO steps; ${r && r.source === 'store' ? 'the asker follows it in My Requests' : 'the complaint moves to Material Received when the material is received'}.`);
+        };
+
+        /* Reject (a My Requests row only, while Open): the reason is shown to the asker in My Requests › Item Requests.
+           A part already issued stays issued; the server refuses a complaint's request (NOT_STORE_REQUEST). */
+        window.sqReject = function(id) {
+            const r = sqFind(id); if (!r) return sqBoot();
+            sqSheet('Reject request',
+                `<div class="text-sm font-extrabold text-slate-700 break-words">${esc(r.itemText)}</div><div class="text-xs font-bold text-slate-500">${esc(r.batchNo || '')} · ${esc((r.requester && r.requester.name) || '')} · qty ${esc(r.qty)}${Number(r.issuedQty) > 0 ? ' · issued ' + esc(r.issuedQty) + ' stays issued' : ''}</div>`
+                + `<div>${sqLbl('Why is it rejected? (the asker sees this)')}<textarea id="sqRejReason" rows="3" maxlength="300" class="${SQ_IN}"></textarea></div>`
+                + `<button id="sqRejBtn" onclick="sqRejectSave(${r.id})" class="w-full bg-rose-600 hover:bg-rose-700 text-white font-extrabold py-3 rounded-xl">Reject</button>`);
+        };
+        window.sqRejectSave = async function(id) {
+            const why = String((document.getElementById('sqRejReason') || {}).value || '').trim();
+            if (why.length < 5) return showCustomModal('Reason', 'Write why it is rejected (5 to 300 letters).', true);
+            setBusy('sqRejBtn', true);
+            const res = await tmRpc('scr_reject_save', { p_request_id: id, p_reason: why });
+            setBusy('sqRejBtn', false, 'Reject');
+            if (!res.ok) { if (/^(ALREADY_DONE|NOT_FOUND)/.test(res.error || '')) { sqClose(); sqBoot(); } return showCustomModal('Not rejected', esc(sqMsg(res)), true); }
+            sqClose(); await sqBoot();
+            showCustomModal('Rejected', 'The request is rejected. The asker sees your reason in My Requests.');
         };
 
         // ── employee: my letters ───────────────────────────────────────

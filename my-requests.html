@@ -231,6 +231,15 @@
   .fbr-rf{position:relative;display:inline-block}
   .fbr-rf img{width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;display:block}
   .fbr-rf button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:1px solid #fecaca;background:#fff;color:#b91c1c;font-size:11px;line-height:1;cursor:pointer;padding:0}
+  /* STORE ITEM REQUESTS */
+  .sir-row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+  .sir-row .sir-t{flex:1;min-width:0}
+  .sir-row .sir-q{width:86px;flex:0 0 86px;text-align:center}
+  .sir-x{flex:0 0 38px;height:40px;border:1px solid var(--line);background:#f8fafc;border-radius:10px;font-size:18px;color:#64748b;cursor:pointer}
+  .sir-card{cursor:default}
+  .sir-it{border-top:1px solid var(--line);margin-top:10px;padding-top:10px;font-size:13px}
+  .sir-l{font-size:12px;font-weight:600;color:#334155;margin-top:5px;line-height:1.45}
+  .sir-mini{padding:5px 10px;font-size:11.5px;border-radius:8px}
 </style>
 <!-- iOS motion / touch / speed layer (ios-ui.css + ios-ui.js): optional, only changes how the page moves and is touched -->
 <link rel="stylesheet" href="ios-ui.css?v=20261118a">
@@ -248,7 +257,10 @@
     <div class="who" id="who">&nbsp;</div>
   </div>
   <span class="sp"></span>
-  <button class="ibtn pri" onclick="openPrForm()" title="Raise a new Purchase Requirement">
+  <button class="ibtn pri" id="sirBtn" style="display:none" onclick="sirOpen()" title="Ask the Store for items">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Request Items
+  </button>
+  <button class="ibtn" id="newPrBtn" style="display:none" onclick="openPrForm()" title="Raise a new Purchase Requirement">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New PR
   </button>
   <button class="ibtn" onclick="load(true)" title="Refresh">
@@ -326,6 +338,32 @@
   </div>
   <datalist id="pfItemList"></datalist>
   <datalist id="pfMachList"></datalist>
+</div>
+
+<!-- STORE ITEM REQUESTS: Request Items (sirOpen). Each row = what is needed + qty; the Store Incharge issues it,
+     raises a PR in your name or rejects it (Task Manager › Store Requests Tasks). -->
+<div class="panel" id="sirPanel">
+  <div class="ptop">
+    <button class="back" onclick="sirClose()" title="Back">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <div class="grow"><div class="prno">Request Items</div><div class="meta">The Store gives it from stock, or buys it for you</div></div>
+  </div>
+  <div class="wrap" style="padding-bottom:20px">
+    <div class="note n-blue" style="font-size:12.5px">Write each item you need and how many. The Store Incharge will issue it, raise a purchase request in your name, or tell you why not. You can follow every item under <b>Item Requests</b>.</div>
+    <div class="sec"><h3><span>Items</span><span class="muted" id="sirCount" style="text-transform:none;letter-spacing:0"></span></h3>
+      <div class="pf" id="sirRows"></div>
+      <div style="padding:0 14px 14px"><button type="button" class="addit" onclick="sirAddRow(true)">+ Add item</button></div>
+    </div>
+    <div class="err" id="sirErr"></div>
+  </div>
+  <div class="pfoot">
+    <span class="tot" id="sirTot"></span>
+    <span style="display:flex;gap:8px">
+      <button class="btn ghost sm" onclick="sirClose()">Cancel</button>
+      <button class="btn pri sm" id="sirSendBtn" onclick="sirSend()">Send to Store</button>
+    </span>
+  </div>
 </div>
 
 <!-- Field Boy PR: change the qty of / delete ONE item not approved yet (openFbItem). -->
@@ -430,6 +468,7 @@ const ERR = {
   NO_MIGRATION: 'This page is not set up on the server yet. Admin: run <code>sql/MY_REQUESTS_MIGRATION.sql</code> in the Supabase SQL Editor.',
   NO_EMP_CODE: 'Your login has no Employee Code, so your requests cannot be found. Ask the Admin to fill it in under <i>Admin Panel › Users &amp; Roles</i>.',
   NET: 'Could not reach the server. Please check the internet and try again.',
+  TIMEOUT: 'The server is busy right now and took too long to answer. Please tap the refresh button in a few seconds.',
   PIN_INVALID: 'Wrong PIN. Please try again.',
   TOO_MANY_ATTEMPTS: 'Too many wrong PINs. Please wait 15 minutes and try again.',
   PIN_CHECK_UNAVAILABLE: 'The PIN could not be checked right now. Please try again later.',
@@ -465,15 +504,28 @@ const ERR = {
   REASON_REQUIRED: 'Please write a reason of at least 3 letters.',
   QTY_INVALID: 'Qty must be more than 0.',
   NO_CHANGE: 'The qty is the same as now.',
-  ALREADY_DONE: 'This request is already finished, so its items cannot change now.'
+  ALREADY_DONE: 'This request is already finished, so its items cannot change now.',
+  // Request Items (mr_sir_*) / New PR by role
+  NEW_PR_NOT_ALLOWED: 'A new Purchase Requirement is raised by the Store Incharge, the Purchaser or the Admin. Please use <b>Request Items</b>: the Store will raise it for you if it has to be bought.',
+  BAD_REASON: 'Please write a reason of at least 3 letters.'
 };
 // Item-wise codes come as CODE:n (n = the item card, from 1).
 const ERR_ITEM = { ITEM_NOT_FOUND: 'choose the item from the Item Master list', QTY: 'Qty must be more than 0', MACHINE: 'Machine Name & No. is required', MACHINE_NOT_FOUND: 'choose the machine from the Machine Master list' };
 const SESSION_ERRORS = { NO_TOKEN: 1, NO_SESSION: 1, SESSION_REVOKED: 1, SESSION_EXPIRED: 1, USER_INACTIVE: 1 };
-async function rpc(fn, args) {
+/* A READ that hit the database's time limit (57014, "canceling statement due to statement timeout": the server was
+   busy for a moment) is asked once more after 1.2 s before anything is shown. Never a write: a write that timed out
+   may still have been saved, and the user decides to press again. */
+const RPC_READ = /^mr_(my_requests|behalf_list|fbr_list|pr_masters|get_photo|sir_list|sir_photo)$/;
+const isTimeout_ = e => !!e && (e.code === '57014' || /statement timeout/i.test(e.message || ''));
+async function rpc(fn, args, again) {
   let r;
   try { r = await SB.rpc(fn, Object.assign({ p_token: SARV_GATE.token }, args || {})); }
   catch (e) { return { ok: false, error: 'NET', detail: e && e.message }; }
+  if (r.error && isTimeout_(r.error) && !again && RPC_READ.test(fn)) {
+    await new Promise(ok => setTimeout(ok, 1200));
+    return rpc(fn, args, true);
+  }
+  if (r.error && isTimeout_(r.error)) return { ok: false, error: 'TIMEOUT' };
   if (r.error) { const c = r.error.code || ''; return { ok: false, error: (c === 'PGRST202' || c === '42883') ? 'NO_MIGRATION' : 'RPC', detail: r.error.message }; }
   const d = r.data || {};
   if (!d.success) {
@@ -633,12 +685,12 @@ function itemsSummary(pr) {
 
 /* ── List ───────────────────────────────────────────────────────────── */
 const TABS = [
-  { k: 'action', t: 'Needs your action' }, { k: 'progress', t: 'In progress' },
+  { k: 'action', t: 'Needs your action' }, { k: 'items', t: 'Item Requests' }, { k: 'progress', t: 'In progress' },
   { k: 'done', t: 'Completed' }, { k: 'rejected', t: 'Rejected' }, { k: 'all', t: 'All' }
 ];
 function renderTabs() {
-  const n = k => k === 'all' ? DATA.length : DATA.filter(p => (STATE[p.state] || {}).tab === k).length;
-  $('tabs').innerHTML = TABS.map(x => `<button class="tab ${TAB === x.k ? 'on' : ''} ${x.k === 'action' && n('action') ? 'act' : ''}" onclick="setTab('${x.k}')">${x.t}<b>${n(x.k)}</b></button>`).join('');
+  const n = k => k === 'items' ? sirOpenCount() : k === 'all' ? DATA.length : DATA.filter(p => (STATE[p.state] || {}).tab === k).length;
+  $('tabs').innerHTML = TABS.filter(x => x.k !== 'items' || SIR_ON).map(x => `<button class="tab ${TAB === x.k ? 'on' : ''} ${x.k === 'action' && n('action') ? 'act' : ''}" onclick="setTab('${x.k}')">${x.t}<b>${n(x.k)}</b></button>`).join('');
 }
 function setTab(k) { TAB = k; try { sessionStorage.setItem('mr_tab', k); } catch (e) {} renderTabs(); renderList(); }
 function matches(pr, q) {
@@ -649,10 +701,11 @@ function matches(pr, q) {
 }
 function renderList() {
   const q = $('q').value.trim().toUpperCase();
+  if (TAB === 'items') { if (SIR_ON) return sirRender(q); TAB = 'action'; }
   const list = DATA.filter(p => (TAB === 'all' || (STATE[p.state] || {}).tab === TAB) && matches(p, q));
   if (!list.length) {
     const why = q ? 'Nothing matches your search.' : ({ action: 'Nothing needs your action right now.', progress: 'No request is in progress.', done: 'No completed requests yet.', rejected: 'No rejected requests.', all: 'You have not raised any Purchase Requirement yet.' })[TAB];
-    $('list').innerHTML = `<div class="empty">${why}${!q && !DATA.length ? '<div style="margin-top:14px"><button class="btn pri sm" onclick="openPrForm()">Raise a new request</button></div>' : ''}</div>`; return;
+    $('list').innerHTML = `<div class="empty">${why}${!q && !DATA.length ? '<div style="margin-top:14px"><button class="btn pri sm" onclick="' + (SIR_ON && !canNewPr() ? 'sirOpen()' : 'openPrForm()') + '">Raise a new request</button></div>' : ''}</div>`; return;
   }
   $('list').innerHTML = list.map(pr => {
     const st = STATE[pr.state] || { chip: 'c-mut', label: pr.state };
@@ -1248,6 +1301,7 @@ async function loadPrMasters() {
 }
 
 async function openPrForm(reqNo, fresh) {
+  if (!reqNo && SIR_ON && !canNewPr()) return sirOpen();   // STORE ITEM REQUESTS: a new PR is not theirs to raise
   const pr = reqNo ? DATA.find(p => p.reqNo === reqNo) : null;
   if (reqNo && !pr) return message('Not found', ERR.NOT_FOUND, true);
   if (pr && !pr.canEdit) return message('Cannot be changed', pr.editWhy ? editWhyText(pr) : ERR.NO_PR_MIGRATION, true);
@@ -1465,6 +1519,132 @@ function editEvents(pr, add, q) {
   });
 }
 
+/* ══ STORE ITEM REQUESTS (sql/STORE_ITEM_REQUEST_MIGRATION.sql) ═════════
+   Anyone asks the Store for items in plain words: rows of "what" + "how many" (1-30). Each row reaches the Store
+   Incharge in Task Manager › Store Requests Tasks, who issues it from stock, raises a PR in this person's name (it then
+   shows here like any own PR) or rejects it with a reason. One send = one number SRQ-0001.
+   A NEW PR is only for the Store Incharge / Purchaser / Admin (the server refuses the others: NEW_PR_NOT_ALLOWED);
+   editing an own PR stays for everyone. A server without the migration (mr_sir_list missing) keeps the old page:
+   New PR for all and no Request Items. */
+let SIR = [], SIR_ON = null;   // SIR_ON: null = not known yet, false = server without the migration
+const SIR_NEWPR_ROLES = ['USER_IC_PIN', 'PURCHASER', 'ADMIN_PIN'];
+function canNewPr() { try { return SIR_NEWPR_ROLES.some(r => SARV_GATE.hasRole(r)); } catch (e) { return false; } }
+function sirButtons_() {
+  // not known yet (the list could not be read) = shown: only a server without the migration hides it
+  if ($('sirBtn')) $('sirBtn').style.display = SIR_ON === false ? 'none' : '';
+  if ($('newPrBtn')) $('newPrBtn').style.display = (SIR_ON === false || canNewPr()) ? '' : 'none';
+}
+async function sirLoad_() {
+  const r = await rpc('mr_sir_list');
+  if (r.ok) { SIR = r.data.batches || []; SIR_ON = true; }
+  else if (r.error === 'NO_MIGRATION') { SIR = []; SIR_ON = false; }
+  else if (SIR_ON === null) SIR_ON = true;   // a failed read: the button stays, the old list stays
+}
+const sirItems_ = () => SIR.flatMap(b => (b.items || []).map(it => Object.assign({ batchNo: b.batchNo, at: b.requestedAt }, it)));
+function sirOpenCount() { return sirItems_().filter(it => it.state === 'Open' || it.state === 'PR Raised').length; }
+// What the asker sees for one item: [chip class, label, details html]
+function sirStep_(it) {
+  const iss = (it.issues || []).map(i => `<div class="sir-l">Issued ${nfmt(i.qty)} by ${esc(i.by || 'Store')}${i.at ? ' · ' + esc(fFull(parseAt(i.at))) : ''}${(i.lines || []).length ? ' <span class="muted">(' + i.lines.map(l => esc(l.item) + ' ' + nfmt(l.qty) + ' ' + esc(l.uom || '')).join(', ') + ')</span>' : ''}${i.hasPhoto ? ` <button class="btn edit sm sir-mini" onclick="sirPhoto(${it.id})">Photo</button>` : ''}${i.remarks ? '<div class="muted">' + esc(i.remarks) + '</div>' : ''}</div>`).join('');
+  const prs = (it.prs || []).map(p => `<div class="sir-l">PR <a href="#" onclick="event.preventDefault();sirOpenPr('${esc(p.reqNo)}')">${esc(p.reqNo)}</a> · qty ${nfmt(p.qty)} · ${p.state === 'Received' ? 'material received' : p.state === 'Cancelled' ? 'cancelled' : 'being bought'}</div>`).join('');
+  const why = it.closedNote ? `<div class="sir-l">${it.state === 'Rejected' ? 'Rejected' + (it.decidedBy ? ' by ' + esc(it.decidedBy) : '') + ': ' : 'Reason: '}${esc(it.closedNote)}</div>` : '';
+  if (it.state === 'Withdrawn') return ['c-mut', 'Withdrawn', why];
+  if (it.state === 'Rejected') return ['c-bad', 'Rejected', iss + why];
+  if (it.state === 'Received') return ['c-ok', 'Received', iss + prs];
+  if (it.state === 'PR Raised') return ['c-vio', 'PR raised', iss + prs];
+  if (Number(it.issuedQty) > 0) return ['c-blue', 'Part issued · ' + nfmt(it.balance) + ' to come', iss + prs];
+  if (it.needsRedecide) return ['c-warn', 'Store deciding again', prs + '<div class="sir-l muted">The PR was cancelled; the Store will issue it or raise a new one.</div>'];
+  return ['c-warn', 'Waiting at the Store', ''];
+}
+function sirRender(q) {
+  const words = String(q || '').split(/\s+/).filter(Boolean);
+  const list = SIR.filter(b => !words.length || words.every(w => [b.batchNo, b.unit, ...(b.items || []).map(i => i.text + ' ' + (i.prs || []).map(p => p.reqNo).join(' '))].join(' ').toUpperCase().includes(w)));
+  if (!list.length) {
+    $('list').innerHTML = `<div class="empty">${q ? 'Nothing matches your search.' : 'You have not asked the Store for any item yet.'}${q ? '' : '<div style="margin-top:14px"><button class="btn pri sm" onclick="sirOpen()">Request Items</button></div>'}</div>`;
+    return;
+  }
+  $('list').innerHTML = list.map(b => {
+    const items = b.items || [], open = items.filter(i => i.state === 'Open' || i.state === 'PR Raised').length;
+    return `<div class="card sir-card ${open ? 'act' : ''}">
+      <div class="row"><div class="grow"><div class="prno">${esc(b.batchNo)}</div>
+        <div class="meta">${esc(fFull(parseAt(b.requestedAt)))}${b.unit ? ' · ' + esc(b.unit) : ''} · ${items.length} item(s)</div></div>
+        <span class="chip ${open ? 'c-warn' : 'c-ok'}">${open ? open + ' open' : 'All done'}</span></div>
+      ${items.map(it => { const s = sirStep_(it), can = it.state === 'Open' && !(Number(it.issuedQty) > 0) && !(it.prs || []).length;
+        return `<div class="sir-it"><div class="row"><div class="grow"><b>${esc(it.text)}</b> <span class="muted">× ${nfmt(it.qty)}</span></div><span class="chip ${s[0]}">${esc(s[1])}</span></div>${s[2]}${can ? `<div style="margin-top:6px"><button class="btn ghost sm sir-mini" onclick="sirCancel(${it.id})">Withdraw</button></div>` : ''}</div>`; }).join('')}
+    </div>`;
+  }).join('');
+}
+function sirOpenPr(reqNo) {
+  if (DATA.some(p => p.reqNo === reqNo)) return openDetail(reqNo);
+  message('PR ' + reqNo, 'This purchase request is not in your list yet. Please refresh in a moment.');
+}
+async function sirPhoto(id) {
+  const r = await rpc('mr_sir_photo', { p_request_id: id });
+  $('msgBody').innerHTML = r.ok && (r.data.photos || []).length
+    ? '<h2 style="margin:0 0 10px">Issue photo</h2>' + r.data.photos.map(p => `<img src="${esc(p.image)}" style="max-width:100%;border-radius:10px;margin-bottom:8px" alt="">`).join('')
+    : '<h2 style="margin:0 0 6px">Photo</h2><div class="muted">' + (r.ok ? 'No photo was saved.' : errText(r)) + '</div>';
+  openSheet('msgSheet');
+}
+// Withdraw (only before the Store did anything). prompt() is the iOS dialog of ios-dialog.js.
+async function sirCancel(id) {
+  const it = sirItems_().find(x => x.id === id); if (!it) return;
+  const why = prompt('Why do you withdraw "' + it.text + '"? (at least 3 letters)');
+  if (why == null) return;
+  if (String(why).trim().length < 3) return message('Not withdrawn', ERR.BAD_REASON, true);
+  const r = await rpc('mr_sir_cancel', { p_request_id: id, p_reason: String(why).trim() });
+  if (!r.ok) return message('Not withdrawn', r.error === 'ALREADY_DONE' ? 'The Store has already acted on this item, so it cannot be withdrawn now.' : errText(r), true);
+  await load(false);
+}
+// ── the form ──
+const sirDraftKey = () => 'mr_sir_draft:' + ((ME && ME.empCode) || '');
+function sirRowHtml_(t, q) {
+  return `<div class="sir-row"><input class="sir-t" type="text" maxlength="500" placeholder="Item description / specification" value="${esc(t || '')}" oninput="sirDraft_()">`
+    + `<input class="sir-q" type="number" min="0" step="any" inputmode="decimal" placeholder="Qty" value="${esc(q || '')}" oninput="sirDraft_()">`
+    + `<button type="button" class="sir-x" title="Remove" onclick="sirDelRow(this)">×</button></div>`;
+}
+function sirRows_() { return [...document.querySelectorAll('#sirRows .sir-row')].map(r => ({ t: r.querySelector('.sir-t').value, q: r.querySelector('.sir-q').value })); }
+function sirCount_() { const n = document.querySelectorAll('#sirRows .sir-row').length; $('sirCount').textContent = n + ' of 30'; $('sirTot').textContent = sirRows_().filter(r => r.t.trim()).length + ' item(s)'; }
+function sirDraft_() { try { const rows = sirRows_().filter(r => r.t.trim() || r.q); if (rows.length) localStorage.setItem(sirDraftKey(), JSON.stringify(rows)); else localStorage.removeItem(sirDraftKey()); } catch (e) {} sirCount_(); }
+function sirAddRow(focus, t, q) {
+  const box = $('sirRows'); if (box.children.length >= 30) { $('sirErr').textContent = 'At most 30 items in one request. Send these, then ask for the rest.'; return; }
+  box.insertAdjacentHTML('beforeend', sirRowHtml_(t, q)); sirCount_();
+  if (focus) { const r = box.lastElementChild.querySelector('.sir-t'); try { r.focus(); } catch (e) {} }
+}
+function sirDelRow(b) { const box = $('sirRows'); b.closest('.sir-row').remove(); if (!box.children.length) sirAddRow(false); sirDraft_(); }
+function sirOpen() {
+  $('sirRows').innerHTML = ''; $('sirErr').textContent = '';
+  let rows = []; try { rows = JSON.parse(localStorage.getItem(sirDraftKey()) || '[]') || []; } catch (e) { rows = []; }
+  if (rows.length) rows.slice(0, 30).forEach(r => sirAddRow(false, r.t, r.q)); else sirAddRow(false);
+  $('sirPanel').classList.add('open'); $('sirPanel').scrollTop = 0;
+}
+function sirClose() { $('sirPanel').classList.remove('open'); }
+async function sirSend() {
+  const err = $('sirErr'); err.textContent = '';
+  const rows = sirRows_(), items = [];
+  for (let i = 0; i < rows.length; i++) {
+    const t = rows[i].t.replace(/\s+/g, ' ').trim(), qs = String(rows[i].q).trim();
+    if (!t && !qs) continue;   // an empty row is left out
+    const q = Number(qs);
+    if (t.length < 3) { err.textContent = 'Item ' + (i + 1) + ': write what you need (3 to 500 letters).'; return; }
+    if (!(q > 0) || q > 1000000 || Math.round(q * 1000) !== q * 1000) { err.textContent = 'Item ' + (i + 1) + ': qty must be more than 0 (at most 3 decimals).'; return; }
+    items.push({ text: t, qty: q });
+  }
+  if (!items.length) { err.textContent = 'Write at least one item and its qty.'; return; }
+  const btn = $('sirSendBtn'); btn.disabled = true;
+  const r = await rpc('mr_sir_save', { p_items: items });
+  btn.disabled = false;
+  if (!r.ok) {
+    const m = /^(TEXT|QTY):(\d+)$/.exec(r.error || '');
+    err.innerHTML = m ? 'Item ' + m[2] + ': ' + (m[1] === 'TEXT' ? 'write what you need (3 to 500 letters).' : 'qty must be more than 0 (at most 3 decimals).') : errText(r);
+    return;
+  }
+  try { localStorage.removeItem(sirDraftKey()); } catch (e) {}
+  sirClose();
+  message('Sent to the Store', 'Your request <b>' + esc(r.data.batchNo) + '</b> (' + r.data.count + ' item(s)) is with the Store Incharge. Follow it under <b>Item Requests</b>.');
+  TAB = 'items'; try { sessionStorage.setItem('mr_tab', TAB); } catch (e) {}
+  await load(false);
+}
+/* ══ END STORE ITEM REQUESTS ══ */
+
 /* ── Load / boot ──────────────────────────────────────────────────────── */
 let LOAD_SIG = '';
 /* ON BEHALF: requests whose requester has no app login, for the Store Incharge / Admin (the server decides who gets
@@ -1487,11 +1667,12 @@ async function load(showSkel, auto) {
   const res = await rpc('mr_my_requests');
   if (auto && !res.ok) return;   // a failed background read keeps the list on screen
   const behalf = res.ok ? await loadBehalf(auto) : [];
-  if (!res.ok) { $('banner').innerHTML = `<div class="note n-bad">${errText(res)}</div>`; $('list').innerHTML = ''; $('tabs').innerHTML = ''; return; }
+  if (!res.ok) { sirButtons_(); $('banner').innerHTML = `<div class="note n-bad">${errText(res)}</div>`; $('list').innerHTML = ''; $('tabs').innerHTML = ''; return; }
   const own = res.data.requests || [], mine = new Set(own.map(p => p.reqNo));
   const all = own.concat(behalf.filter(p => !mine.has(p.reqNo)));
   const fbrSig = await fbrMrLoad_(all);   // FIELD BOY ROUNDS: the rounds of the Field Boy PRs, on each PR as pr.fbr
-  const sig = JSON.stringify([res.data, behalf, fbrSig]);
+  await sirLoad_();                        // STORE ITEM REQUESTS: own sends (Item Requests tab)
+  const sig = JSON.stringify([res.data, behalf, fbrSig, SIR, SIR_ON]);
   if (auto && sig === LOAD_SIG) return;
   LOAD_SIG = sig;
   $('banner').innerHTML = '';
@@ -1501,6 +1682,7 @@ async function load(showSkel, auto) {
   $('who').textContent = (res.data.me.name || '') + ' · ' + (res.data.me.empCode || '');
   // Open on the tab that has something; "Needs your action" first.
   if (showSkel === 'boot') { let k = null; try { k = sessionStorage.getItem('mr_tab'); } catch (e) {} TAB = k || (DATA.some(p => (STATE[p.state] || {}).tab === 'action') ? 'action' : 'progress'); }
+  sirButtons_();
   renderTabs(); renderList();
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { ['msgSheet', 'pinSheet', 'confirmSheet', 'fbItemSheet'].forEach(closeSheet); } });

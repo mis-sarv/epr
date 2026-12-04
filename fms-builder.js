@@ -692,7 +692,10 @@ ACTIONS['bt-rdel'] = el => { const tr = el.closest('tr'); delete B.draft.doerTab
 
 /* ---------- office calendar (one for every flow; Nexus kept it in Settings) ---------- */
 function bldCal() {
-  const el = $('#bCal'); if (!el) return; const edit = can('HOME_FMS_BUILDER'); const dis = edit ? '' : ' disabled';
+  const el = $('#bCal'); if (!el) return;
+  // OFFICE TIME: while Task Manager's Office Timing is in use, the hours below are read only (changed there)
+  const office = !!(window.OfficeTime && OfficeTime.companyCalendar && OfficeTime.companyCalendar());
+  const canB = can('HOME_FMS_BUILDER'), edit = canB && !office; const dis = edit ? '' : ' disabled';
   const c = calendar(); const hol = (DB.settings.holidays || []).slice().sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1);
   const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   el.innerHTML = '<div class="grid2"><div class="panel"><h2 style="margin-top:0">Office hours</h2><div class="row">' +
@@ -700,14 +703,17 @@ function bldCal() {
     '<label>Lunch from<input type="time" id="calLs" value="' + esc(c.lunchStart) + '"' + dis + '></label><label>Lunch to<input type="time" id="calLe" value="' + esc(c.lunchEnd) + '"' + dis + '></label>' +
     '<label>Half days (part of a day in TAT)<select id="calHalf"' + dis + '><option value="exact">Exact office time</option><option value="truncate"' + (c.halfDays === 'truncate' ? ' selected' : '') + '>Whole days only (sheet way)</option></select></label></div>' +
     '<div style="margin-top:10px" class="chips">' + DAYS.map((d, i) => '<label class="chip"><input type="checkbox" data-woff="' + i + '"' + ((c.weeklyOff || []).includes(i) ? ' checked' : '') + dis + '>' + d + ' off</label>').join('') + '</div>' +
-    '<div class="muted small" style="margin-top:8px">Every planned time and every delay is counted in these office hours.</div></div>' +
+    (office ? '<div class="muted small" style="margin-top:8px"><b>These hours follow Task Manager › Leave / Holiday › Office Timing</b> (company timing, lunch, weekly off and holidays for all employees); change them there. The FMS holiday list on the right is added to it.</div></div>' :
+    '<div class="muted small" style="margin-top:8px">Every planned time and every delay is counted in these office hours.</div></div>') +
     '<div class="panel"><h2 style="margin-top:0">Holidays</h2><div class="tbl-wrap"><table><tr><th>Date</th><th>Holiday</th><th></th></tr>' +
-    (hol.length ? hol.map((x, i) => '<tr data-hi="' + i + '"><td class="nowrap">' + fmtD(x.date) + '</td><td>' + esc(x.name || '') + '</td><td>' + (edit ? '<button class="btn ghost sm danger" data-act="cal-hdel" data-d="' + esc(x.date) + '">×</button>' : '') + '</td></tr>').join('') : '<tr><td colspan="3" class="empty">No holidays</td></tr>') + '</table></div>' +
-    (edit ? '<div class="row" style="margin-top:8px"><label>Date<input type="date" id="calHd"></label><label>Name<input id="calHn"></label><button class="btn" data-act="cal-hadd">Add</button></div>' : '') + '</div></div>' +
+    (hol.length ? hol.map((x, i) => '<tr data-hi="' + i + '"><td class="nowrap">' + fmtD(x.date) + '</td><td>' + esc(x.name || '') + '</td><td>' + (canB ? '<button class="btn ghost sm danger" data-act="cal-hdel" data-d="' + esc(x.date) + '">×</button>' : '') + '</td></tr>').join('') : '<tr><td colspan="3" class="empty">No holidays</td></tr>') + '</table></div>' +
+    (canB ? '<div class="row" style="margin-top:8px"><label>Date<input type="date" id="calHd"></label><label>Name<input id="calHn"></label><button class="btn" data-act="cal-hadd">Add</button></div>' : '') + '</div></div>' +
     (edit ? '<div class="toolbar" style="margin-top:10px"><span class="grow"></span><button class="btn primary" data-act="cal-save">Save office hours</button></div>' : '');
 }
 async function calSave(holidays) {
-  const cal = {
+  // OFFICE TIME: the boxes then show Task Manager's hours (read only); a holiday change keeps FMS's own saved hours
+  const office = !!(window.OfficeTime && OfficeTime.companyCalendar && OfficeTime.companyCalendar());
+  const cal = office ? Object.assign({ open: '09:30', close: '18:30', lunchStart: '13:30', lunchEnd: '14:00', weeklyOff: [0], halfDays: 'exact' }, DB.settings.calendar || {}) : {
     open: $('#calOpen').value || '09:30', close: $('#calClose').value || '18:30', lunchStart: $('#calLs').value || '13:30', lunchEnd: $('#calLe').value || '14:00',
     weeklyOff: $$('[data-woff]').filter(x => x.checked).map(x => +x.dataset.woff), halfDays: $('#calHalf').value
   };

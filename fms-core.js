@@ -163,7 +163,9 @@ const Store = {
    allowed for this login just leaves its part empty (DB.fmsErr / DB.ttErr
    say why); only a login problem stops the page. */
 async function loadAll() {
-  const [f, t] = await Promise.allSettled([rpc('fms_data', { p_all: !!DB.all }), typeof ttLoad === 'function' ? ttLoad() : Promise.resolve(null)]);
+  const [f, t] = await Promise.allSettled([rpc('fms_data', { p_all: !!DB.all }), typeof ttLoad === 'function' ? ttLoad() : Promise.resolve(null),
+    // OFFICE TIME: the office settings (any ERP login), at most once per 10 minutes; a failure only keeps the old count
+    window.OfficeTime ? OfficeTime.load(() => rpc('tm_office_hours_get').catch(() => null)) : Promise.resolve(false)]);
   if (f.status === 'rejected' && t.status === 'rejected') throw f.reason;
   const fm = f.status === 'fulfilled' ? f.value : null;
   DB.fmsErr = fm ? '' : (f.reason && f.reason.message) || 'FMS not available';
@@ -187,6 +189,11 @@ const isMyDoer = doer => !!(ME && doer && norm(doer) === norm(ME.name));
 /* ================= FMS glue ================= */
 const RES_CACHE = new Map();
 function calendar() {
+  /* OFFICE TIME (office-time.js): once Task Manager › Leave / Holiday › Office Timing is saved, planned
+     times follow the COMPANY timing there (window, lunch, weekly off, all-employee day-offs) plus the
+     FMS holiday list; until then the FMS calendar below as before. */
+  const oc = window.OfficeTime && OfficeTime.companyCalendar && OfficeTime.companyCalendar();
+  if (oc) return Object.assign({ halfDays: 'exact' }, oc, { holidays: [...new Set(oc.holidays.concat((DB.settings.holidays || []).map(h => h.date).filter(Boolean)))] });
   const c = DB.settings.calendar || {};
   return Object.assign({ open: '09:30', close: '18:30', lunchStart: '13:30', lunchEnd: '14:00', weeklyOff: [0], halfDays: 'exact' }, c,
     { holidays: (DB.settings.holidays || []).map(h => h.date).filter(Boolean) });
