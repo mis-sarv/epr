@@ -16110,8 +16110,16 @@ const SARV_DROPDOWNS=[
         'ANDAMAN AND NICOBAR ISLANDS','CHANDIGARH','DADRA AND NAGAR HAVELI AND DAMAN AND DIU','DELHI','JAMMU AND KASHMIR',
         'LADAKH','LAKSHADWEEP','PUDUCHERRY']},
   {key:'erp_hrCity',label:'City',hint:'HR & Payroll › Employee form › City. Empty = the cities employees already have.',where:'hr-payroll.html Employee form',def:[]},
-  {key:'erp_hrSubDepartment',label:'HR Sub Department',hint:'HR & Payroll › Employee form › Sub Department. Empty = the values employees already have.',where:'hr-payroll.html Employee form',def:[]},
-  {key:'erp_hrDesignation',label:'HR Designation',hint:'HR & Payroll › Employee form › Designation. Empty = the values employees already have.',where:'hr-payroll.html Employee form',def:[]},
+  /* DEPENDENT (cascading) dropdowns (2026-12-05): Sub Department lives UNDER a
+     Department, Designation UNDER a Department + Sub Department. The parent is
+     stored inside the value with " :: " (DEPT :: SUB, DEPT :: SUB :: DESIG), so
+     no migration is needed; the HR form (hr-payroll.html) shows only the leaf
+     and filters the list by the parent chosen above it. A value with no " :: "
+     (legacy / typed flat) is treated as belonging to every parent. */
+  {key:'erp_hrSubDepartment',label:'HR Sub Department',hint:'HR & Payroll › Employee form › Sub Department — saved UNDER a Department. Pick the Department, then add the sub-department.',where:'hr-payroll.html Employee form',def:[],
+   dependent:{sep:' :: ',childLabel:'Sub Department',parents:[{key:'erp_department',label:'Department'}]}},
+  {key:'erp_hrDesignation',label:'HR Designation',hint:'HR & Payroll › Employee form › Designation — saved UNDER a Department + Sub Department. Pick both, then add the designation.',where:'hr-payroll.html Employee form',def:[],
+   dependent:{sep:' :: ',childLabel:'Designation',parents:[{key:'erp_department',label:'Department'},{subOf:'erp_hrSubDepartment',label:'Sub Department'}]}},
   {key:'erp_hrUnit',label:'HR Unit',hint:'HR & Payroll › Employee form › Unit. Empty = the units employees already have.',where:'hr-payroll.html Employee form',def:[]},
 
   /* task_manager.html reads this key straight from sales_dropdowns (rows if
@@ -16468,6 +16476,60 @@ window.sarvDdAddValue=async function(key,given){
   }catch(e){if(!sarvDdTableMissing_(e))dbError(e);}
 };
 
+/* ── DEPENDENT (cascading) dropdown editor (2026-12-05) ──────────────────────
+   For a def with `dependent`, the admin picks the parent(s) from dropdowns and
+   types the child; the stored value is the parent path + the child joined by
+   " :: ". Reuses sarvDdAddValue for the actual insert (dup check + seeding). */
+let sarvDdDepSel={dept:'',sub:''};
+window.sarvDdDepSet=function(which,val){ sarvDdDepSel[which]=val||''; if(which==='dept')sarvDdDepSel.sub=''; sarvDdRender_(); };
+// Sub-department LEAVES of a dependent sub-dept key, optionally filtered to one Department.
+function sarvDdSubLeaves_(key,dept,sep){
+  sep=sep||' :: ';const d=String(dept||'').trim().toUpperCase(),out=[];
+  const take=v=>{const p=String(v||'').split(sep).map(s=>s.trim().toUpperCase()).filter(Boolean);
+    if(p.length>=2){if(!d||p[0]===d)out.push(p[1]);}else if(p.length===1)out.push(p[0]);};
+  sarvDdRowsOf(key).forEach(r=>take(r.value));
+  (sarvDropdownList(key)||[]).forEach(take);
+  return [...new Set(out.filter(Boolean))];
+}
+function sarvDdDepAddBar_(d){
+  const dep=d.dependent,sep=dep.sep||' :: ';
+  const dept=sarvDdDepSel.dept||'',sub=sarvDdDepSel.sub||'';
+  const isDesig=dep.parents.length>1;
+  const deptOpts=sarvDropdownList('erp_department')||[];
+  let h='<div class="dd-add" style="flex-wrap:wrap;gap:8px;align-items:flex-end;">';
+  h+='<div><div class="dd-where" style="margin:0 0 2px;">'+escText(dep.parents[0].label)+'</div>'
+    +'<select class="form-control" style="min-width:160px;" onchange="sarvDdDepSet(\'dept\',this.value)">'
+    +'<option value="">-- '+escText(dep.parents[0].label)+' --</option>'
+    +deptOpts.map(o=>'<option'+(o===dept?' selected':'')+'>'+escText(o)+'</option>').join('')+'</select></div>';
+  if(isDesig){
+    const subOpts=sarvDdSubLeaves_(dep.parents[1].subOf,dept,sep);
+    h+='<div><div class="dd-where" style="margin:0 0 2px;">'+escText(dep.parents[1].label)+'</div>'
+      +'<select class="form-control" style="min-width:160px;"'+(dept?'':' disabled')+' onchange="sarvDdDepSet(\'sub\',this.value)">'
+      +'<option value="">-- '+escText(dep.parents[1].label)+' --</option>'
+      +subOpts.map(o=>'<option'+(o===sub?' selected':'')+'>'+escText(o)+'</option>').join('')+'</select></div>';
+  }
+  const ready=dept&&(!isDesig||sub);
+  h+='<div style="flex:1;min-width:170px;"><div class="dd-where" style="margin:0 0 2px;">New '+escText(dep.childLabel)+'</div>'
+    +'<input type="text" id="dd_newDep" class="form-control" autocomplete="off" '+(ready?'':'disabled ')
+    +'placeholder="'+(ready?escText(dep.childLabel)+'… (press Enter)':'Pick '+escText(dep.parents[isDesig?1:0].label)+' first')+'" '
+    +'onkeydown="if(event.key===\'Enter\'){event.preventDefault();sarvDdDepAdd(\''+d.key+'\');}"></div>'
+    +'<button class="btn btn-primary"'+(ready?'':' disabled')+' onclick="sarvDdDepAdd(\''+d.key+'\')">Add</button></div>';
+  h+='<div class="dd-hint">Pick the '+(isDesig?'Department and Sub Department':'Department')+' above, then add the '+escText(dep.childLabel)
+    +'. It is saved under that parent as <code>'+(isDesig?'DEPT :: SUB :: '+escText(dep.childLabel.toUpperCase()):'DEPT :: '+escText(dep.childLabel.toUpperCase()))
+    +'</code>, and the HR &amp; Payroll form filters the list by it. A value with no <code> :: </code> shows under every '+escText(dep.parents[0].label)+'.</div>';
+  return h;
+}
+window.sarvDdDepAdd=async function(key){
+  const d=sarvDdDef(key),dep=d&&d.dependent;if(!dep)return;
+  const sep=dep.sep||' :: ';
+  const box=byId('dd_newDep'),child=((box&&box.value)||'').trim().toUpperCase();
+  if(!child){showToast('Type a '+dep.childLabel,'error');if(box)box.focus();return;}
+  const isDesig=dep.parents.length>1;
+  const dept=(sarvDdDepSel.dept||'').trim().toUpperCase(),sub=(sarvDdDepSel.sub||'').trim().toUpperCase();
+  if(!dept||(isDesig&&!sub))return showToast('Pick the parent first','warn');
+  await sarvDdAddValue(key,(isDesig?[dept,sub,child]:[dept,child]).join(sep));   // reuses dup-check / seeding / reload
+};
+
 window.sarvDdStartEdit=function(id){
   if(!sarvDdGuard_())return;
   sarvDdEditId=id;sarvDdRender_();
@@ -16535,7 +16597,7 @@ window.sarvDdMoveValue=async function(id,dir){
 };
 
 /* ── UI ───────────────────────────────────────────────────────────── */
-window.sarvDdSelect=function(key){sarvDdPick=key;sarvDdEditId=null;sarvDdEmpQ='';sarvDdRender_();};
+window.sarvDdSelect=function(key){sarvDdPick=key;sarvDdEditId=null;sarvDdEmpQ='';sarvDdDepSel={dept:'',sub:''};sarvDdRender_();};
 
 /* ── Employee Master picker (a dropdown with empPick, e.g. Gate › Inward › Whom to Approve) ──
    The add box searches the Employee Master (sarvEmployeeCatalog, read once here when not loaded yet) with
@@ -16716,7 +16778,10 @@ function sarvDdMainHtml_(){
         :'The Item Master hasn\'t loaded yet; open the Item Master once to get suggestions.')+'</div>';
   }
 
-  if(admin&&!d.empPick){
+  // Dependent keys get the parent-picker add bar instead of the plain value box;
+  // the generic table below still lists / edits / deletes the composite values.
+  if(admin&&d.dependent){ h+=sarvDdDepAddBar_(d); }
+  else if(admin&&!d.empPick){
     h+='<div class="dd-add">'
       +'<input type="text" id="dd_newValue" class="form-control" placeholder="'+(combo?'e.g. 4 INCH SATTAN ~ TRIMS (type ~ for the next column, Enter to add)':d.imSlicerCol?'Slicer value… (press Enter)':'New value… (press Enter)')+'" autocomplete="off" '
       +(d.imSlicerCol?'list="dd_slicerSuggest" ':'')

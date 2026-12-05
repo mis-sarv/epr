@@ -815,12 +815,58 @@ function ddList(k){
   if (d.def.length) return d.def.slice();
   return [...new Set(S.emps.map(e => String(e[k] || '').trim().toUpperCase()).filter(Boolean))].sort();
 }
+/* ── Dependent (cascading) dropdowns: Department → Sub Department → Designation (2026-12-05) ──
+   The Dropdown Master stores the parent inside the value with " :: ":
+     sub_department  →  "DEPT :: SUB"
+     designation     →  "DEPT :: SUB :: DESIGNATION"
+   The form shows / saves only the LEAF (sub_department & designation columns are
+   unchanged), so old employee data stays valid. A value with no " :: " (legacy /
+   employee-derived) belongs to every department / sub (user's choice). */
+const HR_SEP = ' :: ', HR_DEP = { sub_department: 1, designation: 1 };
+const HR_FORM_CTX = { dept: '', sub: '' };   // the dept/sub the form currently shows (set in editEmployee / cascade)
+const hrSplit_ = v => String(v || '').split(HR_SEP).map(s => s.trim().toUpperCase()).filter(Boolean);
+function hrSubOpts(dept){
+  const d = String(dept || '').trim().toUpperCase(), out = [];
+  ddList('sub_department').forEach(v => { const p = hrSplit_(v);
+    if (p.length >= 2) { if (!d || p[0] === d) out.push(p[1]); }
+    else if (p.length === 1) out.push(p[0]); });            // legacy / unlinked → every dept
+  return [...new Set(out.filter(Boolean))];
+}
+function hrDesigOpts(dept, sub){
+  const d = String(dept || '').trim().toUpperCase(), s = String(sub || '').trim().toUpperCase(), out = [];
+  ddList('designation').forEach(v => { const p = hrSplit_(v);
+    if (p.length >= 3) { if ((!d || p[0] === d) && (!s || p[1] === s)) out.push(p[2]); }
+    else if (p.length === 2) { if (!s || p[0] === s) out.push(p[1]); }   // legacy SUB :: DESIG
+    else if (p.length === 1) out.push(p[0]); });                          // legacy / unlinked → everywhere
+  return [...new Set(out.filter(Boolean))];
+}
+// Leaf list for a dependent field, using the dept/sub shown on the form (DOM if present, else HR_FORM_CTX).
+function hrDepList_(k){
+  const dept = ($('ef_department') ? $('ef_department').value : HR_FORM_CTX.dept) || '';
+  if (k === 'sub_department') return hrSubOpts(dept);
+  if (k === 'designation') return hrDesigOpts(dept, ($('ef_sub_department') ? $('ef_sub_department').value : HR_FORM_CTX.sub) || '');
+  return ddList(k);
+}
+// When the Department (or Sub Department) changes, clear and rebuild the lists below it.
+function hrRebuildCascade(changed){
+  const esc2 = s => esc(s);
+  if (changed === 'department'){
+    const dept = ($('ef_department') || {}).value || '';
+    const sub = $('ef_sub_department'); if (sub){ sub.value = ''; sub.dataset.keep = '';
+      const dl = $('dl_sub_department'); if (dl) dl.innerHTML = hrSubOpts(dept).map(o => '<option value="' + esc2(o) + '">').join(''); }
+    const des = $('ef_designation'); if (des){ des.value = ''; des.dataset.keep = '';
+      const dl = $('dl_designation'); if (dl) dl.innerHTML = ''; }
+  } else if (changed === 'sub_department'){
+    const des = $('ef_designation'); if (des){ des.value = ''; des.dataset.keep = '';
+      const dl = $('dl_designation'); if (dl) dl.innerHTML = hrDesigOpts(($('ef_department')||{}).value||'', ($('ef_sub_department')||{}).value||'').map(o => '<option value="' + esc2(o) + '">').join(''); }
+  }
+}
 /* An existing employee's current value (data-keep) stays allowed even if it is
    no longer in the list, so editing an old record does not blank the field.
    A list that is still empty (nothing in the master, no employee has a value
    yet) checks nothing, or the very first Employee Master import would fail
    on every row. */
-function ddAllowed(k, v, keep){ const l = ddList(k); return !v || v === keep || !l.length || l.indexOf(v) >= 0; }
+function ddAllowed(k, v, keep){ const l = HR_DEP[k] ? hrDepList_(k) : ddList(k); return !v || v === keep || !l.length || l.indexOf(v) >= 0; }
 function ddCheck(el, k){
   const v = el.value.trim().toUpperCase();
   if (ddAllowed(k, v, el.dataset.keep)) { el.value = v; return; }
@@ -859,7 +905,12 @@ function checkEmpImportRow(r){
     else if (type === 'dd') r[k] = String(r[k]).trim().toUpperCase();
   });
   const old = S.empMap[r.emp_code];
-  const bad = empRuleError(r, !old, k => old ? String(old[k] || '').trim().toUpperCase() : '', true);
+  // Validate dependent leaves against ANY parent during import (lenient, as before);
+  // a leaf that exists under some Dept/Sub — or an empty master list — passes.
+  const _d = HR_FORM_CTX.dept, _s = HR_FORM_CTX.sub; HR_FORM_CTX.dept = ''; HR_FORM_CTX.sub = '';
+  let bad;
+  try { bad = empRuleError(r, !old, k => old ? String(old[k] || '').trim().toUpperCase() : '', true); }
+  finally { HR_FORM_CTX.dept = _d; HR_FORM_CTX.sub = _s; }
   if (bad) throw new Error(bad);
   if (r.duty_hours != null && !(Number.isInteger(r.duty_hours) && r.duty_hours >= 1 && r.duty_hours <= 24))
     throw new Error('Duty hours must be a whole number from 1 to 24 ("' + r.duty_hours + '").');
@@ -938,12 +989,18 @@ function fieldHtml(f, v, isNew){
   const sv = esc(v == null ? '' : String(v).trim().toUpperCase());
   let input;
   if (type === 'dd') {
-    const list = ddList(k), cur = v == null ? '' : String(v).trim().toUpperCase();
+    // Dependent fields (Sub Department / Designation) list only the LEAVES under the
+    // Department/Sub shown on the form; Department & Sub rebuild the lists below them.
+    const list = k === 'sub_department' ? hrSubOpts(HR_FORM_CTX.dept)
+      : k === 'designation' ? hrDesigOpts(HR_FORM_CTX.dept, HR_FORM_CTX.sub)
+      : ddList(k);
+    const cur = v == null ? '' : String(v).trim().toUpperCase();
     // An old value missing from the list is still offered, marked, so the record keeps it.
     const opts = (cur && list.indexOf(cur) < 0 ? [cur] : []).concat(list);
+    const casc = (k === 'department' || k === 'sub_department') ? ";hrRebuildCascade('" + k + "')" : '';
     input = opt && opt.pick
       ? `<select id="${id}" data-keep="${sv}"><option value="">-- Select --</option>${opts.map(o => '<option value="' + esc(o) + '"' + (o === cur ? ' selected' : '') + '>' + esc(o) + (list.indexOf(o) < 0 ? ' (not in list)' : '') + '</option>').join('')}</select>`
-      : `<input id="${id}" value="${sv}" data-keep="${sv}" data-label="${esc(label)}" list="dl_${k}" autocomplete="off" placeholder="${esc(ph || 'Type to search the list')}" onchange="ddCheck(this,'${k}')">`
+      : `<input id="${id}" value="${sv}" data-keep="${sv}" data-label="${esc(label)}" list="dl_${k}" autocomplete="off" placeholder="${esc(ph || 'Type to search the list')}" onchange="ddCheck(this,'${k}')${casc}">`
         + `<datalist id="dl_${k}">${opts.map(o => '<option value="' + esc(o) + '">').join('')}</datalist>`;
   }
   // Digits only, cut to the exact length; the save checks the count.
@@ -959,33 +1016,310 @@ function fieldHtml(f, v, isNew){
   else input = `<input id="${id}" type="${type === 'date' ? 'date' : 'text'}" value="${esc(v == null ? '' : String(v).slice(0, type === 'date' ? 10 : 500))}" ${opt && opt.list ? 'list="' + opt.list + '"' : ''}${ph ? ' placeholder="' + esc(ph) + '"' : ''}>`;
   return `<div class="fg"><label for="${id}">${label}${opt && opt.req ? ' *' : ''}</label>${input}</div>`;
 }
-async function editEmployee(code){
-  await loadDropdowns();
-  const e = code ? (S.empMap[code] || {}) : { emp_code: nextEmpCode(), status: 'ACTIVE', salary_class: 'MONTHLY', emp_category: 'ON ROLL', emp_type: 'COMPANY' };
-  let html = '', open = false;
-  EMP_FIELDS.forEach(f => {
-    if (f.length === 1) { if (open) html += '</div>'; html += '<div class="fsec">' + f[0] + '</div><div class="fgrid">'; open = true; return; }
-    html += fieldHtml(f, e[f[0]], !code);
+/* ═══════════════════ EMPLOYEE WIZARD (section-wise, vertical pipeline) 2026-12-05 ═══
+   The New / Edit Employee form opens one section at a time with a vertical
+   pipeline on the left (Identity → Job → Statutory & Bank → Referral & Nominee →
+   Salary); Next validates the current section. New inputs: Employee Photo (live),
+   Aadhaar Front & Back, Reporting To, PF→UAN / ESI→ESIC conditional-required, and
+   a Referral & Nominee repeater (min 1). All the new fields are saved inside
+   hr_employees.extra (no migration): extra.photo / aadhaar_front / aadhaar_back
+   (private-bucket links via sarvPhotoUpload), extra.reporting_to, extra.nominees[].
+   Compulsory items are enforced for a NEW employee only, so old imported records
+   stay editable (the reqNew rule). */
+let HR_WIZ = null;
+let HR_PHOTOS = { photo: '', aadhaar_front: '', aadhaar_back: '' };   // data URL (new) or saved link (kept)
+let HR_NOMS = [];
+const HR_NOM_RELATIONS = ['FATHER', 'MOTHER', 'SPOUSE', 'HUSBAND', 'WIFE', 'SON', 'DAUGHTER', 'BROTHER', 'SISTER', 'GUARDIAN', 'FRIEND', 'OTHER'];
+
+function hrWizCss(){
+  if ($('hrWizCss')) return;
+  const s = document.createElement('style'); s.id = 'hrWizCss';
+  s.textContent = `
+  .wiz{display:flex;gap:20px;align-items:flex-start}
+  .wiz-rail{display:flex;flex-direction:column;min-width:160px}
+  .wiz-st{display:flex;align-items:center;gap:10px;background:none;border:0;padding:9px 6px;cursor:pointer;text-align:left;position:relative;color:var(--muted);font:inherit}
+  .wiz-st:disabled{cursor:default}
+  .wiz-dot{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;background:#e5e7eb;color:#64748b;flex:0 0 auto;z-index:1}
+  .wiz-st.cur .wiz-dot{background:var(--navy);color:#fff;box-shadow:0 0 0 3px rgba(30,58,95,.15)}
+  .wiz-st.done .wiz-dot{background:#16a34a;color:#fff}
+  .wiz-tt{font-size:12.5px;font-weight:700}
+  .wiz-st.cur .wiz-tt{color:var(--navy)}
+  .wiz-st.done .wiz-tt{color:#16a34a}
+  .wiz-st:not(:last-child)::after{content:'';position:absolute;left:19px;top:36px;width:2px;height:calc(100% - 22px);background:#e5e7eb}
+  .wiz-st.done::after{background:#16a34a}
+  .wiz-body{flex:1;min-width:0}
+  @media(max-width:720px){.wiz{flex-direction:column;gap:10px}.wiz-rail{flex-direction:row;flex-wrap:wrap;min-width:0;gap:4px}.wiz-st:not(:last-child)::after{display:none}.wiz-tt{display:none}}
+  .hr-ph-row{display:flex;gap:12px;flex-wrap:wrap;margin:4px 0 8px}
+  .hr-ph{border:1px solid var(--border);border-radius:10px;padding:10px}
+  .hr-ph-lbl{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px}
+  .hr-ph-view{width:124px;height:124px;border-radius:8px;overflow:hidden;background:#f1f5f9;display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+  .hr-ph-img{width:100%;height:100%;object-fit:cover}
+  .hr-ph-empty{font-size:10px;color:#94a3b8;text-align:center;padding:6px}
+  .hr-ph-btns{display:flex;gap:6px;flex-wrap:wrap}
+  .hr-nom{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr auto;gap:8px;margin-bottom:8px;align-items:center}
+  .hr-nom input{width:100%}
+  @media(max-width:720px){.hr-nom{grid-template-columns:1fr 1fr}}
+  .hr-cam{position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px}
+  .hr-cam-box{background:#0b0b0b;border-radius:12px;padding:10px;max-width:560px;width:100%}
+  .hr-cam-vid{width:100%;border-radius:8px;background:#000;max-height:70vh;object-fit:contain}
+  .hr-cam-btns{display:flex;gap:8px;justify-content:center;margin-top:10px}`;
+  document.head.appendChild(s);
+}
+
+// EMP_FIELDS grouped into its base sections (Identity / Job / Statutory & bank).
+function hrBaseSections(){
+  const out = []; let cur = null;
+  EMP_FIELDS.forEach(f => { if (f.length === 1) { cur = { name: f[0], fields: [] }; out.push(cur); } else if (cur) cur.fields.push(f); });
+  return out;
+}
+// A field's value for rendering: the value already collected this session, else the employee's.
+function hrCur(k){ return (HR_WIZ && HR_WIZ.p && (k in HR_WIZ.p)) ? HR_WIZ.p[k] : (HR_WIZ && HR_WIZ.e ? HR_WIZ.e[k] : ''); }
+
+function hrPhotoBox(key, label, req){
+  const v = HR_PHOTOS[key] || '';
+  const src = v ? (window.sarvIsPhotoLink && sarvIsPhotoLink(v) ? v : v) : '';   // links are signed on the fly by offline-sync
+  const thumb = src ? `<img src="${esc(src)}" class="hr-ph-img" alt="">` : `<div class="hr-ph-empty">No photo yet</div>`;
+  const gallery = key !== 'photo' ? `<button type="button" class="btn sm" onclick="hrPickFile('${key}')">Upload</button>` : '';
+  return `<div class="hr-ph" id="hrph_${key}"><div class="hr-ph-lbl">${esc(label)}${req ? ' *' : ''}</div>`
+    + `<div class="hr-ph-view">${thumb}</div>`
+    + `<div class="hr-ph-btns"><button type="button" class="btn sm pri" onclick="hrCam('${key}')">${key === 'photo' ? '📷 Live Photo' : '📷 Camera'}</button>${gallery}`
+    + (v ? `<button type="button" class="btn sm" onclick="hrClearPhoto('${key}')">Remove</button>` : '') + `</div>`
+    + `<input type="file" accept="image/*" id="hrfile_${key}" data-native style="display:none" onchange="hrFileChosen('${key}',this)"></div>`;
+}
+window.hrClearPhoto = function(key){ HR_PHOTOS[key] = ''; hrWizRender(); };
+window.hrPickFile = function(key){ const f = $('hrfile_' + key); if (f) f.click(); };
+window.hrFileChosen = function(key, inp){
+  const file = inp.files && inp.files[0]; if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => { hrDownscale_(rd.result, 1600, d => { HR_PHOTOS[key] = d; hrWizRender(); }); };
+  rd.readAsDataURL(file);
+};
+function hrDownscale_(dataUrl, max, cb){
+  const img = new Image();
+  img.onload = () => {
+    const sc = Math.min(1, max / Math.max(img.width, img.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    cb(cv.toDataURL('image/jpeg', 0.85));
+  };
+  img.onerror = () => cb(dataUrl);
+  img.src = dataUrl;
+}
+// Live in-app camera (getUserMedia). On failure, falls back to the file picker.
+window.hrCam = async function(key){
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
+  catch (e) { toast('Camera not available (' + (e.message || e) + ')' + (key === 'photo' ? '' : ' — use Upload instead'), 'err'); if (key !== 'photo') hrPickFile(key); return; }
+  const ov = document.createElement('div'); ov.className = 'hr-cam';
+  ov.innerHTML = `<div class="hr-cam-box"><video autoplay playsinline muted class="hr-cam-vid"></video>`
+    + `<div class="hr-cam-btns"><button type="button" class="btn pri" id="hrCamShot">Capture</button><button type="button" class="btn" id="hrCamX">Cancel</button></div></div>`;
+  document.body.appendChild(ov);
+  const vid = ov.querySelector('video'); vid.srcObject = stream;
+  const stop = () => { try { stream.getTracks().forEach(t => t.stop()); } catch (e) {} ov.remove(); };
+  ov.querySelector('#hrCamX').onclick = stop;
+  ov.querySelector('#hrCamShot').onclick = () => {
+    const w = vid.videoWidth || 1280, h = vid.videoHeight || 720, max = 1600, sc = Math.min(1, max / Math.max(w, h));
+    const cv = document.createElement('canvas'); cv.width = Math.round(w * sc); cv.height = Math.round(h * sc);
+    cv.getContext('2d').drawImage(vid, 0, 0, cv.width, cv.height);
+    HR_PHOTOS[key] = cv.toDataURL('image/jpeg', 0.85);
+    stop(); hrWizRender();
+  };
+};
+
+// Reporting To — a searchable select of saved employees (ios-dropdown makes it a search list).
+function hrEmpSelect(id, cur){
+  const self = HR_WIZ ? HR_WIZ.code : '';
+  const opts = (S.emps || []).filter(x => x.emp_code !== self)
+    .map(x => `<option value="${esc(x.emp_code)}"${x.emp_code === cur ? ' selected' : ''}>${esc(x.name)} (${esc(x.emp_code)})</option>`).join('');
+  return `<select id="${id}" data-iosdd-search><option value="">-- None --</option>${opts}</select>`;
+}
+
+// Nominee repeater
+function hrNomRows(){
+  if (!HR_NOMS.length) return '<div class="muted" style="font-size:12px;margin:4px 0">No member added yet.</div>';
+  return HR_NOMS.map((n, i) => `<div class="hr-nom" data-i="${i}">
+    <input placeholder="Name *" value="${esc(n.name || '')}" oninput="HR_NOMS[${i}].name=this.value">
+    <input placeholder="Relation *" list="dl_relation" value="${esc(n.relation || '')}" oninput="HR_NOMS[${i}].relation=this.value">
+    <input placeholder="Contact No. *" inputmode="numeric" maxlength="10" value="${esc(n.contact || '')}" oninput="this.value=this.value.replace(/\\D/g,'');HR_NOMS[${i}].contact=this.value">
+    <input placeholder="Aadhaar *" inputmode="numeric" maxlength="12" value="${esc(n.aadhaar || '')}" oninput="this.value=this.value.replace(/\\D/g,'');HR_NOMS[${i}].aadhaar=this.value">
+    <button type="button" class="btn sm" title="Remove" onclick="hrNomDel(${i})">✕</button></div>`).join('');
+}
+window.hrNomDel = function(i){ hrNomCollect_(); HR_NOMS.splice(i, 1); hrWizRender(); };
+window.hrNomAdd = function(){ hrNomCollect_(); HR_NOMS.push({ name: '', relation: '', contact: '', aadhaar: '' }); hrWizRender(); };
+// Read the nominee inputs from the DOM into HR_NOMS (oninput already keeps them, but a last keystroke before a button may not have fired).
+function hrNomCollect_(){
+  document.querySelectorAll('#hrNomList .hr-nom').forEach(row => {
+    const i = +row.dataset.i, ins = row.querySelectorAll('input');
+    if (HR_NOMS[i]) { HR_NOMS[i].name = ins[0].value; HR_NOMS[i].relation = ins[1].value; HR_NOMS[i].contact = ins[2].value; HR_NOMS[i].aadhaar = ins[3].value; }
   });
-  html += '</div><div class="fsec">' + (code ? 'Salary revision (leave blank for no change)' : 'Salary') + '</div>'
-    + (code && e.duty_hours != null ? '<div class="note" style="margin-bottom:10px">Now: <b>' + fmtH(e.duty_hours) + ' hrs</b> duty, <b>' + fmtR(e.monthly_salary) + '</b> a month, since ' + monthLabel(e.effective_from) + '. A new row below starts from the month you choose; earlier months keep the old salary.</div>' : '')
+}
+function hrNomError(isNew){
+  hrNomCollect_();
+  const rows = HR_NOMS.filter(n => (n.name || n.relation || n.contact || n.aadhaar));
+  if (isNew && !rows.length) return 'Add at least one Referral / Nominee member.';
+  for (const n of rows){
+    if (!String(n.name || '').trim()) return 'Nominee: Name is required.';
+    if (!String(n.relation || '').trim()) return 'Nominee: Relation is required.';
+    if (!/^\d{10}$/.test(n.contact || '')) return 'Nominee: Contact No. must be 10 digits.';
+    if (!/^\d{12}$/.test(n.aadhaar || '')) return 'Nominee: Aadhaar must be 12 digits.';
+  }
+  HR_NOMS = rows.length ? rows : HR_NOMS;
+  return '';
+}
+
+// The salary block (unchanged content, now its own wizard step).
+function hrSalaryBlock(e, code){
+  return (code && e.duty_hours != null ? '<div class="note" style="margin-bottom:10px">Now: <b>' + fmtH(e.duty_hours) + ' hrs</b> duty, <b>' + fmtR(e.monthly_salary) + '</b> a month, since ' + monthLabel(e.effective_from) + '. A new row below starts from the month you choose; earlier months keep the old salary.</div>' : '')
     + '<div class="fgrid"><div class="fg"><label>Applies from month</label><select id="ef_from">' + monthOptions(S.month) + '</select></div>'
     + '<div class="fg"><label>Duty hours / day (K)</label><select id="ef_duty"><option value="">' + (code ? '-- No change --' : '-- Select --') + '</option>'
-    + Array.from({ length: 24 }, (_, i) => '<option>' + (i + 1) + '</option>').join('') + '</select></div>'
-    + '<div class="fg"><label>Monthly salary (L)</label><input id="ef_sal" type="number" step="1" min="0" placeholder="e.g., 18000"></div></div>';
-  openModal(code ? 'Edit ' + e.name + ' (' + code + ')' : 'New Employee', html,
-    '<button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" onclick="saveEmployee(this,' + (code ? 'true' : 'false') + ')">Save</button>', true);
-  /* A new employee's code starts as the next in the series (nextEmpCode) and
-     can be changed for now, e.g. to keep an old card number. An existing
-     employee's code stays fixed: every other HR table is keyed on it. */
-  const ec = $('ef_emp_code');
-  ec.readOnly = !!code;
-  if (!code) {
-    ec.dataset.suggest = e.emp_code;
-    ec.title = 'Next in the series is ' + e.emp_code + '. You can type another code.';
-    ec.insertAdjacentHTML('afterend', '<div class="muted" style="font-size:11px;margin-top:3px">Next in series: <b class="mono">' + esc(e.emp_code) + '</b> (editable)</div>');
+    + Array.from({ length: 24 }, (_, i) => '<option' + (String(hrSalCur_('duty')) === String(i + 1) ? ' selected' : '') + '>' + (i + 1) + '</option>').join('') + '</select></div>'
+    + '<div class="fg"><label>Monthly salary (L)</label><input id="ef_sal" type="number" step="1" min="0" value="' + esc(hrSalCur_('sal')) + '" placeholder="e.g., 18000"></div></div>';
+}
+function hrSalCur_(k){ return (HR_WIZ && HR_WIZ.sal && HR_WIZ.sal[k] != null) ? HR_WIZ.sal[k] : ''; }
+
+function hrStepBody(st){
+  const e = HR_WIZ.e, isNew = !HR_WIZ.isEdit;
+  let h = '';
+  if (st.custom === 'identity') h += '<div class="hr-ph-row">' + hrPhotoBox('photo', 'Employee Photo', true) + '</div>';
+  if (st.fields && st.fields.length) h += '<div class="fgrid">' + st.fields.map(f => fieldHtml(f, hrCur(f[0]), isNew)).join('') + '</div>';
+  if (st.custom === 'identity') h += '<div class="fsec">Aadhaar Card (Front &amp; Back)</div>'
+    + '<div class="hr-ph-row">' + hrPhotoBox('aadhaar_front', 'Aadhaar Front', true) + hrPhotoBox('aadhaar_back', 'Aadhaar Back', true) + '</div>';
+  if (st.custom === 'job') h += '<div class="fsec">Reporting</div><div class="fgrid"><div class="fg"><label>Reporting To</label>'
+    + hrEmpSelect('ef_reporting_to', String(hrCur('reporting_to') || (e.extra && e.extra.reporting_to) || '')) + '</div></div>';
+  if (st.custom === 'statutory') h = '<div class="note">If <b>PF</b> is ticked, UAN No. is required; if <b>ESI</b> is ticked, ESIC No. is required.</div>' + h;
+  if (st.custom === 'nominee') h += '<div class="note">Add at least <b>one</b> member. Each needs Name, Relation, Contact No. (10 digits) and Aadhaar (12 digits). Add as many as needed.</div>'
+    + '<div id="hrNomList">' + hrNomRows() + '</div>'
+    + '<button type="button" class="btn sm pri" style="margin-top:8px" onclick="hrNomAdd()">+ Add Member</button>'
+    + '<datalist id="dl_relation">' + HR_NOM_RELATIONS.map(r => '<option value="' + r + '">').join('') + '</datalist>';
+  if (st.custom === 'salary') h += hrSalaryBlock(e, HR_WIZ.code);
+  return h;
+}
+function hrRail(){
+  return '<div class="wiz-rail">' + HR_WIZ.steps.map((s, i) => {
+    const cls = i < HR_WIZ.step ? 'done' : i === HR_WIZ.step ? 'cur' : 'todo';
+    return `<button type="button" class="wiz-st ${cls}"${i <= HR_WIZ.step ? '' : ' disabled'} onclick="hrWizGo(${i})">`
+      + `<span class="wiz-dot">${i < HR_WIZ.step ? '✓' : (i + 1)}</span><span class="wiz-tt">${esc(s.title)}</span></button>`;
+  }).join('') + '</div>';
+}
+function hrWizRender(){
+  hrWizCss();
+  const st = HR_WIZ.steps[HR_WIZ.step];
+  // Keep the dependent Sub-Dept / Designation lists filtered by the dept/sub chosen so far.
+  HR_FORM_CTX.dept = String(hrCur('department') || '').trim().toUpperCase();
+  HR_FORM_CTX.sub = String(hrCur('sub_department') || '').trim().toUpperCase();
+  $('mdlTitle').textContent = (HR_WIZ.isEdit ? 'Edit ' + (HR_WIZ.e.name || '') + ' (' + HR_WIZ.code + ')' : 'New Employee') + ' — ' + st.title;
+  $('mdlBody').innerHTML = '<div class="wiz">' + hrRail() + '<div class="wiz-body">' + hrStepBody(st) + '</div></div>';
+  const last = HR_WIZ.step === HR_WIZ.steps.length - 1;
+  $('mdlFoot').innerHTML = (HR_WIZ.step > 0 ? '<button class="btn" onclick="hrWizBack()">← Back</button>' : '')
+    + '<button class="btn" onclick="closeModal()">Cancel</button>'
+    + (last ? '<button class="btn pri" onclick="hrWizSave(this)">Save Employee</button>' : '<button class="btn pri" onclick="hrWizNext()">Next →</button>');
+  $('mdlFoot').style.display = '';
+  $('mdl').className = 'mdl wide';
+  // New employee's Emp. Code: next in series, editable; existing: fixed.
+  if (st.custom === 'identity') {
+    const ec = $('ef_emp_code');
+    if (ec) { ec.readOnly = !!HR_WIZ.isEdit;
+      if (!HR_WIZ.isEdit && !ec.dataset.noted) { ec.dataset.suggest = HR_WIZ.suggest; ec.dataset.noted = '1';
+        ec.insertAdjacentHTML('afterend', '<div class="muted" style="font-size:11px;margin-top:3px">Next in series: <b class="mono">' + esc(HR_WIZ.suggest) + '</b> (editable)</div>'); } }
   }
 }
+// Read the current step's fields into HR_WIZ.p (so values survive Back / Next).
+function hrWizCollect(){
+  const st = HR_WIZ.steps[HR_WIZ.step];
+  (st.fields || []).forEach(([k, , type]) => { const el = $('ef_' + k); if (el) HR_WIZ.p[k] = type === 'check' ? el.checked : el.value.trim(); });
+  if (st.custom === 'job') { const r = $('ef_reporting_to'); if (r) HR_WIZ.reporting_to = r.value.trim(); }
+  if (st.custom === 'nominee') hrNomCollect_();
+  if (st.custom === 'salary') { HR_WIZ.sal = { from: ($('ef_from') || {}).value || '', duty: ($('ef_duty') || {}).value || '', sal: ($('ef_sal') || {}).value || '' }; }
+}
+// Per-field rule (shared shape with empRuleError) for section validation.
+function hrFieldErr(f, p, isNew, keepOf){
+  const [k, label, type, opt] = f, o = (opt && !Array.isArray(opt)) ? opt : {}, v = p[k];
+  if (v == null || v === '') { if (o.req || ((o.req || o.reqNew) && isNew)) return label + ' is required.'; return ''; }
+  if (type === 'digits' && !new RegExp('^\\d{' + o.len + '}$').test(v)) return label + ' must be exactly ' + o.len + ' digits ("' + v + '").';
+  if (type === 'pan' && !/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) return 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter, e.g. ABCDE1234F ("' + v + '").';
+  if (type === 'dd' && !ddAllowed(k, v, keepOf(k))) return label + ' "' + v + '" is not in the Dropdown Master list.';
+  return '';
+}
+function hrWizValidateStep(idx){
+  const st = HR_WIZ.steps[idx], isNew = !HR_WIZ.isEdit, p = HR_WIZ.p;
+  const keepOf = k => HR_WIZ.e[k] != null ? String(HR_WIZ.e[k]).trim().toUpperCase() : '';
+  // keep the dependent-list filters in step with the collected dept/sub while validating
+  HR_FORM_CTX.dept = String(p.department || '').trim().toUpperCase();
+  HR_FORM_CTX.sub = String(p.sub_department || '').trim().toUpperCase();
+  for (const f of (st.fields || [])) { const err = hrFieldErr(f, p, isNew, keepOf); if (err) return err; }
+  if (st.custom === 'identity') {
+    if (isNew && !HR_PHOTOS.photo) return 'Employee Photo is required (take a live photo).';
+    if (isNew && !HR_PHOTOS.aadhaar_front) return 'Aadhaar Front is required.';
+    if (isNew && !HR_PHOTOS.aadhaar_back) return 'Aadhaar Back is required.';
+  }
+  if (st.custom === 'statutory') {
+    if (p.pf_flag && !String(p.uan || '').trim()) return 'PF is ticked, so UAN No. is required.';
+    if (p.esi_flag && !String(p.esic_no || '').trim()) return 'ESI is ticked, so ESIC No. is required.';
+  }
+  if (st.custom === 'nominee') { const e = hrNomError(isNew); if (e) return e; }
+  if (st.custom === 'salary') {
+    const sal = HR_WIZ.sal || {};
+    if ((sal.duty === '' || sal.duty == null) !== (sal.sal === '' || sal.sal == null)) return 'Enter both duty hours and salary, or leave both blank.';
+  }
+  return '';
+}
+window.hrWizNext = function(){
+  hrWizCollect();
+  const err = hrWizValidateStep(HR_WIZ.step);
+  if (err) { toast(err, 'err'); return; }
+  if (HR_WIZ.step < HR_WIZ.steps.length - 1) { HR_WIZ.step++; hrWizRender(); }
+};
+window.hrWizBack = function(){ hrWizCollect(); if (HR_WIZ.step > 0) { HR_WIZ.step--; hrWizRender(); } };
+window.hrWizGo = function(i){ if (i > HR_WIZ.step) return; hrWizCollect(); HR_WIZ.step = i; hrWizRender(); };
+
+async function editEmployee(code){
+  await loadDropdowns();
+  await loadEmployees().catch(() => {});                 // for the Reporting To list
+  const e = code ? (S.empMap[code] || {}) : { emp_code: nextEmpCode(), status: 'ACTIVE', salary_class: 'MONTHLY', emp_category: 'ON ROLL', emp_type: 'COMPANY' };
+  const ex = (e && e.extra && typeof e.extra === 'object') ? e.extra : {};
+  HR_PHOTOS = { photo: ex.photo || '', aadhaar_front: ex.aadhaar_front || '', aadhaar_back: ex.aadhaar_back || '' };
+  HR_NOMS = Array.isArray(ex.nominees) ? ex.nominees.map(n => ({ name: n.name || '', relation: n.relation || '', contact: n.contact || '', aadhaar: n.aadhaar || '' })) : [];
+  const base = hrBaseSections();   // Identity / Job / Statutory & bank
+  HR_WIZ = { code: code || '', isEdit: !!code, e, suggest: e.emp_code, step: 0, p: {}, reporting_to: ex.reporting_to || '', sal: null,
+    steps: [
+      { title: (base[0] && base[0].name) || 'Identity', fields: (base[0] && base[0].fields) || [], custom: 'identity' },
+      { title: (base[1] && base[1].name) || 'Job', fields: (base[1] && base[1].fields) || [], custom: 'job' },
+      { title: (base[2] && base[2].name) || 'Statutory & bank', fields: (base[2] && base[2].fields) || [], custom: 'statutory' },
+      { title: 'Referral & Nominee', fields: [], custom: 'nominee' },
+      { title: code ? 'Salary revision' : 'Salary', fields: [], custom: 'salary' }
+    ] };
+  $('mdl').className = 'mdl wide'; $('mbg').classList.add('on');
+  hrWizRender();
+}
+window.hrWizSave = async function(btn){
+  hrWizCollect();
+  // Validate every step (they were checked on Next, but re-check in case of edits / back-nav).
+  for (let i = 0; i < HR_WIZ.steps.length; i++) { const err = hrWizValidateStep(i); if (err) { toast(err, 'err'); HR_WIZ.step = i; hrWizRender(); return; } }
+  await busy(btn, async () => {
+    // Upload the three photos to the private bucket; keep an already-saved link as is.
+    const up = async key => { const v = HR_PHOTOS[key]; if (!v) return '';
+      if (window.sarvIsPhotoLink && sarvIsPhotoLink(v)) return v;
+      const l = window.sarvPhotoUpload ? await sarvPhotoUpload(v, 'hr-employee') : null; return l || v; };   // link, else the data URL (server mover uploads it later)
+    const photo = await up('photo'), af = await up('aadhaar_front'), ab = await up('aadhaar_back');
+    const p = Object.assign({}, HR_WIZ.p);
+    p.extra = Object.assign({}, (HR_WIZ.e && HR_WIZ.e.extra) || {}, {
+      reporting_to: HR_WIZ.reporting_to || '', photo: photo, aadhaar_front: af, aadhaar_back: ab, nominees: HR_NOMS });
+    const isEdit = HR_WIZ.isEdit;
+    if (!isEdit) {
+      await loadEmployees();
+      p.emp_code = String(p.emp_code || '').toUpperCase();
+      if (S.empMap[p.emp_code]) {
+        if (p.emp_code !== HR_WIZ.suggest) { toast('Emp. Code ' + p.emp_code + ' already belongs to ' + S.empMap[p.emp_code].name + '. Go back and type another code.', 'err'); HR_WIZ.step = 0; hrWizRender(); return; }
+        p.emp_code = nextEmpCode(); HR_WIZ.p.emp_code = p.emp_code; HR_WIZ.suggest = p.emp_code;
+      }
+    }
+    const sal = HR_WIZ.sal || {};
+    const st = (sal.duty !== '' && sal.duty != null) ? { effective_from: sal.from, duty_hours: sal.duty, monthly_salary: sal.sal } : null;
+    const r = await rpc('hr_save_employee', { p_emp: p, p_structure: st });
+    closeModal(); toast('Saved ' + r.emp_code, 'ok');
+    await loadEmployees(); if (S.view === 'employees') drawEmps();
+  });
+};
 async function saveEmployee(btn, isEdit){
   const p = {};
   EMP_FIELDS.filter(f => f.length > 1).forEach(([k, , type]) => {
