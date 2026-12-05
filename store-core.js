@@ -3325,7 +3325,11 @@ async function probeOutLotLine_(){
    simply loses Party / Brand / Designs from the picker label — the lots and
    their item lists still load. */
 const TRIMS_SHEET_SELECTS=[
-  'id,order_no,buyer_name,status,updated_at,order_manual,party_name,brand_name,designs,mfg_trims_sheet_lots(position,lot_no),mfg_trims_lines(line_no,item_desc,category,store_item_id,store_item_name,lot_req_qty,basis,supplier)',
+  // Widest first. final_po_qty (the procurement sheet's required qty) and order_line
+  // (to name the order product) were added 2026-12-05; a DB missing order_line falls
+  // to the 2nd shape (still final_po_qty), a very old DB to the 3rd (lot_req_qty only).
+  'id,order_no,order_line,buyer_name,status,updated_at,order_manual,party_name,brand_name,designs,mfg_trims_sheet_lots(position,lot_no),mfg_trims_lines(line_no,item_desc,category,store_item_id,store_item_name,lot_req_qty,final_po_qty,basis,supplier)',
+  'id,order_no,buyer_name,status,updated_at,order_manual,party_name,brand_name,designs,mfg_trims_sheet_lots(position,lot_no),mfg_trims_lines(line_no,item_desc,category,store_item_id,store_item_name,lot_req_qty,final_po_qty,basis,supplier)',
   'id,order_no,buyer_name,status,updated_at,mfg_trims_sheet_lots(position,lot_no),mfg_trims_lines(line_no,item_desc,category,store_item_id,store_item_name,lot_req_qty,basis,supplier)',
 ];
 async function loadTrimsLotCatalog(){
@@ -3350,16 +3354,20 @@ async function loadTrimsLotCatalog(){
        has nothing to book it against) and one asking for 0 has nothing to
        issue — putting either on the form would make a row somebody has to
        delete before they can submit. */
+    // Required = the procurement sheet's FINAL PO QTY (Order Qty × wastage) — the qty
+    // the store must issue for the lot. Falls back to Lot Req Qty only for an old sheet
+    // saved before final_po_qty existed (2026-12-05).
+    const reqOf=l=>pNum(l.final_po_qty)||pNum(l.lot_req_qty);
     const lines=(s.mfg_trims_lines||[])
-      .filter(l=>l.store_item_id&&pNum(l.lot_req_qty)>0)
+      .filter(l=>l.store_item_id&&reqOf(l)>0)
       .sort((a,b)=>pNum(a.line_no)-pNum(b.line_no))
       .map(l=>({itemId:String(l.store_item_id),itemName:l.store_item_name||l.item_desc||'',
-                desc:l.item_desc||'',category:l.category||'',required:pNum(l.lot_req_qty),
+                desc:l.item_desc||'',category:l.category||'',required:reqOf(l),lotReqQty:pNum(l.lot_req_qty),
                 basis:l.basis||'',supplier:l.supplier||''}));
     const designs=Array.isArray(s.designs)?s.designs.filter(Boolean).map(String):[];
     (s.mfg_trims_sheet_lots||[]).forEach(L=>{
       const raw=String(L.lot_no||'').trim();if(!raw)return;
-      out.push({lotNo:raw,norm:trimsNormLot_(raw),sheetId:s.id,orderNo:s.order_no||'',
+      out.push({lotNo:raw,norm:trimsNormLot_(raw),sheetId:s.id,orderNo:s.order_no||'',orderLine:s.order_line||null,
                 party:s.party_name||s.buyer_name||'',brand:s.brand_name||'',designs,
                 manual:!!s.order_manual,status:s.status||'',updatedAt:s.updated_at||'',lines});
     });
@@ -3479,12 +3487,38 @@ function toggleOutLotPanel(show){
   panel.style.display=open?'block':'none';
 }
 
+/* The ORDER PRODUCT NAME for a lot's sheet — read from the Sales Order the sheet
+   belongs to (sales_orders.full_order.products), by the sheet's order_line. Cached
+   per Order No so picking several lots of one order reads it once (2026-12-05). */
+let sarvTrimsOrderCache_={};   // order_no (UPPER) → products array
+async function sarvTrimsOrderProducts_(orderNo){
+  const key=String(orderNo||'').trim().toUpperCase();if(!key)return [];
+  if(sarvTrimsOrderCache_[key])return sarvTrimsOrderCache_[key];
+  try{
+    const {data,error}=await SB.from('sales_orders').select('full_order').ilike('order_no',key.replace(/[%_]/g,'\\$&')).limit(1);
+    if(error)throw error;
+    const prods=(data&&data[0]&&data[0].full_order&&data[0].full_order.products)||[];
+    sarvTrimsOrderCache_[key]=Array.isArray(prods)?prods:[];
+  }catch(e){ console.warn('[SARV] order product lookup failed:',e.message||e); sarvTrimsOrderCache_[key]=[]; }
+  return sarvTrimsOrderCache_[key];
+}
+const sarvProductLabel_=p=>p?[p.itemCode||p.fabric,p.size,p.category].filter(Boolean).join(' · '):'';
+async function sarvTrimsLotProductName_(lot){
+  if(!lot||!lot.orderNo)return '';
+  const prods=await sarvTrimsOrderProducts_(lot.orderNo);
+  if(!prods.length)return '';
+  if(lot.orderLine)return sarvProductLabel_(prods[pNum(lot.orderLine)-1]);
+  // whole-order sheet (no product line): name every product on the order
+  return [...new Set(prods.map(sarvProductLabel_).filter(Boolean))].join('  |  ');
+}
+
 /* What the purple strip under the LOT No. box says — which sheet this lot came
    from, so whoever is issuing can see they are on the right order. */
 function renderOutLotDetails_(lot,count){
   const box=byId('outLotDetails');if(!box)return;
   if(!lot){box.style.display='none';box.innerHTML='';return;}
   box.innerHTML='LOT <b>'+escText(lot.lotNo)+'</b> · Order <b>'+escText(lot.orderNo||'-')+'</b>'
+    +(lot.productName?' · Product: <b>'+escText(lot.productName)+'</b>':'')
     +' · '+(lot.manual?'Party':'Buyer')+': <b>'+escText(lot.party||'-')+'</b>'
     +(lot.brand?' · Brand: <b>'+escText(lot.brand)+'</b>':'')
     +(lot.designs.length?' · Design: <b>'+escText(lot.designs.join(', '))+'</b>':'')
@@ -3513,7 +3547,7 @@ async function loadTrimsLotIntoOutward(rawLot,opts){
     return false;
   }
   if(!lot.lines.length){
-    showToast('The Trims sheet for LOT '+lot.lotNo+' has no item with both a Store Standard Name and a Lot Req Qty. Complete it in Trims Manager.','warn');
+    showToast('The Trims sheet for LOT '+lot.lotNo+' has no item with both a Store Standard Name and a Final PO Qty. Complete it in Trims Manager.','warn');
     renderOutLotDetails_(lot,0);updateOutLotBtnText();
     return false;
   }
@@ -3561,6 +3595,8 @@ async function loadTrimsLotIntoOutward(rawLot,opts){
   sarvActiveTrimsLot=lot;
   const el=byId('outLotNo');if(el)el.value=lot.lotNo;
   updateOutTotals();
+  // Name the order product this lot's sheet is for (shown in the purple strip).
+  try{ lot.productName=await sarvTrimsLotProductName_(lot); }catch(e){ lot.productName=''; }
   renderOutLotDetails_(lot,lot.lines.length);
   updateOutLotBtnText();
   if(unresolved.length){
