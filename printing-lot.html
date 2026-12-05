@@ -96,7 +96,7 @@
 <script src="ios-ui.js?v=20261118a" defer></script>
 <script src="ios-dropdown.js?v=20261203a" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
-<link rel="stylesheet" href="tw/printing-lot.css?v=a63c8baf" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/printing-lot.css?v=fdd6342b" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="h-screen flex flex-col overflow-hidden">
 
@@ -910,35 +910,35 @@ function dispVal(k){
   return (f[k] == null || f[k] === '') ? '-' : String(f[k]);
 }
 const SPEC_ROWS = [
-  ['unit','Unit','font-bold text-[9.5px] uppercase text-gray-900','w-1/3'],
-  ['order_no','Order No.','font-bold text-[9px] uppercase text-red-600'],
-  ['lot_no','Lot No.','font-bold text-[9px] uppercase text-red-600'],
-  ['lot_date','Date','font-semibold text-[9px] text-gray-900'],
-  ['brand_name','Brand','font-semibold text-[9px] uppercase text-gray-900 truncate','w-1/3'],
-  ['party_name','Party Name','font-bold text-[9px] uppercase text-blue-900'],
-  ['fabric_name','Fabric','font-semibold text-[9px] text-gray-900 truncate'],
-  ['fabric_category','Category','font-semibold text-[9px] text-gray-900'],
-  ['bed_size','Bed Size','font-semibold text-[9px] text-gray-900'],
-  ['blanket_ply','Blanket Ply','font-semibold text-[9px] text-gray-900'],
-  ['actual_weight','Act. Weight','font-semibold text-[9px] text-gray-900'],
-  ['stenter','Stenter','font-semibold text-[9px] text-gray-900'],
-  ['total_designs','Total Designs','font-bold text-[9px] text-red-600'],
-  ['total_colors','Total Colors','font-semibold text-[9px] text-gray-900'],
-  ['finished_size','Final Size L x W','font-semibold text-[9px] text-gray-900 truncate uppercase'],
+  ['unit','Unit','font-bold text-[10.5px] uppercase text-gray-900','w-1/3'],
+  ['order_no','Order No.','font-bold text-[10px] uppercase text-red-600'],
+  ['lot_no','Lot No.','font-bold text-[10px] uppercase text-red-600'],
+  ['lot_date','Date','font-semibold text-[10px] text-gray-900'],
+  ['brand_name','Brand','font-semibold text-[10px] uppercase text-gray-900 truncate','w-1/3'],
+  ['party_name','Party Name','font-bold text-[10px] uppercase text-blue-900'],
+  ['fabric_name','Fabric','font-semibold text-[10px] text-gray-900 truncate'],
+  ['fabric_category','Category','font-semibold text-[10px] text-gray-900'],
+  ['bed_size','Bed Size','font-semibold text-[10px] text-gray-900'],
+  ['blanket_ply','Blanket Ply','font-semibold text-[10px] text-gray-900'],
+  ['actual_weight','Act. Weight','font-semibold text-[10px] text-gray-900'],
+  ['stenter','Stenter','font-semibold text-[10px] text-gray-900'],
+  ['total_designs','Total Designs','font-bold text-[10px] text-red-600'],
+  ['total_colors','Total Colors','font-semibold text-[10px] text-gray-900'],
+  ['finished_size','Final Size L x W','font-semibold text-[10px] text-gray-900 truncate uppercase'],
   // The "Satin Selection" list (every design's Sattan Code) was removed from this side panel:
   // each design card already shows its own code, and page 2 has the full colour-wise sattan list.
-  ['satin_quality','Satin','font-semibold text-[8.5px] text-gray-900'],
-  ['emboss','Emboss','font-bold text-[9px] text-gray-900'],
+  ['satin_quality','Satin','font-semibold text-[9.5px] text-gray-900'],
+  ['emboss','Emboss','font-bold text-[10px] text-gray-900'],
   // Corner Label / Small Label left out: no longer asked on this card (the Order Form decides them).
-  ['quantity','Quantity','font-bold text-[9px] text-indigo-700'],
-  ['packing','Packing','font-bold text-[9px] text-green-700'],
+  ['quantity','Quantity','font-bold text-[10px] text-indigo-700'],
+  ['packing','Packing','font-bold text-[10px] text-green-700'],
 ];
 function specHTML(){
   return SPEC_ROWS.map((r, i) => {
     const last = i === SPEC_ROWS.length - 1;
     const red = r[0] === 'stenter' && L.f.stenter === 'YES' && L.f.stenter_times ? ' !text-red-600 !font-bold' : '';
     return `<div class="flex justify-between items-end ${last ? '' : 'border-b border-dashed border-gray-300'} pb-0.5">
-      <span class="text-[7.5px] text-gray-500 font-bold uppercase ${r[3] ? 'w-1/3' : 'w-1/2'}">${r[1]}</span>
+      <span class="text-[8.5px] text-gray-500 font-bold uppercase ${r[3] ? 'w-1/3' : 'w-1/2'}">${r[1]}</span>
       <span data-disp="${r[0]}" class="${r[2]}${red} text-right ${r[3] ? 'w-2/3' : 'w-1/2'}">${esc(dispVal(r[0]))}</span></div>`;
   }).join('');
 }
@@ -1003,11 +1003,21 @@ function designCardHTML(d, idx, mode){
     : `<div class="flex items-stretch h-[14px]">
         <div class="w-[16px] h-full shrink-0 border-r border-gray-800" style="background-color:${esc(d.color_hex || '#cbd5e1')}"></div>
         <div class="flex-1 flex items-center justify-center text-[8.5px] font-black uppercase text-gray-900 px-1 truncate">${esc(colorName || '-')}</div></div>`;
-  const qtyCell = (lab, key) => `<div class="flex items-center w-1/2 ${key === 'target_qty' ? 'border-r border-gray-300' : ''}">
+  const qtyCell = (lab, key) => {
+    const isTgt = key === 'target_qty';
+    // Printed/PDF TGT value: bigger and YELLOW-highlighted so the target rolls stand out (2026-12-05).
+    const valCls = isTgt
+      ? 'flex-1 text-center text-[11px] font-black text-red-700 bg-yellow-300 rounded-sm mx-0.5 px-0.5 leading-none'
+      : 'flex-1 text-center text-[8.5px] font-black text-red-600';
+    const inCls = isTgt
+      ? 'qty-input flex-1 text-center text-[11px] font-black text-red-700 bg-yellow-200 rounded-sm mx-0.5 outline-none focus:bg-yellow-100 px-0.5 w-full'
+      : 'qty-input flex-1 text-center text-[8.5px] font-black text-red-600 bg-transparent outline-none focus:bg-red-50 px-0.5 w-full';
+    return `<div class="flex items-center w-1/2 ${isTgt ? 'border-r border-gray-300' : ''}">
       <span class="text-[5.5px] font-black uppercase text-gray-500 pl-1 shrink-0 tracking-tight">${lab}</span>
       ${mode === 'edit'
-        ? `<input type="number" data-act="${key}" value="${esc(d[key] == null ? '' : d[key])}" ${edit ? '' : 'disabled'} class="qty-input flex-1 text-center text-[8.5px] font-black text-red-600 bg-transparent outline-none focus:bg-red-50 px-0.5 w-full" placeholder="0" min="0">`
-        : `<span class="flex-1 text-center text-[8.5px] font-black text-red-600">${esc(d[key] == null || d[key] === '' ? '' : d[key])}</span>`}</div>`;
+        ? `<input type="number" data-act="${key}" value="${esc(d[key] == null ? '' : d[key])}" ${edit ? '' : 'disabled'} class="${inCls}" placeholder="0" min="0">`
+        : `<span class="${valCls}">${esc(d[key] == null || d[key] === '' ? '' : d[key])}</span>`}</div>`;
+  };
   return `<div class="design-card flex flex-col border border-gray-400 bg-white relative break-inside-avoid" data-id="${esc(d.id)}">
     <!-- White bar with a rule under it, not a black fill: a solid black strip per design card was most of the page's toner. -->
     <!-- The label wraps onto more lines (a design name such as "D-201 · RED" or a long SKU no longer runs out of the cell);
@@ -1018,7 +1028,7 @@ function designCardHTML(d, idx, mode){
     </div>
     ${img}${satinRow}
     <div class="flex flex-col border-t border-gray-400 bg-white">${colorRow}</div>
-    <div class="flex items-stretch border-t border-gray-400 bg-white h-[14px]">${qtyCell('TGT','target_qty')}${qtyCell('COMP','complete_qty')}</div>
+    <div class="flex items-stretch border-t border-gray-400 bg-white h-[17px]">${qtyCell('TGT','target_qty')}${qtyCell('COMP','complete_qty')}</div>
   </div>`;
 }
 /* PAGE 3 — Packing Department Quality Checklist (2026-12-05): top = this lot's basic details, below = the
@@ -1173,7 +1183,9 @@ function page1HTML(mode){
     </div>
     <div class="flex flex-row flex-grow overflow-hidden gap-2.5 mb-1">
       <div class="designs-grid flex-grow border-r-2 border-gray-300 pr-2.5 items-start content-start">${designs}</div>
-      <div class="w-[52mm] flex flex-col gap-[1px] flex-shrink-0 pb-0.5 text-[9px]">${specHTML()}</div>
+      <!-- Right details grid: justify-between spreads the rows to fill the whole top row, down to the
+           Special Worker Instructions header; text bumped for readability on the print (2026-12-05). -->
+      <div class="w-[52mm] flex flex-col justify-between gap-[1px] flex-shrink-0 pb-0.5 text-[10px]">${specHTML()}</div>
     </div>
     ${notes}
     <div class="w-full mb-1 border-2 border-gray-800 flex flex-col flex-shrink-0 bg-white">
@@ -2183,11 +2195,30 @@ async function waitImages(root){
   const imgs = [...root.querySelectorAll('img')];
   await Promise.all(imgs.map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; setTimeout(r, 8000); })));
 }
+// Fit every A4 sheet onto ONE printed page (2026-12-05): a sheet is 297mm wide =
+// one landscape page width, so only height can overflow. `zoom` (unlike transform)
+// shrinks the layout box, so the browser paginates the smaller box = one page each.
+// Download PDF already fits this way in buildPdfBlob; this does the same for Print.
+function fitSheetsForPrint_(on){
+  [...$('print-root').querySelectorAll('.a4-sheet')].forEach(s => {
+    s.style.zoom = '';
+    if(!on) return;
+    const wPx = s.offsetWidth; if(!wPx) return;
+    const pxPerMm = wPx / 297;              // the sheet's own px→mm at the current render
+    const hMm = s.scrollHeight / pxPerMm;
+    const z = 209 / hMm;                    // 209mm (A4 landscape height − 1mm safety)
+    if(z < 1) s.style.zoom = z;             // only shrink, never enlarge
+  });
+}
 async function printCard(){
   if(procBlock()) return;
   renderPrintRootNow();
   await new Promise(r => setTimeout(r, 120));   // give Tailwind time to generate the new classes
   await waitImages($('print-root'));
+  fitSheetsForPrint_(true);
+  const reset = () => { fitSheetsForPrint_(false); window.removeEventListener('afterprint', reset); };
+  window.addEventListener('afterprint', reset);
+  setTimeout(reset, 60000);                  // backstop if afterprint never fires (some WebViews)
   window.print();
 }
 function pdfFileName(){
