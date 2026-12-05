@@ -7519,7 +7519,7 @@ function sarvFinishLogin_(){
    session, and Complaint / Packing read it. It is decided in one place, so
    "the button showed on Home but the app didn't open" can never happen. */
 const SARV_APP_KEYS=['HOME_ERP_APP','HOME_PR','HOME_PO','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_REPORTS',
-  'HOME_TRACKER','HOME_MASTER','HOME_REPAIR','HOME_PRODUCTION','HOME_LOT_CARD','HOME_PRINTING_LOT',
+  'HOME_TRACKER','HOME_MASTER','HOME_REPAIR','HOME_PRODUCTION','HOME_PRINTING_LOT',
   'HOME_TRIMS','HOME_APPROVAL_APP','HOME_COMPLAINT_APP','HOME_PACKING','HOME_ORDER_FORM','HOME_SHEET_LINKS',
   'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_BYPASS',
   'HOME_YARN_UNLOADING','HOME_SOP_MASTER','HOME_CATALOG_MAKER','HOME_PRICE_LIST','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER',
@@ -7634,7 +7634,7 @@ function sarvResetOrderFormFrame_(){
    session is revoked on the server (erp_app_logout), and that tab goes to its
    login screen on its next call. */
 function sarvResetAppFrames_(){
-  ['packingFrame','lotCardFrame','printingLotFrame','trimsFrame','sopFrame','fmsFrame','catalogFrame','priceListFrame'].forEach(id=>{
+  ['packingFrame','printingLotFrame','trimsFrame','sopFrame','fmsFrame','catalogFrame','priceListFrame'].forEach(id=>{
     const fr=byId(id);if(!fr||!fr.getAttribute('src'))return;
     const vis=fr.closest('.main-panel,.tab-content');
     if(vis&&vis.style.display!=='none'){
@@ -7715,14 +7715,7 @@ function sarvNavigateFromHome(target){
     case 'MASTER': activatePanel('masterDataPanel'); break;
     case 'REPAIR': activatePanel('repairTrackerPanel'); break;
     case 'PRODUCTION': activatePanel('productionPanel'); break;
-    case 'LOT_CARD': {
-      activatePanel('lotCardPanel');
-      // Load the page only the first time it is opened — it brings its own
-      // Tailwind / Supabase, no reason to pay for that on every ERP load.
-      const fr=byId('lotCardFrame');
-      if(fr&&!fr.getAttribute('src'))fr.setAttribute('src',fr.dataset.src||'lot-card-manager.html');
-      break;
-    }
+    // 'LOT_CARD' (Lot Card Manager) removed 2026-12-05 — retired in favour of Printing Lot Card.
     case 'PACKING': {
       activatePanel('packingPanel');
       const fr=byId('packingFrame');
@@ -7885,12 +7878,6 @@ const SARV_HOME_HELP={
     'Task टैब: Admin काम सौंपता है, करने वाला पहले date confirm करता है, पूरा करते समय फ़ोटो/PDF proof लगाना ज़रूरी है।',
     'Notice Board: सूचना, फ़ोटो या PDF सबको या चुने हुए लोगों को भेजें।',
     'इसका login अलग है (नाम + password), ERP के PIN से नहीं चलता — password है मोबाइल@DDMMYYYY।']},
-  LOT_CARD:{icon:'',title:'Lot Card Manager (Manufacturing)',points:[
-    'नया production lot बनाएं — Lot No, Brand, Fabric, Bed Size और Ply चुनें।',
-    'हर matching में rolls डालते ही pieces अपने-आप बनते हैं (Double: 1 ply 54 / 2 ply 27, Single: 1 ply 84 / 2 ply 42 pcs per roll)।',
-    'Master packing (Bora / Box / Bale…) + slave packing (PVC Bag / Gift Box…) जोड़ें; कई master हों तो pieces बाँटें।',
-    'Sattan रंग-वार वज़न और 15 kg के bundle (.9 पर अगला bundle) अपने-आप निकलते हैं।',
-    'Save करते ही Production Card प्रिंट के लिए तैयार; CSV export / import भी है।']},
   PRINTING_LOT:{icon:'',title:'Printing Lot Card (Manufacturing)',points:[
     'A4 Production Lot Card banayein — Lot No, Party, Brand, Fabric, Satin, Labels, Qty, Packing।',
     'Design photo: Upload / Paste (Ctrl+V) / from Design Master. Each photo is saved as its own file in this lot\'s folder (up to 12).',
@@ -8495,7 +8482,6 @@ const SARV_TABS=[
   {key:'HOME_MASTER',label:'Master Data',def:'ALL',lock:['ADMIN_PIN']},
   {key:'HOME_REPAIR',label:'Repair Tracker',def:'ALL'},
   {key:'HOME_PRODUCTION',label:'Production',def:'ALL'},
-  {key:'HOME_LOT_CARD',label:'Lot Card Manager',hint:'Manufacturing › blanket lot cards, sattan & master packing',def:'ALL'},
   {key:'HOME_PRINTING_LOT',label:'Printing Lot Card',hint:'Manufacturing › A4 production lot card + department-wise production tracking',def:'ALL'},
   {key:'HOME_TRIMS',label:'Trims Manager',hint:'Manufacturing › trims & packing per Order / Lot, PO & store live',def:'ALL'},
   /* Masters › SOP Master (sop.html#master): create, edit and assign SOPs.
@@ -9404,7 +9390,7 @@ function sarvUserRolesHtml_(u,role){
 const SARV_APP_LABEL={HOME_PR:'Purchase Requirement',HOME_PO:'PO Generation',HOME_IN:'Material Inward',
   HOME_IN_NB:'Inward (NB)',HOME_OUT:'Material Outward',HOME_ISSUE:'Issue',HOME_REPORTS:'Print History / Reports',
   HOME_TRACKER:'Item Tracker',HOME_MASTER:'Master Data',HOME_REPAIR:'Repair Tracker',HOME_PRODUCTION:'Production',
-  HOME_LOT_CARD:'Lot Card Manager',HOME_PRINTING_LOT:'Printing Lot Card',HOME_TRIMS:'Trims Manager',
+  HOME_PRINTING_LOT:'Printing Lot Card',HOME_TRIMS:'Trims Manager',
   HOME_APPROVAL_APP:'Approval App',HOME_COMPLAINT_APP:'Complaint App',HOME_PACKING:'Packing & Dispatch',
   HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock'};
 // Apps that open in their own file; their SSO runs on this access.
@@ -9649,7 +9635,7 @@ const SARV_ACCESS_AREAS=[
   {t:'ERP & Store',keys:['HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
   {t:'Purchase & Approvals',keys:['HOME_PR','HOME_PO','HOME_APPROVAL_APP','HOME_MY_REQUESTS']},
   {t:'Supervisor apps',keys:['HOME_UNLOADER','HOME_ISSUER','HOME_BYPASS','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_YARN_UNLOADING','HOME_GATE1','HOME_GATE2']},
-  {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_LOT_CARD','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES']},
+  {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES']},
   {t:'Sales & Dispatch',keys:['HOME_ORDER_FORM','HOME_PACKING','HOME_DISPATCH_REPORT','HOME_PRICE_LIST','HOME_CATALOG_MAKER','HOME_AMAZON_BARCODE','HOME_WAREHOUSE_STOCK']},
   {t:'Tasks, FMS & SOP',keys:['HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER','HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_SOP_MASTER','HOME_FMS_TRACKING']},
   {t:'HR, Quality & Others',keys:['HOME_HR_PAYROLL','HOME_COMPLAINT_APP','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_WASTE_SALE','HOME_SHEET_LINKS']}
@@ -35352,7 +35338,7 @@ const UPC_QUALITY=['','100','90','80','70','60','50','40','30'];
 const UPC_PAGE={'index.html':'ERP','mobile.html':'Mobile approvals','my-requests.html':'Track My Store Request','task_manager.html':'Task Manager','complaint.html':'Complaint',
   'gate_2.html':'Gate-2','packing.html':'Packing','unloader.html':'Unloader Supervisor','issuer.html':'Issue Supervisor','bypass.html':'By-Pass System','bill-check.html':'Bill Check','sop.html':'SOP',
   'order-form.html':'Order Form','notepad.html':'My Notepad','launcher.html':'Launcher','catalog_maker.html':'Catalog Maker','price_list_generator.html':'Price List',
-  'hr-payroll.html':'HR & Payroll','printing-lot.html':'Printing Lot Card','lot-card-manager.html':'Lot Card Manager','google sheet links.html':'Sheet Links'};
+  'hr-payroll.html':'HR & Payroll','printing-lot.html':'Printing Lot Card','google sheet links.html':'Sheet Links'};
 const sarvUpPageName_=p=>UPC_PAGE[p]||String(p||'').replace(/\.html$/,'');
 async function sarvUpLoad_(){
   if(!byId('ap_upPane'))return;

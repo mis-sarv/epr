@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261204c"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -2801,7 +2801,10 @@ async function fetchDrops(){
        sales_standard_items, whose job brand_master now does). */
     if(SARV_SKIPPED_TABLES.length){
       console.warn('skipped tables:',SARV_SKIPPED_TABLES.join(', '));
-      toast('This table was not found (everything still works without it): '+SARV_SKIPPED_TABLES.join(', '));
+      // sales_standard_items is LEGACY on purpose (brand_master does its job now), so never show it as a problem
+      // in the UI (2026-12-05). Any OTHER unexpected missing table is still named once.
+      const notify = SARV_SKIPPED_TABLES.filter(t => t !== 'sales_standard_items');
+      if(notify.length) toast('This table was not found (everything still works without it): '+notify.join(', '));
     }
   } catch(e){
     console.warn('Database connection failed:',e.message);

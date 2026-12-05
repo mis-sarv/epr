@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261204c"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
@@ -72,6 +72,15 @@
   h1{font-size:34px;font-weight:700;letter-spacing:-.025em;padding-top:6px}
   .meta{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--label2);font-size:13px;padding:4px 0 12px}
   .live{display:flex;align-items:center;gap:6px;white-space:nowrap}
+  /* offline photo download progress (dfImgSync) */
+  .dlprog{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;font-weight:600;
+    padding:2px 9px;border-radius:999px;background:var(--chip,rgba(127,127,127,.16));color:var(--txt-2,#8a8a8e)}
+  .dlprog[hidden]{display:none}
+  .dlprog.done{background:rgba(52,199,89,.16);color:#34c759}
+  .dlprog .sp{width:10px;height:10px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:dlspin .8s linear infinite}
+  .dlprog.done .sp{display:none}
+  @keyframes dlspin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.dlprog .sp{animation:none}}
   .live i{width:8px;height:8px;border-radius:50%;background:var(--green)}
   .live.off i{background:var(--orange)}
 
@@ -257,7 +266,7 @@
 
 <main class="wrap">
   <h1>Design Frames</h1>
-  <div class="meta"><span id="count">Loading…</span><span class="live off" id="live"><i></i><span>Connecting</span></span></div>
+  <div class="meta"><span id="count">Loading…</span><span class="live off" id="live"><i></i><span>Connecting</span></span><span class="dlprog" id="dlprog" hidden></span></div>
   <div class="setup" id="setup" hidden>Changing the frame counts needs approval, and that is not set up on the server yet: the Admin must run DESIGN_FRAME_APPROVAL_MIGRATION.sql. Until then the figures are view only.</div>
   <div class="views">
     <div class="seg" id="viewSeg" role="group" aria-label="View"><button type="button" data-view-mode="table">Table</button><button type="button" data-view-mode="cards">Cards</button><button type="button" data-view-mode="gallery">Grid</button></div>
@@ -332,6 +341,74 @@
   const byNo = (a, b) => String(a.design_no || '').localeCompare(String(b.design_no || ''), undefined, { numeric: true, sensitivity: 'base' }) || (a.id - b.id);
 
   let SB = null, channel = null, designs = [], byId = new Map(), photos = new Map(), shown = [], drawn = 0, unit = read(UNIT_KEY) || '', fullAt = 0, busy = false;
+
+  /* ── OFFLINE PHOTO CACHE (2026-12-05) ──────────────────────────────────
+     The design photos live in the PRIVATE sarv-pdfs bucket: an <img src> needs a freshly SIGNED link AND the
+     network, so offline they showed broken even after the data (links) was cached. Here each photo's BYTES are
+     downloaded once while online and kept in IndexedDB (df_img, keyed by the storage PATH, which never changes),
+     then served as a local blob URL when offline — the WhatsApp way. imgSrc(p) = the local copy if we have it,
+     else the network URL. The downloader runs in the background a few at a time; blobs whose design left the list
+     are pruned. */
+  const imgObj = new Map();            // storage path -> object URL of its cached blob
+  let imgDbP = null, imgSyncing = false, imgRepaintT = 0;
+  const IMG_MAX_BYTES = 8 * 1024 * 1024, IMG_MAX_COUNT = 5000, IMG_PAR = 4;
+  function imgDb() {
+    if (imgDbP) return imgDbP;
+    imgDbP = new Promise((res, rej) => {
+      const r = indexedDB.open('df_img', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('blob');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return imgDbP;
+  }
+  function imgTx(mode, fn) {
+    return imgDb().then(d => new Promise((res, rej) => {
+      const tx = d.transaction('blob', mode), st = tx.objectStore('blob'); const out = fn(st);
+      tx.oncomplete = () => res(out && 'result' in out ? out.result : undefined);
+      tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+    }));
+  }
+  async function dfImgLoad() {          // cached blobs -> object URLs, so an offline open shows the photos at once
+    try {
+      const keys = await imgTx('readonly', s => s.getAllKeys());
+      const vals = await imgTx('readonly', s => s.getAll());
+      (keys || []).forEach((k, i) => { const b = vals[i] && vals[i].b; if (b && !imgObj.has(k)) { try { imgObj.set(k, URL.createObjectURL(b)); } catch (e) { } } });
+    } catch (e) { }
+    paintDlProg();
+  }
+  const imgSrc = p => (p && p.path && imgObj.get(p.path)) || (p && p.url) || '';
+  function imgRepaint() { clearTimeout(imgRepaintT); imgRepaintT = setTimeout(() => { if (!typing()) render(true); }, 350); }
+  async function dfImgSync() {          // download the bytes of photos we do not have yet (online, in the background)
+    if (imgSyncing || navigator.onLine === false || !photos.size) { paintDlProg(); return; }
+    imgSyncing = true; paintDlProg();
+    try {
+      const want = [], live = new Set();
+      photos.forEach(p => { if (p && p.path) { live.add(p.path); if (p.url && !imgObj.has(p.path)) want.push(p); } });
+      // a design / matching removed from the list: drop its cached photo
+      for (const path of [...imgObj.keys()]) {
+        if (!live.has(path)) { try { URL.revokeObjectURL(imgObj.get(path)); } catch (e) { } imgObj.delete(path); imgTx('readwrite', s => s.delete(path)).catch(() => { }); }
+      }
+      let i = 0, saved = 0;
+      const worker = async () => {
+        while (i < want.length && imgObj.size < IMG_MAX_COUNT) {
+          const p = want[i++];
+          if (!p || imgObj.has(p.path)) continue;
+          try {
+            const res = await fetch(p.url);                 // offline-sync signs the private-bucket link
+            if (!res.ok) continue;
+            const b = await res.blob();
+            if (!b || !b.size || b.size > IMG_MAX_BYTES || /^(text|application\/json)/.test(b.type || '')) continue;
+            await imgTx('readwrite', s => s.put({ b, at: Date.now() }, p.path));
+            imgObj.set(p.path, URL.createObjectURL(b)); saved++;
+            paintDlProg();
+            if (saved % 8 === 0) imgRepaint();
+          } catch (e) { /* offline / a bad one: left for next time */ }
+        }
+      };
+      await Promise.all(Array.from({ length: IMG_PAR }, worker));
+      if (saved) imgRepaint();
+    } finally { imgSyncing = false; paintDlProg(); }
+  }
   /* A change is never written here. The boxes only make a DRAFT (this screen); Submit sends it to an approver
      (sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql) and the server writes design_master only when that person approves. */
   const drafts = new Map();     // design id -> {column: figure asked for}
@@ -374,6 +451,28 @@
   }
   function setLive(on, text) { $('live').classList.toggle('off', !on); $('live').lastElementChild.textContent = text; }
 
+  /* "X / Y photos saved offline" chip. total = photos that CAN be kept (have a storage path + link); have = those
+     already in the device cache. While downloading it shows a spinner + count; all done = a green "✓ … saved offline"
+     for a few seconds, then hides; offline with some missing = how many are saved so this screen is viewable. */
+  let dlProgHideT = 0;
+  function paintDlProg() {
+    const el = $('dlprog'); if (!el) return;
+    let total = 0, have = 0;
+    photos.forEach(p => { if (p && p.path && p.url) { total++; if (imgObj.has(p.path)) have++; } });
+    clearTimeout(dlProgHideT);
+    if (!total) { el.hidden = true; return; }
+    if (have >= total) {
+      if (imgSyncing) { el.hidden = true; return; }       // nothing to do this run
+      el.className = 'dlprog done'; el.textContent = '✓ ' + total + ' photo' + (total > 1 ? 's' : '') + ' saved offline';
+      el.hidden = false; dlProgHideT = setTimeout(() => { el.hidden = true; }, 4000);
+      return;
+    }
+    el.className = 'dlprog';
+    if (navigator.onLine === false) el.innerHTML = 'Offline · ' + have + ' / ' + total + ' photos saved';
+    else el.innerHTML = '<span class="sp"></span>Saving photos offline… ' + have + ' / ' + total;
+    el.hidden = false;
+  }
+
   /* ── data ── */
   async function rpc(fn, args) {
     try {
@@ -400,7 +499,7 @@
     const order = m => [photoUrl(m) ? 0 : 1, m.matching_type === 'MASTER' ? 0 : 1, Number(m.sort_order) || 0];
     const best = new Map();
     matchings.slice().sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }).forEach(m => {
-      if (!best.has(m.design_id)) best.set(m.design_id, { url: photoUrl(m), name: m.matching_name || '', sku: m.matching_sku_no || '' });
+      if (!best.has(m.design_id)) best.set(m.design_id, { url: photoUrl(m), path: m.image_path || '', name: m.matching_name || '', sku: m.matching_sku_no || '' });
     });
     return best;
   }
@@ -415,6 +514,7 @@
     photos = pickPhotos(matchings);
     fullAt = Date.now();
     keepCopy();
+    dfImgSync();                        // top up the offline photo cache in the background
   }
   // so the list opens at once next time (and without internet): the figures and photo links of the last answer
   function keepCopy() { write(CACHE, { at: Date.now(), designs, photos: [...photos] }); }
@@ -524,7 +624,7 @@
   }
   // the card and the table row carry the same hooks (.item, .size[data-col], .total, .foot, data-*), so one paintCard serves both
   const DL_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg>';
-  const imgHtml = (d, p) => `<img src="${esc(p.url)}" alt="Design ${esc(d.design_no)}" loading="lazy" decoding="async" draggable="false">`;
+  const imgHtml = (d, p) => `<img src="${esc(imgSrc(p))}" alt="Design ${esc(d.design_no)}" loading="lazy" decoding="async" draggable="false">`;
   const pickBox = d => `<input type="checkbox" data-pick aria-label="Select design ${esc(d.design_no)} for the PDF">`;
   const sizeInner = (d, col, name) => `<label for="f${esc(d.id)}_${col}">${name}<span class="state" aria-live="polite"></span></label>
           <div class="step">
@@ -867,7 +967,7 @@
   function showPhoto(d) {
     const list = withPhoto(), i = list.indexOf(d), v = $('viewer');
     viewing = d;
-    v.querySelector('img').src = photos.get(d.id).url;
+    v.querySelector('img').src = imgSrc(photos.get(d.id));
     v.querySelector('img').alt = 'Design ' + d.design_no;
     v.querySelector('p').textContent = 'Design ' + d.design_no + (d.bed_size ? ' · ' + d.bed_size : '') + (i >= 0 ? '  (' + (i + 1) + ' of ' + list.length + ')' : '');
     v.querySelector('.vprev').disabled = i <= 0;
@@ -905,7 +1005,7 @@
     const label = btn.querySelector('span');
     btn.disabled = true; if (!btn.classList.contains('vdl')) label.textContent = 'Wait…';
     try {
-      const res = await fetch(p.url);
+      const res = await fetch(imgSrc(p));          // the local copy when offline, else the network url
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const blob = await res.blob();
       const ext = /png/.test(blob.type) ? '.png' : /webp/.test(blob.type) ? '.webp' : '.jpg';
@@ -947,7 +1047,7 @@
   async function photoFor(d) {
     const p = photos.get(d.id);
     if (!p || !p.url) return null;
-    const res = await fetch(p.url);
+    const res = await fetch(imgSrc(p));          // the local copy when offline, else the network url
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const src = URL.createObjectURL(await res.blob()), img = new Image();
     try {
@@ -1049,10 +1149,12 @@
       if (!user) return;
     } catch (e) { console.error('[Design Frames] gate', e); return; }
     SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: false } });
+    await dfImgLoad();                   // the offline photo blobs, ready before the first paint
     const copy = read(CACHE);
     if (copy && Array.isArray(copy.designs)) {
       useDesigns(copy.designs); photos = new Map(copy.photos || []);
       render();
+      dfImgSync();                       // fill any photo bytes still missing (online)
     }
     if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
     try {
@@ -1077,7 +1179,7 @@
     setInterval(refresh, window.sarvSyncMs ? window.sarvSyncMs('design_frames', 10000) : 10000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
     addEventListener('online', refresh);
-    addEventListener('offline', () => setLive(false, 'Offline'));
+    addEventListener('offline', () => { setLive(false, 'Offline'); paintDlProg(); });
   })();
 })();
 </script>

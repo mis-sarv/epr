@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261204c"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261205b"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
 <!-- LOGIN (SECURITY PHASE 2C, 2026-11-26): the prl_* tables answer only a logged-in ERP user (x-sarv-token, sql/SECURITY_PHASE2C_MIGRATION.sql),
@@ -96,7 +96,7 @@
 <script src="ios-ui.js?v=20261118a" defer></script>
 <script src="ios-dropdown.js?v=20261203a" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
-<link rel="stylesheet" href="tw/printing-lot.css?v=c73309d2" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/printing-lot.css?v=a63c8baf" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="h-screen flex flex-col overflow-hidden">
 
@@ -172,7 +172,6 @@
             <div><label class="lbl">Date</label><input type="date" id="in-lot_date" class="fld"></div>
           </div>
           <div id="lot-dup-warn" class="hidden text-[10px] font-bold text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1"></div>
-          <button type="button" id="btn-from-lotcard" class="edit-only w-full text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded py-1 hover:bg-indigo-100 flex items-center justify-center gap-1" title="If Lot Card Manager has a card with this LOT NO, fill brand / bed size / ply / qty from it"><i class="ph ph-link"></i> Fill from Lot Card Manager</button>
           <div><label class="lbl">Brand Name</label><input id="in-brand_name" list="prl-brand-list" class="fld uppercase" placeholder="e.g. ROYAL VELVET" autocomplete="off"></div>
           <div><label class="lbl">Party Name *</label><input id="in-party_name" list="prl-party-list" class="fld uppercase" placeholder="Enter or select client" autocomplete="off"></div>
           <div><label class="lbl">Fabric Name</label><input id="in-fabric_name" class="fld" placeholder="Pure Mink Microfiber"></div>
@@ -960,6 +959,9 @@ function prodFill(){
 }
 function designCardHTML(d, idx, mode){
   const edit = mode === 'edit' && canEdit();
+  // Printed label above the photo = ONLY the Design No (2026-12-05): "334-S · 4026 - DARK PISTA" → "334-S".
+  // The edit card keeps the full title (it is editable); the sattan shows on its own line below.
+  const designNo = String(d.title_label || '').split(' · ')[0].trim() || String(d.title_label || '');
   const src = designSrc(d);
   let img;
   if(src){
@@ -982,7 +984,13 @@ function designCardHTML(d, idx, mode){
       <div class="text-[5.5px] font-black uppercase text-gray-500 bg-gray-200 border-t border-gray-400 tracking-wider text-center">Sattan Code - Color</div>
       <div class="flex items-stretch h-[14px] border-t border-gray-300">
         <select data-act="satin" ${edit ? '' : 'disabled'} title="${esc(sattanText_(d.satin_code, d.satin_color) || 'Choose the sattan (Item Master)')}" class="w-full min-w-0 text-[7.5px] font-bold text-gray-800 bg-transparent outline-none px-0.5">${sattanOptionsHtml_(d, opts)}</select>
-      </div></div>` : '';
+      </div></div>`
+    // PRINT / PDF: the selected sattan (code - colour) shown per design (2026-12-05)
+    : (mode !== 'edit' && sattanText_(d.satin_code, d.satin_color) ? `
+    <div class="flex flex-col bg-gray-50">
+      <div class="text-[5.5px] font-black uppercase text-gray-500 bg-gray-200 border-t border-gray-400 tracking-wider text-center">Sattan Code - Color</div>
+      <div class="flex items-center justify-center h-[14px] border-t border-gray-300 text-[8px] font-bold text-gray-800 px-0.5 truncate">${esc(sattanText_(d.satin_code, d.satin_color))}</div>
+    </div>` : '');
   const colorName = d.color_name || '';
   const colorRow = mode === 'edit' ? `
       <div class="text-[5.5px] font-black uppercase text-center bg-gray-200 text-gray-500 border-b border-gray-300 tracking-wider">Blanket Main Color</div>
@@ -1005,7 +1013,7 @@ function designCardHTML(d, idx, mode){
     <!-- The label wraps onto more lines (a design name such as "D-201 · RED" or a long SKU no longer runs out of the cell);
          overflow-wrap:anywhere breaks a long word without spaces too. -->
     <div class="bg-white text-gray-900 border-b border-gray-800 text-center font-black text-[9px] py-[1.5px] uppercase flex items-start justify-between gap-1 px-1.5 ${edit ? 'cursor-grab drag-handle' : ''}">
-      <span ${edit ? 'contenteditable="true" data-act="title"' : ''} class="outline-none min-w-0 whitespace-normal [overflow-wrap:anywhere] leading-tight text-left flex-1 px-0.5">${esc(d.title_label)}</span>
+      <span ${edit ? 'contenteditable="true" data-act="title"' : ''} class="outline-none min-w-0 whitespace-normal [overflow-wrap:anywhere] leading-tight text-left flex-1 px-0.5">${esc(mode === 'edit' ? d.title_label : designNo)}</span>
       ${edit ? '<span class="text-[8px] opacity-70 pointer-events-none"><i class="ph ph-dots-six-vertical"></i></span>' : ''}
     </div>
     ${img}${satinRow}
@@ -1013,12 +1021,133 @@ function designCardHTML(d, idx, mode){
     <div class="flex items-stretch border-t border-gray-400 bg-white h-[14px]">${qtyCell('TGT','target_qty')}${qtyCell('COMP','complete_qty')}</div>
   </div>`;
 }
-// Page 1 (the lot card) + page 2 (calculation). In edit mode page 2 sits under the card in
-// its own [data-calc-page] box so refreshCalcPage() can redraw just that part.
+/* PAGE 3 — Packing Department Quality Checklist (2026-12-05): top = this lot's basic details, below = the
+   group-wise checklist (as per the quality sheet) with a tick box per point. Printed with the Lot Card; the
+   whole page is fitted onto one A4 by buildPdfBlob. Static (print) only, not in the edit view. */
+const QC_CHECKLIST = [
+  ['A. Before checking (order details)', [
+    'Order sheet / job card taken from the contractor',
+    'Party name, design / colour, size, quantity noted',
+    'Satin needed checked: 4" std / 5" std / 5" premium',
+    'Label needed checked (Sarv India / party brand / no label)',
+    'Satin colour checked against the order (matching / contrast)',
+    'Random pieces checked: at least 5 of every 50 (more if faults)' ]],
+  ['B. Cutting and size', [
+    'Size matches the order (length & width measured with tape)',
+    'Within the allowed tolerance (e.g. ±1 inch)',
+    'Cut is straight and square, not tilted / wavy',
+    'Design / print centred, not cut off on one side',
+    'Pile direction same on all pieces of one order' ]],
+  ['C. Satin border', [
+    'Correct satin type & width (4" std / 5" std / 5" premium)',
+    'Satin colour as per the order',
+    'Satin width even on all 4 sides',
+    'Satin not twisted, wrinkled or puckered',
+    'No shade difference within one blanket / lot',
+    'No damage, pulled threads or stains on the satin' ]],
+  ['D. Stitching', [
+    'Satin edge caught fully both sides, no open gaps',
+    'Stitch line straight and close to the satin edge',
+    'Stitches tight and even, no skipped stitches',
+    'Thread colour matches the satin',
+    'No loose thread ends hanging (trimmed)',
+    'Satin joint overlapped and folded neatly, not raw',
+    'Joint in the right spot (bottom side, not middle top)',
+    'No puckering / gathering along the stitch line' ]],
+  ['E. Corners (kaan to nahi nikal rahe)', [
+    'All 4 corners square, flat and neat',
+    'No "kaan" (dog ears / pointed corners sticking out)',
+    'Satin at the corner folded properly (mitred / standard)',
+    'No bulky or doubled-up fabric at the corners',
+    'Lies fully flat on the table, no wavy edges / lifting corners' ]],
+  ['F. 2-Ply blankets (limpyness / dheelapan)', [
+    'Both plies same size, one not bigger than the other',
+    'No bubbling, ballooning or sagging between plies',
+    'Plies not shifting / sliding inside the border',
+    'Both plies caught evenly in the stitching',
+    'No wrinkles or folds trapped inside',
+    'Firm and even all over, not loose / limp anywhere',
+    'Held from one side, plies do not sag / separate' ]],
+  ['G. Labels', [
+    'Correct label as per the order (brand / size / care)',
+    'Placed in the right position (e.g. bottom-left on satin)',
+    'Straight, not tilted or upside down',
+    'Stitched on all sides / as per standard, not loose',
+    'Not covering the design or folded under',
+    'Count of labels matches (brand + care)',
+    'Printed label size matches the actual blanket size' ]],
+  ['H. Finishing and cleanliness', [
+    'No oil stains, dirt or marks',
+    'No loose fibres / fluff (brushed / cleaned)',
+    'No holes, cuts or fabric damage',
+    'No needles or pins left in the blanket (safety)' ]],
+  ['I. Folding and packing', [
+    'Folding as per standard / order (size & style)',
+    'Label visible after folding, if required',
+    'Correct polybag / bag / carton as per order',
+    'Quantity per carton is correct',
+    'Carton marking / sticker correct (party, size, qty)' ]],
+  ['J. Supervisor action', [
+    'Each lot marked OK / Rework / Reject',
+    'Rework pieces shown to the contractor on the spot & redone',
+    'Order no., date, pieces checked, faults & contractor noted',
+    'Signed before the goods go for dispatch' ]]
+];
+function page3HTML(mode){
+  const f = L.f, box = (lab, val) =>
+    `<div class="flex gap-1"><span class="font-black text-gray-500 uppercase whitespace-nowrap">${esc(lab)}:</span><span class="font-bold text-gray-900 truncate">${esc(val || '-')}</span></div>`;
+  const orderNo = f.order_no || (L.extra && L.extra.src_order_no) || '';
+  const details = [
+    box('Order No', orderNo), box('Lot No', f.lot_no), box('Date', f.lot_date),
+    box('Party', f.party_name), box('Brand', f.brand_name), box('Fabric', f.fabric_name),
+    box('Bed Size', f.bed_size), box('Ply', f.blanket_ply), box('Satin', f.satin_quality),
+    box('Designs', String(L.designs.length || (f.total_designs || ''))), box('Colours', f.total_colors), box('Quantity', f.quantity)
+  ].join('');
+  const designList = L.designs.length
+    ? `<div class="mt-1 border border-gray-400 rounded px-1.5 py-1">
+         <span class="text-[8px] font-black uppercase text-gray-500 tracking-wider">Designs: </span>
+         <span class="text-[9px] font-bold text-gray-800">${L.designs.map(d => esc(String(d.title_label || '').split(' · ')[0].trim() || '-') + (d.color_name ? ' (' + esc(d.color_name) + ')' : '')).join(' &nbsp;•&nbsp; ')}</span>
+       </div>` : '';
+  // Each group is a bordered box. The 10 groups are split into 3 balanced columns; every column is a flex
+  // column with justify-between so its group tables stretch top→bottom and TOUCH THE BOTTOM of the page,
+  // and the text is large enough to read (2026-12-05). The whole sheet is still fitted to one A4 by buildPdfBlob.
+  const renderGroup = g =>
+    `<div class="qc-group" style="break-inside:avoid;">
+       <div class="font-black text-[10.5px] uppercase bg-gray-200 text-gray-900 px-1.5 py-1 border border-gray-500 tracking-wide">${esc(g[0])}</div>
+       <div class="border border-t-0 border-gray-400 px-1.5 py-1">
+         ${g[1].map(it => `<div class="flex items-start gap-1.5 text-[9.5px] leading-snug py-[2px]"><span class="inline-block w-[12px] h-[12px] border border-gray-700 shrink-0 mt-[1px]"></span><span class="flex-1 text-gray-800">${esc(it)}</span></div>`).join('')}
+       </div>
+     </div>`;
+  // 0=A 1=B 2=C | 3=D 4=E 5=F | 6=G 7=H 8=I 9=J — balanced by item count so the columns end near the same height
+  const QC_COLS = [[0, 1, 2], [3, 4, 5], [6, 7, 8, 9]];
+  const groups = QC_COLS.map(idxs =>
+    `<div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:6px;">${idxs.map(i => renderGroup(QC_CHECKLIST[i])).join('')}</div>`
+  ).join('');
+  return `<div class="a4-sheet ${mode === 'edit' ? '' : 'static-sheet'} relative bg-white">
+    <div class="border-b-[2px] border-gray-900 pb-0.5 mb-1 w-full text-center flex-shrink-0">
+      <h1 class="text-base font-black text-gray-900 tracking-widest uppercase leading-none">Sarv India Home Furnishing</h1>
+      <h2 class="text-[10px] font-bold text-gray-600 tracking-wider uppercase mt-0.5">Packing Department · Quality Checklist (Mink &amp; Semi Cloudy Blankets)</h2>
+    </div>
+    <div class="flex-shrink-0">
+      <div class="grid grid-cols-6 gap-x-3 gap-y-0.5 text-[9px] border border-gray-400 rounded px-2 py-1">${details}</div>
+      ${designList}
+    </div>
+    <div class="flex-grow mt-2 flex items-stretch" style="gap:10px;">${groups}</div>
+    <div class="flex justify-between items-end px-2 text-[9.5px] font-bold text-gray-800 flex-shrink-0 pt-1 mt-1.5 border-t border-gray-300">
+      <span>Lot OK / Rework / Reject: ____________</span>
+      <span>Pieces checked: ______</span>
+      <div class="text-center flex flex-col items-center"><div class="border-b border-gray-800 w-28 mb-0.5 h-5"></div><span class="tracking-wider text-[8.5px]">SUPERVISOR SIGN.</span></div>
+    </div>
+  </div>`;
+}
+// Page 1 (the lot card) + page 2 (calculation) + page 3 (quality checklist, print only). In edit mode page 2
+// sits under the card in its own [data-calc-page] box so refreshCalcPage() can redraw just that part.
 function sheetHTML(mode){
   const p2 = !(L.extra && L.extra.no_calc_page);
-  if(mode !== 'edit') return page1HTML(mode) + (p2 ? calcSheetHTML(mode) : '');
-  return page1HTML(mode) + `<div data-calc-page class="mt-6">${calcSheetWrapHTML()}</div>`;
+  if(mode !== 'edit') return page1HTML(mode) + (p2 ? calcSheetHTML(mode) : '') + page3HTML(mode);
+  // Edit view = the on-screen preview: show page 3 (quality checklist) too, view-only, so the preview
+  // matches what prints and an existing saved Lot Card opened for preview reflects the new 3-page format (2026-12-05).
+  return page1HTML(mode) + `<div data-calc-page class="mt-6">${calcSheetWrapHTML()}</div>` + `<div class="mt-6" data-qc-page>${page3HTML('edit')}</div>`;
 }
 function page1HTML(mode){
   const pf = prodFill();
@@ -1428,6 +1557,8 @@ function renderCalcBox(withValues){
 }
 function refreshCalcPage(){
   const el = document.querySelector('#sheet-host [data-calc-page]'); if(el) el.innerHTML = calcSheetWrapHTML();
+  // keep the on-screen page-3 checklist header (party / lot / designs / counts) fresh while editing (2026-12-05)
+  const qc = document.querySelector('#sheet-host [data-qc-page]'); if(qc) qc.innerHTML = page3HTML('edit');
   renderCalcBox(false);
   schedulePrintRoot();
 }
@@ -1934,7 +2065,7 @@ async function saveLot(opts){
   } catch(e){
     const m = String(e.message || e);
     setSaveState('error');
-    if(/LOT_EXISTS/.test(m)) showToast(`LOT ${up(L.f.lot_no)} already exists. Open it from the Register or use a new number.`, 'error');
+    if(/LOT_EXISTS/.test(m)){ if(!opts.silent) showToast(`LOT ${up(L.f.lot_no)} already exists. Open it from the Register or use a new number.`, 'error'); }
     else if(/VERSION_CONFLICT/.test(m)){
       conflict = true;
       banner(`Someone else saved this lot after you opened it. Your changes are safe in the browser. <button type="button" id="btn-reload-lot" class="underline ml-2">Open their version</button>`, 'err');
@@ -1950,7 +2081,9 @@ async function saveLot(opts){
 }
 let pendingSave = false;
 // Once an already-saved lot changes, it auto-saves after a short delay (the old app's 2-min auto-sync).
-const scheduleAutosave = debounce(() => { if(dirty && L.version && canEdit() && !conflict) saveLot({ silent:true }); }, 5000);
+// Auto-save keeps running for EVERY lot card (2026-12-05): a saved lot and also a NEW one once it has a Lot No,
+// so work is not lost if the app is closed. A silent save never nags (see the LOT_EXISTS guard in saveLot).
+const scheduleAutosave = debounce(() => { if(dirty && canEdit() && !conflict && up(L.f.lot_no)) saveLot({ silent:true }); }, 5000);
 
 async function confirmDiscard(){
   if(!dirty || !canEdit()) return true;
@@ -2043,28 +2176,7 @@ async function duplicateLot(id){
   } catch(e){ showToast('The copy could not be created: ' + errMsg(e), 'error'); }
 }
 
-// Lot Card Manager (mfg_lot_cards) se header bharna.
-async function fillFromLotCard(){
-  const no = up(L.f.lot_no);
-  if(!no) return showToast('Please enter the Lot No first', 'error');
-  try {
-    const { data, error } = await SB.from('mfg_lot_cards').select('*').ilike('lot_no', no.replace(/[%_\\]/g, '\\$&')).limit(3);
-    if(error) throw error;
-    const r = (data || []).find(x => up(x.lot_no) === no);
-    if(!r) return showToast(`${no} was not found in Lot Card Manager`, 'info');
-    const fab = { MINK:'MINK', SUPERCLOUDY:'SUPER CLOUDY', SUPERSOFT:'SUPER SOFT', FLANNEL:'FLANNEL' }[up(r.fabric_type).replace(/\s+/g, '')] || up(r.fabric_type);
-    const bed = { DOUBLE:'Double Bed', SINGLE:'Single Bed' }[up(r.bed_size)] || r.bed_size || '';
-    const ply = { '1':'Single Ply', '2':'Double Ply', '3':'Three Ply' }[String(r.blanket_ply || '')] || '';
-    const map = { brand_name:up(r.brand_name), fabric_category:fab, bed_size:bed, blanket_ply:ply, quantity:r.total_pcs ? r.total_pcs + ' PCS' : '' };
-    const filled = [];
-    Object.entries(map).forEach(([k, v]) => { if(v && !L.f[k]){ L.f[k] = v; filled.push(k); } });
-    L.lot_card_ref = String(r.id);
-    renderForm(); updateDisplays(); markDirty();
-    showToast(filled.length ? `Filled ${filled.length} empty field(s) from the Lot Card` : 'Lot Card linked; all fields were already filled', 'success');
-  } catch(e){
-    showToast(/mfg_lot_cards|does not exist|schema cache/i.test(e.message || '') ? 'The Lot Card Manager table was not found' : errMsg(e), 'error');
-  }
-}
+// "Fill from Lot Card Manager" removed 2026-12-05 — that app is retired.
 
 // ═══════════════════════ PRINT / PDF ═══════════════════════════════════════
 async function waitImages(root){
@@ -2088,11 +2200,27 @@ async function buildPdfBlob(){
   await new Promise(r => setTimeout(r, 150));
   await waitImages($('print-root'));
   const pages = [...$('print-root').children].filter(p => p.classList.contains('a4-sheet'));
+  // Each A4 sheet is rendered to its OWN canvas and placed as exactly ONE PDF page — so there is never a blank
+  // page after a page (the old html2pdf chaining left an extra empty page between sheets). The sheet is fitted to
+  // the page keeping its aspect, so a long page (e.g. the checklist) auto-adjusts onto a single page (2026-12-05).
+  const H2C = window.html2canvas, JP = window.jspdf && window.jspdf.jsPDF;
+  if (H2C && JP) {
+    const pdf = new JP({ unit:'mm', format:'a4', orientation:'landscape' });
+    const PW = pdf.internal.pageSize.getWidth(), PH = pdf.internal.pageSize.getHeight();
+    for (let i = 0; i < pages.length; i++) {
+      const canvas = await H2C(pages[i], { scale:2.5, useCORS:true, logging:false, backgroundColor:'#ffffff', scrollX:0, scrollY:0 });
+      const img = canvas.toDataURL('image/jpeg', 0.96);
+      let w = PW, h = canvas.height * PW / canvas.width;
+      if (h > PH) { h = PH; w = canvas.width * PH / canvas.height; }   // taller than A4: fit the height, keep it on ONE page
+      if (i > 0) pdf.addPage('a4', 'landscape');
+      pdf.addImage(img, 'JPEG', (PW - w) / 2, 0, w, h);
+    }
+    return pdf.output('blob');
+  }
+  // Fallback (globals not exposed): the old html2pdf chain
   const opt = { margin:0, filename:pdfFileName(), image:{ type:'jpeg', quality:0.96 },
     html2canvas:{ scale:2.5, useCORS:true, logging:false, backgroundColor:'#ffffff', scrollX:0, scrollY:0 },
     jsPDF:{ unit:'mm', format:'a4', orientation:'landscape' }, pagebreak:{ mode:['avoid-all'] } };
-  // Each A4 sheet is rendered on its own and added as a new PDF page, so page 2
-  // can never shift page 1 or leave a blank page in between.
   let w = html2pdf().set(opt).from(pages[0]).toPdf();
   pages.slice(1).forEach(p => { w = w.get('pdf').then(pdf => { pdf.addPage('a4', 'landscape'); }).from(p).toContainer().toCanvas().toPdf(); });
   return await w.outputPdf('blob');
@@ -2910,7 +3038,6 @@ function wire(){
   $('btn-paste').onclick = pasteFromClipboard;
   $('btn-dm').onclick = openDesignMasterPicker;
   $('btn-clear-images').onclick = clearAllImages;
-  $('btn-from-lotcard').onclick = fillFromLotCard;
   $('file-multi').onchange = e => { const f = [...e.target.files]; e.target.value = ''; addImages(f, 'UPLOAD'); };
   $('file-single').onchange = e => { const f = e.target.files[0]; e.target.value = ''; replaceImage(f); };
   $('btn-new').onclick = newLot;

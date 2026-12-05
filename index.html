@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261204c"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css"><link rel="stylesheet" href="erp-shell.css?v=20261203a"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
+<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261205b"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css"><link rel="stylesheet" href="erp-shell.css?v=20261203a"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a"><link rel="stylesheet" href="ios-skin-erp.css?v=20261120a"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script><!-- SPEED (2026-12-04): the three PDF libraries (~1.3 MB) are defer: downloaded while the page is read, run in this order right before DOMContentLoaded, so they no longer hold up the first paint. Nothing uses them at load (PDFs are made on a click or by the workers after 8 s / 20 s). Only these CDN libraries: the ERP's own scripts stay classic, never defer. --></head><body>
 
 <div id="sarvLoginGate" style="position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;">
@@ -156,13 +156,7 @@
          Google Sheet / Apps Script order form). Opens inside the ERP
          (#orderFormPanel iframe) with the ERP login — app_users is the one user
          table — and is shown or hidden by HOME_ORDER_FORM. -->
-    <!-- Manufacturing › Lot Card Manager — opens #lotCardPanel; shown or hidden
-         by HOME_LOT_CARD like every other screen. -->
-    <button type="button" class="sarv-home-row" data-go="LOT_CARD">
-      <span class="sarv-home-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></svg></span>
-      <span class="sarv-home-text"><b>Lot Card Manager</b><small>Blanket lots, sattan &amp; master packing</small></span>
-      <span class="sarv-home-arrow">&#8250;</span>
-    </button>
+    <!-- Lot Card Manager removed (2026-12-05): lots now come from Printing Lot Card. -->
     <!-- Manufacturing › Printing Lot Card — opens #printingLotPanel (HOME_PRINTING_LOT). -->
     <button type="button" class="sarv-home-row" data-go="PRINTING_LOT">
       <span class="sarv-home-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg></span>
@@ -2472,15 +2466,7 @@
             </div>
         </div>
 
-        <!-- Manufacturing › Lot Card Manager — blanket production lot cards
-             (lot-card-manager.html, Supabase mfg_* tables). Hosted in an iframe
-             because it is built on Tailwind, which would reset this page's own
-             styles if loaded here. The src is set the first time the panel
-             opens (store-core.js sarvNavigateFromHome 'LOT_CARD'). -->
-        <div id="lotCardPanel" class="main-panel tab-content" style="display: none; height: 100%;">
-            <iframe id="lotCardFrame" title="Lot Card Manager" data-src="lot-card-manager.html"
-                style="width:100%; height:calc(100vh - 85px); border:0; border-radius:10px; background:#f1f5f9; display:block;"></iframe>
-        </div>
+        <!-- Lot Card Manager panel removed (2026-12-05): retired in favour of Printing Lot Card. -->
 
         <!-- Sales › Order Form — buyer order + Proforma Invoice PDF
              (order-form.html, Supabase sales_* tables). It used to open in a new

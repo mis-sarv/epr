@@ -131,7 +131,7 @@
     { key: 'SALES', icon: I.sales, label: 'Sales', children: [
       /* Listed first because it is the only built screen in this module.
          Opens order-form.html inside the ERP (#orderFormPanel iframe), the
-         same way Manufacturing › Lot Card Manager does, with the ERP login. */
+         same way Manufacturing › Printing Lot Card does, with the ERP login. */
       /* These two always open as their own app in a new browser tab, never in
          the ERP's iframe. `go` stays for the access check (HOME_ORDER_FORM /
          HOME_PACKING); `external` is the page that opens. */
@@ -179,7 +179,6 @@
     { key: 'MANUF', icon: I.manuf, label: 'Manufacturing', children: [
       { label: 'Shopfloor Dashboard' },
       { label: 'Design Master', go: 'PRODUCTION' },
-      { label: 'Lot Card Manager', go: 'LOT_CARD' },
       { label: 'Printing Lot Card', go: 'PRINTING_LOT' },
       { label: 'Trims Manager', go: 'TRIMS' },
       { label: 'Manufacturing Order' }, { label: 'Work Order' },
@@ -1627,7 +1626,6 @@
     PO: 'po purchase order generate build vendor',
     APPROVAL_APP: 'approval mobile approve sign',
     PRODUCTION: 'design master design catalogue sku shade',
-    LOT_CARD: 'lot card manager lot',
     PRINTING_LOT: 'printing lot card print',
     TRIMS: 'trims packing material manager',
     SOP_MASTER: 'sop standard operating procedure work instruction training designation steps',

@@ -173,6 +173,29 @@
   var ls = function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
   var native = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
 
+  /* NATIVE "OPEN WITH" FOR PDFs (2026-12-05): in the APK, a PDF http(s) link opens through Android's chooser
+     (Google Drive / a PDF viewer) via SarvAlarm.openPdf, not inside a web browser. The link given here is the
+     SIGNED one (private bucket), which the native side can download. A blob: / data: PDF (a page-built preview) is
+     left to open as before. openOut(u) is used in place of the native window.open below. */
+  function isPdfUrl(u) {
+    if (!u) return false; u = String(u).toLowerCase();
+    if (u.indexOf('http:') !== 0 && u.indexOf('https:') !== 0) return false;
+    var c = u.length, q = u.indexOf('?'); if (q >= 0) c = Math.min(c, q);
+    var h = u.indexOf('#'); if (h >= 0) c = Math.min(c, h);
+    return u.slice(0, c).slice(-4) === '.pdf';
+  }
+  function openPdfNative(u) {
+    try {
+      var p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SarvAlarm;
+      if (p && p.openPdf) { p.openPdf({ url: u }); return true; }
+    } catch (e) {}
+    return false;
+  }
+  function openOut(u, name, feat) {
+    if (native && isPdfUrl(u) && openPdfNative(u)) return;   // APK: the system chooser
+    open0.call(window, u, name, feat);
+  }
+
   var RE1 = /^https?:\/\/jdlzgjgxxjkjejkhvdij\.supabase\.co\/storage\/v1\/object\/public\/([^\/?#]+)\/([^?#]+)/;
   var reAll = function () { return /https?:\/\/jdlzgjgxxjkjejkhvdij\.supabase\.co\/storage\/v1\/object\/(?:public\/[^\s"'<>)]+|sign\/[^\s"'<>)?]+\?token=[^\s"'<>)&]+)/g; };
   var RE_SIGNED = /^https?:\/\/jdlzgjgxxjkjejkhvdij\.supabase\.co\/storage\/v1\/object\/sign\/([^\/?#]+)\/([^?#]+)\?token=/;
@@ -263,7 +286,7 @@
     var s = url == null ? '' : String(url), m = parse(s), wa = isWa(s) && hasFile(s);
     if (!m && !wa) return open0.apply(window, arguments);
     var job = m ? sign(m, VIEW_SEC) : signText(s, SHARE_SEC);
-    if (native) { job.then(function (u) { open0.call(window, u, name, feat); }); return null; }
+    if (native) { job.then(function (u) { openOut(u, name, feat); }); return null; }
     var w = open0.call(window, 'about:blank', name || '_blank', feat);
     job.then(function (u) {
       if (w && !w.closed) { try { w.location.replace(u); } catch (e) { try { w.location = u; } catch (e2) {} } }
@@ -287,7 +310,17 @@
     e.preventDefault();
     var tgt = String(a.getAttribute('target') || '').toLowerCase();
     if (wa || tgt === '_blank' || e.ctrlKey || e.metaKey || e.shiftKey || a.hasAttribute('download')) window.open(href, '_blank');
-    else sign(m, VIEW_SEC).then(function (u) { location.href = u; });
+    else sign(m, VIEW_SEC).then(function (u) { if (native && isPdfUrl(u) && openPdfNative(u)) return; location.href = u; });
+  }, true);
+
+  /* APK: a tap on an ALREADY-signed PDF link (href rewritten by fixA, so the signing handler above ignores it)
+     still goes to the "Open with" chooser, not a browser. Runs only if the signing handler did not already act. */
+  if (native) document.addEventListener('click', function (e) {
+    if (e.button !== 0 || e.defaultPrevented) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    var href = a.getAttribute('href') || '';
+    if (isPdfUrl(href) && openPdfNative(href)) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   function fixA(el) {
     var v = el.getAttribute('href') || '';
@@ -518,6 +551,16 @@
      is an RPC is treated as a read. */
   var WRITE_RPC = /(save|delete|decide|done|undo|mark|^set_|_set_|_set$|patch|insert|update|create|login|logout|_ack|^ack|sync|claim|change|approve|reject|upload|import|lock|post_|grant|link|reset|signup|forgot|touch|activate|learn|add_|next_|verify|confirm|resolve|compute|_test|fetch_days|_done|_queue|send|register|notify|remind|cancel|release|_apply|ping)/i;
 
+  /* DURABLE OFFLINE STORE (2026-12-05): ask the OS to keep this app's offline data even under storage pressure, so
+     the saved reads / the gate register / notepad etc. survive for offline viewing and recovery. In the APK the
+     WebView's data is app-private and already durable (only Clear Data / Uninstall removes it); this is the belt-and-
+     braces for a browser and for low-storage phones. One-time, never throws. */
+  try {
+    if (navigator.storage && navigator.storage.persist && navigator.storage.persisted) {
+      navigator.storage.persisted().then(function (ok) { if (!ok) navigator.storage.persist().catch(function () {}); }).catch(function () {});
+    }
+  } catch (e) {}
+
   /* ── IndexedDB (tiny promise wrapper) ───────────────────────────────── */
   var dbP = null;
   function db() {
@@ -678,7 +721,9 @@
   };
 
   /* ── The pill ───────────────────────────────────────────────────────── */
-  var pill = null, expandedUntil = 0, wantShow = !topNet;
+  /* (2026-12-04) the pill is a SMALL see-through dot (18 px, no text) so it never hides a page's title or buttons; a tap
+     shows the full text for 6 s; going offline shows it by itself for 4 s once, so the change is still noticed. */
+  var pill = null, expandedUntil = 0, wantShow = !topNet, lastLive = null;
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function fmt(t) {
     if (!t) return 'never';
@@ -694,15 +739,18 @@
       pill = document.createElement('div');
       pill.id = 'sarvNetPill';
       pill.setAttribute('data-no-caps', '1');
+      pill.setAttribute('role', 'status');
       pill.style.cssText =
-        'position:fixed;left:50%;top:calc(4px + env(safe-area-inset-top));transform:translateX(-50%);' +
-        'z-index:2147483000;display:flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;' +
-        "font:600 11px/1.4 'Segoe UI',system-ui,sans-serif;white-space:nowrap;cursor:pointer;" +
-        'box-shadow:0 4px 14px -4px rgba(0,0,0,.35);transition:background .2s,color .2s;-webkit-tap-highlight-color:transparent;';
+        'position:fixed;left:50%;top:calc(2px + env(safe-area-inset-top));transform:translateX(-50%);' +
+        'z-index:2147483000;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:999px;' +
+        "font:600 11px/1.4 'Segoe UI',system-ui,sans-serif;white-space:nowrap;cursor:pointer;box-sizing:border-box;" +
+        'transition:background .2s,color .2s,opacity .2s,padding .2s;-webkit-tap-highlight-color:transparent;';
       pill.addEventListener('click', function () { expandedUntil = Date.now() + 6000; render(); setTimeout(render, 6100); });
       document.body.appendChild(pill);
     }
     var live = state.online && !state.servedFrom;
+    if (lastLive === true && !live) { expandedUntil = Date.now() + 4000; setTimeout(render, 4100); }   // just went offline: say it once
+    lastLive = live;
     var full = Date.now() < expandedUntil;
     var dot = '<span style="width:7px;height:7px;border-radius:50%;background:' + (live ? '#22c55e' : '#f59e0b') +
       ';box-shadow:0 0 0 3px ' + (live ? 'rgba(34,197,94,.25)' : 'rgba(245,158,11,.25)') + ';"></span>';
@@ -715,8 +763,20 @@
       txt = 'Offline · Last sync ' + fmt(t) + (full ? ' · showing saved data, changes need internet' : '');
       pill.style.background = '#451a03'; pill.style.color = '#fde68a'; pill.style.border = '1px solid #92400e';
     }
-    pill.innerHTML = dot + '<span>' + txt + '</span>';
-    pill.title = txt;
+    if (full) {
+      pill.innerHTML = dot + '<span>' + txt + '</span>';
+      pill.style.padding = '3px 10px'; pill.style.width = ''; pill.style.height = ''; pill.style.opacity = '1';
+      pill.style.boxShadow = '0 4px 14px -4px rgba(0,0,0,.35)';
+    } else {
+      // the small dot: just the colour, see-through, no text over the page
+      pill.innerHTML = dot;
+      pill.style.padding = '0'; pill.style.width = '18px'; pill.style.height = '18px';
+      pill.style.opacity = live ? '.55' : '.85'; pill.style.boxShadow = 'none';
+      pill.style.background = live ? 'rgba(5,46,22,.35)' : 'rgba(69,26,3,.55)';
+      pill.style.border = '1px solid ' + (live ? 'rgba(22,101,52,.35)' : 'rgba(146,64,14,.6)');
+    }
+    pill.title = txt + ' (tap for details)';
+    pill.setAttribute('aria-label', txt);
   }
 
   function onNetChange() {
@@ -1061,6 +1121,106 @@
   window.sarvRumSend = function () { keep(); made = false; send(true); };
 })();
 
+/* ═══ ANDROID BACK (2026-12-04) ═══
+   The APK's MainActivity (onSarvBack) asks THIS on every Android Back, both the edge-swipe gesture and the Back key of
+   the 3-button bar: window.sarvNativeBack() → 'handled' (done here) | 'exit' (launcher: the app asks "press again to
+   close") | 'page' (nothing left in this page: the APK goes to the previous page, else the launcher). Order:
+     1. an open popup / sheet / dropdown / dialog closes (its own close / Cancel button, else Escape, else a tap on its
+        backdrop; a popup that stays open after all three is left alone);
+     2. the page's own hook: window.sarvBackHook() returning true (a page with screens of its own can add one);
+     3. a step back in the page's own history (screens it opened with pushState / #hash: ERP, Task Manager, Bill Check …);
+     4. a visible Back button of the page (text "Back", "‹ Back", "← Back to …", aria-label / title "Back", [data-back]);
+        "Send Back", "Feedback", "Backup" … never match;
+     5. 'page'.
+   launcher.html: steps 1-2, then the search box is emptied, then 'exit'. The Lock screen is never closed by Back.
+   Top window only (an ERP iframe's popup is the ERP's). Plain function: the APK reads its answer synchronously. */
+(function () {
+  'use strict';
+  try { if (window.top !== window) return; } catch (e) { return; }
+  var LOAD_URL = location.href, tries = { el: null, n: 0 };
+  function stateKey() { try { return JSON.stringify(history.state == null ? null : history.state); } catch (e) { return 'x'; } }
+  var LOAD_STATE = stateKey();
+  function shown(el) {
+    if (!el || !el.isConnected) return false;
+    var cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || (cs.opacity !== '' && +cs.opacity === 0)) return false;
+    var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+  }
+  var SKIP = '#sarvNetPill,#sarvAppOff,#hlPill,#hlPop,#la-host,#sarv-app-back,.ls-lock,.lf-wrap,[data-no-back-close]';
+  // the top-most open popup: a fixed / absolute layer covering a good part of the screen, or a known popup class
+  function topOverlay() {
+    var vw = window.innerWidth, vh = window.innerHeight, best = null, bestZ = -1, bestI = -1;
+    var cands = document.querySelectorAll('.iosdd-pop,.iosdd-sheet,[class*="iosdlg"],.ls-sheet,.ls-scrim,.sarv-ov,[role="dialog"],[aria-modal="true"],.modal,.fixed.inset-0,[id$="Modal"],[id$="modal"],[id$="Overlay"],[id$="Sheet"],[id$="Ov"]');
+    for (var i = 0; i < cands.length; i++) {
+      var el = cands[i];
+      if (el.matches(SKIP) || el.closest(SKIP) || !shown(el)) continue;
+      var cs = getComputedStyle(el);
+      if (cs.pointerEvents === 'none') continue;   // a see-through layer, not a popup
+      if (cs.position !== 'fixed' && !el.matches('[role="dialog"],[aria-modal="true"],.iosdd-pop')) continue;
+      var r = el.getBoundingClientRect();
+      var big = r.width * r.height >= vw * vh * 0.25 || el.matches('.iosdd-pop,.iosdd-sheet,[role="dialog"],[aria-modal="true"]');
+      if (!big) continue;
+      var z = parseInt(cs.zIndex, 10) || 0;
+      if (z > bestZ || (z === bestZ && i > bestI)) { best = el; bestZ = z; bestI = i; }
+    }
+    return best;
+  }
+  var CLOSE_TXT = /^\s*(✕|×|x|close|cancel|done|ok|back|‹\s*back|←\s*back|band karo|band)\s*$/i;
+  function closeBtn(ov) {
+    var bs = ov.querySelectorAll('[data-close],[data-dismiss],[aria-label],[title],.close,.btn-close,.ls-close,.x,button,a[role="button"]');
+    for (var i = 0; i < bs.length; i++) {
+      var b = bs[i]; if (!shown(b) || b.disabled) continue;
+      var t = (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').trim();
+      if (b.matches('[data-close],[data-dismiss],.close,.btn-close,.ls-close') || CLOSE_TXT.test(t) || /^close\b/i.test(t)) return b;
+    }
+    return null;
+  }
+  function esc(target) {
+    ['keydown', 'keyup'].forEach(function (type) {
+      var ev = new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true });
+      (target || document.activeElement || document.body).dispatchEvent(ev);
+    });
+  }
+  function closeTop() {
+    try { if (window.IosDropdown && document.querySelector('.iosdd-pop,.iosdd-sheet')) { window.IosDropdown.close(); return true; } } catch (e) { }
+    var ov = topOverlay(); if (!ov) { tries = { el: null, n: 0 }; return false; }
+    if (tries.el !== ov) tries = { el: ov, n: 0 };
+    tries.n++;
+    if (tries.n === 1) { var b = closeBtn(ov); if (b) { b.click(); return true; } tries.n++; }
+    if (tries.n === 2) { esc(ov.querySelector('input,textarea,select,button') || ov); return true; }
+    if (tries.n === 3) { ov.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); return true; }
+    return false;   // it will not close: go on as if it were not there
+  }
+  var BACK_TXT = /^\s*(‹|←|⬅|◀|❮|<)?\s*back(\s+to\b[^]{0,40})?\s*$/i;
+  function backButton() {
+    var els = document.querySelectorAll('[data-back],button,a,[role="button"],.back,.btn-back,[id*="back" i],[id*="Back"]');
+    for (var i = 0; i < els.length; i++) {
+      var b = els[i];
+      if (b.closest(SKIP) || !shown(b) || b.disabled) continue;
+      var t = (b.textContent || '').replace(/\s+/g, ' ').trim(), a = (b.getAttribute('aria-label') || b.getAttribute('title') || '').trim();
+      if (b.hasAttribute('data-back') || BACK_TXT.test(t) || /^back$/i.test(a) || (!t && /^back\b/i.test(a))) return b;
+    }
+    return null;
+  }
+  function stepped() { return location.href !== LOAD_URL || stateKey() !== LOAD_STATE; }
+  window.sarvNativeBack = function () {
+    try {
+      var launcher = /(^|\/)launcher\.html$/i.test(location.pathname);
+      if (closeTop()) return 'handled';
+      if (typeof window.sarvBackHook === 'function') { try { if (window.sarvBackHook() === true) return 'handled'; } catch (e) { } }
+      if (launcher) {
+        var q = document.getElementById('lfQ');
+        if (q && q.value) { q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); q.blur(); return 'handled'; }
+        if (document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { document.activeElement.blur(); return 'handled'; }
+        return 'exit';
+      }
+      if (stepped()) { history.back(); return 'handled'; }
+      var b = backButton(); if (b) { b.click(); return 'handled'; }
+      return 'page';
+    } catch (e) { return 'page'; }
+  };
+})();
+
 /* ═══ APP SWITCH (2026-11-28) ═══
    ERP › Admin Panel › App Switch turns a whole app OFF / ON (app_settings 'app_off' = {KEY: {off, at, by, reason,
    jobs}}, written by app_switch_set in sql/APP_SWITCH_MIGRATION.sql with the Admin PIN; that RPC also pauses the
@@ -1116,7 +1276,6 @@
     ['APP_LEAVE', 'Leave Approval', 'ios_leave_approval.html'],
     ['APP_LIVE_ASSIST', 'Live Assist (and its presence on every page)', 'live-assist.html', /^la_/],
     ['APP_FMS', 'FMS Builder / View / Task Tracker', 'fms.html'],
-    ['APP_LOT_CARD', 'Lot Card Manager', 'lot-card-manager.html'],
     ['APP_PRINTING_LOT', 'Printing Lot Card', 'printing-lot.html'],
     ['APP_TRIMS', 'Trims & Packing Material', 'trims-manager.html']
   ].map(function (a) { var p = a[2].split('#'); return { key: a[0], label: a[1], page: a[2], file: p[0], hash: p[1] || '', rpc: a[3] || null }; });

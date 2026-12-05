@@ -48,7 +48,7 @@
   /* App-local session keys. These must be cleared on logout and whenever the
      gate refuses entry; otherwise an old localStorage session could bypass
      the gate (this is exactly what used to happen in packing.html). */
-  var LOCAL_KEYS = ['erpPackingAppSession', 'sihf_sb_token', 'sihf_erp_sso_msg'];
+  var LOCAL_KEYS = ['erpPackingAppSession', 'sihf_sb_token', 'sihf_erp_sso_msg', 'sarv_sso_user_v1'];
 
   /* Reason → message. Anything the user can fix is addressed to the user;
      anything that is the Admin's job says so plainly. "Something went
@@ -96,6 +96,26 @@
 
   function tokenGet() {
     try { return localStorage.getItem(SSO_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  /* OFFLINE ENTRY (2026-12-05): the last SUCCESSFUL erp_app_session user is kept per token, so an app opened
+     earlier WITH internet opens again WITHOUT it (the WhatsApp way) instead of the "Could not reach the server"
+     screen. Only the user record + its allowed_apps (no PIN / password); dropped on logout / any refusal
+     (it is in LOCAL_KEYS). A real server rejection (revoked / no access) never falls back here — only a network
+     failure does, and only when this app was allowed at the last online check. */
+  var SSO_CACHE = 'sarv_sso_user_v1', SSO_CACHE_DAYS = 30;
+  function offlineUserSave(tok, u) {
+    try { localStorage.setItem(SSO_CACHE, JSON.stringify({ token: tok, at: Date.now(), user: u })); } catch (e) {}
+  }
+  function offlineUserGet(tok, app) {
+    try {
+      var c = JSON.parse(localStorage.getItem(SSO_CACHE) || 'null');
+      if (!c || c.token !== tok || !c.user) return null;
+      if (Date.now() - (c.at || 0) > SSO_CACHE_DAYS * 86400000) return null;
+      var apps = c.user.allowed_apps || [];
+      if (app && apps.indexOf(app) < 0) return null;   // this app was not allowed at the last online check
+      return c.user;
+    } catch (e) { return null; }
   }
 
   /* `replace` on purpose (not `href`): pressing Back must not return the
@@ -244,23 +264,28 @@
       this.token = tok;
 
       // ── 1. ERP ka darwaza ────────────────────────────────────────────
-      var res;
+      var res, d, offline = false;
       try {
         res = await postRpc(o.url, o.key, 'erp_app_session', { p_token: tok, p_app: o.app });
       } catch (e) {
-        return stop(label, 'NET', (e && e.message) || '');
+        // No internet: let the user in with the session saved from the last online open (offline-first).
+        var cu = offlineUserGet(tok, o.app);
+        if (cu) { d = { success: true, user: cu }; offline = true; this.offline = true; }
+        else return stop(label, 'NET', (e && e.message) || '');
       }
-      if (!res.ok || !res.data)
-        return stop(label, 'RPC_HTTP', (res.data && (res.data.message || res.data.hint)) || ('HTTP ' + res.status));
-
-      var d = res.data;
-      if (!d.success) {
-        if (d.error === 'NO_APP_ACCESS') return stop(label, 'NO_APP_ACCESS');
-        return stop(label, WHY[d.error] ? d.error : 'UNKNOWN', d.error || '');
+      if (!offline) {
+        if (!res.ok || !res.data)
+          return stop(label, 'RPC_HTTP', (res.data && (res.data.message || res.data.hint)) || ('HTTP ' + res.status));
+        d = res.data;
+        if (!d.success) {
+          if (d.error === 'NO_APP_ACCESS') return stop(label, 'NO_APP_ACCESS');
+          return stop(label, WHY[d.error] ? d.error : 'UNKNOWN', d.error || '');
+        }
       }
       var u = d.user || null;
       if (!u) return stop(label, 'UNKNOWN', 'no user in the response');
       this.user = u;
+      if (!offline) offlineUserSave(tok, u);   // remember this session for the next offline open
 
       // ── 2. The account in this app ───────────────────────────────────
       // Complaint / Packing data is keyed on auth.uid(), so the user must
@@ -274,7 +299,7 @@
 
       // ── 3. The real auth session (no password) ───────────────────────
       if (o.needAuth) {
-        var why = await this.signIn(o, u);
+        var why = await this.signIn(o, u, offline);
         if (why !== true) return stop(label, why.why, why.detail);
       }
 
@@ -290,7 +315,7 @@
        Edge Function returns a one-time magic-link token and the full
        session is built from it. No password, and not a single RLS policy
        or trigger in those apps had to change. */
-    async signIn(o, u) {
+    async signIn(o, u, offline) {
       var want = u[o.accountKey] || u.id;
       var provision = !!(o.selfProvision && o.accountKey && !u[o.accountKey]);
       try {
@@ -298,6 +323,10 @@
         // (Not when the account still has to be made: the session alone
         // would let the app in with no Complaint profile behind it.)
         if (!provision && cur && cur.user && cur.user.id === want) return true;
+        // OFFLINE (2026-12-05): a fresh Auth session cannot be minted without the internet, so accept the one
+        // cached from the last online open (the person is the same; the server's RLS still guards every read when
+        // the network is back). No cached session = this Auth app simply cannot open offline.
+        if (offline) return cur ? true : { why: 'NET', detail: 'offline: no saved login for this app yet' };
         // Shared factory phone / dispatch desk — pichhle bande ka session band.
         if (cur) { try { await o.client.auth.signOut(); } catch (e) {} }
 

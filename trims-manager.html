@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="hi">
-<head><script src="offline-sync.js?v=20261204c"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261205b"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -18,7 +18,7 @@
                       read, so the sheet asks for Party Name, Brand Name and the
                       Design list itself — see MANUAL ORDER below.
     Order Qty       → per row from the order's products / trims (pcs or packs)
-    LOT NO(s)       → saved Lot Cards (mfg_lot_cards) or typed by hand — used for
+    LOT NO(s)       → saved Printing Lot Cards (prl_lots, printing-lot.html) or typed by hand — used for
                       the Lot Issue columns. There is NO Lot Req Qty column: the
                       lot is made later (Order Form → Requirement → Lot), so what
                       is bought is worked out from the ORDER:
@@ -450,7 +450,7 @@ async function fetchAll(build){
 // ═══════════════════════ STATE ═════════════════════════════════════════════
 const S = {
   orders:[], orderByNo:{},            // sales_orders list (light)
-  lots:[], lotByNorm:{},              // mfg_lot_cards (+ matchings, trims)
+  lots:[], lotByNorm:{},              // printing lots (prl_lots), mapped to the lot-card shape
   lotLinks:{},                        // normLot → order_no it is linked to
   sheetOrders:new Set(),              // order_nos that already have a sheet
   pos:[], poByNo:{},                  // purchase_orders (+ lines)
@@ -510,9 +510,25 @@ async function loadOrders(){
   const rows=await fetchAll(()=>SB.from('sales_orders').select('id,order_no,order_date,buyer_name,total_qty,status,saved_at').order('saved_at',{ascending:false}));
   S.orders=rows; S.orderByNo={}; rows.forEach(o=>S.orderByNo[o.order_no]=o);
 }
+// LOTS now come from the Printing Lot Card app (prl_lots), not the retired
+// Lot Card Manager (2026-12-05). A printing lot has no packing-tier / trims list,
+// so those are empty here — the lot only supplies lot_no, pcs, brand & its own
+// Order No; the trims rows still come from the Order Form's Bags & Trims.
+function lotPcsFromQty_(r){
+  const ex = r.extra || {};
+  let n = num(ex.total_pcs);
+  if(!n){ const m = String(r.quantity||'').replace(/,/g,'').match(/[\d.]+/); n = m ? num(m[0]) : 0; }
+  return n;
+}
 async function loadLots(){
-  const rows=await fetchAll(()=>SB.from('mfg_lot_cards').select('id,lot_no,brand_name,fabric_type,bed_size,blanket_ply,total_pcs,packing_tiers,mfg_lot_matchings(line_no,pcs,allocations),mfg_lot_trims(line_no,name,qty)').order('created_at',{ascending:false}));
-  S.lots=rows; S.lotByNorm={}; rows.forEach(l=>S.lotByNorm[normLot(l.lot_no)]=l);
+  const rows=await fetchAll(()=>SB.from('prl_lots').select('id,lot_no,order_no,party_name,brand_name,fabric_name,bed_size,blanket_ply,quantity,extra').order('created_at',{ascending:false}));
+  S.lots=rows.map(r=>({
+    id:r.id, lot_no:r.lot_no, order_no:r.order_no||'', party_name:r.party_name||'',
+    brand_name:r.brand_name||'', fabric_type:r.fabric_name||'',
+    bed_size:r.bed_size||'', blanket_ply:r.blanket_ply||'',
+    total_pcs:lotPcsFromQty_(r), packing_tiers:[], mfg_lot_matchings:[], mfg_lot_trims:[]
+  }));
+  S.lotByNorm={}; S.lots.forEach(l=>S.lotByNorm[normLot(l.lot_no)]=l);
 }
 async function loadLinks(){
   const rows=await fetchAll(()=>SB.from('mfg_trims_sheets').select('order_no,mfg_trims_sheet_lots(lot_no)'));
@@ -1483,10 +1499,15 @@ function renderOrderSelect(){
   b.style.background=manualOn?'#f3c98b':'';
 }
 function renderLotList(){
-  $('lotList').innerHTML=S.lots.map(l=>{
+  // Printing lots of THIS sheet's Order No come first, then the rest (2026-12-05).
+  const curOrd=String(D.orderNo||'').trim().toUpperCase();
+  const match=l=>curOrd && String(l.order_no||'').trim().toUpperCase()===curOrd;
+  const sorted=S.lots.slice().sort((a,b)=>(match(b)?1:0)-(match(a)?1:0));
+  $('lotList').innerHTML=sorted.map(l=>{
     const taken=S.lotLinks[normLot(l.lot_no)];
     const busy=taken&&taken!==D.orderNo;
-    return `<option value="${esc(l.lot_no)}">${esc(l.brand_name||'')} · ${esc(l.fabric_type||'')} · ${fmtN(l.total_pcs)} pcs${busy?' · linked: '+esc(taken):''}</option>`;
+    const ord=l.order_no?' · Order '+esc(l.order_no):'';
+    return `<option value="${esc(l.lot_no)}">${match(l)?'★ ':''}${esc(l.brand_name||'')} · ${esc(l.fabric_type||'')} · ${fmtN(l.total_pcs)} pcs${ord}${busy?' · linked: '+esc(taken):''}</option>`;
   }).join('');
 }
 
@@ -2347,7 +2368,8 @@ function sheetPayload(){
       party_name:String(D.party||'').trim().toUpperCase()||null,
       brand_name:String(D.brand||'').trim().toUpperCase()||null,
       designs:designs },
-    p_lots:D.lots.map((l,i)=>{ const c=S.lotByNorm[normLot(l)]; return { position:i+1, lot_no:l, lot_id:c?c.id:null }; }),
+    // lot_id is no longer stored (the mfg_lot_cards FK is gone); lots link by lot_no text (2026-12-05)
+    p_lots:D.lots.map((l,i)=>({ position:i+1, lot_no:l, lot_id:null })),
     p_lines:D.rows.map((r,i)=>{
       const c=rowCalc(r);
       const iss={}; D.lots.forEach(l=>iss[l]=issueOf(r,l));

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261204c"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
+<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -1286,7 +1286,7 @@ function Lightbox({src, onClose}){
                       the same `machines` table, so the list updates from there.
      Fabric         — ERP Fabric Master › FABRIC NAME values (numbers such as
                       1.8), saved in the complaint's fabric_quality column.
-     Lot Card No.   — Lot Card Manager lots (optional).
+     Lot Card No.   — Printing Lot Card lots (optional).
    The lot_card_no column needs CMP_FABRIC_LOT_MIGRATION.sql (see migrationHint_ below). */
 const normKey_ = v => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 // Who may add / edit machines (the Machines tab): Admin and the Maintenance Incharge
@@ -1327,7 +1327,7 @@ function machineFromScan_(list, code){
 /* A scanned code → fabric complaint fields, for the chooser's Fabric Scanner.
    Reads labelled text ("Lot No: …", "Fabric: …", "Process: …", one per line)
    or a plain lot number (a lot card barcode). Only values that are in their
-   lists are used: lot from Lot Card Manager, fabric from Fabric Master,
+   lists are used: lot from Printing Lot Card, fabric from Fabric Master,
    process from the process list. A lot whose fabric type / brand is a Fabric
    Master name fills the fabric too. */
 function fabricFromScan_(lots, qualities, processes, code){
@@ -1651,7 +1651,7 @@ function NewComplaintModal({profile, machines: allMachines, processes, fabricQua
               </select>
             </Field>
             <Field label="Lot Card No." hindi="लॉट कार्ड नंबर"
-                   hint={lots.length ? "From Lot Card Manager · leave blank if not known" : "No lot found in Lot Card Manager."}>
+                   hint={lots.length ? "From Printing Lot Card · leave blank if not known" : "No lot found in Printing Lot Card."}>
               <select className={inputCls(false)} value={f.lot_card_no} onChange={e=>pickLot(e.target.value)}>
                 <option value="">Select lot…</option>
                 {lots.map(l => (
@@ -4205,7 +4205,7 @@ function App(){
   const [machines, setMachines] = useState([]);
   const [processes, setProcesses] = useState([]);   // fabric side's subject master
   const [fabricQualities, setFabricQualities] = useState([]);   // ERP Fabric Master › FABRIC NAME values
-  const [lotCards, setLotCards] = useState([]);                 // Lot Card Manager (mfg_lot_cards)
+  const [lotCards, setLotCards] = useState([]);                 // Printing Lot Cards (prl_lots)
   const [hosts, setHosts] = useState([]);   // Host role profiles — for the assign flow
   const [units, setUnits] = useState(UNIT_FALLBACK);   // from cmp_units
   /* Unit filter, for someone who sees every unit (Admin / "All units").
@@ -4413,17 +4413,17 @@ function App(){
                         Master Data › Fabric Master (fabric_master.fabric_name,
                         a number such as 1.8), lowest first. It is saved in the
                         complaint's fabric_quality column, which is numeric too.
-       Lot Card No.   — lots saved in Manufacturing › Lot Card Manager (mfg_lot_cards), newest first */
+       Lot Card No.   — lots saved in Printing Lot Card (prl_lots), newest first */
   const loadFabricMasters = useCallback(async ()=>{
     const [fq, lc] = await Promise.all([
       sb.from("fabric_master").select("fabric_name,is_active"),
-      sb.from("mfg_lot_cards").select("lot_no,brand_name,fabric_type,lot_date,created_at").order("created_at",{ascending:false}),
+      sb.from("prl_lots").select("lot_no,brand_name,fabric_type:fabric_name,lot_date,created_at").order("created_at",{ascending:false}),
     ]);
     if (fq.error) console.warn("Fabric Master:", fq.error.message);
     else setFabricQualities([...new Set((fq.data||[]).filter(r => r.is_active !== false)
       .map(r => String(r.fabric_name ?? "").trim()).filter(Boolean))]
       .sort((a, b) => (Number(a) - Number(b)) || a.localeCompare(b)));
-    if (lc.error) console.warn("Lot Card Manager:", lc.error.message);
+    if (lc.error) console.warn("Printing Lot Cards:", lc.error.message);
     else setLotCards((lc.data||[]).filter(r => String(r.lot_no||"").trim()));
   },[]);
 

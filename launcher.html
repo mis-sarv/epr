@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261204c"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261205b"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script>
@@ -1871,6 +1871,39 @@ function renderHome(user){
   // Frame Approvals (launcher-framereq.js): a Design Frames change waiting for this user's approval
   if (window.frameReqTile) frameReqTile();
   appSwitchTiles();   // APP SWITCH: the tiles of switched-off apps out (keys of the session list too)
+
+  /* OFFLINE (2026-12-05): cache this session the way sso-gate.js expects (sarv_sso_user_v1), so EVERY allowed app
+     opens offline straight away — the user does not have to open each one once. Then warm each app's DATA in the
+     background (launcher-prewarm.js) so the lists / photos are ready offline too. */
+  try {
+    const tok = localStorage.getItem(K_SSO);
+    if (tok) {
+      // MERGE, do not clobber: keep any profile ids (cmp_profile_id / pk_profile_id …) a warmed Auth app already saved,
+      // so Complaint / Packing can still pass their account check offline.
+      let prev = null;
+      try { const c = JSON.parse(localStorage.getItem('sarv_sso_user_v1') || 'null'); if (c && c.token === tok && c.user) prev = c.user; } catch (e) {}
+      localStorage.setItem('sarv_sso_user_v1', JSON.stringify({
+        token: tok, at: Date.now(),
+        user: Object.assign({}, prev || {}, { id: user.id, name: user.name || '', emp_code: user.emp_code || '',
+          primary_role: user.primary_role || roles[0] || '', roles: roles,
+          allowed_apps: keys, app_access: user.app_access || {} })
+      }));
+    }
+  } catch (e) {}
+  try {
+    if (window.sarvPrewarm) {
+      const skip = { 'index.html': 1 };   // the desktop ERP is huge; every other allowed app is warmed for offline
+      const seen = {}, pages = [];
+      APPS.forEach(a => {
+        if (keys.indexOf(a.key) < 0) return;
+        if (window.sarvAppSwitch && window.sarvAppSwitch.isOff && window.sarvAppSwitch.isOff(a.key)) return;
+        const pg = (a.href || '').split('#')[0];
+        if (!pg || skip[decodeURIComponent(pg)] || seen[a.href]) return;
+        seen[a.href] = 1; pages.push(a.href);
+      });
+      setTimeout(() => { try { window.sarvPrewarm(pages); } catch (e) {} }, 10000);
+    }
+  } catch (e) {}
 }
 
 /* ── My Notepad ────────────────────────────────────────────────────────
@@ -2286,6 +2319,10 @@ async function fillEmpDatalist(){
 <script src="launcher-approvals.js?v=20261202c"></script>
 <!-- Find an app (launcher-find.js): floating search bar at the bottom middle of the home screen -->
 <script src="launcher-find.js?v=20261204a"></script>
+<!-- Gestures (launcher-gestures.js): swipe (pull = refresh, up = search, left / right = wheel), draw a taught shape to open an app, the phone icon shortcuts -->
+<script src="launcher-gestures.js?v=20261204a"></script>
+<!-- Background pre-warm (launcher-prewarm.js): load each allowed app once in a hidden iframe so its data / photos cache for offline -->
+<script src="launcher-prewarm.js?v=20261205a"></script>
 <!-- Data Recovery (launcher-recovery.js, 2026-11-28): sends this device's saved ERP / app data to public.recovery_uploads after the accidental restore; gone after 05-12-2026 -->
 <script src="launcher-recovery.js?v=20261128b"></script>
 <!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->
