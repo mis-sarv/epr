@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261207a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -369,6 +369,19 @@
         #settings-panel { display: none; }
         /* ── Party Master (showPartyMasterPanel) ── */
         #party-master-panel { display: none; }
+        /* Quality Master (QUALITY MASTER section): reuses the Party Master's .pm-* toolbar / buttons */
+        #quality-master-panel { display: none; }
+        .qm-tbl { width:100%; border-collapse:collapse; font-size:13px; background:#fff; }
+        .qm-tbl th { background:#0f766e; color:#fff; padding:6px 8px; font-size:11px; text-align:left; position:sticky; top:0; }
+        .qm-tbl td { border-bottom:1px solid #e2e8f0; padding:6px 8px; vertical-align:middle; }
+        .qm-tbl tr:hover td { background:#f0fdfa; }
+        .qm-tbl td.n { text-align:center; color:#64748b; width:44px; }
+        .qm-tbl td.q { font-weight:700; color:#0f172a; }
+        .qm-tbl td.std { text-align:center; font-weight:800; color:#4338ca; white-space:nowrap; }
+        .qm-tbl td.sku { font-family:ui-monospace,Menlo,Consolas,monospace; color:#0f766e; white-space:nowrap; }
+        .qm-tbl td.dt { color:#64748b; white-space:nowrap; font-size:12px; }
+        .qm-edit { background:#eef2ff; color:#4338ca; border:1px solid #c7d2fe; border-radius:6px; padding:3px 9px; font-size:11px; font-weight:700; cursor:pointer; }
+        .qm-wrap { overflow-x:auto; border:1px solid #e2e8f0; border-radius:10px; max-height:70vh; overflow-y:auto; }
         .pm-hint { font-size: 12px; color: var(--text-muted); margin: 0 0 8px; line-height: 1.5; }
         .pm-toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
         .pm-toolbar input[type=text] { flex: 1; min-width: 180px; padding: 8px 10px; font-size: 13px; border: 1.5px solid var(--border); border-radius: 8px; }
@@ -702,6 +715,26 @@
         .quality-row .qr-stdpcs { font-size:10px; font-weight:700; color:#4f46e5; display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; }
         .quality-row .qr-std-badge { background:#eef2ff; color:#4338ca; border:1px solid #c7d2fe; border-radius:999px; padding:1px 7px; font-size:10px; font-weight:800; white-space:nowrap; }
         .quality-row .qr-stdpcs input.qr-new-stdpcs { width:65px !important; padding:2px 5px !important; font-size:10px !important; }
+        /* MTO row: Quality / Item / Qty fetched from an Order Form order — locked, no + / # / × buttons */
+        .quality-row.qr-mto-locked { background:#eff6ff; border-color:#93c5fd; }
+        .quality-row.qr-mto-locked input[readonly], .quality-row.qr-mto-locked select[disabled] { background:#eef2ff; color:#3730a3; cursor:not-allowed; }
+        .quality-row.qr-mto-locked .qr-mto-tag { background:#2563eb; color:#fff; border-radius:6px; padding:8px 6px; font-size:10px; font-weight:800; text-align:center; align-self:end; }
+        /* Verify card › MTO: Main Order No. + the Order Form's Bags & Trims table (info only, pkVerifyMtoLoad_) */
+        .vf-mto-wrap { margin:6px 0 8px; border:1.5px solid #93c5fd; border-radius:8px; background:#eff6ff; padding:7px 8px; }
+        .vf-mto-head { font-size:12px; color:#1e3a8a; margin-bottom:3px; }
+        .vf-mto-tag { background:#2563eb; color:#fff; border-radius:4px; padding:1px 6px; font-size:10px; font-weight:800; margin-right:4px; }
+        .vf-mto-sub { font-size:10px; font-weight:700; color:#475569; text-transform:uppercase; letter-spacing:.3px; margin:2px 0 4px; }
+        .vf-mto-note { font-size:11px; color:#64748b; }
+        .vf-mto-scroll { overflow-x:auto; }
+        .vf-mto-tbl { width:100%; border-collapse:collapse; font-size:11px; background:#fff; }
+        .vf-mto-tbl th { background:#1e3a8a; color:#fff; padding:4px 5px; font-size:10px; text-align:center; white-space:nowrap; }
+        .vf-mto-tbl td { border:1px solid #cbd5e1; padding:3px 5px; vertical-align:top; }
+        .vf-mto-tbl td.c { text-align:center; } .vf-mto-tbl td.r { text-align:right; white-space:nowrap; }
+        .vf-mto-tbl tr.vf-mto-charge td { background:#fffbea; color:#92400e; }
+        .vf-mto-tbl tr.vf-mto-ptot td { background:#eef2f7; color:#1e3a8a; font-size:10px; }
+        .vf-mto-tbl tr.vf-mto-gtot td { background:#fef3c7; color:#b45309; font-weight:800; }
+        /* MTO header fields (Order By / Party Name / Address / Mob.) fetched + locked from the Order Form order */
+        .order-form-grid input.qr-mto-locked-field { background:#eef2ff !important; color:#3730a3 !important; cursor:not-allowed; }
         /* Phone, three lines:  Quality  |  Item · Marka  |  Qty · + · # · ×  */
         @media (max-width: 600px) {
             .quality-row { grid-template-columns: 1fr 1fr 1fr 38px 38px 38px; gap:5px; }
@@ -875,6 +908,7 @@
         <button type="button" id="apsNavBtn" style="display:none;" onclick="showApprovePsPanel()"><span id="apsNavLbl">Approve PS</span><span id="apsBadge" class="aps-badge" style="display:none;"></span></button>
         <button type="button" id="orderNavBtn" onclick="showOrderPanel()">Orders</button>
             <button id="partyNavBtn" type="button" onclick="showPartyMasterPanel()" style="display:none;">Parties</button>
+            <button id="qualityNavBtn" type="button" onclick="showQualityMasterPanel()" style="display:none;">Quality Master</button>
             <button id="packOrdersNavBtn" type="button" onclick="showPackOrdersPanel()" style="display:none;">Quick Pack</button>
             <button id="vehicleNavBtn" type="button" onclick="showVehiclePanel()" style="display:none;">Vehicles</button>
             <button id="shiftNavBtn" type="button" onclick="showShiftingPanel()" style="display:none;">Shifting</button>
@@ -1825,6 +1859,56 @@
     <div id="pm-list"></div>
 </div>
 
+<!-- Quality Master Panel — packing.item_list (the quality list every packing / order / shifting form
+     offers; Std Pcs = pcs in one pack; SKU Q-0001 filled by the server trigger item_list_sku_fill).
+     QUALITY MASTER section in the script. View only; Add / Std Pcs change: Admin only (qmCanManage_).
+     A quality is never renamed or deleted here: orders and slips keep its name as text. -->
+<div class="container" id="quality-master-panel">
+    <div class="card">
+        <div class="card-title">Quality Master</div>
+        <p class="pm-hint">This list IS the <b>Brand Master</b> (one table): Quality = Item Code, <b>Std Pcs</b> = Slave
+            Packing Standard Quantity (pieces in one pack). Fill a quality's full details (SKU Type, Fabric, Category …)
+            in ERP › Brand Master or the Order Form's Brand Master. A quality's name is never changed or deleted, because
+            orders and packing slips keep it as text. Inactive qualities are not offered for new entries.</p>
+        <div id="qm-banner"></div>
+        <div class="pm-toolbar">
+            <input type="text" id="qm-search" placeholder="Search quality, SKU, Std Pcs..." oninput="qmRenderList()" autocomplete="off">
+            <select id="qm-sort" onchange="qmRenderList()">
+                <option value="az">Quality A–Z</option>
+                <option value="new">Newest first</option>
+                <option value="std">Std Pcs (high to low)</option>
+            </select>
+            <button type="button" class="pm-btn" id="qm-new-btn" onclick="qmOpenForm()">＋ New Quality</button>
+        </div>
+        <div class="pm-toolbar">
+            <button type="button" class="pm-btn ghost" onclick="qmLoad(true)">↻ Refresh</button>
+            <button type="button" class="pm-btn ghost" onclick="qmExportCsv()">CSV</button>
+            <span class="pm-count" id="qm-count"></span>
+        </div>
+    </div>
+
+    <!-- Add form -->
+    <div class="card" id="qm-form-card" style="display:none;border:2px solid #0d9488;">
+        <div class="card-title">New Quality</div>
+        <div class="order-form-grid">
+            <div class="form-group pm-wide">
+                <label>Quality <span class="required-star">*</span></label>
+                <input type="text" id="qm-quality" placeholder="e.g. SPLENDE 3000 DB SP" oninput="convertToUpperCase(this)" autocomplete="off" maxlength="150">
+            </div>
+            <div class="form-group">
+                <label>Std Pcs (pcs in one pack) <span class="required-star">*</span></label>
+                <input type="number" id="qm-std" min="1" step="1" placeholder="e.g. 20" inputmode="numeric">
+            </div>
+        </div>
+        <div class="order-form-btns">
+            <button type="button" class="btn-save-order" id="qm-save-btn" onclick="qmSaveNew()">Save Quality</button>
+            <button type="button" class="btn-cancel-order" onclick="qmCloseForm()">Cancel</button>
+        </div>
+    </div>
+
+    <div id="qm-list"></div>
+</div>
+
 <!-- Shifting Entry Panel — sql/PACKING_SHIFTING_ENTRY_MIGRATION.sql
      Dropdowns: ERP › Dropdown Master (erp_pkShiftType / erp_pkShiftFrom /
      erp_pkShiftTo / erp_pkShiftItemType / erp_pkShiftingBy), filled by
@@ -1963,7 +2047,30 @@
                     style="background:#f1f5f9;font-weight:700;color:var(--primary);">
             </div>
             <div class="form-group">
+                <!-- Order Type: MTO (Make To Order, fetched & locked from an Order Form order) vs MTS (Make To Stock, normal). -->
                 <label>Order Type <span class="required-star">*</span></label>
+                <select id="ord-mode" required onchange="onOrderModeChange(this)">
+                    <option value="">Select Type</option>
+                    <option value="MTO">MTO</option>
+                    <option value="MTS">MTS</option>
+                </select>
+            </div>
+            <div class="form-group" id="ord-mto-wrap" style="display:none;">
+                <!-- MTO only: pick a saved Order Form order; its data auto-fills (and locks) the fields below. -->
+                <label>Main Order No. <span class="required-star">*</span></label>
+                <input type="text" id="ord-mto-no" placeholder="Search Order No / Party..." list="dl-ord-mto"
+                    autocomplete="off" oninput="ordMtoSearch(this)" onchange="ordMtoFetch()">
+                <datalist id="dl-ord-mto"></datalist>
+                <div class="pm-party-info" id="ord-mto-info"></div>
+            </div>
+            <div class="form-group" id="ord-po-wrap" style="display:none;">
+                <!-- MTO only: the buyer's PO No.; printed on the Packing Slip PDF in place of the Packing Slip No. -->
+                <label>PO No. <span class="required-star">*</span></label>
+                <input type="text" id="ord-po-no" placeholder="Buyer PO No." maxlength="60" autocomplete="off"
+                    oninput="this.value=this.value.toUpperCase()">
+            </div>
+            <div class="form-group">
+                <label>Bill Type <span class="required-star">*</span></label>
                 <select id="ord-type" required>
                     <option value="">Select Type</option>
                     <option value="BILL">Bill</option>
@@ -2008,7 +2115,8 @@
         <div style="margin-bottom:8px;">
             <div style="font-size:12px;font-weight:700;color:#059669;margin-bottom:6px;">Quality Details <span class="required-star">*</span></div>
             <div id="ord-quality-rows"></div>
-            <button type="button" onclick="addQualityRowFromLast()"
+            <!-- Hidden for MTO: its Quality rows come from the Order Form order and are locked (ordMtoLock_ / ordMtoUnlock_). -->
+            <button type="button" id="ord-add-quality-btn" onclick="addQualityRowFromLast()"
                 style="width:100%;background:#f0fdf4;color:#166534;border:1.5px dashed #86efac;border-radius:8px;padding:8px;font-size:12px;font-weight:700;cursor:pointer;margin-top:4px;">
                 ＋ Add Another Quality
             </button>
@@ -2890,7 +2998,7 @@ async function dispatchPost(payload) {
         case 'saveOrder':
         case 'updateOrder': {
             var qualities = payload.qualities?.length ? payload.qualities : [{ quality: payload.quality, item: payload.item, quantity: payload.quantity, privateMarka: payload.privateMarka }];
-            var { data, error } = await supabaseClient.rpc('save_order', {
+            var saveOrderArgs = {
                 p_order_no: payload.action === 'updateOrder' ? payload.orderNo : null,
                 p_order_date: payload.orderDate, p_order_by: payload.orderBy,
                 p_party_name: payload.partyName, p_sub_dealer_name: payload.subDealerName,
@@ -2898,8 +3006,29 @@ async function dispatchPost(payload) {
                 p_deliver_destination: payload.deliverDestination, p_transporter_name: payload.transporterName,
                 // buyerName = the field's old name; an order queued offline before the rename still carries it
                 p_shipping_party_name: payload.shippingPartyName != null ? payload.shippingPartyName : (payload.buyerName || ''), p_mob: payload.mob, p_review_order: payload.reviewOrder,
-                p_order_type: payload.orderType, p_qualities: qualities
-            });
+                p_order_type: payload.orderType, p_qualities: qualities,
+                // Order Type (MTO / MTS) + the Order Form order it was fetched from (MTO only).
+                // sql/PACKING_MTO_ORDER_MIGRATION.sql; a server without it has no such parameters.
+                p_order_mode: payload.orderMode || 'MTS', p_mto_order_no: payload.mtoOrderNo || null,
+                // MTO PO No. (sql/PACKING_MTO_PO_MIGRATION.sql)
+                p_po_no: payload.poNo || null
+            };
+            var missingFn = function(err) { return err && /PGRST202|function .* does not exist|Could not find the function|p_order_mode|p_po_no/i.test(err.message || ''); };
+            var { data, error } = await supabaseClient.rpc('save_order', saveOrderArgs);
+            if (missingFn(error)) {
+                // PO migration not run yet: retry without p_po_no (MTO / MTS still saved, the PO No. is not)
+                delete saveOrderArgs.p_po_no;
+                var r1 = await supabaseClient.rpc('save_order', saveOrderArgs);
+                data = r1.data; error = r1.error;
+                if (data && data.success && payload.poNo) data.mtoNotSaved = true;
+            }
+            if (missingFn(error)) {
+                // MTO migration not run either: retry with the original params only
+                delete saveOrderArgs.p_order_mode; delete saveOrderArgs.p_mto_order_no;
+                var r2 = await supabaseClient.rpc('save_order', saveOrderArgs);
+                data = r2.data; error = r2.error;
+                if (data && data.success) data.mtoNotSaved = true;
+            }
             if (error) return { success: false, error: error.message };
             return data;
         }
@@ -2975,10 +3104,13 @@ async function dispatchPost(payload) {
         }
 
         case 'saveNewQuality': {
-            var { error } = await supabaseClient.from('item_list').upsert(
-                { quality: String(payload.qualityName).toUpperCase(), std_pcs: Number(payload.stdPcs)||0 },
-                { onConflict: 'quality' }
+            // INSERT only: packing.item_list is the Brand Master view (BRAND_ITEM_MERGE_MIGRATION.sql), so a new
+            // quality is a new Brand row (REV 1). The old upsert also overwrote an existing quality's Std Pcs; a
+            // name that exists already (added a moment ago elsewhere) is simply "already there".
+            var { error } = await supabaseClient.from('item_list').insert(
+                { quality: String(payload.qualityName).toUpperCase(), std_pcs: Number(payload.stdPcs)||0 }
             );
+            if (error && (error.code === '23505' || /duplicate|unique/i.test(error.message || ''))) return { success: true, existed: true };
             return error ? { success: false, error: error.message } : { success: true };
         }
 
@@ -3120,7 +3252,7 @@ async function dispatchGet(params) {
         case undefined:
         case 'init': {
             var [{ data: items }, { data: vehicles }, { data: drafts }, { data: deUsers }] = await Promise.all([
-                supabaseClient.from('item_list').select('quality, std_pcs'),
+                pkItemRows_('quality, std_pcs'),   // the Brand Master (view); is_active hides inactive ones from new entries
                 supabaseClient.from('vehicle_list').select('*'),
                 supabaseClient.from('draft_slips').select('*').eq('username', await getCurrentUsername()).neq('draft_type', 'BACKUP'),
                 supabaseClient.from('profiles').select('username, full_name').eq('role', 'DATA_ENTRY').eq('active', true)
@@ -3129,7 +3261,7 @@ async function dispatchGet(params) {
             return {
                 success: true, nextSlipNo: peekNo,
                 role: await getCurrentRole(), fullName: await getCurrentFullName(), username: await getCurrentUsername(),
-                brands: (items||[]).map(function(i){ return { name: i.quality, stdPcs: i.std_pcs }; }),
+                brands: (items||[]).map(function(i){ return { name: i.quality, stdPcs: i.std_pcs, active: i.is_active !== false }; }),
                 // Map snake_case DB columns → camelCase (buildVehicleDatalist/buildDraftDropdown expect camelCase)
                 // an INACTIVE vehicle (Vehicles › Deactivate) is not offered for a new slip
                 vehicles: (vehicles||[]).filter(function(v){ return v.is_active !== false; }).map(function(v){
@@ -3617,6 +3749,8 @@ function mapOrders(rows) {
             deliverDestination: o.deliver_destination, transporterName: o.transporter_name,
             shippingPartyName: o.shipping_party_name, mob: o.mob, reviewOrder: o.review_order,
             reviewTime: o.review_time, orderType: o.order_type, privateMarka: o.private_marka,
+            orderMode: o.order_mode || '', mtoOrderNo: o.mto_order_no || '',   // MTO / MTS + the Order Form order it was made from
+            poNo: o.po_no || '',                                               // MTO: buyer PO No. (printed on the slip PDF)
             createdAt: o.created_at || ''      // entry time: Quick Pack sorts newest order first (qpSortOrders_)
         };
     });
@@ -3658,8 +3792,10 @@ function buildInfoGrid(header, dispatch, slipNo, deliveryAddr, items) {
     var drvName = String(dispatch.driverName || '').trim(), drvMob = String(dispatch.driverMobile || '').trim();
     var driverTxt = drvName && drvMob ? drvName + ' (' + drvMob + ')' : (drvName || drvMob);
 
+    // MTO slip: the order's PO No. takes the Packing Slip No.'s place (all copies); otherwise the slip no.
+    var poNo = String(header.poNo || '').trim();
     return '<table class="info-grid">' +
-        row2('<span class="slip-red">Packing Slip No:</span>', '<b class="slip-red">' + escapeHtmlJs(slipNo) + '</b>',
+        row2('<span class="slip-red">' + (poNo ? 'PO No:' : 'Packing Slip No:') + '</span>', '<b class="slip-red">' + escapeHtmlJs(poNo || slipNo) + '</b>',
              '<span class="slip-red">Date:</span>', '<b class="slip-red">' + escapeHtmlJs(formatSlipDate(header.date) || '') + '</b>') +
         row2('Party Name:', escapeHtmlJs(header.partyName||''), 'Party Mob:', escapeHtmlJs(mobNo)) +
         row2('Ship To:', escapeHtmlJs(header.subPartyName||''), 'Private Marka:', escapeHtmlJs(header.privateMarka||'')) +
@@ -3706,6 +3842,10 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
     if (!String(header.shippingPartyName || '').trim()) {
         header.shippingPartyName = await resolveSlipOrderField(items, 'shippingPartyName', 'shipping_party_name');
     }
+    // MTO PO No. (sql/PACKING_MTO_PO_MIGRATION.sql): when the slip packs MTO order(s) with a PO No., the
+    // info grid prints "PO No:" in place of "Packing Slip No:" — read from the orders here, so every copy
+    // (Original / Duplicate / Triplicate) and every reprint gets it. MTS / no PO = the slip no. as before.
+    if (header.poNo === undefined) header.poNo = await resolveSlipMtoPoNos(items);
     // Other Material Weight: the form's rows on a live save; a reprint (dispatch built from packing_slips by
     // the caller, without them) reads the slip's saved rows, so every caller prints them.
     // Checked By (PS APPROVAL): the approver's name / sign / time; a reprint reads them from the slip.
@@ -4456,6 +4596,30 @@ function resolveSlipPartyMob(items) {
     return resolveSlipOrderField(items, 'mob', 'mob');
 }
 
+// PO No(s). of the MTO orders this slip packs (orders.order_mode = 'MTO' + orders.po_no), distinct,
+// in item order, joined ", ". An item's orderId may hold several ("501A, 501B"). '' = none / MTS only /
+// migration not run / offline, so the PDF keeps its Packing Slip No. Never throws.
+async function resolveSlipMtoPoNos(items) {
+    var ids = [];
+    (items || []).forEach(function(it) {
+        String((it && it.orderId) || '').split(',').forEach(function(x) {
+            var id = x.trim(); if (id && ids.indexOf(id) < 0) ids.push(id);
+        });
+    });
+    if (!ids.length) return '';
+    try {
+        var { data, error } = await supabaseClient.from('orders').select('order_no, order_mode, po_no').in('order_no', ids);
+        if (error) return '';   // columns missing before the migration
+        var byNo = {};
+        (data || []).forEach(function(r) {
+            if (String(r.order_mode || '').toUpperCase() === 'MTO' && String(r.po_no || '').trim()) byNo[r.order_no] = String(r.po_no).trim();
+        });
+        var out = [];
+        ids.forEach(function(id) { var p = byNo[id]; if (p && out.indexOf(p) < 0) out.push(p); });
+        return out.join(', ');
+    } catch (e) { return ''; }
+}
+
 // Download name for a saved slip:
 //   PS-{Serial No}-{Party name}-{Sub-dealer}-{Tempo No}-{Date}.pdf
 // Empty parts are left out (no "--"); characters a file name cannot hold
@@ -4476,6 +4640,8 @@ function buildSlipFileName(slipNo, header, dispatch) {
 }
 
 function downloadPdfBlob(blob, filename) {
+    // APK WebView can't save a blob download; a PDF goes to the native "Open with" via sarvSavePdf (2026-12-07).
+    if (window.sarvSavePdf && /\.pdf$/i.test(String(filename || ''))) { window.sarvSavePdf(blob, filename).catch(function () {}); return; }
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
@@ -4872,10 +5038,28 @@ function handleAuthFailure(result) {
     return false;
 }
 
+// ══════════════════════════════════════════════════════════════════════
+// QUALITY LIST = BRAND MASTER (sql/BRAND_ITEM_MERGE_MIGRATION.sql): packing.item_list is a VIEW over
+// public.brand_master (quality = item_code, std_pcs = packing_pcs) with is_active + sku_type. Inactive
+// qualities stay in every LOOKUP (Std Pcs badge, the spelling check of old orders) but are left out of
+// the pick lists for NEW entries (PK_INACTIVE_Q). Before the migration the table has no is_active:
+// pkItemRows_ then reads the old columns and every row counts as active.
+// ══════════════════════════════════════════════════════════════════════
+var PK_INACTIVE_Q = new Set();   // UPPERCASE names of inactive qualities
+async function pkItemRows_(cols, tweak) {
+    var r = await (tweak ? tweak(supabaseClient.from('item_list').select(cols + ', is_active')) : supabaseClient.from('item_list').select(cols + ', is_active'));
+    if (r.error && /is_active/i.test(r.error.message || '')) {
+        r = await (tweak ? tweak(supabaseClient.from('item_list').select(cols)) : supabaseClient.from('item_list').select(cols));
+    }
+    return r;
+}
+function pkQualityInactive_(q) { return PK_INACTIVE_Q.has(String(q || '').trim().toUpperCase()); }
+
 // Inject a shared <datalist> into the DOM once — all brand inputs reference it
 // Store brand options HTML for populating Quality <select> in each item block
 function buildBrandDatalist(brands) {
     brandMap.clear();
+    PK_INACTIVE_Q = new Set();
 
     // Create/update <datalist id="dl-brand"> for Quality search
     var old = document.getElementById('dl-brand');
@@ -4883,7 +5067,8 @@ function buildBrandDatalist(brands) {
     var dl = document.createElement('datalist');
     dl.id = 'dl-brand';
     brands.forEach(function (b) {
-        brandMap.set(b.name.toUpperCase(), b.stdPcs);
+        brandMap.set(b.name.toUpperCase(), b.stdPcs);           // every quality: Std Pcs of old data still shows
+        if (b.active === false) { PK_INACTIVE_Q.add(b.name.toUpperCase()); return; }   // not offered for new entries
         var opt = document.createElement('option');
         opt.value = b.name;
         dl.appendChild(opt);
@@ -7818,6 +8003,7 @@ function autoDownloadPdf(base64Data, fileName) {
     const byteArray = new Uint8Array(byteChars.length);
     for (let i = 0; i < byteChars.length; i++) byteArray[i] = byteChars.charCodeAt(i);
     const blob    = new Blob([byteArray], { type: 'application/pdf' });
+    if (window.sarvSavePdf) { window.sarvSavePdf(blob, fileName || 'Packing_Slip.pdf').catch(function () {}); return; }   // APK-safe (2026-12-07)
     const blobUrl = URL.createObjectURL(blob);
     const a       = document.createElement('a');
     a.href        = blobUrl;
@@ -9068,6 +9254,10 @@ function renderVerificationList(resetPage) {
                     (s.totalAmount !== null ? ' | Amount: <strong>' + formatInr(s.totalAmount) + '</strong>' : '') +
                 '</div>' +
 
+                // MTO: the Main Order No. + its Order Form Bags & Trims table (info only), filled when the
+                // card is opened (pkVerifyMtoLoad_). Stays empty for an MTS slip.
+                '<div class="vf-mto-box" onclick="event.stopPropagation()"></div>' +
+
                 // Type-wise breakdown with Rate / Disc / GST / Other / Amount
                 breakdownHtml +
 
@@ -9184,7 +9374,118 @@ function toggleVerifyCard(compactEl) {
         card.classList.add('active');
         pkVerifyGateSync_();   // the gate may have dispatched this tempo since the list was drawn
         kantaHydrate_(card);   // preview of the saved Kanta photo
+        pkVerifyMtoLoad_(card); // MTO: Main Order No. + the Order Form's Bags & Trims table
     }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// VERIFY › MTO BAGS & TRIMS (sql/PACKING_MTO_TRIMS_MIGRATION.sql, pk_mto_trims)
+// When an opened slip packs MTO order(s) (orders.order_mode = 'MTO'), show each Main Order No.
+// (Order Form sales_orders) with its Bags & Trims table EXACTLY as the Order Form keeps it
+// (full_order.products[i]: Packing Charge row, the fixed trims that were shown on the card, then the
+// Brand Master materials). Info only, nothing editable. Same rows / maths as order-form.html's own PDF
+// table (PACKING MATERIALS PRICING SUMMARY + trimsCostTotalFor): keep the two in step.
+// ══════════════════════════════════════════════════════════════════════
+var PK_MTO_TRIMS = {};   // slip id → html (cached for the page visit)
+
+async function pkVerifyMtoLoad_(card) {
+    var box = card && card.querySelector('.vf-mto-box');
+    var slipId = card && card.getAttribute('data-slip-id');
+    if (!box || !slipId) return;
+    if (PK_MTO_TRIMS[slipId] !== undefined) { box.innerHTML = PK_MTO_TRIMS[slipId]; return; }
+    try {
+        // 1) the packing orders this slip packs → their MTO Main Order No(s).
+        var { data: its, error: e1 } = await supabaseClient.from('packing_slip_items').select('order_id').eq('slip_id', slipId);
+        if (e1) throw e1;
+        var ids = [];
+        (its || []).forEach(function(r) { String(r.order_id || '').split(',').forEach(function(x) { x = x.trim(); if (x && ids.indexOf(x) < 0) ids.push(x); }); });
+        if (!ids.length) { PK_MTO_TRIMS[slipId] = ''; return; }
+        var { data: ords, error: e2 } = await supabaseClient.from('orders').select('order_no, order_mode, mto_order_no, po_no').in('order_no', ids);
+        if (e2) { PK_MTO_TRIMS[slipId] = ''; return; }   // columns missing = no MTO yet
+        var mains = [], poByMain = {};
+        (ords || []).forEach(function(o) {
+            var m = String(o.mto_order_no || '').trim();
+            if (String(o.order_mode || '').toUpperCase() !== 'MTO' || !m) return;
+            if (mains.indexOf(m) < 0) mains.push(m);
+            if (o.po_no) poByMain[m] = o.po_no;
+        });
+        if (!mains.length) { PK_MTO_TRIMS[slipId] = ''; return; }
+        box.innerHTML = '<div class="vf-mto-wrap"><div class="vf-mto-note">Loading the Order Form Bags &amp; Trims…</div></div>';
+        // 2) each Main Order No.'s Bags & Trims from the Order Form
+        var html = '';
+        for (var i = 0; i < mains.length; i++) {
+            var r = await sarvPublic().rpc('pk_mto_trims', { p_token: ordMtoToken_(), p_order_no: mains[i] });
+            var d = r && r.data;
+            if (r && r.error && /pk_mto_trims|PGRST202|42883|Could not find the function|schema cache/i.test(String(r.error.message || ''))) {
+                html += pkMtoTrimsBox_(mains[i], poByMain[mains[i]], null, 'Run sql/PACKING_MTO_TRIMS_MIGRATION.sql to show the Bags & Trims here.');
+                continue;
+            }
+            if (!d || !d.success) { html += pkMtoTrimsBox_(mains[i], poByMain[mains[i]], null, d && d.error === 'ORDER_NOT_FOUND' ? 'Order not found in the Order Form.' : 'Could not load the Bags & Trims (check internet).'); continue; }
+            html += pkMtoTrimsBox_(mains[i], poByMain[mains[i]], d, '');
+        }
+        PK_MTO_TRIMS[slipId] = html;
+        box.innerHTML = html;
+    } catch (e) {
+        box.innerHTML = '';   // never blocks the Verify card; tried again on the next open
+    }
+}
+
+// One Main Order No.: heading + its Bags & Trims table (or a note).
+function pkMtoTrimsBox_(mainNo, poNo, d, note) {
+    var e = escapeHtmlJs;
+    var head = '<div class="vf-mto-head"><span class="vf-mto-tag">MTO</span> Main Order No. <b>' + e(mainNo) + '</b>' +
+        (d && d.buyerName ? ' · ' + e(d.buyerName) : '') + (poNo ? ' · PO No. <b>' + e(poNo) + '</b>' : '') + '</div>';
+    if (!d) return '<div class="vf-mto-wrap">' + head + '<div class="vf-mto-note">' + e(note) + '</div></div>';
+    return '<div class="vf-mto-wrap">' + head + '<div class="vf-mto-sub">Bags &amp; Trims (from the Order Form, info only)</div>' + pkMtoTrimsTable_(d.products || []) + '</div>';
+}
+
+// The Order Form's Bags & Trims rows for every product of the order (port of order-form.html's PDF table).
+function pkMtoTrimsTable_(products) {
+    var e = escapeHtmlJs;
+    var n = function(v) { var x = Number(v); return isFinite(x) ? x : 0; };
+    var FIXED = [{k:'label',n:'Label'},{k:'tag',n:'Tag'},{k:'bag',n:'Bag'},{k:'bore',n:'Bore'},{k:'inner',n:'Inner Box'},{k:'outer',n:'Outer Box'}];
+    var SUPP = { na: '—', buyer: 'Buyer Supplied', seller: 'SIHF Supplied', foc: 'SIHF (FOC)' };
+    var rows = '', grand = 0;
+    (products || []).forEach(function(x, i) {
+        var t = x.trims || {}, shown = x.trimShown || null, list = [];
+        // 1. Packing Charge (always the first row on the Order Form card)
+        var pcPcs = n(x.packChargePcs), pcCost = n(x.packChargeCostPc), pcAmt = n(x.packCharge);
+        list.push({ mat: (x.packType || 'Bora') + ' Packing Charge', supp: 'seller', pcs: pcPcs, cost: pcCost, disc: 0, amt: pcAmt || pcPcs * pcCost, charge: true });
+        // 2. Fixed trims that were on the card (old order without trimShown: anything not NA)
+        FIXED.forEach(function(f) {
+            var r = t[f.k]; if (!r) return;
+            var supp = String(r.supp || 'na');
+            if (!(shown ? !!shown[f.k] : supp !== 'na')) return;
+            list.push({ mat: f.k === 'bore' ? (x.packType === 'Bale' ? 'Bale' : 'Bore') : f.n, supp: supp, pcs: n(r.pcs), cost: n(r.cost), disc: n(r.disc) });
+        });
+        // 3. Brand Master materials
+        (Array.isArray(x.extraTrims) ? x.extraTrims : []).forEach(function(r) {
+            if (!r || !String(r.mat || '').trim()) return;
+            list.push({ mat: r.mat, supp: String(r.supp || 'na'), pcs: n(r.pcs), cost: n(r.cost), disc: n(r.disc) });
+        });
+        var prodTotal = 0;
+        list.forEach(function(r, j) {
+            var isSeller = r.supp === 'seller';
+            var cost = isSeller ? r.cost : 0, dsc = isSeller ? r.disc : 0;
+            var pcs = r.supp !== 'na' ? r.pcs : 0;             // Buyer / FOC pcs show too; the amount is SIHF only
+            var amt = r.charge ? r.amt : pcs * cost * (1 - dsc / 100);
+            prodTotal += amt;
+            rows += '<tr' + (r.charge ? ' class="vf-mto-charge"' : '') + '>' +
+                '<td class="c">' + (j === 0 ? (i + 1) : '') + '</td>' +
+                '<td>' + (j === 0 ? '<b>' + e(x.itemCode || x.fabric || '-') + '</b>' : '') + '</td>' +
+                '<td><b>' + e(r.mat || '-') + '</b></td>' +
+                '<td class="c">' + (SUPP[r.supp] || '—') + '</td>' +
+                '<td class="c">' + (pcs ? pcs.toLocaleString('en-IN') : '—') + '</td>' +
+                '<td class="r">' + (cost ? formatInr(cost) : '—') + '</td>' +
+                '<td class="c">' + (dsc > 0 ? dsc + '%' : '—') + '</td>' +
+                '<td class="r"><b>' + (amt ? formatInr(amt) : '—') + '</b></td></tr>';
+        });
+        if ((products || []).length > 1) rows += '<tr class="vf-mto-ptot"><td colspan="7" class="r">Product #' + (i + 1) + ' total</td><td class="r"><b>' + formatInr(prodTotal) + '</b></td></tr>';
+        grand += prodTotal;
+    });
+    if (!rows) return '<div class="vf-mto-note">This order has no Bags &amp; Trims rows.</div>';
+    return '<div class="vf-mto-scroll"><table class="vf-mto-tbl"><thead><tr><th>#</th><th>Item Code</th><th>Material</th><th>Supplied By</th><th>No. of Pcs</th><th>Cost/Pc</th><th>Discount%</th><th>Amount</th></tr></thead>' +
+        '<tbody>' + rows + '<tr class="vf-mto-gtot"><td colspan="7" class="r">TOTAL (Bags &amp; Trims + Packing Charge)</td><td class="r"><b>' + formatInr(grand) + '</b></td></tr></tbody></table></div>';
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -10036,11 +10337,14 @@ async function sendSlipWhatsApp(packingType, slipNo, btnEl) {
             }
 
             // ── Desktop fallback: auto-download PDF + open WhatsApp with text ──
-            var blobUrl = URL.createObjectURL(pdfBlob);
-            var a = document.createElement('a');
-            a.href = blobUrl; a.download = fileName;
-            document.body.appendChild(a); a.click(); document.body.removeChild(a);
-            setTimeout(function() { URL.revokeObjectURL(blobUrl); }, 3000);
+            if (window.sarvSavePdf) { window.sarvSavePdf(pdfBlob, fileName).catch(function () {}); }   // APK-safe (2026-12-07)
+            else {
+                var blobUrl = URL.createObjectURL(pdfBlob);
+                var a = document.createElement('a');
+                a.href = blobUrl; a.download = fileName;
+                document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                setTimeout(function() { URL.revokeObjectURL(blobUrl); }, 3000);
+            }
 
             msg += '\n\n_PDF downloaded; attach it in WhatsApp_';
             var waUrl = 'https://wa.me/?text=' + encodeURIComponent(msg);
@@ -11290,10 +11594,9 @@ async function fetchOrdersPage(forceIndex) {
         ordRenderViewBtn();
         if (!ordIsEditMode()) { ordRenderTable(viaFilters); return; }
 
-        // Fetch item_list for quality dropdown
-        var { data: itemListData } = await supabaseClient.from('item_list').select('quality').order('quality');
-        var qualityOptions = (itemListData || []).map(function(i) { return i.quality; });
-        buildSubOrderQualityList(qualityOptions);
+        // Fetch item_list (= Brand Master) for the quality dropdown; inactive ones are not offered for new rows
+        var { data: itemListData } = await pkItemRows_('quality', function(qb) { return qb.order('quality'); });
+        buildSubOrderQualityList(itemListData || []);
 
         // Fetch which order_ids have packing slips (locked — can't change quality/id).
         // Only this page's orders are asked for, paged: one read of every slip row
@@ -11370,19 +11673,24 @@ async function fetchOrdersPage(forceIndex) {
             var lockAttrBold = groupHasSlips ? ' disabled style="width:100%;padding:4px 6px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;font-weight:600;background:#f1f5f9;color:#64748b;cursor:not-allowed;"' : ' style="width:100%;padding:4px 6px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;font-weight:600;"';
             var lockBadge = groupHasSlips ? ' <span style="font-size:8px;color:#dc2626;"></span>' : '';
             var unlockAttr = ' style="width:100%;padding:4px 6px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;"';
+            // MTO: Order By / Party / Address / Mob. are fetched + locked from the Order Form order (same rule
+            // as the New Order form); Sub Dealer / Shipping Party / Bill Type (Order Type) / Transport stay manual.
+            var isMtoOrder = (p.orderMode === 'MTO');
+            var mtoBadge = isMtoOrder ? ' <span style="font-size:8px;color:#2563eb;font-weight:800;">MTO' + (p.poNo ? ' · PO ' + escapeHtmlJs(p.poNo) : '') + '</span>' : '';
+            var mtoOnlyLockAttr = isMtoOrder ? ' disabled style="width:100%;padding:4px 6px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;background:#eef2ff;color:#3730a3;cursor:not-allowed;"' : unlockAttr;
 
             html += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px;font-size:11px;">' +
-                '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Party' + lockBadge + '</label>' +
-                '<input type="text" class="og-party" value="' + escapeHtmlAttr(p.partyName) + '" list="dl-ord-party" autocomplete="off"' + lockAttrBold + ' oninput="this.value=this.value.toUpperCase()"></div>' +
+                '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Party' + lockBadge + mtoBadge + '</label>' +
+                '<input type="text" class="og-party" value="' + escapeHtmlAttr(p.partyName) + '" list="dl-ord-party" autocomplete="off"' + ((groupHasSlips || isMtoOrder) ? lockAttrBold : ' style="width:100%;padding:4px 6px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;font-weight:600;"') + ' oninput="this.value=this.value.toUpperCase()"></div>' +
                 '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Sub Dealer' + lockBadge + '</label>' +
                 '<input type="text" class="og-subdealer" value="' + escapeHtmlAttr(p.subDealerName || '') + '" list="dl-ord-sub-dealer" autocomplete="off"' + lockAttr + ' oninput="this.value=this.value.toUpperCase()"></div>' +
-                '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Address' + lockBadge + '</label>' +
-                '<input type="text" class="og-address" value="' + escapeHtmlAttr(p.address || '') + '" list="dl-ord-address" autocomplete="off"' + lockAttr + ' oninput="this.value=this.value.toUpperCase()"></div>' +
+                '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Address' + lockBadge + mtoBadge + '</label>' +
+                '<input type="text" class="og-address" value="' + escapeHtmlAttr(p.address || '') + '" list="dl-ord-address" autocomplete="off"' + ((groupHasSlips || isMtoOrder) ? lockAttr : ' style="width:100%;padding:4px 6px;border:1px solid #e2e8f0;border-radius:4px;font-size:11px;"') + ' oninput="this.value=this.value.toUpperCase()"></div>' +
                 '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Shipping Party</label>' +
                 '<input type="text" class="og-shipping-party" value="' + escapeHtmlAttr(p.shippingPartyName || '') + '" list="dl-ord-shipping-party" autocomplete="off"' + unlockAttr + ' oninput="this.value=this.value.toUpperCase()"></div>' +
-                '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Mob.</label>' +
-                '<input type="text" class="og-mob" value="' + escapeHtmlAttr(p.mob || '') + '" list="dl-og-mob" autocomplete="off"' + unlockAttr + '></div>' +
-                '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Order Type *' + lockBadge + '</label>' +
+                '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Mob.' + mtoBadge + '</label>' +
+                '<input type="text" class="og-mob" value="' + escapeHtmlAttr(p.mob || '') + '" list="dl-og-mob" autocomplete="off"' + mtoOnlyLockAttr + '></div>' +
+                '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Bill Type *' + lockBadge + '</label>' +
                 '<input type="text" class="og-ordertype" value="' + escapeHtmlAttr(p.orderType || '') + '" list="dl-og-ordertype" autocomplete="off"' + lockAttr + ' oninput="this.value=this.value.toUpperCase()"></div>' +
                 '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Transport / Deliver Destination</label>' +
                 '<select class="og-transport-dest"' + unlockAttr + '>' + transportDestOptionsHtml(p.transportType, p.deliverDestination) + '</select></div>' +
@@ -11403,7 +11711,9 @@ async function fetchOrdersPage(forceIndex) {
                 '</tr></thead><tbody>';
 
             g.orders.forEach(function(o) {
-                var isLocked = lockedOrderIds.has(o.orderNo);
+                // MTO: Quality / Item / Qty are fetched + locked from the Order Form order, same as the slip-lock
+                // (packing already started) rule reuses the same read-only span / min-limit rendering below.
+                var isLocked = lockedOrderIds.has(o.orderNo) || isMtoOrder;
                 var isCompleted = o.status === 'COMPLETED';
                 var packed = o.quantity - o.pendingOrder;
                 var rowBg = isCompleted ? '#ecfdf5' : o.status === 'CANCELLED' ? '#fef2f2' : (o.status === 'HOLD' || o.status === 'PARTIAL HOLD') ? '#fef9c3' : o.status === 'CLOSED' ? '#f1f5f9' : '#fff';
@@ -11435,9 +11745,10 @@ async function fetchOrdersPage(forceIndex) {
                     '</td>' +
                     '<td style="padding:2px;border:1px solid #e2e8f0;">' +
                         '<input type="number" class="so-qty" value="' + o.quantity + '" ' +
-                        (isLocked ? 'min="' + packed + '" title="Min: ' + packed + ' (already packed) — can only increase"' : 'min="1"') +
-                        ' style="width:100%;padding:3px;border:1px solid ' + (isLocked ? '#f59e0b' : '#cbd5e1') + ';border-radius:3px;font-size:11px;text-align:center;">' +
-                        (isLocked ? '<span style="font-size:8px;color:#d97706;">min:' + packed + '</span>' : '') +
+                        (isLocked ? 'min="' + packed + '" title="' + (isMtoOrder ? 'From the Order Form order — locked' : 'Min: ' + packed + ' (already packed) — can only increase') + '"' : 'min="1"') +
+                        (isMtoOrder ? ' disabled' : '') +
+                        ' style="width:100%;padding:3px;border:1px solid ' + (isLocked ? (isMtoOrder ? '#93c5fd' : '#f59e0b') : '#cbd5e1') + ';border-radius:3px;font-size:11px;text-align:center;' + (isMtoOrder ? 'background:#eef2ff;color:#3730a3;' : '') + '">' +
+                        (isLocked && !isMtoOrder ? '<span style="font-size:8px;color:#d97706;">min:' + packed + '</span>' : '') +
                     '</td>' +
                     '<td style="padding:4px;border:1px solid #e2e8f0;text-align:center;font-weight:700;color:#2563eb;">' + packed + '</td>' +
                     '<td style="padding:2px;border:1px solid #e2e8f0;">' +
@@ -11453,7 +11764,8 @@ async function fetchOrdersPage(forceIndex) {
 
             // Action buttons
             html += '<div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end;flex-wrap:wrap;">' +
-                '<button type="button" onclick="addSubOrderRow(\'' + escapeHtmlJs(baseNo) + '\')" style="padding:6px 12px;background:#7c3aed;color:#fff;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">+ Add Quality</button>' +
+                // MTO: lines stay 1:1 with the Order Form order, so no ad-hoc extra quality here.
+                (isMtoOrder ? '' : '<button type="button" onclick="addSubOrderRow(\'' + escapeHtmlJs(baseNo) + '\')" style="padding:6px 12px;background:#7c3aed;color:#fff;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">+ Add Quality</button>') +
                 '<button type="button" onclick="saveOrderGroup(\'' + escapeHtmlJs(baseNo) + '\')" style="padding:6px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;">Save Changes</button>' +
             '</div>';
 
@@ -11475,15 +11787,21 @@ async function fetchOrdersPage(forceIndex) {
 // like the old <select>, which allowed Item List qualities only.
 var _soQualityMap = new Map(); // UPPERCASE → spelling as stored in item_list
 
+// qualities: names, or item_list rows {quality, is_active}. Every name stays in _soQualityMap (an old
+// order / shifting row with an inactive quality still validates); the datalist offers active ones only.
+var _soQualityOff = new Set();   // UPPERCASE inactive names (left out of the list)
 function buildSubOrderQualityList(qualities) {
-    _soQualityMap = new Map();
+    _soQualityMap = new Map(); _soQualityOff = new Set();
     (qualities || []).forEach(function(q) {
-        var k = String(q || '').trim().toUpperCase();
-        if (k && !_soQualityMap.has(k)) _soQualityMap.set(k, String(q).trim());
+        var name = (q && typeof q === 'object') ? q.quality : q;
+        var k = String(name || '').trim().toUpperCase();
+        if (k && !_soQualityMap.has(k)) _soQualityMap.set(k, String(name).trim());
+        if (k && q && typeof q === 'object' && q.is_active === false) _soQualityOff.add(k);
     });
     var old = document.getElementById('dl-so-quality'); if (old) old.remove();
     var dl = document.createElement('datalist'); dl.id = 'dl-so-quality';
-    _soQualityMap.forEach(function(v) {
+    _soQualityMap.forEach(function(v, k) {
+        if (_soQualityOff.has(k)) return;
         var opt = document.createElement('option'); opt.value = v; dl.appendChild(opt);
     });
     document.body.appendChild(dl);
@@ -11523,8 +11841,8 @@ async function addSubOrderRow(baseNo) {
     var newOrderNo = baseNo + nextSuffix;
 
     // Fetch quality options fresh, so a quality added a moment ago is in the search list too
-    var { data: items } = await supabaseClient.from('item_list').select('quality').order('quality');
-    if (items && items.length) buildSubOrderQualityList(items.map(function(i) { return i.quality; }));
+    var { data: items } = await pkItemRows_('quality', function(qb) { return qb.order('quality'); });
+    if (items && items.length) buildSubOrderQualityList(items);
 
     var typeOpts = pkOptionsHtml(PACK_ITEM_TYPES, ''); // Dropdown Master › erp_pkItemType
 
@@ -11598,6 +11916,12 @@ async function saveOrderGroup(baseNo) {
             }
             quality = canonQ;
             qualSel.value = canonQ;
+            // a NEW sub-order may not use an Inactive quality (Brand Master); existing ones keep theirs
+            if (isNew && _soQualityOff.has(String(canonQ).toUpperCase())) {
+                errors.push(orderNo + ': Quality "' + canonQ + '" is Inactive in the Brand Master. Pick another one.');
+                qualSel.style.background = '#fee2e2';
+                return;
+            }
         }
         if (qty <= 0) { errors.push(orderNo + ': Qty must be > 0'); return; }
 
@@ -11731,6 +12055,11 @@ function showOrderForm(order) {
         var markaEl = document.getElementById('ord-private-marka');
         if (markaEl) markaEl.value = order.privateMarka || '';
         document.getElementById('ord-type').value              = order.orderType || '';
+        // Order Type (MTO / MTS) and its Main Order No. round-trip so a re-save never wipes the MTO link.
+        document.getElementById('ord-mode').value   = order.orderMode || 'MTS';
+        document.getElementById('ord-mto-no').value = order.mtoOrderNo || '';
+        document.getElementById('ord-po-no').value  = order.poNo || '';
+        onOrderModeChange(document.getElementById('ord-mode'), true);   // true = editing (keep values, re-lock if MTO)
     } else {
         editingOrderNo = null;
         title.textContent = 'New Order';
@@ -11757,6 +12086,14 @@ function showOrderForm(order) {
         var markaResetEl = document.getElementById('ord-private-marka');
         if (markaResetEl) markaResetEl.value = '';
         document.getElementById('ord-type').value = '';
+        document.getElementById('ord-mode').value = '';
+        document.getElementById('ord-mto-no').value = '';
+        document.getElementById('ord-mto-wrap').style.display = 'none';
+        document.getElementById('ord-mto-info').innerHTML = '';
+        document.getElementById('ord-po-no').value = '';
+        document.getElementById('ord-po-wrap').style.display = 'none';
+        ordMtoUnlock_();
+        _ordMtoLines = null;
         // Start with one empty quality row
         clearQualityRows();
         addQualityRow();
@@ -11773,12 +12110,12 @@ function showOrderForm(order) {
 // ══════════════════════════════════════════════════════════
 var qualityRowCounter = 0;
 
-function addQualityRow(quality, item, qty, privateMarka) {
+function addQualityRow(quality, item, qty, privateMarka, orderNoArg, statusArg, locked) {
     qualityRowCounter++;
     var id = 'qr-' + qualityRowCounter;
     var container = document.getElementById('ord-quality-rows');
     var div = document.createElement('div');
-    div.className = 'quality-row';
+    div.className = 'quality-row' + (locked ? ' qr-mto-locked' : '');
     div.id = id;
 
     // Pre-lookup stdPcs for pre-filled quality
@@ -11787,22 +12124,27 @@ function addQualityRow(quality, item, qty, privateMarka) {
         stdPcsVal = brandMap.get(quality.toUpperCase());
     }
 
+    // MTO rows: Quality / Item / Qty come from the Order Form order and cannot be edited here.
+    var lockAttrs = locked ? ' readonly' : '';
+    var itemLockAttr = locked ? ' disabled' : '';
+
     div.innerHTML =
         '<div>' +
             // Std pcs of the chosen quality sits right after the label
             '<div class="qr-head"><label>Quality *</label>' +
                 '<span class="qr-stdpcs">' + (stdPcsVal ? qrStdBadge(stdPcsVal) : '') + '</span>' +
             '</div>' +
-            '<input type="text" class="qr-quality" placeholder="Quality..." list="dl-brand-order" autocomplete="off" ' +
+            '<input type="text" class="qr-quality" placeholder="Quality..." list="dl-brand-order" autocomplete="off"' + lockAttrs + ' ' +
             'value="' + escapeHtmlJs(quality || '') + '" oninput="this.value=this.value.toUpperCase();qrShowStdLive(this, \'' + id + '\')" ' +
             'onchange="onQualityRowChange(this, \'' + id + '\')">' +
         '</div>' +
         '<div>' +
             '<label>Item *</label>' +
-            '<select class="qr-item">' +
+            '<select class="qr-item"' + itemLockAttr + '>' +
                 '<option value="">Select</option>' +
                 pkOptionsHtml(PACK_ITEM_TYPES, item || '') +
             '</select>' +
+            (locked ? '<input type="hidden" class="qr-item-locked" value="' + escapeHtmlJs(item || '') + '">' : '') +
         '</div>' +
         '<div>' +
             '<label>Marka</label>' +
@@ -11810,12 +12152,13 @@ function addQualityRow(quality, item, qty, privateMarka) {
         '</div>' +
         '<div>' +
             '<label>Qty *</label>' +
-            '<input type="number" class="qr-qty" min="1" placeholder="0" value="' + (qty || '') + '" oninput="updateOrdGrandTotal();qrSyncPvcRows(\'' + id + '\')">' +
+            '<input type="number" class="qr-qty" min="1" placeholder="0" value="' + (qty || '') + '"' + lockAttrs + ' oninput="updateOrdGrandTotal();qrSyncPvcRows(\'' + id + '\')">' +
         '</div>' +
-        // Row buttons, in this order: (+) new blank row · (#) PVC BAG row · (×) remove
-        '<button type="button" class="btn-add-quality" onclick="addQualityRowAfter(\'' + id + '\')" title="Add another quality (new blank row below)">+</button>' +
-        '<button type="button" class="btn-pvc-quality" onclick="addPvcBagRowAfter(\'' + id + '\')" title="Add PVC BAG row below: same Quality + Marka, Qty = Std pcs × Qty">#</button>' +
-        '<button type="button" class="btn-remove-quality" onclick="removeQualityRow(\'' + id + '\')" title="Remove">×</button>';
+        // Row buttons, in this order: (+) new blank row · (#) PVC BAG row · (×) remove — hidden on a locked MTO row
+        (locked ? '<span></span><span></span><span class="qr-mto-tag" title="From the Order Form order — locked">MTO</span>'
+                : '<button type="button" class="btn-add-quality" onclick="addQualityRowAfter(\'' + id + '\')" title="Add another quality (new blank row below)">+</button>' +
+                  '<button type="button" class="btn-pvc-quality" onclick="addPvcBagRowAfter(\'' + id + '\')" title="Add PVC BAG row below: same Quality + Marka, Qty = Std pcs × Qty">#</button>' +
+                  '<button type="button" class="btn-remove-quality" onclick="removeQualityRow(\'' + id + '\')" title="Remove">×</button>');
 
     // Add status control for edit mode (Cancel/Hold per sub-order)
     if (arguments.length > 4 && arguments[4]) {
@@ -12079,9 +12422,13 @@ function clearQualityRows() {
 function getQualityRows() {
     var rows = [];
     document.querySelectorAll('.quality-row').forEach(function(div) {
+        // A locked MTO row's Item select may show "Select" when the Brand Master's Master Pack Type is
+        // not one of the picker's own options; the hidden .qr-item-locked input keeps the real value.
+        var itemSel = div.querySelector('.qr-item');
+        var itemLocked = div.querySelector('.qr-item-locked');
         rows.push({
             quality:      div.querySelector('.qr-quality').value.trim().toUpperCase(),
-            item:         div.querySelector('.qr-item').value,
+            item:         (itemSel && itemSel.value) ? itemSel.value : (itemLocked ? itemLocked.value : ''),
             quantity:     div.querySelector('.qr-qty').value,
             privateMarka: div.querySelector('.qr-marka') ? div.querySelector('.qr-marka').value.trim().toUpperCase() : ''
         });
@@ -12110,52 +12457,204 @@ function hideOrderForm() {
     editingOrderNo = null;
 }
 
+// ══════════════════════════════════════════════════════════
+// MTO (Make To Order): pick a saved Order Form order (public.sales_orders +
+// sales_order_products) and lock the header + Quality rows from it.
+// Order Type (this dropdown) is separate from Bill Type (BILL / NB).
+// ══════════════════════════════════════════════════════════
+var ORD_MTO_ID = '';           // sarv_sso_token / HOME_PACKING session token, read lazily
+var ORD_MTO_HEADER_IDS = ['ord-by', 'ord-party', 'ord-address', 'ord-mob'];
+var _ordMtoSearchTimer = null;
+var _ordMtoLines = null;       // the fetched order's lines, kept so Save can re-check against them
+
+function ordMtoToken_() { try { return localStorage.getItem(SARV_SSO_KEY) || ''; } catch (e) { return ''; } }
+
+// Order Type (MTO / MTS) changed. isEdit = true when called from showOrderForm() re-filling an
+// existing order — then we keep the typed values and only re-apply the lock, never clear them.
+function onOrderModeChange(sel, isEdit) {
+    var mode = sel.value;
+    var wrap = document.getElementById('ord-mto-wrap');
+    wrap.style.display = (mode === 'MTO') ? '' : 'none';
+    document.getElementById('ord-po-wrap').style.display = (mode === 'MTO') ? '' : 'none';
+    if (mode !== 'MTO') {
+        ordMtoUnlock_();
+        _ordMtoLines = null;
+        if (!isEdit) {
+            document.getElementById('ord-mto-no').value = ''; document.getElementById('ord-mto-info').innerHTML = '';
+            document.getElementById('ord-po-no').value = '';
+        }
+        return;
+    }
+    // MTO chosen: if a Main Order No. is already in the box (edit, or typed then switched back), re-fetch it.
+    var no = document.getElementById('ord-mto-no').value.trim();
+    if (no) ordMtoFetch(); else ordMtoLock_(false);   // lock the boxes now even before a number is picked
+}
+
+// Typing in the Main Order No. box: live search of saved Order Form orders into the datalist.
+function ordMtoSearch(inp) {
+    clearTimeout(_ordMtoSearchTimer);
+    var q = inp.value.trim();
+    _ordMtoSearchTimer = setTimeout(async function() {
+        try {
+            var r = await sarvPublic().rpc('pk_mto_order_list', { p_token: ordMtoToken_(), p_q: q || null, p_limit: 40 });
+            var rows = (r && r.data && r.data.rows) || [];
+            var dl = document.getElementById('dl-ord-mto');
+            dl.innerHTML = rows.map(function(o) {
+                return '<option value="' + escapeHtmlJs(o.orderNo) + '">' + escapeHtmlJs(o.orderNo + ' — ' + (o.buyerName || '')) + '</option>';
+            }).join('');
+        } catch (e) { /* offline: list stays as it was */ }
+    }, 250);
+}
+
+// Main Order No. box left (change event = typed-and-blurred, or a datalist pick). Fetches the order
+// and fills + locks the header fields and the Quality rows.
+async function ordMtoFetch() {
+    var noBox = document.getElementById('ord-mto-no');
+    var info = document.getElementById('ord-mto-info');
+    var no = noBox.value.trim().toUpperCase();
+    // Keep only the order number itself, in case the list's "no — buyer" label text was typed by hand.
+    // Split ONLY on " — " (spaced em dash): Order Form numbers contain hyphens / slashes
+    // (MTO-SIHF/2026-27/0129), so never cut on a plain "-".
+    no = no.split(' — ')[0].trim();
+    noBox.value = no;
+    if (!no) { info.innerHTML = ''; ordMtoUnlock_(); _ordMtoLines = null; return; }
+    info.className = 'pm-party-info'; info.textContent = 'Loading order ' + no + '...';
+    try {
+        var r = await sarvPublic().rpc('pk_mto_order_get', { p_token: ordMtoToken_(), p_order_no: no });
+        var d = r && r.data;
+        if (!d || !d.success) {
+            info.className = 'pm-party-info bad';
+            info.textContent = (d && d.error === 'ORDER_NOT_FOUND') ? ('Order "' + no + '" not found in Order Form.') : 'Could not load this order (check internet).';
+            ordMtoUnlock_(); _ordMtoLines = null; return;
+        }
+        var h = d.header || {};
+        var lines = d.lines || [];
+        if (!lines.length) {
+            info.className = 'pm-party-info bad';
+            info.textContent = 'Order "' + no + '" has no product lines with an Item Code — nothing to fetch.';
+            ordMtoUnlock_(); _ordMtoLines = null; return;
+        }
+        document.getElementById('ord-by').value      = h.orderBy || '';
+        document.getElementById('ord-party').value   = h.partyName || '';
+        document.getElementById('ord-address').value = h.address || '';
+        document.getElementById('ord-mob').value     = h.mob || '';
+
+        clearQualityRows();
+        lines.forEach(function(ln) {
+            addQualityRow(ln.quality || '', ln.item || '', ln.qty || '', '', null, null, true);
+        });
+        updateOrdGrandTotal();
+        ordMtoLock_(true);
+        _ordMtoLines = lines;
+
+        var missingItem = lines.filter(function(ln) { return !ln.item; }).length;
+        info.className = missingItem ? 'pm-party-info bad' : 'pm-party-info ok';
+        info.textContent = missingItem
+            ? ('Fetched ' + lines.length + ' line(s) from "' + no + '" — ' + missingItem + ' line(s) have no Master Pack Type in Brand Master (Item left blank, check before saving).')
+            : ('Fetched ' + lines.length + ' line(s) from Order Form order "' + no + '" — Order By / Party / Address / Mob. and the Quality rows are locked.');
+    } catch (e) {
+        info.className = 'pm-party-info bad';
+        info.textContent = 'Could not load this order (check internet).';
+        ordMtoUnlock_(); _ordMtoLines = null;
+    }
+}
+
+// Locks Order By / Party Name / Address / Mob. and hides "+ Add Another Quality"
+// (an MTO order's lines must stay 1:1 with its Order Form order).
+function ordMtoLock_(lockHeader) {
+    ORD_MTO_HEADER_IDS.forEach(function(id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        if (lockHeader) { el.readOnly = true; el.classList.add('qr-mto-locked-field'); }
+    });
+    var addBtn = document.getElementById('ord-add-quality-btn');
+    if (addBtn) addBtn.style.display = 'none';
+}
+function ordMtoUnlock_() {
+    ORD_MTO_HEADER_IDS.forEach(function(id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        el.readOnly = false; el.classList.remove('qr-mto-locked-field');
+    });
+    var addBtn = document.getElementById('ord-add-quality-btn');
+    if (addBtn) addBtn.style.display = '';
+}
+
 async function handleSaveOrder() {
     var orderNoDisplay = document.getElementById('ord-no').value.trim();
     var party          = document.getElementById('ord-party').value.trim();
 
+    var orderMode = document.getElementById('ord-mode').value;
+    if (!orderMode) { alert('Please select the Order Type (MTO / MTS).'); document.getElementById('ord-mode').focus(); return; }
+    var isMto = orderMode === 'MTO';
+    var mtoOrderNo = document.getElementById('ord-mto-no').value.trim();
+    if (isMto && !mtoOrderNo) { alert('Please enter / pick the Main Order No. for MTO.'); document.getElementById('ord-mto-no').focus(); return; }
+    var poNo = document.getElementById('ord-po-no').value.trim().toUpperCase();
+    if (isMto && !poNo) { alert('Please enter the PO No. for MTO.'); document.getElementById('ord-po-no').focus(); return; }
+    // A fresh fetch (_ordMtoLines) is required only for a NEW order: an existing MTO order being edited
+    // (editOrder / showOrderForm) already has its Quality rows on the form, so no re-fetch is forced here.
+    if (isMto && !editingOrderNo && !_ordMtoLines) { alert('That Main Order No. has not been fetched yet — pick it from the list (or leave the box and come back).'); document.getElementById('ord-mto-no').focus(); return; }
+
     if (!party) { alert('Party Name is required.'); document.getElementById('ord-party').focus(); return; }
 
-    // Party Master: the party, the sub-dealer and the shipping party (all from
-    // the master list). An edit that adds a quality creates a new DB row, so it
-    // gets the full check. A master that failed to load is tried again now.
-    await pmLoad(!_pm.ok);
-    var pmOrig = _pmOrderOrig && editingOrderNo &&
-        !(_pmOrderOrig.siblings && getQualityRows().length > _pmOrderOrig.siblings) ? _pmOrderOrig : null;
-    // Sub Dealer Name is required (*): a Party Master party, or DIRECT.
-    // An old order saved without one can still be edited while it stays empty.
-    var subEl = document.getElementById('ord-sub-dealer');
-    if (!subEl.value.trim() && !(pmOrig && !pmNorm(pmOrig.sub))) {
-        alert('Sub Dealer Name is required.\n\nPick a party from the list, or DIRECT.');
-        pmShowOrderLinkInfo_(); subEl.focus(); return;
+    // Party Master check: for MTS this makes sure Party / Sub Dealer / Shipping Party are the master's
+    // own spellings. For MTO the party is fetched straight from the Order Form order and locked here,
+    // so it is treated as authoritative and this check is skipped (Sub Dealer / Review / Transport are
+    // still manual and still required below).
+    if (!isMto) {
+        // Party Master: the party, the sub-dealer and the shipping party (all from
+        // the master list). An edit that adds a quality creates a new DB row, so it
+        // gets the full check. A master that failed to load is tried again now.
+        await pmLoad(!_pm.ok);
+        var pmOrig = _pmOrderOrig && editingOrderNo &&
+            !(_pmOrderOrig.siblings && getQualityRows().length > _pmOrderOrig.siblings) ? _pmOrderOrig : null;
+        // Sub Dealer Name is required (*): a Party Master party, or DIRECT.
+        // An old order saved without one can still be edited while it stays empty.
+        var subEl = document.getElementById('ord-sub-dealer');
+        if (!subEl.value.trim() && !(pmOrig && !pmNorm(pmOrig.sub))) {
+            alert('Sub Dealer Name is required.\n\nPick a party from the list, or DIRECT.');
+            pmShowOrderLinkInfo_(); subEl.focus(); return;
+        }
+        var pmErr = pmCheckOrder({
+            party: document.getElementById('ord-party'),
+            sub:   document.getElementById('ord-sub-dealer'),
+            ship:  document.getElementById('ord-shipping-party')
+        }, pmOrig);
+        if (pmErr) {
+            alert(pmErr); pmShowOrderPartyInfo();
+            // Focus the box the message is about
+            var focusId = /^Sub-dealer/.test(pmErr) ? 'ord-sub-dealer' : /^Shipping Party/.test(pmErr) ? 'ord-shipping-party' : 'ord-party';
+            document.getElementById(focusId).focus();
+            return;
+        }
+        party = document.getElementById('ord-party').value.trim();   // master spelling
+    } else {
+        // MTO: Sub Dealer Name is still required (manual), same rule as MTS.
+        var subElMto = document.getElementById('ord-sub-dealer');
+        if (!subElMto.value.trim()) {
+            alert('Sub Dealer Name is required.\n\nPick a party from the list, or DIRECT.');
+            subElMto.focus(); return;
+        }
     }
-    var pmErr = pmCheckOrder({
-        party: document.getElementById('ord-party'),
-        sub:   document.getElementById('ord-sub-dealer'),
-        ship:  document.getElementById('ord-shipping-party')
-    }, pmOrig);
-    if (pmErr) {
-        alert(pmErr); pmShowOrderPartyInfo();
-        // Focus the box the message is about
-        var focusId = /^Sub-dealer/.test(pmErr) ? 'ord-sub-dealer' : /^Shipping Party/.test(pmErr) ? 'ord-shipping-party' : 'ord-party';
-        document.getElementById(focusId).focus();
-        return;
-    }
-    party = document.getElementById('ord-party').value.trim();   // master spelling
 
     // Validate required fields before showing overlay
     var review = document.getElementById('ord-review').value;
     if (!review) { alert('Please select Review Order.'); document.getElementById('ord-review').focus(); return; }
     var ordType = document.getElementById('ord-type').value;
-    if (!ordType) { alert('Please select the Order Type.'); document.getElementById('ord-type').focus(); return; }
+    if (!ordType) { alert('Please select the Bill Type.'); document.getElementById('ord-type').focus(); return; }
 
     // Collect and validate all quality rows
     var qualityRows = getQualityRows();
     for (var v = 0; v < qualityRows.length; v++) {
         var qr = qualityRows[v];
         if (!qr.quality) { alert('Quality row ' + (v+1) + ': Quality required'); return; }
-        if (!qr.item)    { alert('Quality row ' + (v+1) + ': Item required'); return; }
+        if (!qr.item)    { alert('Quality row ' + (v+1) + ': Item required' + (isMto ? ' (no Master Pack Type found in Brand Master for this Item Code — set it there first)' : '')); return; }
         if (!qr.quantity || Number(qr.quantity) <= 0) { alert('Quality row ' + (v+1) + ': Quantity must be > 0'); return; }
+        // a NEW MTS order may not use an Inactive quality (Brand Master). An edit keeps its quality;
+        // MTO lines come locked from the Order Form order.
+        if (!editingOrderNo && !isMto && pkQualityInactive_(qr.quality)) {
+            alert('Quality row ' + (v+1) + ': "' + qr.quality + '" is Inactive in the Brand Master. Pick another quality.'); return;
+        }
     }
     if (!qualityRows.length) { alert('At least one Quality row is required.'); return; }
 
@@ -12198,7 +12697,10 @@ async function handleSaveOrder() {
         mob:                document.getElementById('ord-mob').value,
         reviewOrder:        document.getElementById('ord-review').value,
         privateMarka:       (document.getElementById('ord-private-marka') || {}).value || '',
-        orderType:          document.getElementById('ord-type').value
+        orderType:          document.getElementById('ord-type').value,
+        orderMode:          orderMode,                     // 'MTO' | 'MTS'
+        mtoOrderNo:         isMto ? mtoOrderNo : '',        // the Order Form order this was fetched from (MTO only)
+        poNo:               isMto ? poNo : ''               // buyer PO No. (MTO only), printed on the slip PDF
     });
 
     // Stage 3: Sending to server
@@ -12212,6 +12714,9 @@ async function handleSaveOrder() {
             var successMsg = result.action === 'updated' ? 'Updated!' : 'Saved!';
             if (result.orderNos && result.orderNos.length > 1) {
                 successMsg += ' (' + result.orderNos.join(', ') + ')';
+            }
+            if (result.mtoNotSaved && typeof showToast === 'function') {
+                showToast('Order saved, but the Order Type / PO No. could not be stored — run sql/PACKING_MTO_PO_MIGRATION.sql');
             }
             setOrderSavingStage('done', successMsg);
             setTimeout(function () {
@@ -12321,10 +12826,23 @@ function editOrder(orderNo) {
     if (markaEl) markaEl.value = first.privateMarka || '';
     document.getElementById('ord-type').value = first.orderType || '';
 
+    // Order Type (MTO / MTS): round-trip so Update never silently drops the MTO link; an MTO order's
+    // rows stay LOCKED here too (no live re-fetch, so the Cancel/Hold status control per sub-order below
+    // still works — only Quality / Item / Qty are read-only).
+    var isMtoEdit = (first.orderMode === 'MTO');
+    document.getElementById('ord-mode').value   = first.orderMode || 'MTS';
+    document.getElementById('ord-mto-wrap').style.display = isMtoEdit ? '' : 'none';
+    document.getElementById('ord-mto-no').value = first.mtoOrderNo || '';
+    document.getElementById('ord-po-wrap').style.display = isMtoEdit ? '' : 'none';
+    document.getElementById('ord-po-no').value  = first.poNo || '';
+    document.getElementById('ord-mto-info').innerHTML = isMtoEdit
+        ? ('Linked to Order Form order "' + escapeHtmlJs(first.mtoOrderNo || '') + '" — Quality rows below are locked.') : '';
+    if (isMtoEdit) ordMtoLock_(true); else ordMtoUnlock_();
+
     // Populate ALL quality rows (one per sibling) — with orderNo + status for edit controls
     clearQualityRows();
     siblings.forEach(function(o) {
-        addQualityRow(o.quality, o.item, o.quantity, o.privateMarka, o.orderNo, o.status);
+        addQualityRow(o.quality, o.item, o.quantity, o.privateMarka, o.orderNo, o.status, isMtoEdit);
     });
     // Party Master: remember what the order had (only changes are checked);
     // siblings = how many sub-orders exist, so an added quality (a new row
@@ -15009,6 +15527,192 @@ function pmAddFromOrder() {
 }
 
 // ── The Parties tab ──
+// ══════════════════════════════════════════════════════════════════════
+// QUALITY MASTER (tab PK_TAB_QUALITY, panel #quality-master-panel)
+// The quality list itself = packing.item_list (quality unique, std_pcs, sku Q-0001 filled by the server
+// trigger item_list_sku_fill, audit trigger zz_audit_item_list). Every active Packing login may read it
+// (RLS pk_rw); adding a quality and changing Std Pcs are offered to the Admin only, everyone else views
+// (qmCanManage_). Never a rename or delete: orders, slips and the warehouse keep the name as text.
+// New qualities still also come from the New Order form's "New Quality — Std Pcs?" box (saveNewQuality).
+// ══════════════════════════════════════════════════════════════════════
+var _qm = { rows: [], loaded: false, error: '' };
+
+// Quality Master is VIEW ONLY for everyone except the Admin (2026-12-07): only the Admin role adds a quality
+// or changes Std Pcs here.
+function qmCanManage_() {
+    var r = session ? String(session.role || '').toUpperCase() : '';
+    return r === 'ADMIN';
+}
+
+function showQualityMasterPanel() {
+    if (!pkTabOn_('PK_TAB_QUALITY')) return;   // switched OFF for this user (TAB ACCESS)
+    hideAllPanels();
+    document.getElementById('quality-master-panel').style.display = 'block';
+    updateNavButtons('quality-master-panel');
+    if (slipSyncInterval) { clearInterval(slipSyncInterval); slipSyncInterval = null; }
+    stopAutoSaveDraft();
+    document.getElementById('qm-new-btn').style.display = qmCanManage_() ? '' : 'none';
+    qmCloseForm();
+    qmLoad(!_qm.loaded);
+}
+
+// All qualities, 1000 rows a page (a single read stops at 1000).
+async function qmLoad(force) {
+    var list = document.getElementById('qm-list');
+    if (!force && _qm.loaded) { qmRenderList(); return; }
+    if (!_qm.loaded) list.innerHTML = '<p class="pm-empty">Loading qualities...</p>';
+    var all = [], err = '';
+    try {
+        for (var off = 0; off < 20000; off += 1000) {
+            var { data, error } = await supabaseClient.from('item_list').select('id, quality, std_pcs, sku, created_at, is_active, sku_type').order('id').range(off, off + 999);
+            if (error && /is_active|sku_type/i.test(error.message || '')) {   // before BRAND_ITEM_MERGE_MIGRATION.sql
+                var r0 = await supabaseClient.from('item_list').select('id, quality, std_pcs, sku, created_at').order('id').range(off, off + 999);
+                data = r0.data; error = r0.error;
+            }
+            if (error) { err = error.message; break; }
+            all = all.concat(data || []);
+            if (!data || data.length < 1000) break;
+        }
+    } catch (e) { err = (e && e.message) || String(e); }
+    if (err && !all.length) {
+        _qm.error = err;
+        document.getElementById('qm-banner').innerHTML = '<div class="pm-banner warn">Could not load the quality list: ' + escapeHtmlJs(err) + '</div>';
+        if (!_qm.loaded) list.innerHTML = '';
+        return;
+    }
+    _qm.rows = all; _qm.loaded = true; _qm.error = err;
+    document.getElementById('qm-banner').innerHTML = err ? '<div class="pm-banner warn">Only part of the list was read (' + escapeHtmlJs(err) + ').</div>' : '';
+    qmRenderList();
+}
+
+// The rows the search + sort leave, in display order. Search: every typed word anywhere.
+function qmFiltered_() {
+    var words = String((document.getElementById('qm-search') || {}).value || '').toUpperCase().split(/\s+/).filter(Boolean);
+    var sort = (document.getElementById('qm-sort') || {}).value || 'az';
+    var rows = _qm.rows.filter(function(r) {
+        var hay = (String(r.quality || '') + ' ' + String(r.sku || '') + ' ' + String(r.std_pcs || '') + ' ' +
+                   String(r.sku_type || '') + ' ' + (r.is_active === false ? 'INACTIVE' : 'ACTIVE')).toUpperCase();
+        return words.every(function(w) { return hay.indexOf(w) >= 0; });
+    });
+    rows.sort(function(a, b) {
+        if (sort === 'new') return (Number(b.id) || 0) - (Number(a.id) || 0);
+        if (sort === 'std') return (Number(b.std_pcs) || 0) - (Number(a.std_pcs) || 0) || String(a.quality).localeCompare(String(b.quality));
+        return String(a.quality || '').localeCompare(String(b.quality || ''), undefined, { numeric: true, sensitivity: 'base' });
+    });
+    return rows;
+}
+
+function qmRenderList() {
+    var list = document.getElementById('qm-list');
+    if (!list || !_qm.loaded) return;
+    var rows = qmFiltered_(), can = qmCanManage_();
+    document.getElementById('qm-count').textContent = rows.length === _qm.rows.length
+        ? _qm.rows.length + ' qualities' : rows.length + ' of ' + _qm.rows.length + ' qualities';
+    if (!rows.length) { list.innerHTML = '<p class="pm-empty">' + (_qm.rows.length ? 'No quality matches the search.' : 'No qualities yet.') + '</p>'; return; }
+    var e = escapeHtmlJs;
+    var html = '<div class="qm-wrap"><table class="qm-tbl"><thead><tr><th>#</th><th>Quality</th><th style="text-align:center">Std Pcs</th><th>SKU</th><th>SKU Type</th><th>Status</th><th>Added On</th>' +
+        (can ? '<th></th>' : '') + '</tr></thead><tbody>';
+    rows.forEach(function(r, i) {
+        var dt = r.created_at ? formatSlipDate(String(r.created_at).slice(0, 10)) : '';
+        var off = r.is_active === false;
+        html += '<tr' + (off ? ' style="opacity:.55"' : '') + '><td class="n">' + (i + 1) + '</td><td class="q">' + e(r.quality || '') + '</td>' +
+            '<td class="std">' + e(String(r.std_pcs == null ? '' : r.std_pcs)) + '</td>' +
+            '<td class="sku">' + e(r.sku || '') + '</td>' +
+            '<td class="dt">' + (r.sku_type ? e(r.sku_type) : '<span style="color:#cbd5e1">—</span>') + '</td>' +
+            '<td class="dt">' + (off ? '<b style="color:#b91c1c">Inactive</b>' : '<span style="color:#047857">Active</span>') + '</td>' +
+            '<td class="dt">' + e(dt) + '</td>' +
+            (can ? '<td><button type="button" class="qm-edit" onclick="qmEditStd(' + Number(r.id) + ')">Std Pcs</button></td>' : '') + '</tr>';
+    });
+    list.innerHTML = html + '</tbody></table></div>';
+}
+
+function qmOpenForm() {
+    if (!qmCanManage_()) return;
+    document.getElementById('qm-quality').value = '';
+    document.getElementById('qm-std').value = '';
+    document.getElementById('qm-form-card').style.display = '';
+    document.getElementById('qm-quality').focus();
+}
+function qmCloseForm() { var c = document.getElementById('qm-form-card'); if (c) c.style.display = 'none'; }
+
+// A NEW quality only (an existing name is refused, never overwritten: the old upsert path changed its Std Pcs).
+async function qmSaveNew() {
+    if (!qmCanManage_()) return;
+    var q = document.getElementById('qm-quality').value.trim().toUpperCase().replace(/\s+/g, ' ');
+    var std = Number(document.getElementById('qm-std').value);
+    if (!q) { alert('Quality is required.'); document.getElementById('qm-quality').focus(); return; }
+    if (!std || std < 1 || std !== Math.floor(std)) { alert('Std Pcs must be a whole number, 1 or more.'); document.getElementById('qm-std').focus(); return; }
+    var dup = _qm.rows.filter(function(r) { return String(r.quality || '').toUpperCase() === q; })[0];
+    if (dup) { alert('"' + q + '" is already in the Quality Master (Std Pcs ' + dup.std_pcs + ').'); return; }
+    var btn = document.getElementById('qm-save-btn'); btn.disabled = true;
+    try {
+        var { data, error } = await supabaseClient.from('item_list').insert({ quality: q, std_pcs: std }).select('id, quality, std_pcs, sku, created_at').single();
+        if (error) {
+            alert(/duplicate|unique/i.test(error.message || '') ? ('"' + q + '" is already in the Quality Master.') : ('Not saved: ' + error.message));
+            return;
+        }
+        _qm.rows.push(data);
+        qmApplyLocal_(data.quality, data.std_pcs);
+        qmCloseForm(); qmRenderList();
+        showToast('Quality "' + data.quality + '" saved' + (data.sku ? ' (' + data.sku + ')' : ''));
+    } catch (e) { alert('Not saved (check internet): ' + ((e && e.message) || e)); }
+    finally { btn.disabled = false; }
+}
+
+// Change a quality's Std Pcs (pcs in one pack). Used by every NEW packing slip / order from now on.
+async function qmEditStd(id) {
+    if (!qmCanManage_()) return;
+    var r = _qm.rows.filter(function(x) { return Number(x.id) === Number(id); })[0];
+    if (!r) return;
+    var v = prompt('Std Pcs for "' + r.quality + '"\n(pcs in one pack; now ' + r.std_pcs + ')', String(r.std_pcs == null ? '' : r.std_pcs));
+    if (v === null) return;
+    var std = Number(String(v).trim());
+    if (!std || std < 1 || std !== Math.floor(std)) { alert('Std Pcs must be a whole number, 1 or more.'); return; }
+    if (std === Number(r.std_pcs)) return;
+    if (!confirm('Change Std Pcs of "' + r.quality + '" from ' + r.std_pcs + ' to ' + std + '?\n\nNew packing slips and orders use the new figure; slips already saved keep theirs.')) return;
+    try {
+        var { error } = await supabaseClient.from('item_list').update({ std_pcs: std }).eq('id', r.id);
+        if (error) { alert('Not saved: ' + error.message); return; }
+        r.std_pcs = std;
+        qmApplyLocal_(r.quality, std);
+        qmRenderList();
+        showToast('Std Pcs of "' + r.quality + '" is now ' + std);
+    } catch (e) { alert('Not saved (check internet): ' + ((e && e.message) || e)); }
+}
+
+// Keep the rest of this page in step without a reload: Std Pcs badges (brandMap) and the quality lists.
+function qmApplyLocal_(quality, std) {
+    var q = String(quality || '').toUpperCase();
+    if (!q) return;
+    try { brandMap.set(q, std); } catch (e) {}
+    ['dl-brand', 'dl-brand-order', 'dl-so-quality'].forEach(function(id) {
+        var dl = document.getElementById(id);
+        if (!dl) return;
+        var has = Array.prototype.some.call(dl.options, function(o) { return String(o.value).toUpperCase() === q; });
+        if (!has) { var o = document.createElement('option'); o.value = quality; dl.appendChild(o); }
+    });
+    try { if (typeof _soQualityMap !== 'undefined' && !_soQualityMap.has(q)) _soQualityMap.set(q, quality); } catch (e) {}
+}
+
+function qmExportCsv() {
+    var rows = qmFiltered_();
+    var cell = function(v) {
+        var s = String(v == null ? '' : v);
+        if (/^[=+@]/.test(s) || /^-\D/.test(s)) s = "'" + s;   // never a spreadsheet formula
+        return '"' + s.replace(/"/g, '""') + '"';
+    };
+    var lines = [['Sr', 'Quality', 'Std Pcs', 'SKU', 'SKU Type', 'Status', 'Added On'].map(cell).join(',')];
+    rows.forEach(function(r, i) {
+        lines.push([i + 1, r.quality, r.std_pcs, r.sku, r.sku_type || '', r.is_active === false ? 'Inactive' : 'Active',
+                    r.created_at ? formatSlipDate(String(r.created_at).slice(0, 10)) : ''].map(cell).join(','));
+    });
+    var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'Quality_Master.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function() { URL.revokeObjectURL(a.href); }, 4000);
+}
+
 function showPartyMasterPanel() {
     var r = session ? session.role : '';
     if (r === 'DATA_ENTRY') { alert('Parties: not available for Data Entry.'); return; }
@@ -15319,13 +16023,13 @@ async function shLoadQualities_(force) {
     try {
         var all = [];
         for (var off = 0; ; off += 1000) {
-            var { data, error } = await supabaseClient.from('item_list').select('quality').order('quality').range(off, off + 999);
+            var { data, error } = await pkItemRows_('quality', function(qb) { return qb.order('quality').range(off, off + 999); });
             if (error) { console.warn('[Shifting] item_list not read:', error.message); break; }
             all = all.concat(data || []);
             if (!data || data.length < 1000) break;
         }
         if (all.length) {
-            buildSubOrderQualityList(all.map(function(i) { return i.quality; }));
+            buildSubOrderQualityList(all);   // inactive qualities: not offered, still accepted on an old entry
             _sh.qualLoaded = true;
         }
     } catch (e) { console.warn('[Shifting] item_list read failed:', e); }
@@ -18986,7 +19690,7 @@ async function dfuSaveSettings() {
 function hideAllPanels() {
     ['packing-slip-form','verification-panel','order-panel',
      'vehicle-panel','pack-orders-panel','pdf-repair-panel','reports-panel','settings-panel',
-     'party-master-panel','shifting-panel','freight-panel','labour-panel','dfu-panel','tempo-bill-panel','approve-ps-panel'
+     'party-master-panel','quality-master-panel','shifting-panel','freight-panel','labour-panel','dfu-panel','tempo-bill-panel','approve-ps-panel'
     ].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -19007,6 +19711,7 @@ var PK_TABS = [
     { key: 'PK_TAB_VERIFY',    btn: 'verifyNavBtn',     panel: 'verification-panel', show: 'showVerificationPanel', def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_ORDERS',    btn: 'orderNavBtn',      panel: 'order-panel',        show: 'showOrderPanel',       def: 'NO_DE' },
     { key: 'PK_TAB_PARTIES',   btn: 'partyNavBtn',      panel: 'party-master-panel', show: 'showPartyMasterPanel', def: 'NO_DE' },
+    { key: 'PK_TAB_QUALITY',   btn: 'qualityNavBtn',    panel: 'quality-master-panel', show: 'showQualityMasterPanel', def: 'NO_DE' },
     { key: 'PK_TAB_QUICKPACK', btn: 'packOrdersNavBtn', panel: 'pack-orders-panel',  show: 'showPackOrdersPanel',  def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_VEHICLES',  btn: 'vehicleNavBtn',    panel: 'vehicle-panel',      show: 'showVehiclePanel',     def: 'ALL' },
     { key: 'PK_TAB_SHIFTING',  btn: 'shiftNavBtn',      panel: 'shifting-panel',     show: 'showShiftingPanel',    def: 'ALL' },

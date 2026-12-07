@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
+<head><script src="offline-sync.js?v=20261207a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -2934,7 +2934,8 @@ function ComplaintRow({c, profile, D, onOpen, showUnit}){
 
 function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, toast, tabSeenMap, onTabSeenRefresh, showUnit, irOn}){
   // The two material tabs only once the database has them (irOn from the probe in loadRows).
-  const TABS_ = useMemo(() => TABS.filter(t => !t.ir || irOn), [irOn]);
+  // Fabric has no Maintenance Info step, so that tab is not shown in the fabric register (2026-12-07).
+  const TABS_ = useMemo(() => TABS.filter(t => (!t.ir || irOn) && !(t.maint === true && D.key === "fabric")), [irOn, D.key]);
   const [tab, setTab] = useState("Pending");
   const [q, setQ] = useState("");
   const [type, setType] = useState("All");
@@ -4381,6 +4382,8 @@ function App(){
         (mi.data || []).forEach(m => miDone.add(String(m.complaint_id) + "|" + new Date(m.completed_at).getTime()));
       }
     } catch(e){ console.warn("Maintenance Info:", e.message || e); }
+    // Fabric complaints have no Maintenance Info step (2026-12-07): a completed one goes straight to Awaiting OK.
+    if (D.key === "fabric") miFrom = null;
     // Request Item probe: one id, never a photo. Any error (table missing) = feature off.
     try {
       const pr = await sb.from("cmp_item_requests").select("id").limit(1);

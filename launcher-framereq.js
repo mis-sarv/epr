@@ -180,16 +180,25 @@
     if (!SHEET || !DET) return;
     var r = DET, pending = r.status === 'PENDING', url = photoUrl(r.imagePath), moved = [];
     var kv = function (k, v) { return v ? '<div class="lv-kv"><span>' + esc(k) + '</span><b>' + v + '</b></div>' : ''; };
+    var editable = pending && r.canDecide;   // the approver may change the Small / Medium / Large before approving (2026-12-07)
     var rows = SIZES.map(function (s) {
       var c = s[0], saved = pending ? (r.now || r.old || {})[c] : (r.old || {})[c], asked = (r['new'] || {})[c];
       if (pending && r.now && c in (r['new'] || {}) && r.now[c] !== (r.old || {})[c]) moved.push(s[1]);
+      if (editable) {
+        var def = asked === undefined ? saved : asked;
+        return '<div class="lv-kv"><span>' + s[1] + '</span>'
+          + '<b style="display:flex;align-items:center;gap:8px;justify-content:flex-end">' + esc(String(saved == null ? '-' : saved)) + ' → '
+          + '<input class="dfr-val" data-k="' + c + '" type="number" inputmode="numeric" min="0" max="999" value="' + esc(String(def == null ? 0 : def))
+          + '" style="width:62px;text-align:center;padding:5px 6px;border:1px solid #c7c7cc;border-radius:8px;font-weight:800;color:#007aff;background:#fff" aria-label="' + esc(s[1]) + ' value"></b></div>';
+      }
       return kv(s[1], asked === undefined ? esc(saved) + ' (no change)' : esc(saved) + ' → <span style="color:#007aff">' + esc(asked) + '</span>');
     }).join('');
     SHEET.body.innerHTML = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' Frame Approvals</button></div>'
       + '<div class="ls-title">Design ' + esc(r.designNo || '-') + '</div>'
       + '<p class="ls-sub">' + esc(r.unit || '') + ' · asked by ' + esc(r.requestedBy || '-') + ' · ' + esc(when(r.requestedAt)) + '</p>'
       + (url ? '<img src="' + esc(url) + '" alt="Design ' + esc(r.designNo) + '" style="display:block;max-width:100%;max-height:38vh;margin:6px auto 10px;border-radius:12px">' : '')
-      + '<div class="lv-sec">' + (pending ? 'Saved now → asked' : 'Before → asked') + '</div><div class="lv-group">' + rows + '</div>'
+      + '<div class="lv-sec">' + (editable ? 'Saved now → approve (editable)' : pending ? 'Saved now → asked' : 'Before → asked') + '</div><div class="lv-group">' + rows + '</div>'
+      + (editable ? '<p class="ls-sub" style="text-align:left;margin:4px 2px 0;color:#8e8e93">You can change these values before approving. What you approve is what is saved.</p>' : '')
       + '<div class="lv-sec">Request</div><div class="lv-group">'
       + kv('Remarks', r.note ? esc(r.note) : '') + kv('Sent to', esc(r.approver || 'Admin'))
       + kv('Status', pending ? 'Waiting' : r.status === 'APPROVED' ? 'Approved' : 'Rejected')
@@ -201,8 +210,22 @@
     SHEET.sh.scrollTop = 0;
     q('.lv-back').addEventListener('click', backToList);
     if (q('.lv-back2')) q('.lv-back2').addEventListener('click', backToList);
-    if (q('.lv-apr')) q('.lv-apr').addEventListener('click', function () { askPin('APPROVE'); });
+    if (q('.lv-apr')) q('.lv-apr').addEventListener('click', function () { DET._vals = collectFrameVals(); askPin('APPROVE'); });
     if (q('.lv-rej')) q('.lv-rej').addEventListener('click', function () { askPin('REJECT'); });
+  }
+  // The Small / Medium / Large the approver is about to approve (read from the editable boxes).
+  function collectFrameVals() {
+    var o = {}; if (!SHEET) return o;
+    [].forEach.call(SHEET.body.querySelectorAll('.dfr-val'), function (inp) {
+      var k = inp.getAttribute('data-k'), n = parseInt(inp.value, 10);
+      o[k] = (isFinite(n) && n >= 0) ? Math.min(999, n) : 0;
+    });
+    return o;
+  }
+  // Summary shown on the PIN step: saved → the value the approver will apply.
+  function changesApply(r) {
+    var v = r && r._vals; if (!v) return changes(r);
+    return SIZES.map(function (s) { var c = s[0]; return s[1] + ' ' + (r.old || {})[c] + ' → ' + v[c]; }).join(' · ');
   }
 
   /* ── PIN step: Approve (PIN only) / Reject (reason + PIN) ───────────── */
@@ -212,7 +235,7 @@
     var rej = act === 'REJECT';
     SHEET.body.innerHTML = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' Design ' + esc(DET.designNo) + '</button></div>'
       + '<div class="ls-title">' + (rej ? 'Reject the change' : 'Approve the change') + '</div>'
-      + '<p class="ls-sub">' + esc(changes(DET)) + '</p>'
+      + '<p class="ls-sub">' + esc(rej ? changes(DET) : changesApply(DET)) + '</p>'
       + (rej ? '<textarea class="lv-reason" placeholder="Reason (the requester sees it)" maxlength="300"></textarea>' : '')
       + '<div class="lv-pinbox"><input class="lv-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="Your PIN" name="df-approve-pin"></div>'
       + '<div class="lv-err" aria-live="polite"></div>'
@@ -241,7 +264,8 @@
     if (pin.value.length < 4) { err.textContent = 'Enter your PIN'; pin.focus(); return; }
     sending = true; go.disabled = true; go.textContent = act === 'REJECT' ? 'Rejecting...' : 'Approving...';
     var id = DET.id, no = DET.designNo, designId = DET.designId;
-    var r = await rpc('dfr_decide', { p_id: id, p_action: act, p_pin: pin.value, p_remarks: reason ? reason.value.trim() : null });
+    // APPROVE sends the approver's (possibly edited) Small / Medium / Large; the server writes these (2026-12-07).
+    var r = await rpc('dfr_decide', { p_id: id, p_action: act, p_pin: pin.value, p_remarks: reason ? reason.value.trim() : null, p_values: act === 'APPROVE' ? ((DET && DET._vals) || null) : null });
     sending = false;
     if (r.ok) tellScreens(designId);
     if (!SHEET || !DET || DET.id !== id) return;

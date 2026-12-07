@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261207a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7">
@@ -1133,12 +1133,10 @@
     }
   }
   function savePdf(doc, name) {
-    // the Android app cannot save a blob link: it gets the file as a data link (as the gate reports do)
-    if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
-      const a = document.createElement('a');
-      a.href = doc.output('datauristring'); a.download = name;
-      document.body.appendChild(a); a.click(); a.remove();
-    } else doc.save(name);
+    // The APK WebView cannot save a blob/data download on its own; sarvSavePdf (offline-sync.js) hands it to the
+    // native "Open with" chooser in the app, and downloads normally in a browser (2026-12-07).
+    if (window.sarvSavePdf) { window.sarvSavePdf(doc, name).catch(e => { console.warn('[Design Frames] save', e); toast('PDF could not be opened: ' + (e.message || e), true); }); return; }
+    doc.save(name);
   }
   $('pdfBtn').addEventListener('click', makePdf);
 

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261207a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <meta charset="UTF-8">
     <script src="date-dmy.js"></script>
@@ -4365,9 +4365,9 @@
                     doc.text(P(emp.empName + '  |  ' + emp.empCode), M, H - 7);
                     doc.text('Page ' + i + ' of ' + pages, W - M, H - 7, { align: 'right' });
                 }
-                const url = URL.createObjectURL(doc.output('blob')), a = document.createElement('a');
-                a.href = url; a.download = ('Tasks_' + emp.empCode + '_' + emp.empName).replace(/[^\w.-]+/g, '_').replace(/_+/g, '_') + '.pdf';
-                document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+                const etName = ('Tasks_' + emp.empCode + '_' + emp.empName).replace(/[^\w.-]+/g, '_').replace(/_+/g, '_') + '.pdf';
+                if (window.sarvSavePdf) { await window.sarvSavePdf(doc, etName); }   // APK-safe (2026-12-07)
+                else { const url = URL.createObjectURL(doc.output('blob')), a = document.createElement('a'); a.href = url; a.download = etName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
             } catch (e) { showCustomModal('PDF not made', esc(e && e.message || e), true); }
             finally { delete btn.dataset.busy; btn.disabled = false; btn.innerHTML = old; }
         };
@@ -7421,9 +7421,11 @@
             if (!res.ok) { if (w) w.close(); return tmErr(res, 'Could not open the PDF'); }
             if (!res.data.pdf) { if (w) w.close(); return showCustomModal('No PDF', 'No signed PDF is saved for this letter yet.', true); }
             const bin = atob(res.data.pdf), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-            const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })), L = res.data.letter;
+            const clBlob = new Blob([u], { type: 'application/pdf' }), url = URL.createObjectURL(clBlob), L = res.data.letter;
+            const clName = String(L.ref || 'letter').replace(/[\/\\]/g, '-') + '_' + (L.empCode || '') + '.pdf';
             if (w && !w.closed) w.location.href = url;
-            else { const a = document.createElement('a'); a.href = url; a.download = String(L.ref || 'letter').replace(/[\/\\]/g, '-') + '_' + (L.empCode || '') + '.pdf'; document.body.appendChild(a); a.click(); a.remove(); }
+            else if (window.sarvSavePdf) { window.sarvSavePdf(clBlob, clName).catch(() => {}); }   // APK-safe (2026-12-07)
+            else { const a = document.createElement('a'); a.href = url; a.download = clName; document.body.appendChild(a); a.click(); a.remove(); }
             setTimeout(() => URL.revokeObjectURL(url), 120000);
         };
 

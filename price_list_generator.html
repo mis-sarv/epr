@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261207a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <meta charset="UTF-8">
     <!-- Shared ERP helpers, same order as every app page: DD/MM/YYYY date boxes,
@@ -509,7 +509,8 @@
                     });
                     const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
                     pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, 210, 297);
-                    pdf.save(`SIHF-PRICE-LIST-${dmy(wefDate) || dmy(getToday())}.pdf`);
+                    const plName = `SIHF-PRICE-LIST-${dmy(wefDate) || dmy(getToday())}.pdf`;
+                    if (window.sarvSavePdf) await window.sarvSavePdf(pdf, plName); else pdf.save(plName);   // APK-safe (2026-12-07)
                 } catch (err) {
                     console.error('PDF generation failed', err);
                     alert('PDF generation failed. Please try again.');

@@ -7157,6 +7157,7 @@
         }catch(e){ out.innerHTML = `<div class="fbr-hint">${escText(e.message || e)}</div>`; FBR.sc = null; }
     }
     function fbrScoreFile_(blob, name){
+        if(window.sarvSavePdf && /\.pdf$/i.test(String(name||''))){ window.sarvSavePdf(blob, name).catch(()=>{}); return; }   // APK-safe (2026-12-07)
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
         document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
     }

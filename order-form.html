@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261207a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -1898,6 +1898,8 @@ const BR_DD_FALLBACK={
   erp_brandMasterPackType:['BALE','BORA','OUTER BOX','ROLL','NA'],
   erp_brandSlavePackType:['BORA','BALE','BOX','BAG','INNER BOX','LOOSE PCS','NA'],
   erp_fbmYesNo:['NO','YES','NA'],
+  // SKU TYPE (sql/BRAND_ITEM_MERGE_MIGRATION.sql, brand_master.sku_type); same list as store-core.js
+  erp_brandSkuType:['SARV-FIRST','SARV-SECOND','SARV-MENDING','SARV-BORDERCUT','OTHER-BRAND'],
 };
 const brDd_=key=>{
   const live=DROPS[key];
@@ -3442,10 +3444,15 @@ async function byHistory_(id){
    (ofTrimRate_). Packing Pcs has its own field in each Packing group. */
 const BR_YN='erp_fbmYesNo';
 const BR_FORM_FIELDS=[
+  /* Brand Master = the Packing Quality list too (one table since BRAND_ITEM_MERGE_MIGRATION.sql):
+     Item Code = the packing Quality, Slave Packing Standard Quantity = its Std Pcs. The Item Code is
+     LOCKED after it is created (packing orders / slips keep the name as text). */
   {g:'Identity', k:'item_code',       l:'Item Code',        t:'text', req:1, uc:1, w:2, dl:1, ph:'Brand / SKU ka naam — unique',
-     hint:'List = the Packing Slip Quality (item_list). A new name typed here is also created in item_list; Std Pcs = the Packing Pcs below.'},
+     hint:'Also the Packing Quality name. Cannot be changed later (packing orders and slips keep this name).'},
   {k:'fabric_name',  l:'Fabric Name',     t:'fab',  req:1, hint:'Fabric Master ki row'},
   {k:'category',     l:'Category',        t:'dd', dd:'erp_brandCategory', req:1},
+  {k:'sku_type',     l:'SKU Type',        t:'dd', dd:'erp_brandSkuType', req:1,
+     hint:'SARV-FIRST / SARV-SECOND / SARV-MENDING / SARV-BORDERCUT / OTHER-BRAND'},
   {k:'blanket_weight', l:'Blanket Weight', t:'num', step:'0.001'},
 
   {g:'Specifications', k:'size', l:'Size',    t:'dd', dd:'erp_brandSize'},
@@ -3611,6 +3618,14 @@ async function openNewBrand(prodId,mode,row){
   const codeEl=document.getElementById(brFieldId_('item_code'));
   if(row){
     brFillForm_(row,mode==='COPY');
+    /* Edit / Revise: the Item Code is LOCKED. It is also the Packing Quality name, and packing
+       orders / slips keep that name as text, so a rename would cut them off (the server refuses it
+       too: ITEM_CODE_LOCKED). Every other field can be changed. */
+    if(codeEl && feat){
+      codeEl.readOnly=true; codeEl.tabIndex=-1;
+      codeEl.style.background='#EEF2F7'; codeEl.style.cursor='not-allowed';
+      codeEl.title='Locked: the Item Code is also the Packing Quality name and cannot be changed';
+    }
   }else{
     // Whatever code is already typed in the combo is carried over; "add new" is
     // usually pressed after typing a code that wasn't found in the list.
@@ -3629,7 +3644,7 @@ async function openNewBrand(prodId,mode,row){
   nmErr_('nbrError','');
   nmBusy_('nbrSaveBtn',false,ui.btn);
   document.getElementById('newBrandModal').classList.add('open');
-  setTimeout(()=>codeEl?.focus(),60);
+  setTimeout(()=>{ if(codeEl && !codeEl.readOnly) codeEl.focus(); },60);
   // The fabric list is filled later; by then the form is already open, and
   // this field is required-but-free-text, so there is no reason to wait.
   try{
@@ -3641,7 +3656,8 @@ async function openNewBrand(prodId,mode,row){
   try{
     const items=await pkItemList_(true);
     const dl=document.getElementById('dl-'+brFieldId_('item_code'));
-    if(dl) dl.innerHTML=items.map(r=>'<option value="'+esc(r.quality)+'">'+(r.std_pcs?esc(r.std_pcs+' pcs'):'')+'</option>').join('');
+    // After the merge every quality is already a Brand row, so suggesting them for a NEW code only leads to a clash
+    if(dl) dl.innerHTML=PK_MERGED?'':items.map(r=>'<option value="'+esc(r.quality)+'">'+(r.std_pcs?esc(r.std_pcs+' pcs'):'')+'</option>').join('');
     /* An existing quality from the list is chosen and Packing Pcs is empty →
        fill in its std_pcs (the packing slip uses the same standard). A filled
        Packing Pcs is never changed. */
@@ -3664,11 +3680,19 @@ async function openNewBrand(prodId,mode,row){
    list, and saving a new name creates a row there too, so a new brand
    doesn't have to be added to the packing slip separately. */
 let PK_ITEMS=null;
+/* PK_MERGED = packing.item_list is the VIEW over brand_master (BRAND_ITEM_MERGE_MIGRATION.sql; only the
+   view has brand_id). Then every Brand Master row already IS a packing quality: nothing is suggested
+   for a new Item Code (an existing one would clash) and nothing is inserted a second time. */
+let PK_MERGED=false;
 async function pkItemList_(force){
   if(PK_ITEMS && !force) return PK_ITEMS;
-  const {data,error}=await SB.schema('packing').from('item_list').select('quality,std_pcs').order('quality');
-  if(error) throw error;
-  PK_ITEMS=(data||[]).filter(r=>String(r.quality||'').trim());
+  let res=await SB.schema('packing').from('item_list').select('quality,std_pcs,brand_id').order('quality');
+  if(res.error && /brand_id/i.test(res.error.message||'')){
+    res=await SB.schema('packing').from('item_list').select('quality,std_pcs').order('quality');
+    PK_MERGED=false;
+  }else if(!res.error) PK_MERGED=true;
+  if(res.error) throw res.error;
+  PK_ITEMS=(res.data||[]).filter(r=>String(r.quality||'').trim());
   return PK_ITEMS;
 }
 /* New Item Code → item_list. INSERT only (no upsert): an existing quality's
@@ -3677,6 +3701,7 @@ async function pkItemList_(force){
 async function pkAddQuality_(code,packingPcs){
   const q=String(code||'').trim().toUpperCase(); if(!q) return 'skipped';
   try{ await pkItemList_(true); }catch(e){}
+  if(PK_MERGED) return 'merged';     // the brand row just saved is the packing quality itself
   if((PK_ITEMS||[]).some(r=>nmKey_(r.quality)===nmKey_(q))) return 'exists';
   const row={quality:q};
   const pcs=Math.round(Number(packingPcs)||0);
@@ -3823,10 +3848,12 @@ async function brSaveExisting_(){
   if(!base) return nmErr_('nbrError','Row not found. Please refresh the list.');
   nmErr_('nbrError','');
   const vals=brReadForm_();
+  vals.item_code=base.item_code;   // LOCKED: Edit / Revise never renames (also refused by the server)
   const missing=[];
   if(!vals.item_code) missing.push('Item Code');
   if(!vals.fabric_name) missing.push('Fabric Name');
   if(!vals.category) missing.push('Category');
+  if(!vals.sku_type) missing.push('SKU Type');
   missing.push(...brShowIfMissing_());
   if(missing.length) return nmErr_('nbrError','These fields are required: '+missing.join(', '));
   const clash=BRAND_MASTER_ROWS.find(r=>String(r.id)!==String(base.id) && nmKey_(r.item_code)===nmKey_(vals.item_code));
@@ -3887,14 +3914,22 @@ async function bmDelete_(id){
     +(inForm?'This Item Code is currently selected in this order form.\n\n':'')
     +'The revision history (REV 1 … '+(row.rev_no||1)+') stays in the archive.\nIf you only want it not to be used from now on, Inactive is better than Delete.')) return;
   try{
-    await bmArchive_(row,'DELETE',null,null);
+    /* Delete FIRST, then archive the snapshot already in hand: the server refuses a row used in packing
+       orders / slips (ITEM_IN_USE, BRAND_ITEM_MERGE_MIGRATION.sql), and a DELETE entry must not appear in
+       the history of a row that is still there. */
     const {data,error}=await SB.from('brand_master').delete().eq('id',id).select('id');
     if(error) throw error;
     if(!data || !data.length) throw new Error('Not deleted: no permission, or the row has already been removed');
+    await bmArchive_(row,'DELETE',null,null);
     BRAND_MASTER_ROWS=BRAND_MASTER_ROWS.filter(r=>String(r.id)!==String(id));
     toast('"'+row.item_code+'" deleted');
     bmvAfterChange_();
-  }catch(e){ toast(''+(e.message||e)); }
+  }catch(e){
+    const m=String((e&&e.message)||e);
+    toast(/ITEM_IN_USE/.test(m)
+      ?'"'+row.item_code+'" is used in packing orders / slips, so it cannot be deleted. Make it Inactive instead.'
+      :m);
+  }
 }
 
 // View: all columns, in the form's groups
@@ -4024,7 +4059,7 @@ function ofFocusProduct_(prodId){
 
 // ── List (har row par Actions) ──
 let bmvTargetProd_=null;
-const BMV_COLS=[['item_code','Item Code'],['fabric_name','Fabric'],['category','Category'],['blanket_weight','Weight'],
+const BMV_COLS=[['item_code','Item Code'],['fabric_name','Fabric'],['category','Category'],['sku_type','SKU Type'],['blanket_weight','Weight'],
   ['size','Size'],['bed_size','Bed Size'],['blanket_ply','Ply'],['sattan','Sattan'],['sattan_type','Sattan Type'],
   ['moq','MOQ'],['emboss','Emboss'],['packing_pcs','Slave Pkg Std Qty'],['packing_pcs_2','Slave Pkg Std Qty 2']];
 async function openBrandView(prodId){
@@ -4125,10 +4160,11 @@ async function saveNewBrand(){
   if(!code) missing.push('Item Code');
   if(!get('fabric_name')) missing.push('Fabric Name');
   if(!get('category')) missing.push('Category');
+  if(!get('sku_type')) missing.push('SKU Type');
   const condMissing=brShowIfMissing_();   // e.g. Outer Box Bora (Master Type = OUTER BOX)
   if(missing.length||condMissing.length){
     nmErr_('nbrError','These fields are required: '+missing.concat(condMissing).join(', '));
-    if(missing.length) document.getElementById(brFieldId_(missing[0]==='Item Code'?'item_code':missing[0]==='Fabric Name'?'fabric_name':'category'))?.focus();
+    if(missing.length) document.getElementById(brFieldId_({'Item Code':'item_code','Fabric Name':'fabric_name','Category':'category','SKU Type':'sku_type'}[missing[0]]||'item_code'))?.focus();
     else{ const f=BR_FORM_FIELDS.find(x=>x.l===condMissing[0]); if(f) document.getElementById(brFieldId_(f.k))?.focus(); }
     return;
   }
@@ -4189,6 +4225,7 @@ async function saveNewBrand(){
     try{
       const r=await pkAddQuality_(code,vals.packing_pcs);
       if(r==='added') pkMsg=' + also in the Packing item_list (Std Pcs '+(Math.round(Number(vals.packing_pcs)||0)||'10 — default')+')';
+      else if(r==='merged') pkMsg=' (also a Packing Quality now, Std Pcs '+(Math.round(Number(vals.packing_pcs)||0)||'10 — default')+')';
     }catch(e){
       console.warn('[ORDER FORM] packing item_list insert failed:',e);
       pkMsg='; but it was not added to the Packing item_list: '+(e.message||e);
@@ -6473,8 +6510,8 @@ function openPDF(){
 
 function openDrive(){
   if(lastPdfBlob){
-    const a=document.createElement('a'); a.href=URL.createObjectURL(lastPdfBlob); a.download=lastPdfFileName||'Order.pdf';
-    document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);
+    if(window.sarvSavePdf){ window.sarvSavePdf(lastPdfBlob, lastPdfFileName||'Order.pdf').catch(()=>{}); }   // APK-safe (2026-12-07)
+    else { const a=document.createElement('a'); a.href=URL.createObjectURL(lastPdfBlob); a.download=lastPdfFileName||'Order.pdf'; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500); }
   } else if(lastDriveUrl){ window.open(lastDriveUrl,'_blank'); }
   else { toast('PDF not available — use Retry PDF.'); return; }
   closeModal();

@@ -8692,6 +8692,7 @@ const SARV_TABS=[
   {key:'PK_TAB_VERIFY',label:'Verify',hint:'Saved slips: verify, Save Rates, edit, PDFs. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_ORDERS',label:'Orders',hint:'Orders list, new / edit order, Set Status. Default: every role but Data Entry',def:'ALL',pk:'NO_DE'},
   {key:'PK_TAB_PARTIES',label:'Parties',hint:'Party Master. Default: every role but Data Entry',def:'ALL',pk:'NO_DE'},
+  {key:'PK_TAB_QUALITY',label:'Quality Master',hint:'Quality list (packing.item_list): search, Std Pcs, SKU, CSV. View only; Add New Quality / Std Pcs change: Admin only. Default: every role but Data Entry',def:'ALL',pk:'NO_DE'},
   {key:'PK_TAB_QUICKPACK',label:'Quick Pack',hint:'Drafts assigned to Data Entry. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_VEHICLES',label:'Vehicles',hint:'Vehicle list, documents, photo, Standard Tare. Default: every Packing role',def:'ALL',pk:'ALL'},
   {key:'PK_TAB_SHIFTING',label:'Shifting',hint:'Shifting entries. Default: every Packing role',def:'ALL',pk:'ALL'},
@@ -16195,6 +16196,12 @@ const SARV_DROPDOWNS=[
    hint:'Brand Master › SATTAN TYPE: the grade of the sattan. Kept separate from Size, so "all PREMIUM brands" can be found with a filter.',
    where:'Brand Master form + filter',
    def:['STANDARD','PREMIUM']},
+  /* SKU TYPE (brand_master.sku_type, sql/BRAND_ITEM_MERGE_MIGRATION.sql): compulsory on Add / Edit / Revise
+     in both Brand Master forms; order-form.html's BR_DD_FALLBACK holds the same list (keep in step). */
+  {key:'erp_brandSkuType',label:'SKU Type (Brand)',
+   hint:'Brand Master › SKU TYPE: which kind of SKU this brand / quality is.',
+   where:'Brand Master form + filter (ERP and Order Form)',
+   def:['SARV-FIRST','SARV-SECOND','SARV-MENDING','SARV-BORDERCUT','OTHER-BRAND']},
   {key:'erp_brandMasterPackType',label:'Master Packing Type',
    hint:'Brand Master › MASTER PACKING TYPE',
    where:'Brand Master form',
@@ -24305,7 +24312,10 @@ let PR_TEAL=[13,92,83];
    showToast('Please attach at least one photo of the original invoice / document (Take Photo or Choose Files). The entry cannot be submitted without it.','warn');
    return false;
  }
- function downloadBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+ function downloadBlob(blob,name){
+   // APK WebView can't save a blob download; a PDF goes to the native "Open with" via sarvSavePdf (2026-12-07).
+   if(window.sarvSavePdf&&/\.pdf$/i.test(String(name||''))){window.sarvSavePdf(blob,name).catch(e=>{try{showToast('PDF could not be opened: '+(e.message||e),'warn');}catch(_){}});return;}
+   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
  /* ══ DOWNLOAD STAMP: WHO TOOK THIS FILE, AND WHEN ═══════════════════
     Every PDF or CSV that leaves the ERP carries a fixed footer naming the
     logged-in user and the moment of download — on every page of a PDF, as the
@@ -31435,12 +31445,18 @@ const SARV_FAB_FIELDS=[
 ];
 
 const SARV_BR_FIELDS=[
-  {k:'item_code',l:'ITEM CODE',g:'ident',t:'text',req:1,uc:1,hint:'Brand / SKU ka naam — unique'},
+  /* ONE table with the Packing Quality list since sql/BRAND_ITEM_MERGE_MIGRATION.sql: ITEM CODE = the
+     packing Quality, SLAVE PACKING STANDARD QUANTITY (packing_pcs) = its Std Pcs. ITEM CODE is LOCKED after
+     it is created (sarvFbmOpenForm_ / sarvFbmSaveForm, and the server trigger brand_master_lock_):
+     packing orders / slips keep the name as text. */
+  {k:'item_code',l:'ITEM CODE',g:'ident',t:'text',req:1,uc:1,hint:'Brand / SKU ka naam — unique. Also the Packing Quality; cannot be changed later.'},
   /* ctr:1: this column is centred in the table (header too). Used here
      because its value is a small number chip, and stuck to the left it
      looked glued to the neighbouring column. */
   {k:'fabric_name',l:'FABRIC NAME',g:'ident',t:'fab',req:1,ctr:1,hint:'A Fabric Master row; the list comes from there'},
   {k:'category',l:'CATEGORY',g:'ident',t:'dd',dd:'erp_brandCategory',req:1},
+  {k:'sku_type',l:'SKU TYPE',g:'ident',t:'dd',dd:'erp_brandSkuType',req:1,
+   hint:'SARV-FIRST / SARV-SECOND / SARV-MENDING / SARV-BORDERCUT / OTHER-BRAND'},
   {k:'blanket_weight',l:'BLANKET WEIGHT',g:'ident',t:'num',step:'0.001'},
 
   {k:'size',l:'SIZE',g:'spec',t:'dd',dd:'erp_brandSize'},
@@ -32482,6 +32498,13 @@ function sarvFbmOpenForm_(code,mode,id){
     :'<b>'+escText(cfg.keyCols.map(k=>sarvFbmField_(code,k).l).join(' + '))+'</b> cannot be duplicated.';
 
   byId('fbm_formBodyWrap').innerHTML=sarvFbmFormHtml_(code,mode,row);
+  /* BRAND Edit / Revise: ITEM CODE is LOCKED (it is also the Packing Quality name, which packing
+     orders / slips keep as text; the server refuses a rename too: ITEM_CODE_LOCKED). */
+  if(code==='BRAND'&&mode!=='NEW'){
+    const ic=byId('fbm_in_item_code');
+    if(ic){ic.readOnly=true;ic.tabIndex=-1;ic.style.background='#EEF2F7';ic.style.cursor='not-allowed';
+      ic.title='Locked: the Item Code is also the Packing Quality name and cannot be changed';}
+  }
   byId('fbm_formOv').classList.add('open');
   // pehla field par focus — form khulte hi type shuru ho jaaye
   const first=byId('fbm_in_'+cfg.fields[0].k);
@@ -32650,6 +32673,8 @@ window.sarvFbmSaveForm=async function(){
     // A hidden showIf field = not applicable = null (so an old YES doesn't linger)
     vals[f.k]=sarvFbmShowIfOn_(f)?sarvFbmParse_(f,el.value):null;
   });
+  // BRAND Edit / Revise never renames (ITEM CODE locked; the server refuses it as well)
+  if(code==='BRAND'&&mode!=='NEW'&&sarvFbmForm.base)vals.item_code=sarvFbmForm.base.item_code;
 
   // validation: req:1, and visible showIf fields
   const bad=[];
@@ -32818,12 +32843,25 @@ window.sarvFbmDelete=async function(code,id){
     +'The revision history (REV 1 … '+(row.rev_no||1)+') stays in the archive, but the row will be removed from the screen.\n\n'
     +'If you only want it not to be used from now on, Inactive is better than Delete.'))return;
   try{
-    await sarvFbmArchive_(cfg,row,'DELETE',null,null);
-    const {error}=await SB.from(cfg.table).delete().eq('id',id);
-    if(error)throw error;
+    if(code==='BRAND'){
+      /* BRAND: delete FIRST, then archive the snapshot in hand. The server refuses a brand used in packing
+         orders / slips (ITEM_IN_USE, sql/BRAND_ITEM_MERGE_MIGRATION.sql); a DELETE entry must not land in the
+         history of a row that is still there. */
+      const {error}=await SB.from(cfg.table).delete().eq('id',id);
+      if(error)throw error;
+      await sarvFbmArchive_(cfg,row,'DELETE',null,null);
+    }else{
+      await sarvFbmArchive_(cfg,row,'DELETE',null,null);
+      const {error}=await SB.from(cfg.table).delete().eq('id',id);
+      if(error)throw error;
+    }
     showToast('"'+cfg.nameOf(row)+'" deleted');
     await sarvFbmLoad(code,true);
-  }catch(e){dbError(e);}
+  }catch(e){
+    if(/ITEM_IN_USE/.test(String((e&&e.message)||'')))
+      return showToast('"'+cfg.nameOf(row)+'" is used in packing orders / slips, so it cannot be deleted. Make it Inactive instead.','warn');
+    dbError(e);
+  }
 };
 
 /* ── Revision history ────────────────────────────────────────────── */

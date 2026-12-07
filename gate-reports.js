@@ -305,6 +305,8 @@
   function isNative() { try { return !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform()); } catch (e) { return false; } }
   // a file to the phone: a blob link on a browser, a data link inside the app (the way the CSV of this page always went)
   function save(blob, name) {
+    // APK WebView can't save a blob/data download; a PDF goes to the native "Open with" via sarvSavePdf (2026-12-07).
+    if (window.sarvSavePdf && /\.pdf$/i.test(String(name || ''))) { window.sarvSavePdf(blob, name).catch(function () {}); return; }
     function go(href) { var a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
     if (isNative()) { var r = new FileReader(); r.onload = function () { go(r.result); }; r.readAsDataURL(blob); }
     else { var u = URL.createObjectURL(blob); go(u); setTimeout(function () { URL.revokeObjectURL(u); }, 20000); }

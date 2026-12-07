@@ -196,6 +196,43 @@
     open0.call(window, u, name, feat);
   }
 
+  /* SAVE A PAGE-GENERATED PDF (2026-12-07): the WebView cannot save a blob: / data: download (a.download / doc.save
+     do nothing in the APK), so every page that builds a PDF should hand it here. In the APK it goes to native
+     SarvAlarm.savePdf (base64) → written to a file and opened via Android's "Open with" chooser; in a browser it
+     downloads normally. `src` may be a jsPDF doc, a Blob, a data: URI, or an http(s) URL. Returns a Promise. */
+  function dataToBlob_(dataUri) {
+    var parts = String(dataUri).split(','), meta = parts[0] || '', b64 = parts[1] || '';
+    var mime = (meta.match(/data:([^;]+)/) || [])[1] || 'application/pdf';
+    var bin = atob(b64), len = bin.length, arr = new Uint8Array(len);
+    for (var i = 0; i < len; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+  function blobToB64_(blob) {
+    return new Promise(function (res, rej) { var r = new FileReader(); r.onerror = function () { rej(r.error); }; r.onload = function () { res(String(r.result || '')); }; r.readAsDataURL(blob); });
+  }
+  window.sarvSavePdf = function (src, name) {
+    name = name || 'document.pdf'; if (String(name).slice(-4).toLowerCase() !== '.pdf') name += '.pdf';
+    var toBlob;
+    try {
+      if (src && typeof src.output === 'function') {            // a jsPDF doc
+        try { toBlob = Promise.resolve(src.output('blob')); }
+        catch (e) { toBlob = Promise.resolve(dataToBlob_(src.output('datauristring'))); }
+      } else if (typeof Blob !== 'undefined' && src instanceof Blob) toBlob = Promise.resolve(src);
+      else if (typeof src === 'string' && src.indexOf('data:') === 0) toBlob = Promise.resolve(dataToBlob_(src));
+      else if (typeof src === 'string' && (src.indexOf('http:') === 0 || src.indexOf('https:') === 0)) toBlob = fetch(src).then(function (r) { return r.blob(); });
+      else toBlob = Promise.reject(new Error('sarvSavePdf: unsupported source'));
+    } catch (e) { toBlob = Promise.reject(e); }
+    return toBlob.then(function (blob) {
+      var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SarvAlarm;
+      if (native && P && P.savePdf) {                           // APK with the new plugin: file + "Open with"
+        return blobToB64_(blob).then(function (d) { var c = d.indexOf(','); return P.savePdf({ name: name, base64: c >= 0 ? d.slice(c + 1) : d }); });
+      }
+      var url = URL.createObjectURL(blob), a = document.createElement('a');   // browser (or old APK): normal download
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 30000);
+    });
+  };
+
   var RE1 = /^https?:\/\/jdlzgjgxxjkjejkhvdij\.supabase\.co\/storage\/v1\/object\/public\/([^\/?#]+)\/([^?#]+)/;
   var reAll = function () { return /https?:\/\/jdlzgjgxxjkjejkhvdij\.supabase\.co\/storage\/v1\/object\/(?:public\/[^\s"'<>)]+|sign\/[^\s"'<>)?]+\?token=[^\s"'<>)&]+)/g; };
   var RE_SIGNED = /^https?:\/\/jdlzgjgxxjkjejkhvdij\.supabase\.co\/storage\/v1\/object\/sign\/([^\/?#]+)\/([^?#]+)\?token=/;

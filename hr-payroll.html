@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261205b"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261207a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -426,7 +426,7 @@ function exportPDF(file, title, head, rows, opt){
       doc.text('Page ' + doc.internal.getNumberOfPages(), W - 8, H - 5, { align: 'right' });
     }
   });
-  doc.save(file + '.pdf');
+  if (window.sarvSavePdf) window.sarvSavePdf(doc, file + '.pdf'); else doc.save(file + '.pdf');   // APK-safe (2026-12-07)
 }
 function exportTable(fmt, file, title, head, rows, opt){
   if (fmt === 'pdf') exportPDF(file, title, head, rows, opt);
