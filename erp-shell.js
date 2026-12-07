@@ -2119,6 +2119,107 @@
       return true;
     };
 
+    /* ═══════════════════ KEYBOARD SHORTCUTS (Chrome-like) 2026-12-07 ═══════════
+       Global shortcuts for the ERP shell + per-sidebar-leaf shortcuts an Admin sets
+       in Admin Panel › Shortcuts (saved in app_settings 'erp_shortcuts', mirrored to
+       window.SARV_SHORTCUTS = { "<mod>\u0001<leaf>": "<combo>" }). The combo string is
+       lowercase, modifiers first: e.g. "alt+i", "ctrl+shift+p". A custom combo must
+       carry Ctrl or Alt (set in the capture box) so it never clashes with typing.
+       Built-ins: Alt+← Back · Alt+→ Forward · Backspace Back (not while typing) ·
+       Alt+H Home · Alt+S sidebar · Alt+W close tab · Alt+1..9 jump to tab (9 = last) ·
+       Ctrl+Alt+←/→ prev/next tab (wired already) · Ctrl+K or / Quick Nav · ? this help. */
+    if (!window.SARV_SHORTCUTS || typeof window.SARV_SHORTCUTS !== 'object') window.SARV_SHORTCUTS = {};
+    function scEditable(el) {
+      if (!el) return false; if (el.isContentEditable) return true;
+      const t = (el.tagName || '').toLowerCase(); return t === 'input' || t === 'textarea' || t === 'select';
+    }
+    function scCombo(e) {
+      const k = e.key; let base;
+      if (k === ' ') base = 'space';
+      else if (k === 'ArrowLeft') base = 'left'; else if (k === 'ArrowRight') base = 'right';
+      else if (k === 'ArrowUp') base = 'up'; else if (k === 'ArrowDown') base = 'down';
+      else base = (k || '').toLowerCase();                 // 'backspace','escape','?','h','1'
+      const parts = [];
+      if (e.ctrlKey) parts.push('ctrl');
+      if (e.altKey) parts.push('alt');
+      if (e.shiftKey && base !== '?') parts.push('shift');  // '?' already is Shift+/, keep it bare
+      if (e.metaKey) parts.push('meta');
+      parts.push(base);
+      return parts.join('+');
+    }
+    function scToggleSidebar() { const s = byId_('erpShell'); if (s) s.classList.toggle('side-hidden'); }
+    function scKey(e) {
+      if (e.defaultPrevented) return;
+      const s = byId_('erpShell'); if (!s || !s.classList.contains('open')) return;   // only inside the ERP shell
+      const combo = scCombo(e), editable = scEditable(e.target), hasMod = e.ctrlKey || e.altKey || e.metaKey;
+      // custom per-leaf shortcuts (always carry a modifier)
+      if (hasMod) {
+        const map = window.SARV_SHORTCUTS;
+        if (map && typeof map === 'object') {
+          for (const key in map) {
+            if (map[key] === combo) { const i = key.indexOf('\u0001'); if (i > 0) { e.preventDefault(); window.erpGoLeaf(key.slice(0, i), key.slice(i + 1)); return; } }
+          }
+        }
+      }
+      switch (combo) {
+        case 'alt+left': e.preventDefault(); history.back(); return;
+        case 'alt+right': e.preventDefault(); history.forward(); return;
+        case 'alt+h': e.preventDefault(); if (typeof window.sarvGoHome === 'function') window.sarvGoHome(); return;
+        case 'alt+s': e.preventDefault(); scToggleSidebar(); return;
+        case 'alt+w': e.preventDefault(); if (TABS.active) tabsClose(TABS.active); return;
+        case '?': if (!editable) { e.preventDefault(); scHelpToggle(); } return;
+        case 'backspace': if (!editable) { e.preventDefault(); history.back(); } return;
+      }
+      // Alt+1..9 → jump to the Nth open tab (9 = last)
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+        e.preventDefault(); const n = TABS.list.length; if (!n) return;
+        const d = +e.key, idx = d === 9 ? n - 1 : Math.min(d - 1, n - 1);
+        if (TABS.list[idx]) tabsActivate(TABS.list[idx].id); return;
+      }
+    }
+    document.addEventListener('keydown', scKey);
+    // Every sidebar leaf that can be opened (for the Admin Panel › Shortcuts list).
+    window.erpShortcutLeaves = function () {
+      const out = [];
+      visibleModules().forEach(m => moduleLeaves(m).forEach(l => {
+        if (l.label && (l.go || l.action || l.external || l.poMode)) out.push({ mod: m.key, modLabel: m.label, leaf: l.label, key: m.key + '\u0001' + l.label });
+      }));
+      return out;
+    };
+    // The built-in shortcuts, for the help sheet and the Admin Panel reference.
+    window.erpShortcutBuiltins = function () {
+      return [['Alt + ←', 'Back'], ['Alt + →', 'Forward'], ['Backspace', 'Back (when not typing)'], ['Alt + H', 'Home'],
+        ['Alt + S', 'Show / hide sidebar'], ['Alt + W', 'Close current tab'], ['Alt + 1…9', 'Jump to tab (9 = last)'],
+        ['Ctrl + Alt + ← / →', 'Previous / next tab'], ['Ctrl + K  or  /', 'Quick Nav search'], ['?', 'This shortcut list']];
+    };
+    function scHelpToggle() {
+      let o = byId_('erpScHelp');
+      if (o) { o.remove(); return; }
+      const esc2 = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const rows = window.erpShortcutBuiltins().map(r => '<tr><td class="k">' + esc2(r[0]) + '</td><td>' + esc2(r[1]) + '</td></tr>').join('');
+      const map = window.SARV_SHORTCUTS || {}, leaves = window.erpShortcutLeaves();
+      const custom = Object.keys(map).map(k => { const l = leaves.find(x => x.key === k); const i = k.indexOf('\u0001');
+        const name = l ? (l.modLabel + ' › ' + l.leaf) : (i > 0 ? k.slice(i + 1) : k);
+        return '<tr><td class="k">' + esc2(scPretty(map[k])) + '</td><td>' + esc2(name) + '</td></tr>'; }).join('');
+      o = document.createElement('div'); o.id = 'erpScHelp';
+      o.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:18px;';
+      o.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:460px;width:100%;max-height:80vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3);font-family:inherit">'
+        + '<div style="padding:13px 16px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;gap:10px"><b style="flex:1;color:#1e293b;font-size:15px">Keyboard shortcuts</b><button type="button" id="erpScHelpX" style="border:0;background:none;font-size:18px;color:#64748b;cursor:pointer">&times;</button></div>'
+        + '<div style="padding:12px 16px"><style>#erpScHelp table{width:100%;border-collapse:collapse;font-size:12.5px}#erpScHelp td{padding:5px 6px;border-bottom:1px solid #f1f5f9;color:#334155}#erpScHelp td.k{white-space:nowrap;font-weight:800;color:#1e3a5f;width:42%}#erpScHelp h4{margin:10px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:#64748b}</style>'
+        + '<table>' + rows + '</table>'
+        + (custom ? '<h4>Your sidebar shortcuts</h4><table>' + custom + '</table>' : '<h4>Sidebar shortcuts</h4><div style="font-size:12px;color:#64748b">None set yet. Admin can set them in Admin Panel › Shortcuts.</div>')
+        + '</div></div>';
+      document.body.appendChild(o);
+      o.addEventListener('click', ev => { if (ev.target === o || ev.target.id === 'erpScHelpX') o.remove(); });
+    }
+    window.erpShortcutsHelp = scHelpToggle;
+    // Pretty-print a combo for display ("alt+i" → "Alt + I").
+    function scPretty(combo) {
+      return String(combo || '').split('+').map(p => ({ ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', meta: 'Cmd', left: '←', right: '→', up: '↑', down: '↓', space: 'Space' }[p] || (p.length === 1 ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1)))).join(' + ');
+    }
+    window.erpShortcutPretty = scPretty;
+    window.erpShortcutCombo = scCombo;   // the Admin Panel capture box builds combos the same way
+
     // ?tt= is read once and taken off the address bar, so a reload lands on the normal home.
     try {
       const qs = new URLSearchParams(location.search);

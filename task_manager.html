@@ -230,7 +230,7 @@
 #modalOkBtn:hover { background: rgba(0, 0, 0, .035) !important; }
 #modalOkBtn:active { background: rgba(0, 0, 0, .09) !important; }
 </style>
-<link rel="stylesheet" href="tw/task_manager.css?v=45231171" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/task_manager.css?v=41768f59" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-slate-800 antialiased min-h-screen flex flex-col selection:bg-indigo-200">
 
@@ -585,6 +585,10 @@
             <button data-tm="TM_SCORE_MASTER" onclick="openScreen('score-master')" class="tm-home-btn bg-slate-800 p-6 rounded-2xl shadow-sm border border-slate-700 hover:shadow-md hover:bg-slate-900 hover:-translate-y-1 transition-all text-left group">
                 <div class="w-14 h-14 bg-slate-700 text-yellow-400 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform border border-slate-600"><i class="ph-fill ph-target text-3xl"></i></div>
                 <h3 class="text-lg font-extrabold text-white mb-1">7. Score Master</h3><p class="text-sm font-medium text-slate-300">Configure penalty scores.</p>
+            </button>
+            <button data-tm="TM_SCORE_MASTER" onclick="openScreen('sounds-alerts')" class="tm-home-btn bg-white p-6 rounded-2xl shadow-sm border border-slate-200 hover:shadow-md hover:border-fuchsia-400 hover:-translate-y-1 transition-all text-left group">
+                <div class="w-14 h-14 bg-fuchsia-100 text-fuchsia-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform"><i class="ph-fill ph-bell-ringing text-3xl"></i></div>
+                <h3 class="text-lg font-extrabold text-slate-800 mb-1">Sounds &amp; Alerts</h3><p class="text-sm font-medium text-slate-500">Tune sounds type-wise &amp; complaint-delay alerts.</p>
             </button>
             <button data-tm="TM_EA" onclick="openScreen('ea-delegation')" class="tm-home-btn bg-white p-6 rounded-2xl shadow-sm border border-slate-200 hover:shadow-md hover:border-pink-400 hover:-translate-y-1 transition-all text-left group">
                 <div class="w-14 h-14 bg-pink-50 text-pink-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform shadow-inner border border-pink-100"><i class="ph-fill ph-user-circle-plus text-3xl"></i></div>
@@ -1168,6 +1172,87 @@
         </div>
 
         <!-- 3. EA DELEGATION & ACTIVE TASKS -->
+        <!-- SOUNDS & ALERTS (Admin): type-wise sound tunes + complaint-delay notifications. -->
+        <div id="screen-sounds-alerts" class="screen-view hidden max-w-5xl mx-auto mt-6">
+            <div class="mb-6"><button onclick="navigate('home')" class="text-sm font-bold text-slate-500 hover:text-slate-800 flex items-center gap-1"><i class="ph-bold ph-arrow-left"></i> Home</button></div>
+
+            <!-- A) Sound / tune settings (web tunes, saved in tm_settings 'sound_cfg'). -->
+            <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden mb-8">
+                <div class="bg-slate-50 border-b border-slate-200 p-6 flex flex-wrap justify-between items-center gap-3">
+                    <div>
+                        <h2 class="text-xl font-extrabold text-slate-800 flex items-center tracking-tight"><i class="ph-fill ph-speaker-high mr-2 text-fuchsia-600"></i> Sounds &amp; Tunes</h2>
+                        <p class="text-sm font-medium text-slate-500 mt-1">Pick a tune for each alert type. Press <b>Preview</b> to hear it. Applies to everyone after Save.</p>
+                    </div>
+                    <button id="sndSaveBtn" onclick="sndSave()" class="bg-fuchsia-700 hover:bg-fuchsia-800 text-white px-7 py-3 rounded-xl font-bold shadow-md transition-all active:scale-95 flex items-center"><i class="ph-bold ph-floppy-disk mr-2 text-xl"></i> Save sounds</button>
+                </div>
+                <div class="p-6">
+                    <div id="sndMsg" class="hidden mb-4 text-sm font-medium rounded-xl border p-4 leading-relaxed"></div>
+                    <div id="sndBody" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+                    <p id="sndSavedInfo" class="text-[11px] font-bold text-slate-400 mt-3 text-right"></p>
+                    <p class="text-[11px] font-medium text-slate-400 mt-1">Note: the full-screen native <b>alarm ring</b> (that rings until Confirm) is bundled in the app and changes with a new APK; the tunes here drive the in-app beep, notification ping and the task-done chime.</p>
+                </div>
+            </div>
+
+            <!-- B) Complaint-delay alerts (server automation, sql/TM_SOUND_COMPLAINT_DELAY_MIGRATION.sql). -->
+            <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden mb-10">
+                <div class="bg-slate-50 border-b border-slate-200 p-6 flex flex-wrap justify-between items-center gap-3">
+                    <div>
+                        <h2 class="text-xl font-extrabold text-slate-800 flex items-center tracking-tight"><i class="ph-fill ph-warning-octagon mr-2 text-red-600"></i> Complaint-delay alerts</h2>
+                        <p class="text-sm font-medium text-slate-500 mt-1">When a complaint runs past its expected completion, notify the assigned host and the incharges (phone push + an EA task).</p>
+                    </div>
+                    <label class="flex items-center gap-2 cursor-pointer select-none font-extrabold text-sm text-slate-700">
+                        <input type="checkbox" id="cdaOn" class="w-5 h-5 accent-red-600" onchange="cdaPaintOn()"> <span id="cdaOnLbl">Off</span>
+                    </label>
+                </div>
+                <div class="p-6">
+                    <div id="cdaMsg" class="hidden mb-4 text-sm font-medium rounded-xl border p-4 leading-relaxed"></div>
+                    <div id="cdaBody" class="hidden">
+                        <div class="mb-5 p-4 rounded-xl border border-red-200 bg-red-50 text-sm text-red-900 font-medium leading-relaxed">
+                            The server checks every <b>15 minutes</b> (and on Run now). A machine / fabric complaint that is still open and is past <b>Expected Completion + the delay below</b> gets an alert. Each complaint is re-alerted at most once per <b>repeat</b> window, only in the hours below, and only for delays that happen <b>after you save</b>. Recipients get a phone push and a Task Manager <b>EA task</b>.
+                        </div>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                            <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">Delay (hours)</label>
+                                <input type="number" min="0" max="240" step="1" id="cdaDelay" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-bold text-slate-800" placeholder="2"></div>
+                            <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">Repeat every (hours)</label>
+                                <input type="number" min="1" max="72" step="1" id="cdaRepeat" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-bold text-slate-800" placeholder="4"></div>
+                            <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">From (hour)</label>
+                                <input type="number" min="0" max="23" step="1" id="cdaFrom" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-bold text-slate-800" placeholder="9"></div>
+                            <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">To (hour)</label>
+                                <input type="number" min="0" max="23" step="1" id="cdaTo" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-bold text-slate-800" placeholder="19"></div>
+                        </div>
+                        <label class="flex items-center gap-2 cursor-pointer select-none text-sm font-bold text-slate-700 mb-5"><input type="checkbox" id="cdaHost" class="w-4 h-4 accent-red-600"> Also notify the <b>assigned host</b> of the complaint (matched by name to the Employee Master)</label>
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                            <div class="border border-slate-200 rounded-2xl p-5">
+                                <h3 class="text-sm font-extrabold text-slate-800 mb-2"><i class="ph-fill ph-wrench text-amber-600 mr-1"></i> Maintenance Incharge</h3>
+                                <div id="cdaMaint" class="flex flex-wrap gap-1.5"></div>
+                            </div>
+                            <div class="border border-slate-200 rounded-2xl p-5">
+                                <h3 class="text-sm font-extrabold text-slate-800 mb-2"><i class="ph-fill ph-gear text-indigo-600 mr-1"></i> Production Incharge</h3>
+                                <div id="cdaProd" class="flex flex-wrap gap-1.5"></div>
+                            </div>
+                        </div>
+                        <div class="mt-5"><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">Extra instruction (added to the push and the task)</label>
+                            <input type="text" id="cdaNote" maxlength="300" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-medium text-sm" placeholder="e.g. Attend the machine on priority and update status"></div>
+                        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-5">
+                            <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">EA task target</label>
+                                <select id="cdaDue" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-bold text-sm"></select></div>
+                            <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">Planned by</label>
+                                <select id="cdaPb" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-bold text-sm"></select></div>
+                        </div>
+                        <div class="mt-6 pt-6 border-t border-slate-100 flex flex-wrap justify-end gap-3">
+                            <button id="cdaRunBtn" onclick="cdaRunNow()" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-6 py-3 rounded-xl font-bold transition-all active:scale-95 flex items-center"><i class="ph-bold ph-play mr-2"></i> Run now</button>
+                            <button id="cdaSaveBtn" onclick="cdaSave()" class="bg-red-700 hover:bg-red-800 text-white px-8 py-3 rounded-xl font-bold shadow-md transition-all active:scale-95 flex items-center"><i class="ph-bold ph-floppy-disk mr-2 text-xl"></i> Save alerts</button>
+                        </div>
+                        <p id="cdaSavedInfo" class="text-[11px] font-bold text-slate-400 mt-2 text-right"></p>
+                        <div class="mt-8">
+                            <h3 class="text-[11px] font-bold text-slate-500 mb-3 uppercase tracking-wider">Recent alerts sent (newest first)</h3>
+                            <div id="cdaLog" class="space-y-2 text-sm"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- The entry form can be hidden (eaToggleForm): the follow-up list then
              takes the full screen width. The choice is remembered per browser. -->
         <div id="screen-ea-delegation" class="screen-view hidden max-w-6xl mx-auto mt-6">
@@ -2446,7 +2531,7 @@
            ones are numbered again so there is no gap. The server checks the
            same key again on every save. */
         const ROUTE_KEY = { 'add-task': 'TM_ADD_TASK', 'md-view': 'TM_MD_VIEW', 'score-card': 'TM_SCORE_CARD', 'employee-list': 'TM_DIRECTORY',
-            'completion-chart': 'TM_CHART', 'score-master': 'TM_SCORE_MASTER', 'ea-delegation': 'TM_EA', 'assign-buddy': 'TM_BUDDY', 'pc-followup': 'TM_PC_FOLLOWUP', 'day-off': 'TM_DAY_OFF', 'consult-letter': 'TM_CONSULT_LETTER' };
+            'completion-chart': 'TM_CHART', 'score-master': 'TM_SCORE_MASTER', 'ea-delegation': 'TM_EA', 'assign-buddy': 'TM_BUDDY', 'pc-followup': 'TM_PC_FOLLOWUP', 'day-off': 'TM_DAY_OFF', 'consult-letter': 'TM_CONSULT_LETTER', 'sounds-alerts': 'TM_SCORE_MASTER' };
 
         function applyHomeAccess() {
             let n = 0;
@@ -2525,6 +2610,7 @@
             else if(sId==='pc-followup') initPcFollowup();
             else if(sId==='day-off') initDayOff();
             else if(sId==='consult-letter') initConsultLetter();
+            else if(sId==='sounds-alerts') initSoundsAlerts();
             else if(sId==='my-letters') clMyRender();
             else if(sId==='store-requests') sqRender();
             const emp = appState.currentLoggedInEmp;
@@ -4727,9 +4813,219 @@
             void el.offsetWidth; el.classList.add('in');
             if (good && !calm) tmWinConfetti_(el.querySelector('canvas'), w);
             try { if (navigator.vibrate) navigator.vibrate(good ? [18, 50, 26] : 30); } catch (e) {}
+            try { if (good) tmPlayTune((window.TM_SOUND_CFG && TM_SOUND_CFG.done) || 'chime'); } catch (e) {}   // task-done chime (Sounds & Alerts)
             w.timer = setTimeout(tmWinClose_, WIN_MS);
         }
         window.tmWin = tmWin;
+
+        /* ═══════════════════ SOUNDS & ALERTS (2026-12-07) ═══════════════════
+           A) Type-wise sound tunes (WebAudio library), saved in tm_settings
+              'sound_cfg' (tm_sound_cfg_get / _save, right TM_SCORE_MASTER), read
+              live by the pending beep + task-done chime for every user.
+           B) Complaint-delay alerts: a server automation
+              (sql/TM_SOUND_COMPLAINT_DELAY_MIGRATION.sql) that pushes + gives an
+              EA task to the assigned host + chosen Maintenance / Production
+              Incharge when a complaint runs past Expected Completion. */
+        const TM_TUNES = {
+            beep:   [{ f: 1800, d: 0.14, type: 'sine' }],
+            double: [{ f: 1800, d: 0.1, type: 'sine' }, { f: 1800, d: 0.1, type: 'sine', gap: 0.08 }],
+            alert:  [{ f: 3200, d: 0.11, type: 'square' }, { f: 3200, d: 0.11, type: 'square', gap: 0.07 }, { f: 3200, d: 0.11, type: 'square', gap: 0.07 }],
+            chime:  [{ f: 784, d: 0.12, type: 'sine' }, { f: 1046, d: 0.12, type: 'sine', gap: 0.02 }, { f: 1318, d: 0.2, type: 'sine', gap: 0.02 }],
+            ding:   [{ f: 1200, d: 0.28, type: 'sine' }],
+            ping:   [{ f: 1600, d: 0.07, type: 'sine' }, { f: 2100, d: 0.12, type: 'sine', gap: 0.02 }],
+            melody: [{ f: 659, d: 0.1, type: 'triangle' }, { f: 880, d: 0.1, type: 'triangle', gap: 0.03 }, { f: 1175, d: 0.22, type: 'triangle', gap: 0.03 }],
+            siren:  [{ f: 800, f2: 1500, d: 0.3, type: 'sawtooth' }, { f: 1500, f2: 800, d: 0.3, type: 'sawtooth' }],
+            buzzer: [{ f: 300, d: 0.42, type: 'sawtooth', g: 0.25 }]
+        };
+        const TM_SND_DEFAULT = { pending: 'alert', notify: 'ping', done: 'chime', alarm: 'siren' };
+        window.TM_SOUND_CFG = window.TM_SOUND_CFG || {};
+        // Schedule a named tune onto an existing AudioContext from time t0; returns the end time.
+        function tmTuneSchedule_(ac, name, t0) {
+            const notes = TM_TUNES[name] || TM_TUNES.alert; let t = t0;
+            notes.forEach(n => {
+                t += (n.gap || 0);
+                const o = ac.createOscillator(), g = ac.createGain(), gain = n.g || 0.3;
+                o.type = n.type || 'square';
+                o.frequency.setValueAtTime(n.f, t);
+                if (n.f2) o.frequency.linearRampToValueAtTime(n.f2, t + n.d);
+                g.gain.setValueAtTime(0.0001, t);
+                g.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+                g.gain.setValueAtTime(gain, Math.max(t + 0.012, t + n.d - 0.03));
+                g.gain.exponentialRampToValueAtTime(0.0001, t + n.d);
+                o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + n.d + 0.03);
+                t += n.d;
+            });
+            return t;
+        }
+        // Play a tune on its own short-lived context (preview + task-done chime).
+        function tmPlayTune(name) {
+            try {
+                const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+                const ac = new C(); if (ac.state === 'suspended' && ac.resume) ac.resume();
+                const end = tmTuneSchedule_(ac, name, ac.currentTime + 0.04);
+                setTimeout(() => { try { ac.close(); } catch (e) {} }, Math.ceil((end - ac.currentTime + 0.3) * 1000) + 200);
+            } catch (e) {}
+        }
+        window.tmPlayTune = tmPlayTune;
+        async function tmLoadSoundCfg() {
+            try {
+                const res = await tmRpc('tm_sound_cfg_get');
+                if (res.ok && res.data && res.data.cfg && typeof res.data.cfg === 'object') window.TM_SOUND_CFG = Object.assign({}, TM_SND_DEFAULT, res.data.cfg);
+                else window.TM_SOUND_CFG = Object.assign({}, TM_SND_DEFAULT);
+            } catch (e) { window.TM_SOUND_CFG = Object.assign({}, TM_SND_DEFAULT); }
+        }
+
+        // ── A) Sound card ──────────────────────────────────────────────────
+        const SND_TYPES = [
+            ['pending', 'Pending / delayed task beep', 'ph-alarm', 'The in-app alarm that beeps until Confirm.'],
+            ['notify', 'Notification ping', 'ph-bell', 'A short ping for a new alert.'],
+            ['done', 'Task-done chime', 'ph-confetti', 'Plays on the celebration when a task is completed.'],
+            ['alarm', 'Alarm / Emergency', 'ph-siren', 'Urgent repeating sound (web preview here; the native ring needs a new APK).']
+        ];
+        const SND_TUNES = [['beep', 'Beep'], ['double', 'Double beep'], ['alert', 'Triple alert'], ['chime', 'Chime'], ['ding', 'Ding'], ['ping', 'Ping'], ['melody', 'Melody'], ['siren', 'Siren'], ['buzzer', 'Buzzer']];
+        const SND = { cfg: null, admin: false };
+        function sndMsg(html, cls) { const b = document.getElementById('sndMsg'); if (!b) return; b.className = html ? 'mb-4 text-sm font-medium rounded-xl border p-4 leading-relaxed ' + (cls || 'bg-fuchsia-50 border-fuchsia-200 text-fuchsia-900') : 'hidden'; b.innerHTML = html || ''; }
+        async function sndLoad() {
+            sndMsg('Loading sound settings…', 'bg-slate-50 border-slate-200 text-slate-500');
+            const res = await tmRpc('tm_sound_cfg_get');
+            if (!res.ok) {
+                document.getElementById('sndBody').innerHTML = '';
+                if (res.error === 'NO_MIGRATION') sndMsg('Not set up on the server yet. Admin: run <code>sql/TM_SOUND_COMPLAINT_DELAY_MIGRATION.sql</code> in the Supabase SQL Editor.');
+                else sndMsg('Could not load: ' + esc(res.error || 'error'), 'bg-red-50 border-red-200 text-red-800');
+                return;
+            }
+            SND.cfg = Object.assign({}, TM_SND_DEFAULT, (res.data && res.data.cfg) || {});
+            SND.admin = !!(res.data && res.data.canManage);
+            window.TM_SOUND_CFG = Object.assign({}, SND.cfg);
+            sndMsg('');
+            document.getElementById('sndSaveBtn').style.display = SND.admin ? '' : 'none';
+            document.getElementById('sndSavedInfo').textContent = res.data && res.data.savedAt ? 'Last saved ' + new Date(res.data.savedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' by ' + (res.data.savedBy || '-') : 'Using defaults.';
+            sndRender();
+        }
+        function sndRender() {
+            document.getElementById('sndBody').innerHTML = SND_TYPES.map(t => {
+                const sel = SND.cfg[t[0]] || TM_SND_DEFAULT[t[0]];
+                return `<div class="border border-slate-200 rounded-2xl p-4">
+                    <div class="flex items-center gap-2 mb-1"><i class="ph-fill ${t[2]} text-fuchsia-600 text-lg"></i><b class="text-slate-800 text-sm">${esc(t[1])}</b></div>
+                    <p class="text-[11px] text-slate-500 font-medium mb-2">${esc(t[3])}</p>
+                    <div class="flex gap-2">
+                        <select id="snd_${t[0]}" ${SND.admin ? '' : 'disabled'} class="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-fuchsia-500 font-bold text-sm">
+                            ${SND_TUNES.map(o => `<option value="${o[0]}"${o[0] === sel ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}
+                        </select>
+                        <button type="button" onclick="sndPreview('${t[0]}')" class="px-3 py-2 rounded-xl border border-fuchsia-300 text-fuchsia-700 font-bold text-sm hover:bg-fuchsia-50 whitespace-nowrap"><i class="ph-bold ph-play"></i> Preview</button>
+                    </div></div>`;
+            }).join('');
+        }
+        window.sndPreview = function (k) { const s = document.getElementById('snd_' + k); tmPlayTune(s ? s.value : (SND.cfg[k] || 'alert')); };
+        window.sndSave = async function () {
+            if (!SND.admin) return;
+            const cfg = {}; SND_TYPES.forEach(t => { const s = document.getElementById('snd_' + t[0]); cfg[t[0]] = s ? s.value : TM_SND_DEFAULT[t[0]]; });
+            setBusy('sndSaveBtn', true);
+            const res = await tmRpc('tm_sound_cfg_save', { p_cfg: cfg });
+            setBusy('sndSaveBtn', false, 'Save sounds');
+            if (!res.ok) return tmErr(res, 'Could not save');
+            window.TM_SOUND_CFG = Object.assign({}, TM_SND_DEFAULT, cfg);
+            await sndLoad();
+            showCustomModal('Saved', 'Alert tunes saved. They apply to everyone from now on.');
+        };
+
+        // ── B) Complaint-delay alerts card ─────────────────────────────────
+        const CDA = { data: null, cfg: null, loading: false };
+        function cdaMsg(html, cls) { const b = document.getElementById('cdaMsg'); if (!b) return; b.className = html ? 'mb-4 text-sm font-medium rounded-xl border p-4 leading-relaxed ' + (cls || 'bg-red-50 border-red-200 text-red-900') : 'hidden'; b.innerHTML = html || ''; }
+        window.cdaPaintOn = function () { const on = document.getElementById('cdaOn').checked, l = document.getElementById('cdaOnLbl'); l.textContent = on ? 'On' : 'Off'; l.className = on ? 'text-red-700' : 'text-slate-400'; };
+        async function cdaLoad() {
+            if (CDA.loading) return; CDA.loading = true;
+            cdaMsg('Loading the complaint-delay rules…', 'bg-slate-50 border-slate-200 text-slate-500');
+            const res = await tmRpc('tm_complaint_delay_get'); CDA.loading = false;
+            if (!res.ok) {
+                document.getElementById('cdaBody').classList.add('hidden');
+                if (res.error === 'NO_MIGRATION') cdaMsg('Not set up on the server yet. Admin: run <code>sql/TM_SOUND_COMPLAINT_DELAY_MIGRATION.sql</code> in the Supabase SQL Editor.');
+                else cdaMsg('Could not load: ' + esc(res.error || 'error') + (res.detail ? ' · ' + esc(res.detail) : ''), 'bg-red-50 border-red-200 text-red-800');
+                return;
+            }
+            CDA.data = res.data;
+            CDA.cfg = JSON.parse(JSON.stringify(res.data.settings || {}));
+            if (!Array.isArray(CDA.cfg.maint)) CDA.cfg.maint = [];
+            if (!Array.isArray(CDA.cfg.prod)) CDA.cfg.prod = [];
+            await loadTmDropdowns();
+            cdaMsg('');
+            document.getElementById('cdaBody').classList.remove('hidden');
+            const g = id => document.getElementById(id), c = CDA.cfg;
+            g('cdaOn').checked = !!c.enabled;
+            g('cdaDelay').value = c.delayHours == null ? 2 : c.delayHours;
+            g('cdaRepeat').value = c.repeatHours == null ? 4 : c.repeatHours;
+            g('cdaFrom').value = c.fromHour == null ? 9 : c.fromHour;
+            g('cdaTo').value = c.toHour == null ? 19 : c.toHour;
+            g('cdaHost').checked = c.notifyHost !== false;
+            g('cdaNote').value = c.note || '';
+            const planned = tmDdList('plannedBy');
+            const pb = planned.includes(c.plannedBy) || !c.plannedBy ? planned : [c.plannedBy].concat(planned);
+            g('cdaPb').innerHTML = [['', '-- None --']].concat(pb.map(v => [v, v])).map(o => `<option value="${esc(o[0])}"${o[0] === (c.plannedBy || '') ? ' selected' : ''}>${esc(o[1])}</option>`).join('');
+            g('cdaDue').innerHTML = [0, 1, 2, 4, 6, 8].map(h => `<option value="${h}"${h === (c.dueHours == null ? 1 : c.dueHours) ? ' selected' : ''}>${h === 0 ? 'Now (today)' : h + (h === 1 ? ' hour later' : ' hours later')}</option>`).join('');
+            g('cdaSavedInfo').textContent = c.savedAt ? 'Last saved ' + new Date(c.savedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' by ' + (c.savedBy || '-') : 'Not saved yet.';
+            cdaPaintOn(); cdaRenderEmps(); cdaRenderLog();
+        }
+        function cdaChip(code, grp, i) {
+            const m = (typeof masterByCode === 'function' && masterByCode(code)) || (appState.employees || []).find(e => e.empCode === code);
+            const n = m ? (m.name || m.empName) : '';
+            return `<span class="inline-flex items-center gap-1 bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold px-2 py-1 rounded-lg">${esc(n ? n + ' (' + code + ')' : code)}<button type="button" title="Remove" onclick="cdaDelEmp('${grp}',${i})" class="text-slate-500 hover:text-red-600 font-extrabold">✕</button></span>`;
+        }
+        function cdaRenderEmps() {
+            document.getElementById('cdaMaint').innerHTML = CDA.cfg.maint.map((c, i) => cdaChip(c, 'maint', i)).join('')
+                + `<button type="button" onclick="cdaAddEmp('maint')" class="text-xs font-bold text-amber-700 border border-dashed border-amber-300 px-2 py-1 rounded-lg hover:bg-amber-50">+ Add</button>`;
+            document.getElementById('cdaProd').innerHTML = CDA.cfg.prod.map((c, i) => cdaChip(c, 'prod', i)).join('')
+                + `<button type="button" onclick="cdaAddEmp('prod')" class="text-xs font-bold text-indigo-700 border border-dashed border-indigo-300 px-2 py-1 rounded-lg hover:bg-indigo-50">+ Add</button>`;
+        }
+        window.cdaAddEmp = function (grp) {
+            openEmpPicker(grp === 'maint' ? 'Maintenance Incharge' : 'Production Incharge', x => {
+                cdaCollect(); const arr = CDA.cfg[grp]; if (!arr.includes(x.code)) arr.push(x.code); cdaRenderEmps();
+            });
+        };
+        window.cdaDelEmp = function (grp, i) { cdaCollect(); CDA.cfg[grp].splice(i, 1); cdaRenderEmps(); };
+        function cdaCollect() {
+            const g = id => document.getElementById(id), c = CDA.cfg;
+            c.enabled = g('cdaOn').checked;
+            c.delayHours = Math.max(0, Math.min(240, parseInt(g('cdaDelay').value, 10) || 0));
+            c.repeatHours = Math.max(1, Math.min(72, parseInt(g('cdaRepeat').value, 10) || 4));
+            c.fromHour = Math.max(0, Math.min(23, parseInt(g('cdaFrom').value, 10) || 0));
+            c.toHour = Math.max(0, Math.min(23, parseInt(g('cdaTo').value, 10) || 23));
+            c.notifyHost = g('cdaHost').checked;
+            c.note = g('cdaNote').value.trim();
+            c.dueHours = parseInt(g('cdaDue').value, 10) || 0;
+            c.plannedBy = g('cdaPb').value;
+        }
+        window.cdaSave = async function () {
+            if (!CDA.data) return; cdaCollect();
+            const c = CDA.cfg;
+            if (c.enabled && !c.notifyHost && !c.maint.length && !c.prod.length && !confirm('Alerts are On but no recipient is set (host off, no incharges). Save anyway?')) return;
+            setBusy('cdaSaveBtn', true);
+            const res = await tmRpc('tm_complaint_delay_save', { p_settings: c });
+            setBusy('cdaSaveBtn', false, 'Save alerts');
+            if (!res.ok) return tmErr(res, 'Could not save');
+            await cdaLoad();
+            showCustomModal('Saved', c.enabled ? 'Saved and <b>On</b>. Delayed complaints from now on will alert the recipients within ~15 minutes.' : 'Saved. The alerts are <b>Off</b>.');
+        };
+        window.cdaRunNow = async function () {
+            setBusy('cdaRunBtn', true);
+            const res = await tmRpc('tm_complaint_delay_run_now');
+            setBusy('cdaRunBtn', false, 'Run now');
+            if (!res.ok) return tmErr(res, 'Could not run');
+            const d = res.data || {};
+            await cdaLoad();
+            showCustomModal('Checked', d.off ? 'The alerts are <b>Off</b>. Switch them on and save first.' : `${d.alerted || 0} complaint(s) alerted, ${d.skipped || 0} skipped (cooldown / outside hours / no recipient).`);
+        };
+        function cdaRenderLog() {
+            const box = document.getElementById('cdaLog'); if (!box) return;
+            const rows = (CDA.data && CDA.data.log) || [];
+            box.innerHTML = rows.length ? rows.map(r => `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5">
+                <b class="text-slate-800">${esc(r.complaint_no || '-')}</b>
+                <span class="text-xs font-bold text-red-700">${esc(r.kind || '')}</span>
+                <span class="text-xs text-slate-600 font-medium">→ ${esc(r.recipients || '')}</span>
+                <span class="text-[11px] text-slate-400 font-bold ml-auto">${esc(new Date(r.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }))}</span></div>`).join('') : '<div class="text-sm text-slate-400 font-bold">No alert sent yet.</div>';
+        }
+
+        function initSoundsAlerts() { sndLoad(); cdaLoad(); }
+        window.initSoundsAlerts = initSoundsAlerts;
         // A ticked task's celebration from its score (good = it earned something, or a personal task)
         function tmWinForTask_(t, sc, title, note) {
             const good = sc.pts > 0 || !!t.isSelfTask;
@@ -5079,16 +5375,8 @@
             document.getElementById('pendAlarmSound').classList.toggle('hidden', !!ok || !ac);
             if (navigator.vibrate) try { navigator.vibrate([150, 80, 150, 80, 150]); } catch (e) {}
             if (!ok) return;
-            const t0 = ac.currentTime + 0.02;
-            [0, 0.18, 0.36].forEach(off => {
-                const o = ac.createOscillator(), g = ac.createGain();
-                o.type = 'square'; o.frequency.value = 3200;
-                g.gain.setValueAtTime(0.0001, t0 + off);
-                g.gain.exponentialRampToValueAtTime(0.3, t0 + off + 0.01);
-                g.gain.setValueAtTime(0.3, t0 + off + 0.11);
-                g.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.13);
-                o.connect(g); g.connect(ac.destination); o.start(t0 + off); o.stop(t0 + off + 0.15);
-            });
+            // The pending-task beep tune is whatever Admin chose in Sounds & Alerts (tm_settings 'sound_cfg').
+            tmTuneSchedule_(ac, (window.TM_SOUND_CFG && TM_SOUND_CFG.pending) || 'alert', ac.currentTime + 0.02);
         }
         // Any tap / key press unlocks the sound (the browser rule above).
         ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { if (pendBeepTimer) pendAudio(); }, { capture: true, passive: true }));
@@ -7753,6 +8041,7 @@
                 document.getElementById('currentUserName').textContent = (u && u.name) || 'User';
                 disp.classList.remove('hidden'); disp.classList.add('flex');
                 await Promise.all([loadData(), loadMasterEmployees()]);
+                tmLoadSoundCfg();   // the chosen alert tunes (Sounds & Alerts), so the pending beep / done chime use them for everyone
                 navigate('home');
                 if (viaMyTasks && appState.dbReady) await openMyTasks();
                 else if (viaEa && appState.dbReady && can('TM_EA')) eaReturnFromTracker();

@@ -2812,10 +2812,11 @@ async function fbInwardBlock_(){
   if(q.error)throw q.error;
   await sarvLoadFieldBoys_();
   const prs=(q.data||[]).filter(prIsFieldBoy_);if(!prs.length)return '';
-  /* FIELD BOY ROUNDS: a rounds PR is received ONLY through its purchase rows (fbRoundId; the server trigger
-     checks each one again). A row typed by hand against such a PR is refused here. */
-  let fbrNew=new Set();
-  {const f=await sarvFbrStoreRounds_(prs.map(p=>p.req_no));if(f)fbrNew=f.newFlow;}
+  /* FIELD BOY: the ONE rule is "only items the requester approved can be received" (fbLineApproved_). A rounds PR's
+     approved purchases are mirrored into pdf_snapshot.fieldChecklist, so that same check covers both the rounds flow
+     and the old per-item flow. A locked round row (fbRoundId) is skipped — the server trigger re-checks it. An approved
+     item received item-wise / partially therefore goes through; only a genuinely un-approved item is held (2026-12-07,
+     was wrongly hard-rejecting every normal row of a rounds PR with "tick the PR again"). */
   // BY-PASS (IN_FB_APPROVAL): a PR waived in the By-Pass app is received in full; read fresh, the waiver may be new
   await sarvBpLoadPr_();
   if(prs.some(sarvBpFb_))await sarvBpHas_('IN_FB_APPROVAL',prs.map(p=>p.req_no),true);   // notes the waiver for bp_grant_use
@@ -2839,10 +2840,7 @@ async function fbInwardBlock_(){
   pRows('#itemTableBody tr:not(.po-info-row)').forEach(tr=>{
     const name=(tr.querySelector('.item-name')?.value||'').trim();
     if(!name||!(pNum(tr.querySelector('.qty-field')?.value)>0))return;
-    if(tr.dataset.fbRoundId)return;   // FIELD BOY ROUNDS: a purchase row, checked by the server
-    if(fbrNew.size&&(fbrNew.has(String(tr.dataset.reqNo||'').trim().toUpperCase())||(!tr.dataset.reqNo&&prs.every(p=>fbrNew.has(String(p.req_no).trim().toUpperCase()))))){
-      bad.push(name+' (receive it from the Field Boy\'s approved purchase rows: tick the PR again)');return;
-    }
+    if(tr.dataset.fbRoundId)return;   // FIELD BOY ROUNDS: a locked purchase row, checked by the server trigger
     let pr=byNo.get(String(tr.dataset.reqNo||'').trim().toUpperCase());
     let matches=pr?(linesByReq.get(String(pr.id))||[]).filter(line=>rowMatchesLine(tr,line))
       :[...linesByReq.entries()].flatMap(([id,lines])=>lines.filter(line=>rowMatchesLine(tr,line))
@@ -9036,10 +9034,12 @@ async function sarvLoadSettings_(){
   if(!SB_READY)return;
   try{
     // pdf_layout = Admin Panel › PDF Settings (SARV_PDF_CFG); missing = every PDF on its built-in layout.
-    const q=await SB.from('app_settings').select('key,value').in('key',['role_permissions','tab_visibility','pdf_layout']);
+    const q=await SB.from('app_settings').select('key,value').in('key',['role_permissions','tab_visibility','pdf_layout','erp_shortcuts']);
     if(q.error)throw q.error;
     sarvSettings={role_permissions:null,tab_visibility:null};
-    (q.data||[]).forEach(r=>{if(r.key==='pdf_layout')SARV_PDF_CFG=r.value||{};else sarvSettings[r.key]=r.value||null;});
+    // erp_shortcuts → window.SARV_SHORTCUTS, read live by erp-shell's keyboard-shortcut engine.
+    window.SARV_SHORTCUTS={};
+    (q.data||[]).forEach(r=>{if(r.key==='pdf_layout')SARV_PDF_CFG=r.value||{};else if(r.key==='erp_shortcuts')window.SARV_SHORTCUTS=(r.value&&typeof r.value==='object')?r.value:{};else sarvSettings[r.key]=r.value||null;});
     sarvSettingsMissing=false;
   }catch(e){
     sarvSettingsMissing=true;
@@ -9184,6 +9184,7 @@ function sarvShowApPane_(p){
   if(p==='health')sarvHlLoad_();           // System Health: fresh on every opening, then every minute while open
   if(p==='apps')sarvAsLoad_();             // App Switch: fresh on every opening
   if(p==='recovery')sarvRcLoad_();         // Data Recovery: fresh on every opening
+  if(p==='shortcuts')sarvScLoad_();        // Keyboard Shortcuts: fresh on every opening
 }
 function sarvRoleLabelOf_(code){const r=SARV_PERM_ROLES.find(x=>x.code===code);return r?r.label:(SARV_ROLE_LABEL[code]||code);}
 function sarvRenderUsers_(){
@@ -39078,4 +39079,98 @@ async function rexPdf_(m){
   for(let p=1;p<=n;p++){doc.setPage(p);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(100,116,139);
     doc.text(lat('Generated '+stamp+(who?' by '+who:'')),M,PH-5);doc.text('Page '+p+' of '+n,PW-M,PH-5,{align:'right'});}
   return doc.output('blob');
+}
+
+/* ═══════════════════ ADMIN PANEL › KEYBOARD SHORTCUTS (2026-12-07) ═══════════
+   Per-sidebar-leaf keyboard shortcuts. The leaves come from erp-shell
+   (window.erpShortcutLeaves); each gets a capture box that records a combo in
+   the SAME format erp-shell's engine reads (window.erpShortcutCombo). A combo
+   must carry Ctrl or Alt so it never clashes with typing. Saved in app_settings
+   'erp_shortcuts' via admin_save_setting (Admin PIN, no migration) and mirrored
+   to window.SARV_SHORTCUTS, which the engine reads live. */
+let SC={map:{},leaves:[]};
+function sarvScLoad_(){
+  const box=byId('ap_scPane');if(!box)return;
+  if(typeof window.erpShortcutLeaves!=='function'){
+    box.innerHTML='<div class="ap-empty">Keyboard shortcuts need the ERP shell (open the ERP normally, not the old tile home).</div>';return;
+  }
+  SC.leaves=window.erpShortcutLeaves()||[];
+  SC.map=Object.assign({},window.SARV_SHORTCUTS||{});
+  sarvScCss_();sarvScRender_();
+}
+function sarvScCss_(){
+  if(byId('ap_scCss'))return;
+  const s=document.createElement('style');s.id='ap_scCss';
+  s.textContent='#ap_scPane .sc-ref{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 10px;font-size:12px;color:#1e3a8a;margin-bottom:10px;}'
+    +'#ap_scPane .sc-ref b{color:#1e3a5f;}'
+    +'#ap_scPane table{width:100%;border-collapse:collapse;font-size:12px;background:#fff;}'
+    +'#ap_scPane th{background:#f1f5f9;text-align:left;padding:6px 8px;font-size:11px;color:#334155;position:sticky;top:0;z-index:1;}'
+    +'#ap_scPane td{padding:6px 8px;border-top:1px solid #f1f5f9;vertical-align:middle;}'
+    +'#ap_scPane .sc-cap{width:160px;height:30px;font-size:12px;font-weight:800;text-align:center;color:#1e3a5f;cursor:pointer;background:#f8fafc;border:1.5px dashed #cbd5e1;border-radius:7px;}'
+    +'#ap_scPane .sc-cap.set{background:#ecfdf5;border-color:#6ee7b7;border-style:solid;}'
+    +'#ap_scPane .sc-cap.rec{background:#fff7ed;border-color:#fdba74;}'
+    +'#ap_scPane .sc-dup{color:#b91c1c;font-weight:800;font-size:11px;}'
+    +'#ap_scPane .sc-x{border:0;background:none;color:#64748b;cursor:pointer;font-size:14px;}'
+    +'#ap_scPane .sc-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;}';
+  document.head.appendChild(s);
+}
+function sarvScRender_(){
+  const box=byId('ap_scPane');if(!box)return;
+  const admin=isAdmin()&&sarvCan('DROPDOWN_MANAGE');   // same bar as the other Admin-only panes
+  const builtins=(typeof window.erpShortcutBuiltins==='function'?window.erpShortcutBuiltins():[])
+    .map(r=>'<b>'+escText(r[0])+'</b> '+escText(r[1])).join(' &nbsp;·&nbsp; ');
+  // combo -> list of leaf keys using it (to flag duplicates)
+  const used={};Object.keys(SC.map).forEach(k=>{const c=SC.map[k];(used[c]=used[c]||[]).push(k);});
+  const pretty=c=>typeof window.erpShortcutPretty==='function'?window.erpShortcutPretty(c):c;
+  const rows=SC.leaves.map(l=>{
+    const cur=SC.map[l.key]||'';
+    const dup=cur&&used[cur]&&used[cur].length>1;
+    return '<tr><td>'+escText(l.modLabel)+'</td><td><b>'+escText(l.leaf)+'</b>'+(dup?' <span class="sc-dup">duplicate combo</span>':'')+'</td>'
+      +'<td><input type="text" readonly class="sc-cap'+(cur?' set':'')+'" data-sckey="'+escText(l.key)+'" value="'+escText(cur?pretty(cur):'Click, then press keys')+'"'+(admin?'':' disabled')+'></td>'
+      +'<td>'+(admin&&cur?'<button type="button" class="sc-x" title="Clear" data-scclr="'+escText(l.key)+'">&times;</button>':'')+'</td></tr>';
+  }).join('');
+  box.innerHTML='<div class="sc-ref"><b>Built-in shortcuts:</b> '+builtins+' &nbsp;— press <b>?</b> anywhere in the ERP to see this list.</div>'
+    +'<div class="sc-top">'+(admin
+        ?'<button type="button" class="btn btn-success" id="ap_scSave" style="height:32px;font-size:11px;">Save Shortcuts</button>'
+          +'<button type="button" class="btn btn-neutral" id="ap_scClearAll" style="height:32px;font-size:11px;">Clear all</button>'
+          +'<span style="font-size:11.5px;color:#64748b;">Click a box and press your keys (must include <b>Ctrl</b> or <b>Alt</b>). Esc / Backspace while recording clears it.</span>'
+        :'<span class="ap-warn" style="display:block">Only an <b>Admin</b> login can change shortcuts. The list below is read-only.</span>')+'</div>'
+    +'<div class="table-container ap-matrix-wrap" style="max-height:52vh;"><table><thead><tr><th style="width:26%">Module</th><th>Sidebar tab</th><th style="width:180px">Shortcut</th><th style="width:40px"></th></tr></thead><tbody>'
+    +(rows||'<tr><td colspan="4" class="ap-empty">No sidebar tabs available.</td></tr>')+'</tbody></table></div>';
+  if(admin){
+    byId('ap_scSave').onclick=sarvScSave_;
+    byId('ap_scClearAll').onclick=()=>{SC.map={};sarvScRender_();};
+    box.querySelectorAll('.sc-cap').forEach(inp=>{
+      inp.addEventListener('focus',()=>{inp.classList.add('rec');inp.value='Press keys…';});
+      inp.addEventListener('blur',()=>{inp.classList.remove('rec');sarvScRender_();});
+      inp.addEventListener('keydown',ev=>{
+        ev.preventDefault();ev.stopPropagation();
+        const key=inp.dataset.sckey;
+        if(ev.key==='Escape'||ev.key==='Backspace'||ev.key==='Delete'){delete SC.map[key];inp.blur();return;}
+        if(ev.key==='Control'||ev.key==='Alt'||ev.key==='Shift'||ev.key==='Meta')return;   // wait for the real key
+        if(!(ev.ctrlKey||ev.altKey)){showToast('The shortcut must include Ctrl or Alt','warn');return;}
+        const combo=typeof window.erpShortcutCombo==='function'?window.erpShortcutCombo(ev):null;
+        if(!combo)return;
+        SC.map[key]=combo;inp.blur();
+      });
+    });
+    box.querySelectorAll('[data-scclr]').forEach(b=>b.onclick=()=>{delete SC.map[b.dataset.scclr];sarvScRender_();});
+  }
+}
+async function sarvScSave_(){
+  if(!(isAdmin()&&sarvCan('DROPDOWN_MANAGE')))return showToast('Admin only','warn');
+  const adminPin=await askSecret({title:'Confirm with Admin PIN',subtitle:'To save the keyboard shortcuts',label:'Admin PIN',confirmText:'Save'});
+  if(adminPin==null)return;
+  try{
+    const r=await SB.rpc('admin_save_setting',{p_key:'erp_shortcuts',p_value:SC.map,p_admin_pin:adminPin.trim()});
+    if(r.error)throw r.error;
+    const res=r.data;
+    if(res&&res.success===false){showToast(res.error==='WRONG_PIN'?'Wrong Admin PIN':(res.error||'Could not save'),'warn');return;}
+    window.SARV_SHORTCUTS=Object.assign({},SC.map);
+    showToast('Keyboard shortcuts saved','success');
+    sarvScRender_();
+  }catch(e){
+    if(/admin_save_setting|does not exist/i.test(e.message||''))showToast('Run ADMIN_PANEL_MIGRATION.sql first','warn');
+    else dbError(e);
+  }
 }

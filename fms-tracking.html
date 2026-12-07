@@ -339,7 +339,7 @@ const FLOWS = {
     label: 'Inward',
     steps: PURCHASE_STEPS.concat([
       { code: 'GATE_IN', label: 'Gate Inward', doer: 'Gate guard', read: r => {
-          if (r.preGate) return { st: 'wait', planAt: promisedAt(r), lines: ['The material has not come to the gate yet'] };
+          if (r.preGate) return { st: 'wait', planAt: promisedAt(r), lines: [r.oldOpen ? 'Older PO (before 17-Nov) — tracked for pending receipt / bill check' : 'The material has not come to the gate yet'] };
           const s = r.steps.GATE_IN; if (!s) return { st: 'na', lines: ['No gate entry (Store Inward without one)'] };
           return { st: 'done', at: tim(s.at), by: s.by, planAt: promisedAt(r), lines: [r.gateNo + (r.gateKind === 'SAMPLE / OTHER' ? ' · Sample / Other' : '') + (r.vehicle ? ' · ' + r.vehicle : '')] }; } },
       { code: 'GATE_APPR', label: 'Gate Approval', doer: 'Approver', read: r => {
@@ -375,7 +375,7 @@ const FLOWS = {
       checkStep('AC', 'Account Bill Check', 'Accounts')
     ]),
     title: r => r.docNo || r.gateNo || r.ref || '-',
-    sub: r => [r.preGate ? 'Not at the gate yet' : '', isFbRow(r) ? 'Field Boy PR' : '', r.gateNo && r.docNo ? 'Gate ' + r.gateNo : '', r.store, r.ref && !r.preGate ? 'Ref ' + r.ref : '',
+    sub: r => [r.oldOpen ? 'OLD OPEN PO' + (r.poStatus ? ' · ' + r.poStatus : '') : (r.preGate ? 'Not at the gate yet' : ''), isFbRow(r) ? 'Field Boy PR' : '', r.gateNo && r.docNo ? 'Gate ' + r.gateNo : '', r.store, r.ref && !r.preGate ? 'Ref ' + r.ref : '',
                prsOf(r).length ? 'PR ' + prsOf(r).map(p => p.no).join(', ') : '', r.vehicle].filter(Boolean).join(' · '),
     party: r => r.party || '-',
     unit: r => r.store === 'STORE 1' ? '1' : r.store === 'STORE 2' ? '2' : r.gate === 'G1' ? '1' : '2',

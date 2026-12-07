@@ -1827,6 +1827,7 @@
                                 <button type="button" class="ap-tab" data-ap="uploads">Uploads</button>
                                 <button type="button" class="ap-tab" data-ap="health">System Health</button>
                                 <button type="button" class="ap-tab" data-ap="apps">App Switch</button>
+                                <button type="button" class="ap-tab" data-ap="shortcuts">Shortcuts</button>
                                 <button type="button" class="ap-tab" data-ap="recovery">Data Recovery</button>
                                 <button type="button" class="ap-fs-btn" id="ap_fullScreenBtn" title="Open the Admin Panel full screen (Esc to exit)">Full Screen</button>
                             </div>
@@ -1904,6 +1905,11 @@
                              its scheduled jobs are paused (APP SWITCH section of store-core.js, offline-sync.js, sql/APP_SWITCH_MIGRATION.sql) -->
                         <div class="ap-pane" data-ap-pane="apps" style="display:none;">
                             <div id="ap_asPane"><div class="ap-empty">Loading…</div></div>
+                        </div>
+
+                        <!-- Keyboard Shortcuts: per-sidebar-leaf shortcuts (store-core.js sarvScLoad_). -->
+                        <div class="ap-pane" data-ap-pane="shortcuts" style="display:none;">
+                            <div id="ap_scPane"><div class="ap-empty">Loading…</div></div>
                         </div>
 
                         <!-- Data Recovery: what every device sent with the launcher's Data Recovery button and the records the
@@ -4280,7 +4286,7 @@
      </section>
 
 
-<script src="store-core.js?v=20261204e"></script>
+<script src="store-core.js?v=20261207a"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
@@ -4408,7 +4414,7 @@
      sarvNavigateFromHome / activatePanel, which store-core.js declares, so it
      has to evaluate after that file. Remove this tag and the erp-shell.css
      <link> in <head> and the app is exactly the app it was before. -->
-<script src="erp-shell.js?v=20261203a"></script>
+<script src="erp-shell.js?v=20261207a"></script>
 <!-- Floating "← Apps" button. The file decides by itself whether to show it (not inside an iframe, and not without a single-login session). See app-back.js. -->
 <script src="app-back.js?v=20261203a"></script>
 <!-- PR → PO Follow-up › Download Report (window.PoFuReport, opened by store-core.js sarvPoFuReportOpen_) -->
