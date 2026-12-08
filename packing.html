@@ -179,7 +179,8 @@
         .totals-box { background: linear-gradient(135deg, #eff6ff, #dbeafe); border: 1px solid #bfdbfe; }
         .totals-flex { display: flex; justify-content: space-between; font-size: 15px; font-weight: 700; color: var(--primary); border-top: 2px solid #bfdbfe; padding-top: 6px; margin-top: 8px; }
 
-        .floating-total { position: fixed; bottom: 20px; right: 20px; background: linear-gradient(135deg, var(--primary), #1d4ed8); color: white; padding: 12px 20px; border-radius: 50px; box-shadow: 0 10px 25px -5px rgba(37,99,235,0.5); font-weight: 600; font-size: 14px; z-index: 1000; display: flex; align-items: center; gap: 8px; }
+        /* sits above the "‹ Back | Apps" pill (app-back.js: bottom 16px), which it used to cover completely */
+        .floating-total { position: fixed; bottom: calc(76px + env(safe-area-inset-bottom)); right: 20px; background: linear-gradient(135deg, var(--primary), #1d4ed8); color: white; padding: 12px 20px; border-radius: 50px; box-shadow: 0 10px 25px -5px rgba(37,99,235,0.5); font-weight: 600; font-size: 14px; z-index: 1000; display: flex; align-items: center; gap: 8px; }
 
         .required-star { color: var(--error); }
 
@@ -872,6 +873,38 @@
             .required-star, .floating-total, .finish-container, .saving-overlay { display: none !important; }
             .totals-box { background: transparent !important; border: 1.5px solid black !important; padding: 6px !important; color: black !important; margin-top: 5px; }
             .totals-flex { color: black !important; font-size: 12px; border-top: 1.5px solid black; }
+        }
+
+        /* ══ RESPONSIVE LAYER (2026-12-08) ══ phones and small tablets only, desktop is untouched.
+           `screen and` on purpose: an A4 print is narrower than 820px and must keep the print rules above.
+           !important because many boxes carry their sizes inline.
+           1) Inputs 16px: iOS Safari zooms the whole page when a smaller one gets the cursor.
+           2) Nothing under 12px.
+           3) Buttons / boxes at least 36px tall so a finger can hit them. */
+        @media screen and (max-width: 820px) {
+            input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]),
+            select, textarea { font-size: 16px !important; }
+
+            label, th, .cp-f, .pm-count, .pm-sub-hint, .pm-party-info, .vc-meta, .qm-tbl td.dt, .vf-mto-sub,
+            .quality-row label, .order-id-label, .brand-label, .vd-txt, #veh-type-hint, #verify-count, #order-count,
+            [style*="font-size:9px"], [style*="font-size: 9px"], [style*="font-size:9.5px"], [style*="font-size: 9.5px"],
+            [style*="font-size:10px"], [style*="font-size: 10px"], [style*="font-size:10.5px"], [style*="font-size: 10.5px"],
+            [style*="font-size:11px"], [style*="font-size: 11px"], em,
+            .veh-sec, [id^="veh-"][id$="-hint"], #veh-form-container button, .cp-h, #rp-summary, .fr-sub,
+            .ord-f-totals span, #dfu-panel span { font-size: 12px !important; }
+
+            /* number boxes squeezed to ~14px inside wide tables (Settings rates, slip Sr. rows): the table keeps its own
+               sideways scroll, the box stays usable */
+            .fr-table input[type=number] { min-width: 64px; }
+            .item-table input.sub-qty { min-width: 44px; }
+
+            button, select, input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]) { min-height: 36px; }
+            .pm-btn, .qm-edit, #ord-tot-toggle { min-height: 36px; font-size: 12px !important; }
+            .btn-del-row, .del-item-btn, .btn-add-quality, .btn-pvc-quality, .btn-remove-quality, .shr-del { min-width: 40px; min-height: 40px; }
+
+            /* The floating "Total Wt" pill belongs to the Packing Slip form only: elsewhere it covered buttons
+               (e.g. the + # x buttons of a New Order). updateNavButtons sets body.pk-not-slip. */
+            body.pk-not-slip .floating-total { display: none; }
         }
     </style>
 <!-- iOS motion / touch / speed layer (ios-ui.css + ios-ui.js): optional, only changes how the page moves and is touched -->
@@ -19745,6 +19778,7 @@ var PK_NAV = { last: '', moving: false };
 function updateNavButtons(activePanel) {
     var r = session ? session.role : '';
     PK_NAV.last = activePanel;
+    document.body.classList.toggle('pk-not-slip', activePanel !== 'packing-slip-form');   // phones: the Total Wt pill is a slip-form thing
     PK_TABS.forEach(function (t) {
         var el = document.getElementById(t.btn);
         if (el) el.style.display = (pkTabOn_(t.key) && activePanel !== t.panel) ? '' : 'none';

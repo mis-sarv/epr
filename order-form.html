@@ -718,6 +718,56 @@ body{background:
 .ofh-type:hover{box-shadow:0 4px 14px rgba(0,0,0,.24)}
 .pc-hdr{background:#1A3C5E}
 .pc-hdr::after{background:#2E6DA4}</style>
+<!-- ══ RESPONSIVE LAYER (2026-12-08) ══ its own <style> so generatePdfBlob can switch it OFF while the PDF
+     document (in this same page) is laid out and captured. `screen and`: printing keeps its own rules. -->
+<style id="ofRwd">
+/* every width: the "‹ Back | Apps" pill (app-back.js, bottom-right) covered the right end of SUBMIT & SAVE */
+body #sarvAppBack{bottom:calc(86px + env(safe-area-inset-bottom)) !important}
+
+@media screen and (max-width:820px){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]),
+  select,textarea{font-size:16px !important}
+  .bnav button,.modal-bg button{min-height:36px}
+  /* nothing under 12px */
+  .fg>label,.fg-hd>label,.nb-f>label,.nm-f>label,label.bmv-count,.pst-lbl,.shd,.shd>span,.tlist>li,.lock-note,.lock-note>b,
+  .meta-bar>span,#hdrTag,#dON,#dD,.meta-bar b,#bagsThead>th,#bmvHead>th,#byvHead>th,th.act,.tt th,.mstar,small,small.pk-unit,
+  .pk-hint,.hint,.hint>b,.bank-box>p,.sv-note,.sl,.bill-ttl,.bill-tn,.cnt>i,#ohCount,#byvCount,.nb-sec,.nb-sec>span,
+  .ofh-mst>small,#ofhUser,#ofhPatMTO,#ofhPatMTS,span.req,button.btn-addmaster,[id$="-mat-note"] b,[id$="-packCharge-row"]>td,
+  .wrap td,.wrap b,.wrap span,.modal-bg td,.modal-bg span,#bmvCount,.ofh-types span,.ofh-grid span,[style*="font-size:9px"],[style*="font-size:9.5px"],[style*="font-size:10px"],
+  [style*="font-size:10.5px"],[style*="font-size:11px"],[style*="font-size:11.5px"]{font-size:12px !important}
+  /* finger-sized */
+  button.btn-addmaster,button.btn-del,button.oh-close{min-height:36px;min-width:36px}
+  /* popups: the Apps pill sat on top of their fields; long forms keep Save / Cancel in view */
+  body:has(.modal-bg.open) #sarvAppBack{display:none !important}
+  /* only the long (scrolling) forms; -26px = the modal's own bottom padding, so nothing shows below the bar */
+  .modal-bg .modal.xwide .modal-btns{position:sticky;bottom:-26px;background:#fff;padding:10px 0 14px;margin-bottom:-26px;z-index:3;flex-direction:row-reverse;border-top:1px solid #E5E7EB}
+  .modal-bg .modal.xwide .modal-btns>button{flex:1;min-height:44px}
+}
+@media screen and (max-width:600px){
+  /* bottom bar: Submit was pushed off the right edge */
+  .bnav{gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+  .bnav button{min-height:44px}
+  .bnav .btn-home,.bnav .btn-history,.bnav .btn-reset{padding:8px 10px}
+  .bnav .btn-submit{flex:1 1 0 !important;min-width:0;padding:6px 8px;font-size:13px;line-height:1.2;white-space:normal;justify-content:center;text-align:center}
+  .bnav .btn-submit svg{display:none}
+
+  /* Bags & Trims: five columns do not fit a phone (the Cost / Discount ones were cut off) -> one card per row */
+  .ps-trim .tt,.ps-trim .tt tbody,.ps-trim .tt tfoot{display:block;width:100%}
+  .ps-trim .tt thead{display:none}
+  .ps-trim .tt tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;padding:8px 8px 10px;border-bottom:1px solid #FED7AA}
+  .ps-trim .tt td{display:block;padding:0;border:none !important;text-align:left !important;min-width:0}
+  .ps-trim .tt td:first-child{grid-column:1/-1}
+  .ps-trim .tt td:nth-child(2)::before{content:'Supplied By'}
+  .ps-trim .tt td:nth-child(3)::before{content:'No. of Pcs'}
+  .ps-trim .tt td:nth-child(4)::before{content:'Cost / Pc (₹)'}
+  .ps-trim .tt td:nth-child(5)::before{content:'Discount %'}
+  .ps-trim .tt tbody td:nth-child(n+2)::before{display:block;font-size:12px;font-weight:700;color:#9A3412;text-transform:uppercase;margin-bottom:2px}
+  .ps-trim .tt [id$="-packCharge-row"] td:last-child{display:none}
+  .ps-trim .tt .trim-pi,.ps-trim .tt .trim-sel{width:100% !important}
+  .ps-trim .tt tfoot tr{display:block;border-bottom:none}
+  .ps-trim .tt tfoot td::before{content:none}
+}
+</style>
 <!-- iOS motion / touch / speed layer (ios-ui.css + ios-ui.js): optional, only changes how the page moves and is touched -->
 <link rel="stylesheet" href="ios-ui.css?v=20261118a">
 <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
@@ -3452,7 +3502,7 @@ const BR_FORM_FIELDS=[
   {k:'fabric_name',  l:'Fabric Name',     t:'fab',  req:1, hint:'Fabric Master ki row'},
   {k:'category',     l:'Category',        t:'dd', dd:'erp_brandCategory', req:1},
   {k:'sku_type',     l:'SKU Type',        t:'dd', dd:'erp_brandSkuType', req:1,
-     hint:'SARV-FIRST / SARV-SECOND / SARV-MENDING / SARV-BORDERCUT / OTHER-BRAND'},
+     hint:'SARV-SECOND / MENDING / BORDERCUT: only Item Code, Category, Bed Size, Blanket Ply, Slave Packing Type, Slave Packing Standard Qty and Master Packing Type are compulsory'},
   {k:'blanket_weight', l:'Blanket Weight', t:'num', step:'0.001'},
 
   {g:'Specifications', k:'size', l:'Size',    t:'dd', dd:'erp_brandSize'},
@@ -3552,8 +3602,10 @@ function brBuildForm_(){
            +(f.uc?' style="text-transform:uppercase"':'')+'>'
            +(f.dl?'<datalist id="dl-'+id+'"></datalist>':'');
     }
-    // A visible showIf field is required, hence the star too
-    const star=req||(f.showIf?' <span class="mstar">★</span>':'');
+    // A visible showIf field is required, hence the star too. The star always exists (brReqPaint_ shows /
+    // hides it by the SKU Type: SARV-SECOND / MENDING / BORDERCUT have their own short compulsory list).
+    const starOn=!!(req||f.showIf);
+    const star=' <span class="mstar" id="'+id+'_req"'+(starOn?'':' style="display:none"')+'>★</span>';
     html+='<div class="nb-f'+(f.w===2?' w2':'')+'" id="w_'+id+'">'
        +'<label>'+f.l+star+'</label>'+inner
        +(f.hint?'<div class="hint">'+f.hint+'</div>':'')
@@ -3565,7 +3617,29 @@ function brBuildForm_(){
   BR_FORM_FIELDS.filter(f=>f.showIf).forEach(f=>{
     document.getElementById(brFieldId_(f.showIf.k))?.addEventListener('change',brShowIf_);
   });
+  document.getElementById(brFieldId_('sku_type'))?.addEventListener('change',brReqPaint_);
   brShowIf_();
+  brReqPaint_();
+}
+
+/* ── SKU Type decides what is compulsory (2026-12-08; same rule as store-core.js SARV_BR_LIGHT_*) ──
+   SARV-SECOND / SARV-MENDING / SARV-BORDERCUT: ONLY Item Code, SKU Type, Category, Bed Size, Blanket Ply,
+   Slave Packing Type, Slave Packing Standard Quantity and Master Packing Type are compulsory; everything
+   else (Fabric Name, Outer Box Bora ...) is optional. Other SKU Types: the usual rule. Keep in step. */
+const BR_LIGHT_SKU=['SARV-SECOND','SARV-MENDING','SARV-BORDERCUT'];
+const BR_LIGHT_REQ=['item_code','sku_type','category','bed_size','blanket_ply','slave_pack_type','packing_pcs','master_pack_type'];
+const brLight_=sku=>BR_LIGHT_SKU.includes(String(sku||'').trim().toUpperCase());
+function brReqPaint_(){
+  const light=brLight_(document.getElementById(brFieldId_('sku_type'))?.value);
+  BR_FORM_FIELDS.forEach(f=>{
+    const s=document.getElementById(brFieldId_(f.k)+'_req');
+    if(s) s.style.display=(light?BR_LIGHT_REQ.includes(f.k):!!(f.req||f.showIf))?'':'none';
+  });
+}
+// The light list's empty fields (labels), or null when the SKU Type is not one of the light ones
+function brLightMissing_(get){
+  if(!brLight_(get('sku_type'))) return null;
+  return BR_FORM_FIELDS.filter(f=>BR_LIGHT_REQ.includes(f.k)&&(get(f.k)===''||get(f.k)===null||get(f.k)===undefined)).map(f=>f.l);
 }
 /* ── showIf: a field shown only when another dropdown has a specific value ──
    (e.g. Outer Box Bora only when Master Packing Type = OUTER BOX). A hidden
@@ -3618,6 +3692,7 @@ async function openNewBrand(prodId,mode,row){
   const codeEl=document.getElementById(brFieldId_('item_code'));
   if(row){
     brFillForm_(row,mode==='COPY');
+    brReqPaint_();   // its SKU Type may make the compulsory list the short one
     /* Edit / Revise: the Item Code is LOCKED. It is also the Packing Quality name, and packing
        orders / slips keep that name as text, so a rename would cut them off (the server refuses it
        too: ITEM_CODE_LOCKED). Every other field can be changed. */
@@ -3849,12 +3924,16 @@ async function brSaveExisting_(){
   nmErr_('nbrError','');
   const vals=brReadForm_();
   vals.item_code=base.item_code;   // LOCKED: Edit / Revise never renames (also refused by the server)
-  const missing=[];
-  if(!vals.item_code) missing.push('Item Code');
-  if(!vals.fabric_name) missing.push('Fabric Name');
-  if(!vals.category) missing.push('Category');
-  if(!vals.sku_type) missing.push('SKU Type');
-  missing.push(...brShowIfMissing_());
+  let missing=[];
+  const lightMiss=brLightMissing_(k=>vals[k]===null||vals[k]===undefined?'':String(vals[k]).trim());
+  if(lightMiss!==null) missing=lightMiss;     // SARV-SECOND / MENDING / BORDERCUT: their own short list
+  else{
+    if(!vals.item_code) missing.push('Item Code');
+    if(!vals.fabric_name) missing.push('Fabric Name');
+    if(!vals.category) missing.push('Category');
+    if(!vals.sku_type) missing.push('SKU Type');
+    missing.push(...brShowIfMissing_());
+  }
   if(missing.length) return nmErr_('nbrError','These fields are required: '+missing.join(', '));
   const clash=BRAND_MASTER_ROWS.find(r=>String(r.id)!==String(base.id) && nmKey_(r.item_code)===nmKey_(vals.item_code));
   if(clash) return nmErr_('nbrError','"'+clash.item_code+'" is already in the Brand Master. Please use a different Item Code.');
@@ -4155,17 +4234,22 @@ async function saveNewBrand(){
   const get=k=>String(document.getElementById(brFieldId_(k))?.value||'').trim();
   const code=get('item_code').toUpperCase();
   nmErr_('nbrError','');
-  // The three required fields, the same ones that are req:1 in the ERP.
-  const missing=[];
-  if(!code) missing.push('Item Code');
-  if(!get('fabric_name')) missing.push('Fabric Name');
-  if(!get('category')) missing.push('Category');
-  if(!get('sku_type')) missing.push('SKU Type');
-  const condMissing=brShowIfMissing_();   // e.g. Outer Box Bora (Master Type = OUTER BOX)
+  // The required fields, the same ones that are req:1 in the ERP; SKU Type SARV-SECOND / MENDING / BORDERCUT
+  // has its own short list instead (brLightMissing_, same as the ERP's SARV_BR_LIGHT_REQ).
+  let missing=[], condMissing=[];
+  const lightMiss=brLightMissing_(get);
+  if(lightMiss!==null) missing=lightMiss;
+  else{
+    if(!code) missing.push('Item Code');
+    if(!get('fabric_name')) missing.push('Fabric Name');
+    if(!get('category')) missing.push('Category');
+    if(!get('sku_type')) missing.push('SKU Type');
+    condMissing=brShowIfMissing_();   // e.g. Outer Box Bora (Master Type = OUTER BOX)
+  }
   if(missing.length||condMissing.length){
     nmErr_('nbrError','These fields are required: '+missing.concat(condMissing).join(', '));
-    if(missing.length) document.getElementById(brFieldId_({'Item Code':'item_code','Fabric Name':'fabric_name','Category':'category','SKU Type':'sku_type'}[missing[0]]||'item_code'))?.focus();
-    else{ const f=BR_FORM_FIELDS.find(x=>x.l===condMissing[0]); if(f) document.getElementById(brFieldId_(f.k))?.focus(); }
+    const first=BR_FORM_FIELDS.find(x=>x.l===(missing[0]||condMissing[0]));
+    if(first) document.getElementById(brFieldId_(first.k))?.focus();
     return;
   }
   const clash=BRAND_MASTER_ROWS.find(r=>nmKey_(r.item_code)===nmKey_(code));
@@ -8163,6 +8247,9 @@ async function generatePdfBlob(payload){
   const mainKids=firstPhotoIdx<0?kids:kids.slice(0,firstPhotoIdx);
   const photoKids=firstPhotoIdx<0?[]:kids.slice(firstPhotoIdx);
 
+  // the phone layer (<style id="ofRwd">) must not touch the PDF document laid out in this page
+  const rwd=document.getElementById('ofRwd');
+  if(rwd) rwd.media='not all';
   // Off-screen host at the printable width of A4 landscape (297 − 2×10 mm)
   const host=document.createElement('div');
   host.style.cssText='position:fixed;left:-20000px;top:0;width:277mm;background:#fff;';
@@ -8226,6 +8313,7 @@ async function generatePdfBlob(payload){
     return await worker.outputPdf('blob');
   } finally {
     try{ document.body.removeChild(host); }catch(e){}
+    if(rwd) rwd.media='';
     window.scrollTo(prevScrollX,prevScrollY);
   }
 }

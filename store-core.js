@@ -13245,6 +13245,7 @@ async function saveNewItemFromModal_(){
   if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
   const name=(byId('ni_name')?.value||'').trim().toUpperCase();
   if(!name){showToast('Item Name required!','error');byId('ni_name')?.focus();return;}
+  if(itemNegativeBox_([['ni_rate','Rate'],['ni_msv','Minimum Stock Qty (MSV)'],['ni_stdOrderQty','Standard Order Qty']]))return;
   // Same rule the Item Master screen applies: one name, one master row.
   if(newItemDuplicate_(name))
     return showToast('"'+name+'" is already in the Item Master. Select it from the list.','warn');
@@ -15038,6 +15039,8 @@ window.cancelItemEdit=function(){
   if(byId('mi_rate'))byId('mi_rate').value='0';
   if(byId('mi_uom'))byId('mi_uom').value='PCS';
   if(byId('mi_category'))byId('mi_category').value='';
+  // GST too: without this, the GST % of the item last edited (say 5) silently went into the NEXT new item
+  if(byId('mi_gst'))byId('mi_gst').value=String(SARV_DEFAULT_GST);
   const head=byId('mi_formHeading');if(head)head.innerHTML='Add New Item';
   const btn=byId('addItemBtn');if(btn)btn.innerHTML='Add Item';
   const cancel=byId('mi_cancelEditBtn');if(cancel)cancel.style.display='none';
@@ -15062,9 +15065,18 @@ async function syncItemNameOnPoLines_(itemId,oldName,newName){
   return touched;
 }
 
+/* Rate / MSV / Standard Order Qty can never be negative. The boxes carry min="0", but that only stops the
+   spinner arrows: a typed -5 was saved as it was. Both Add forms (Item Master and the popup) use this. */
+function itemNegativeBox_(boxes){
+  const bad=boxes.find(([id])=>Number(String(byId(id)?.value||'').trim()||0)<0);
+  if(!bad)return false;
+  showToast(bad[1]+' cannot be negative','error');byId(bad[0])?.focus();
+  return true;
+}
 window.addMasterItem=async function(){
   const name=(byId('mi_itemName')?.value||'').trim().toUpperCase();
   if(!name){showToast('Item Name required!','error');byId('mi_itemName')?.focus();return;}
+  if(itemNegativeBox_([['mi_rate','Rate'],['mi_minStockQty','Minimum Stock Qty (MSV)'],['mi_stdOrderQty','Standard Order Qty']]))return;
   if(!SB_READY){showToast('Please configure Supabase','warn');return;}
   const editingId=sarvEditingItemId;
   if(editingId&&!sarvCan('EDIT'))return sarvDeny('EDIT');
@@ -26567,6 +26579,12 @@ async function saveRequirementWithPdf(){
    const styleEl=document.createElement('style');
    styleEl.textContent=scopePdfCaptureCss_(styleCss,'#'+scopeId);
    document.head.appendChild(styleEl);
+   /* The phone layer (erp-responsive.css, max-width 820px) must never reach a PDF: this capture lays the
+      document out 794px wide (A4), even on a desktop, so its larger fonts and taller boxes would change the
+      printed layout. Switched off for the capture, put back in cleanup. */
+   const rwd=document.querySelector('link[href^="erp-responsive.css"]');
+   const rwdMedia=rwd?rwd.getAttribute('media'):null;
+   if(rwd)rwd.setAttribute('media','not all');
    const w=orientation==='landscape'?'297mm':'210mm';
    const container=document.createElement('div');
    container.id=scopeId;
@@ -26582,7 +26600,8 @@ async function saveRequirementWithPdf(){
    container.style.cssText=`position:fixed;left:-10000px;top:0;width:${w};background:#ffffff;`;
    container.innerHTML=bodyHtml;
    document.body.appendChild(container);
-   const cleanup=()=>{try{document.body.removeChild(container);}catch(e){}try{document.head.removeChild(styleEl);}catch(e){}};
+   const cleanup=()=>{try{document.body.removeChild(container);}catch(e){}try{document.head.removeChild(styleEl);}catch(e){}
+     if(rwd){if(rwdMedia===null)rwd.removeAttribute('media');else rwd.setAttribute('media',rwdMedia);}};
    try{
      if(typeof html2pdf==='undefined')throw new Error('html2pdf not available');
      // Wait for every embedded image (signatures/photos/logo) to actually
@@ -31456,7 +31475,7 @@ const SARV_BR_FIELDS=[
   {k:'fabric_name',l:'FABRIC NAME',g:'ident',t:'fab',req:1,ctr:1,hint:'A Fabric Master row; the list comes from there'},
   {k:'category',l:'CATEGORY',g:'ident',t:'dd',dd:'erp_brandCategory',req:1},
   {k:'sku_type',l:'SKU TYPE',g:'ident',t:'dd',dd:'erp_brandSkuType',req:1,
-   hint:'SARV-FIRST / SARV-SECOND / SARV-MENDING / SARV-BORDERCUT / OTHER-BRAND'},
+   hint:'SARV-SECOND / MENDING / BORDERCUT: only Item Code, Category, Bed Size, Blanket Ply, Slave Packing Type, Slave Packing Std Qty and Master Packing Type are compulsory'},
   {k:'blanket_weight',l:'BLANKET WEIGHT',g:'ident',t:'num',step:'0.001'},
 
   {k:'size',l:'SIZE',g:'spec',t:'dd',dd:'erp_brandSize'},
@@ -32528,7 +32547,36 @@ window.sarvFbmShowIf_=function(){
     const w=byId('fbm_in_'+f.k+'_w');
     if(w)w.style.display=sarvFbmShowIfOn_(f)?'':'none';
   });
+  sarvFbmReqPaint_();   // SKU TYPE may have changed which fields are compulsory
 };
+
+/* ── BRAND: SKU TYPE decides what is compulsory (2026-12-08) ──
+   SKU TYPE = SARV-SECOND / SARV-MENDING / SARV-BORDERCUT: ONLY these are compulsory (everything else,
+   Fabric Name and Outer Box Bora included, becomes optional):
+     ITEM CODE, SKU TYPE, CATEGORY, BED SIZE, BLANKET PLY, SLAVE PACKING TYPE,
+     SLAVE PACKING STANDARD QUANTITY, MASTER PACKING TYPE.
+   Any other SKU TYPE (SARV-FIRST, OTHER-BRAND) = the usual rule (req:1 fields + a shown showIf field).
+   One place for the form stars, Save and the CSV import. order-form.html has the same rule
+   (BR_LIGHT_SKU / BR_LIGHT_REQ): keep the two in step. */
+const SARV_BR_LIGHT_SKU=['SARV-SECOND','SARV-MENDING','SARV-BORDERCUT'];
+const SARV_BR_LIGHT_REQ=['item_code','sku_type','category','bed_size','blanket_ply','slave_pack_type','packing_pcs','master_pack_type'];
+function sarvFbmLightSku_(code,skuType){
+  return code==='BRAND'&&SARV_BR_LIGHT_SKU.indexOf(String(skuType||'').trim().toUpperCase())>=0;
+}
+// Is field f compulsory right now? (form: a shown showIf field counts; CSV rows have no showIf)
+function sarvFbmReqNow_(code,f,skuType,inForm){
+  if(sarvFbmLightSku_(code,skuType))return SARV_BR_LIGHT_REQ.indexOf(f.k)>=0;
+  return !!f.req||!!(inForm&&f.showIf&&sarvFbmShowIfOn_(f));
+}
+// The ★ after each label follows the current SKU TYPE
+function sarvFbmReqPaint_(){
+  if(!sarvFbmForm)return;
+  const code=sarvFbmForm.code,sku=(byId('fbm_in_sku_type')||{}).value;
+  sarvFbmCfg_(code).fields.forEach(f=>{
+    const s=byId('fbm_in_'+f.k+'_req');
+    if(s)s.style.display=(sarvFbmLightSku_(code,sku)?SARV_BR_LIGHT_REQ.indexOf(f.k)>=0:(f.req||f.showIf))?'':'none';
+  });
+}
 
 function sarvFbmFormHtml_(code,mode,row){
   const cfg=sarvFbmCfg_(code);
@@ -32554,7 +32602,9 @@ function sarvFbmFormHtml_(code,mode,row){
 function sarvFbmFieldHtml_(code,f,row){
   const v=row?row[f.k]:null;
   const id='fbm_in_'+f.k;
-  const lab='<label for="'+id+'">'+escText(f.l)+((f.req||f.showIf)?' <span class="fbm-req">★</span>':'')+'</label>';
+  // the ★ is always in the label; sarvFbmReqPaint_ shows / hides it by the current SKU TYPE
+  const starOn=sarvFbmLightSku_(code,row?row.sku_type:null)?SARV_BR_LIGHT_REQ.indexOf(f.k)>=0:(f.req||f.showIf);
+  const lab='<label for="'+id+'">'+escText(f.l)+' <span class="fbm-req" id="'+id+'_req"'+(starOn?'':' style="display:none"')+'>★</span></label>';
   const hint=f.hint?'<small id="'+id+'_h">'+escText(f.hint)+'</small>':'<small id="'+id+'_h"></small>';
   let ctl;
   if(f.t==='dd'||f.t==='fab'){
@@ -32676,12 +32726,12 @@ window.sarvFbmSaveForm=async function(){
   // BRAND Edit / Revise never renames (ITEM CODE locked; the server refuses it as well)
   if(code==='BRAND'&&mode!=='NEW'&&sarvFbmForm.base)vals.item_code=sarvFbmForm.base.item_code;
 
-  // validation: req:1, and visible showIf fields
+  // validation: req:1 + visible showIf fields; BRAND SKU TYPE SARV-SECOND / MENDING / BORDERCUT = only its own list
   const bad=[];
   cfg.fields.forEach(f=>{
     const w=byId('fbm_in_'+f.k+'_w');
     if(w)w.classList.remove('bad');
-    if(!f.req&&!(f.showIf&&sarvFbmShowIfOn_(f)))return;
+    if(!sarvFbmReqNow_(code,f,vals.sku_type,true))return;
     const v=vals[f.k];
     const empty=v===null||v===undefined||v===''||(Array.isArray(v)&&!v.length);
     if(empty){bad.push(f.l);if(w)w.classList.add('bad');}
@@ -33062,7 +33112,9 @@ window.sarvFbmImportFile=async function(inp){
     if(f){map[i]=f;seen[f.k]=1;}
   });
   const got=Object.values(map).map(f=>f.k);
-  const missReq=cfg.fields.filter(f=>f.req&&got.indexOf(f.k)<0);
+  // columns every row needs (BRAND: the ones compulsory under EVERY SKU TYPE; e.g. FABRIC NAME may be left
+  // out of a CSV of only SARV-SECOND / MENDING / BORDERCUT rows; each row is checked below)
+  const missReq=cfg.fields.filter(f=>f.req&&(code!=='BRAND'||SARV_BR_LIGHT_REQ.indexOf(f.k)>=0)&&got.indexOf(f.k)<0);
   if(missReq.length)
     return showToast('The CSV needs these columns: '+missReq.map(f=>f.l).join(', ')
       +'. Use Export CSV first and fill in that file.','error');
@@ -33079,7 +33131,7 @@ window.sarvFbmImportFile=async function(inp){
   for(let i=1;i<rows.length;i++){
     const raw=rows[i],vals={};
     Object.keys(map).forEach(ci=>{const f=map[ci];vals[f.k]=sarvFbmParse_(f,raw[ci]);});
-    const miss=cfg.fields.filter(f=>f.req&&(vals[f.k]===null||vals[f.k]===''||vals[f.k]===undefined));
+    const miss=cfg.fields.filter(f=>sarvFbmReqNow_(code,f,vals.sku_type,false)&&(vals[f.k]===null||vals[f.k]===''||vals[f.k]===undefined));
     if(miss.length){skip.push('Row '+(i+1)+': '+miss.map(f=>f.l).join(', ')+' khaali');continue;}
     const k=keyOf(vals);
     if(existing[k]){

@@ -1,0 +1,75 @@
+/* ══ ERP RESPONSIVE LAYER (2026-12-08) ══ index.html only, loaded LAST (after ios-skin-erp.css).
+   Phones and small tablets (820px and below); the desktop design is untouched.
+   `screen and` on purpose: A4 prints are narrower than 820px and must keep their own print rules.
+   !important because many of these sizes are set inline or with higher specificity.
+     1) inputs 16px (iOS Safari zooms the page when a smaller one gets the cursor)
+     2) no text under 12px
+     3) buttons / tabs big enough for a finger
+     4) the floating STORE chip no longer covers the open-screens tabs */
+@media screen and (max-width: 820px) {
+
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):not([type=hidden]),
+  select, textarea { font-size: 16px !important; }
+
+  /* ── small text ── */
+  th, .fbm-hrow > th, .fbm-gband > th, th.im-resizable,
+  .form-group > label, .dm-fg > label, label, small, .q-txt > small, td.dd-dim,
+  .dd-nav-label, .dd-nav-n, .dd-nav-n > small, .dd-chev, .dd-gname, .dd-gcount,
+  .erp-chev, .erp-live, .erp-soon-dot, .erp-hdr-title > small, .erp-hdr-tag, .nav-link,
+  .panel-subtitle, .kpi-note, .kpi-trend, .stat-label, .autosave-tag, .th-new-item-btn,
+  .fu-colf, .fbm-cg, .ap-tab, #sarvRoleBadge, #p_backToStoreBtn, #hlPill > span,
+  .dm-sec, .fbm-note > b, .wf-step-n, .wf-step-t > small, .repair-card > div, .req, td, b, span.lbl, span.sub,
+  #mdHideTopBtn, #mdFullBtn, .btn,
+  .p_priority-btn, #p_syncStatus, [id^="imF-"], .im-sl-link, .im-sl-wrap > span, .fbm-pill, .fbm-btn, .fbm-note, .dd-fold-bar > button,
+  .erp-crumb, .erp-foot, #erpAvatar, #inwGateReqTag, #mi_formCaret, #mi_formHeading, #mi_formHint, #itemMasterCount,
+  #searchStatusText, #p_draftInfo, summary, .wf-kicker, .wf-chip, .form-control > span, .form-group > div,
+  [style*="font-size:9px"], [style*="font-size: 9px"], [style*="font-size:10px"], [style*="font-size: 10px"],
+  [style*="font-size:10.5px"], [style*="font-size:11px"], [style*="font-size: 11px"],
+  #dmSyncStatus, #dmNewPsdName, .dd-head-key, .dd-head-key code, .dd-tag, .dd-hint, .dd-where, .dd-where code, .dd-warn,
+  .ap-sub, .ap-note, #ap_fullScreenBtn { font-size: 12px !important; }
+
+  /* the chip-style dropdowns inside entry tables and a few filter selects are styled with their own !important */
+  select.table-input.chip-select, select#itemMasterMsvFilter, select#ap_userRoleFilter, select#ap_userUnitFilter { font-size: 16px !important; }
+
+  /* entry tables on a tablet: taller boxes, and the narrow Qty / Make / UOM ones usable (the table scrolls sideways) */
+  .table-input { min-height: 36px; }
+  input.table-input { min-width: 56px; }
+
+  /* ── Master Data add / edit forms (Item, Supplier, Employee, Machine): their inline 4-5 column grids kept
+     every box ~213px wide, so on a phone the form was ~940px and half of it was off screen ── */
+  [data-md-top] div[style*="grid-template-columns"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  [data-md-top] div[style*="grid-template-columns"] > div { min-width: 0; }
+  [data-md-top] .form-control { width: 100%; min-width: 0; box-sizing: border-box; }
+  [data-md-top] div[style*="grid-template-columns"] > div:has(> button) { grid-column: 1 / -1; flex-wrap: wrap; }
+  [data-md-top] button { min-height: 40px; }
+  [data-md-top] div[style*="grid-template-columns"] { align-items: end; }   /* a 2-line label keeps its box level with its neighbour */
+  [data-md-top] div[style*="grid-template-columns"] > div:has(> button) > button { flex: 1 1 130px; }
+
+  /* "+ Add New Item" popup: Cancel / Save stay visible at the bottom while the fields scroll */
+  #sarvNewItemModal .secure-modal-box > div:last-child { position: sticky; bottom: -2px; background: #fff; padding: 10px 0 8px; margin-top: 8px !important; z-index: 2; }
+  #sarvNewItemModal .secure-modal-box > div:last-child > button { flex: 1; min-height: 44px; }
+
+  /* ── finger-sized controls ── */
+  body.erp-tabs-on { --erp-tabs-h: 40px; }          /* every height calc in erp-shell.css follows this variable */
+  #erpTabs .erp-tab-home, #erpTabBack, #erpTabFwd, #erpTabMenuBtn { min-width: 36px; min-height: 36px; }
+  #erpTabs .erp-tab-x { min-width: 32px; min-height: 32px; font-size: 14px !important; }
+  #erpLauncher { min-width: 36px; }
+  .add-row-btn, .delete-row-btn { min-width: 36px; min-height: 36px; }
+  #p_poFilterReqNo { min-width: 90px; }
+  #ap_fullScreenBtn { min-height: 36px; }
+  #erpQnInput { min-height: 40px; }
+  .dd-nav-item, .dd-nav-group, .ap-tab, .dm-tab, .fbm-cg, .fu-colf, .fbm-btn, .add-row-btn, .delete-btn,
+  .p_priority-btn, #mdHideTopBtn, #mdFullBtn, .th-new-item-btn, .im-sl-link, #erpBurger, #erpBtnBell { min-height: 36px; }
+  .delete-btn, #erpBurger, #erpBtnBell { min-width: 36px; }
+
+  /* the Admin's "System OK" pill sat on top of the last items of the open sidebar menu */
+  body:has(#erpShell.open.drawer) #hlPill { display: none !important; }
+
+  /* ── screen title in the header: the "Draft Protection Active" tag cut the title to "SIHF..." on a phone ── */
+  .erp-hdr-title { max-width: 72vw !important; }
+  .erp-hdr-title .erp-hdr-tag { display: none; }
+  .erp-hdr-title b { white-space: normal; line-height: 1.25; }
+
+  /* ── the STORE 1 / STORE 2 chip: under the tabs, on the right, instead of over the middle of them ── */
+  #sarvStoreChip { top: calc(var(--erp-tabs-h) + 6px); left: auto; right: 8px; transform: none; font-size: 12px !important; padding: 3px 10px; }
+}
