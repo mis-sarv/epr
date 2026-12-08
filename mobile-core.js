@@ -8154,9 +8154,10 @@
         document.getElementById('viAiTitle').textContent = 'Add Item to ' + (currentEntry.req_no || 'PR');
         m.style.display = 'flex';
         try{ await prmLoadMasters(); }catch(e){ console.warn('[MOBILE] masters not loaded:', e); }
+        prmMachinesFor_(prmUnitOfStore_(currentEntry && currentEntry.store));   // this PR's unit
         setTimeout(() => { try{ document.getElementById('viAiName').focus(); }catch(e){} }, 60);
     }
-    function viCloseAddItem_(){ const m = document.getElementById('viAddItemModal'); if(m) m.style.display = 'none'; }
+    function viCloseAddItem_(){ const m = document.getElementById('viAddItemModal'); if(m) m.style.display = 'none'; prmMachinesFor_(prmMyUnit); }
     // The chosen Item Master item: its Make / Category shown, its UOM filled in when still empty.
     function viAiItemInfo_(){
         const it = prmFindItem(document.getElementById('viAiName').value), info = document.getElementById('viAiInfo');
@@ -10548,6 +10549,16 @@
         return 'PR/' + String(s).slice(-2) + '-' + String(s + 1).slice(-2) + '/';
     }
     let prmItemMaster = [], prmMachineList = [], prmEmployeeList = [], prmCatPurchaser = {};
+    // UNIT-WISE machines (machines.unit): the New PR offers the user's own unit, "+ Add Item" the PR's unit
+    let prmMachineAll = [], prmMyUnit = '';
+    const prmUnitOfStore_ = s => s === 'STORE 1' ? 'Unit-1' : 'Unit-2';
+    function prmMachinesFor_(unit){
+        const seen = new Set();
+        prmMachineList = prmMachineAll.filter(m => !m.unit || !unit || m.unit === unit)
+            .filter(m => { const k = prmMachineCombo_(m).toLowerCase(); if(seen.has(k)) return false; seen.add(k); return true; });
+        const dl = document.getElementById('prm-dl-machines');
+        if(dl) dl.innerHTML = prmMachineList.map(m => '<option value="' + prmMachineCombo_(m).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '"></option>').join('');
+    }
     let prmMastersLoaded = false, prmRowSeq = 0, prmPurchaserAuto = false, prmBusy = false;
 
     /* The is only meaningful to somebody who is logged in — before that the
@@ -10686,13 +10697,17 @@
         if(prmMastersLoaded && !force) return;
         const [iq, mq, eq, cq] = await Promise.all([
             SB.from('items').select('id,name,description,make,category,uom').order('name'),
-            SB.from('machines').select('machine_name,machine_no,is_active').order('machine_name'),
+            SB.from('machines').select('*').order('machine_name'),     // "*": unit rides along
             SB.from('employees').select('emp_code,person_name,designation,department,contact_no').order('emp_code'),
             SB.from('category_purchasers').select('category,purchaser_name')
         ]);
         if(!iq.error) prmItemMaster = iq.data || [];
         else console.warn('[MOBILE PR] Item Master load failed:', iq.error.message);
-        if(!mq.error) prmMachineList = (mq.data || []).filter(m => m && m.is_active !== false && String(m.machine_name || '').trim());
+        if(!mq.error){
+            prmMachineAll = (mq.data || []).filter(m => m && m.is_active !== false && String(m.machine_name || '').trim());
+            try{ prmMyUnit = prmUnitOfStore_(await prmUserStore_()); }catch(e){ prmMyUnit = ''; }
+            prmMachinesFor_(prmMyUnit);
+        }
         else console.warn('[MOBILE PR] Machine Master load failed:', mq.error.message);
         if(!eq.error) prmEmployeeList = eq.data || [];
         else console.warn('[MOBILE PR] Employee Master load failed:', eq.error.message);

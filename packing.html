@@ -381,7 +381,34 @@
         .qm-tbl td.std { text-align:center; font-weight:800; color:#4338ca; white-space:nowrap; }
         .qm-tbl td.sku { font-family:ui-monospace,Menlo,Consolas,monospace; color:#0f766e; white-space:nowrap; }
         .qm-tbl td.dt { color:#64748b; white-space:nowrap; font-size:12px; }
+        .qm-tbl th { white-space:nowrap; }
+        .qm-tbl td.n, .qm-tbl th:nth-child(1) { position:sticky; left:0; width:44px; min-width:44px; box-sizing:border-box; }
+        .qm-tbl td.q, .qm-tbl th:nth-child(2) { position:sticky; left:44px; min-width:130px; max-width:230px; }
+        .qm-tbl td.n, .qm-tbl td.q { background:#fff; z-index:1; }
+        .qm-tbl th:nth-child(1), .qm-tbl th:nth-child(2) { z-index:3; }
         .qm-edit { background:#eef2ff; color:#4338ca; border:1px solid #c7d2fe; border-radius:6px; padding:3px 9px; font-size:11px; font-weight:700; cursor:pointer; }
+        #qa-modal { position:fixed; inset:0; z-index:4200; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:12px; }
+        #qa-modal .qa-box { background:#fff; border-radius:14px; width:100%; max-width:860px; max-height:calc(100vh - 24px); max-height:calc(100dvh - 24px); display:flex; flex-direction:column; overflow:hidden; }
+        #qa-modal .qa-head { padding:14px 16px 10px; border-bottom:1px solid #e2e8f0; }
+        #qa-modal .qa-head b { font-size:15px; color:#0f172a; } #qa-modal .qa-head p { margin:3px 0 0; font-size:12px; color:#64748b; }
+        #qa-modal .qa-body { padding:12px 16px; overflow-y:auto; flex:1; }
+        #qa-modal .ir-form { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px 12px; align-items:end; }
+        #qa-modal .ir-sec { grid-column:1 / -1; margin-top:6px; padding-bottom:4px; border-bottom:2px solid #99f6e4; font-size:12px; font-weight:800; color:#0f766e; text-transform:uppercase; letter-spacing:.04em; }
+        @media screen and (max-width:820px) { #qa-modal .ir-form { grid-template-columns:1fr 1fr; } }
+        #qa-modal .ir-f { min-width:0; margin:0; } #qa-modal .ir-f.full { grid-column:1 / -1; }
+        #qa-modal .ir-f label { display:block; font-size:12px; font-weight:700; color:#475569; margin-bottom:3px; }
+        #qa-modal .ir-f label i { color:#dc2626; font-style:normal; }
+        #qa-modal .ir-f input, #qa-modal .ir-f select { width:100%; box-sizing:border-box; padding:8px 10px; border:1.5px solid #cbd5e1; border-radius:8px; font-size:14px; background:#fff; }
+        #qa-modal .qa-err { color:#b91c1c; font-size:12px; font-weight:700; min-height:16px; padding:0 16px; }
+        #qa-modal .qa-foot { display:flex; gap:8px; justify-content:flex-end; padding:10px 16px 14px; border-top:1px solid #e2e8f0; }
+        #qa-modal .qa-foot button { border:0; border-radius:8px; padding:9px 16px; min-height:40px; width:auto; margin:0; font-size:13px; font-weight:700; cursor:pointer; }
+        #qa-modal .qa-foot .btn-cancel-order { background:#f1f5f9; color:#334155; }
+        #qa-modal .qa-foot .btn-save-order { background:#0d9488; color:#fff; } #qa-modal .qa-foot button:disabled { opacity:.6; }
+        body:has(#qa-modal) #sarvAppBack { display:none !important; }
+        @media screen and (max-width:600px) { #qa-modal .ir-form { grid-template-columns:1fr; } #qa-modal .ir-f input, #qa-modal .ir-f select { font-size:16px; } }
+        .qa-reqs { border:1px solid #fde68a; background:#fffbeb; border-radius:10px; padding:8px 12px; margin-bottom:10px; font-size:12px; color:#78350f; }
+        .qa-req { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 0; border-top:1px solid #fde68a; }
+        .qa-req b { color:#0f172a; } .qa-req .st { font-weight:800; } .qa-req .st.ok { color:#047857; } .qa-req .st.no { color:#b91c1c; }
         .qm-wrap { overflow-x:auto; border:1px solid #e2e8f0; border-radius:10px; max-height:70vh; overflow-y:auto; }
         .pm-hint { font-size: 12px; color: var(--text-muted); margin: 0 0 8px; line-height: 1.5; }
         .pm-toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
@@ -715,7 +742,8 @@
         .quality-row .qr-head label { display:inline; margin-bottom:0; }
         .quality-row .qr-stdpcs { font-size:10px; font-weight:700; color:#4f46e5; display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; }
         .quality-row .qr-std-badge { background:#eef2ff; color:#4338ca; border:1px solid #c7d2fe; border-radius:999px; padding:1px 7px; font-size:10px; font-weight:800; white-space:nowrap; }
-        .quality-row .qr-stdpcs input.qr-new-stdpcs { width:65px !important; padding:2px 5px !important; font-size:10px !important; }
+        .quality-row .qr-new-note { color:#b45309; }
+        .qr-add-q { background:#fffbeb; color:#b45309; border:1.5px solid #f59e0b; border-radius:6px; padding:3px 9px; font-size:11px; font-weight:700; cursor:pointer; }
         /* MTO row: Quality / Item / Qty fetched from an Order Form order — locked, no + / # / × buttons */
         .quality-row.qr-mto-locked { background:#eff6ff; border-color:#93c5fd; }
         .quality-row.qr-mto-locked input[readonly], .quality-row.qr-mto-locked select[disabled] { background:#eef2ff; color:#3730a3; cursor:not-allowed; }
@@ -899,7 +927,7 @@
             .item-table input.sub-qty { min-width: 44px; }
 
             button, select, input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]) { min-height: 36px; }
-            .pm-btn, .qm-edit, #ord-tot-toggle { min-height: 36px; font-size: 12px !important; }
+            .pm-btn, .qm-edit, .qr-add-q, #ord-tot-toggle { min-height: 36px; font-size: 12px !important; }
             .btn-del-row, .del-item-btn, .btn-add-quality, .btn-pvc-quality, .btn-remove-quality, .shr-del { min-width: 40px; min-height: 40px; }
 
             /* The floating "Total Wt" pill belongs to the Packing Slip form only: elsewhere it covered buttons
@@ -916,6 +944,7 @@
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- sarv-qr.js: the 40 mm QR under Prepared By on the Original / Duplicate Copy, scanned at Gate-2 -->
 <script src="sarv-qr.js?v=20261123a"></script>
+<script src="quality-fields.js?v=20261208b"></script>
 </head>
 <body>
 <!-- The login screen has been REMOVED from here.
@@ -941,7 +970,7 @@
         <button type="button" id="apsNavBtn" style="display:none;" onclick="showApprovePsPanel()"><span id="apsNavLbl">Approve PS</span><span id="apsBadge" class="aps-badge" style="display:none;"></span></button>
         <button type="button" id="orderNavBtn" onclick="showOrderPanel()">Orders</button>
             <button id="partyNavBtn" type="button" onclick="showPartyMasterPanel()" style="display:none;">Parties</button>
-            <button id="qualityNavBtn" type="button" onclick="showQualityMasterPanel()" style="display:none;">Quality Master</button>
+            <button id="qualityNavBtn" type="button" onclick="showQualityMasterPanel()" style="display:none;">Brand Master</button>
             <button id="packOrdersNavBtn" type="button" onclick="showPackOrdersPanel()" style="display:none;">Quick Pack</button>
             <button id="vehicleNavBtn" type="button" onclick="showVehiclePanel()" style="display:none;">Vehicles</button>
             <button id="shiftNavBtn" type="button" onclick="showShiftingPanel()" style="display:none;">Shifting</button>
@@ -1898,20 +1927,20 @@
      A quality is never renamed or deleted here: orders and slips keep its name as text. -->
 <div class="container" id="quality-master-panel">
     <div class="card">
-        <div class="card-title">Quality Master</div>
-        <p class="pm-hint">This list IS the <b>Brand Master</b> (one table): Quality = Item Code, <b>Std Pcs</b> = Slave
-            Packing Standard Quantity (pieces in one pack). Fill a quality's full details (SKU Type, Fabric, Category …)
-            in ERP › Brand Master or the Order Form's Brand Master. A quality's name is never changed or deleted, because
-            orders and packing slips keep it as text. Inactive qualities are not offered for new entries.</p>
+        <div class="card-title">Brand Master</div>
+        <p class="pm-hint">The same <b>Brand Master</b> as the ERP: <b>ITEM CODE</b> = the packing Quality, <b>SLAVE PACKING
+            STANDARD QUANTITY</b> = its Std Pcs. <b>New Brand</b> takes every Brand column; anyone other than the Admin
+            sends it to the Admin for approval. A saved Item Code is never changed or deleted, because orders and packing
+            slips keep it as text. Inactive ones are not offered for new entries.</p>
         <div id="qm-banner"></div>
         <div class="pm-toolbar">
-            <input type="text" id="qm-search" placeholder="Search quality, SKU, Std Pcs..." oninput="qmRenderList()" autocomplete="off">
+            <input type="text" id="qm-search" placeholder="Search item code, category, size, SKU..." oninput="qmRenderList()" autocomplete="off">
             <select id="qm-sort" onchange="qmRenderList()">
-                <option value="az">Quality A–Z</option>
+                <option value="az">Item Code A–Z</option>
                 <option value="new">Newest first</option>
-                <option value="std">Std Pcs (high to low)</option>
+                <option value="std">Std Qty (high to low)</option>
             </select>
-            <button type="button" class="pm-btn" id="qm-new-btn" onclick="qmOpenForm()">＋ New Quality</button>
+            <button type="button" class="pm-btn" id="qm-new-btn" onclick="qmOpenForm()">＋ New Brand</button>
         </div>
         <div class="pm-toolbar">
             <button type="button" class="pm-btn ghost" onclick="qmLoad(true)">↻ Refresh</button>
@@ -1920,24 +1949,8 @@
         </div>
     </div>
 
-    <!-- Add form -->
-    <div class="card" id="qm-form-card" style="display:none;border:2px solid #0d9488;">
-        <div class="card-title">New Quality</div>
-        <div class="order-form-grid">
-            <div class="form-group pm-wide">
-                <label>Quality <span class="required-star">*</span></label>
-                <input type="text" id="qm-quality" placeholder="e.g. SPLENDE 3000 DB SP" oninput="convertToUpperCase(this)" autocomplete="off" maxlength="150">
-            </div>
-            <div class="form-group">
-                <label>Std Pcs (pcs in one pack) <span class="required-star">*</span></label>
-                <input type="number" id="qm-std" min="1" step="1" placeholder="e.g. 20" inputmode="numeric">
-            </div>
-        </div>
-        <div class="order-form-btns">
-            <button type="button" class="btn-save-order" id="qm-save-btn" onclick="qmSaveNew()">Save Quality</button>
-            <button type="button" class="btn-cancel-order" onclick="qmCloseForm()">Cancel</button>
-        </div>
-    </div>
+    <!-- quality requests: the Admin's count, the user's own requests -->
+    <div id="qm-requests"></div>
 
     <div id="qm-list"></div>
 </div>
@@ -3133,17 +3146,6 @@ async function dispatchPost(payload) {
         case 'saveSignature': {
             var uid = (await supabaseClient.auth.getUser()).data.user.id;
             var { error } = await supabaseClient.from('profiles').update({ signature: payload.signatureData }).eq('id', uid);
-            return error ? { success: false, error: error.message } : { success: true };
-        }
-
-        case 'saveNewQuality': {
-            // INSERT only: packing.item_list is the Brand Master view (BRAND_ITEM_MERGE_MIGRATION.sql), so a new
-            // quality is a new Brand row (REV 1). The old upsert also overwrote an existing quality's Std Pcs; a
-            // name that exists already (added a moment ago elsewhere) is simply "already there".
-            var { error } = await supabaseClient.from('item_list').insert(
-                { quality: String(payload.qualityName).toUpperCase(), std_pcs: Number(payload.stdPcs)||0 }
-            );
-            if (error && (error.code === '23505' || /duplicate|unique/i.test(error.message || ''))) return { success: true, existed: true };
             return error ? { success: false, error: error.message } : { success: true };
         }
 
@@ -12060,6 +12062,7 @@ function toggleOrderCard(el) {
 }
 
 function showOrderForm(order) {
+    qaLoadInbox();   // which new quality names are already waiting for the Admin
     var card = document.getElementById('order-form-card');
     var title = document.getElementById('order-form-title');
     var noInput = document.getElementById('ord-no');
@@ -12237,15 +12240,14 @@ function qrStdBadge(stdPcs) {
 }
 
 // While typing / picking from the list: show Std pcs the moment the text is a
-// known quality, and clear a stale one. The New Quality "Std Pcs?" box is left
-// alone here (onQualityRowChange decides that when the box is left).
+// known quality, and clear a stale badge / note (onQualityRowChange writes the note when the box is left).
 function qrShowStdLive(input, rowId) {
     var row = document.getElementById(rowId);
     var span = row ? row.querySelector('.qr-stdpcs') : null;
     if (!span) return;
     var q = (input.value || '').trim().toUpperCase();
     if (q && brandMap.has(q)) span.innerHTML = qrStdBadge(brandMap.get(q));
-    else if (!span.querySelector('.qr-new-stdpcs')) span.innerHTML = '';
+    else span.innerHTML = '';
     qrSyncPvcRows(rowId);   // Std pcs may have changed
 }
 
@@ -12295,7 +12297,7 @@ function addPvcBagRowAfter(rowId) {
     var item = (ref.querySelector('.qr-item') || {}).value || '';
     if (isPvcPackType(item)) { alert('This row is already a PVC BAG row. Press # on the bora / box row.'); return; }
     if (!q) { alert('Select the Quality in this row first.'); ref.querySelector('.qr-quality').focus(); return; }
-    if (!brandMap.has(q)) { alert('Quality "' + q + '" has no Std pcs yet. Fill its Std Pcs first (it is a new quality).'); return; }
+    if (!brandMap.has(q)) { alert('Quality "' + q + '" has no Std pcs yet (it is a new quality). ' + 'Add it first with the button under its Quality box.'); return; }
     var qty = qrPvcQtyFor(ref);
     if (!qty) { alert('Enter the Qty in this row first (PVC BAG Qty = Std pcs × Qty).'); ref.querySelector('.qr-qty').focus(); return; }
 
@@ -12350,7 +12352,7 @@ function qrSyncPvcRows(rowId) {
     updateOrdGrandTotal();
 }
 
-// Quality row onchange — show Standard Pcs + auto-save new quality to Item List
+// Quality row onchange — show Standard Pcs, or offer to add / send a new quality
 function onQualityRowChange(input, rowId) {
     var qualityName = (input.value || '').trim().toUpperCase();
     var row = document.getElementById(rowId);
@@ -12365,60 +12367,10 @@ function onQualityRowChange(input, rowId) {
     if (brandMap.has(qualityName)) {
         var stdPcs = brandMap.get(qualityName);
         if (stdPcsSpan) stdPcsSpan.innerHTML = qrStdBadge(stdPcs);
-    } else {
-        // New quality — show Std Pcs input for user to fill
-        if (stdPcsSpan) {
-            stdPcsSpan.innerHTML =
-                '<span style="color:#f59e0b;">New Quality — </span>' +
-                '<input type="number" class="qr-new-stdpcs" min="0" placeholder="Std Pcs?" ' +
-                'style="width:65px;padding:2px 5px;font-size:10px;border:1.5px solid #f59e0b;border-radius:4px;font-weight:700;background:#fffbeb;" ' +
-                'onchange="onNewQualityStdPcsFill(this,\'' + escapeHtmlJs(qualityName) + '\',\'' + rowId + '\')" ' +
-                'enterkeyhint="done" inputmode="numeric">' +
-                '<span class="qr-save-status" style="font-size:9px;margin-left:4px;"></span>';
-        }
-    }
-}
-
-// User filled Std Pcs for new quality → save both to Item List sheet
-async function onNewQualityStdPcsFill(input, qualityName, rowId) {
-    var stdPcs = Number(input.value) || 0;
-    if (stdPcs <= 0) { alert('Standard Pcs must be greater than 0.'); input.focus(); return; }
-
-    var row = document.getElementById(rowId);
-    var statusSpan = row ? row.querySelector('.qr-save-status') : null;
-
-    input.disabled = true;
-    if (statusSpan) { statusSpan.textContent = 'Saving...'; statusSpan.style.color = '#f59e0b'; }
-
-    try {
-        var result = await gasPost(withAuthPayload({ action: 'saveNewQuality', qualityName: qualityName, stdPcs: stdPcs }));
-        if (result.success) {
-            // Update local brandMap
-            brandMap.set(qualityName, stdPcs);
-            // Add to datalists
-            var dlOrd = document.getElementById('dl-brand-order');
-            if (dlOrd && !dlOrd.querySelector('option[value="' + qualityName + '"]')) {
-                var opt = document.createElement('option'); opt.value = qualityName; dlOrd.appendChild(opt);
-            }
-            var dlBrand = document.getElementById('dl-brand');
-            if (dlBrand && !dlBrand.querySelector('option[value="' + qualityName + '"]')) {
-                var opt2 = document.createElement('option'); opt2.value = qualityName; dlBrand.appendChild(opt2);
-            }
-            // Show success
-            var stdPcsSpan = row ? row.querySelector('.qr-stdpcs') : null;
-            if (stdPcsSpan) {
-                stdPcsSpan.innerHTML = '<span class="qr-std-badge" style="color:#047857;background:#d1fae5;">Saved! Std: ' + stdPcs + ' pcs</span>';
-                setTimeout(function() {
-                    if (stdPcsSpan) stdPcsSpan.innerHTML = qrStdBadge(stdPcs);
-                }, 2000);
-            }
-        } else {
-            if (statusSpan) { statusSpan.textContent = '' + (result.error || 'Error'); statusSpan.style.color = '#ef4444'; }
-            input.disabled = false;
-        }
-    } catch(e) {
-        if (statusSpan) { statusSpan.textContent = 'Network error'; statusSpan.style.color = '#ef4444'; }
-        input.disabled = false;
+    } else if (stdPcsSpan) {
+        // not in the list: Add (Admin) / Send to Admin, or "waiting" (QUALITY MASTER section, qaRowNote_)
+        stdPcsSpan.innerHTML = qaRowNote_(qualityName, rowId);
+        if (!QA.inbox && !QA.noMig) qaLoadInbox();
     }
 }
 
@@ -12691,6 +12643,18 @@ async function handleSaveOrder() {
     }
     if (!qualityRows.length) { alert('At least one Quality row is required.'); return; }
 
+    // Only the Admin brings in a new quality, so nobody else may save an order with a name that is not in the list
+    if (!qmCanManage_()) {
+        var qErr = await ordUnlistedQuality_(qualityRows);
+        if (qErr) {
+            alert(qErr.msg);
+            var qBox = Array.from(document.querySelectorAll('.quality-row .qr-quality'))
+                .filter(function(i) { return i.value.trim().toUpperCase() === qErr.name; })[0];
+            if (qBox) qBox.focus();
+            return;
+        }
+    }
+
     // ═══ ALL VALID — show saving overlay ═══
     var btn = document.getElementById('ord-save-btn');
     btn.disabled = true;
@@ -12780,6 +12744,28 @@ async function handleSaveOrder() {
 }
 
 function sleep(ms) { return new Promise(function(r) { setTimeout(r, ms); }); }
+
+// The first row whose quality is not in the list: { name, msg }, or null. A quality the order already had before
+// this edit stays allowed. A name the page does not know is asked of the database once more (the Admin may have
+// added it a minute ago, or the page's copy of the list is incomplete).
+async function ordUnlistedQuality_(rows) {
+    var had = new Set();
+    if (editingOrderNo) allOrders.forEach(function(o) {
+        if (o.orderNo.replace(/[A-Z]+$/i, '') === editingOrderNo) had.add(String(o.quality || '').trim().toUpperCase());
+    });
+    for (var i = 0; i < rows.length; i++) {
+        var name = String(rows[i].quality || '').trim().toUpperCase();
+        if (brandMap.has(name) || had.has(name)) continue;
+        var res = await supabaseClient.from('item_list').select('quality, std_pcs').ilike('quality', name.replace(/[\\%_]/g, '\\$&'));
+        if (res.error) return { name: name, msg: 'Quality row ' + (i + 1) + ': could not check "' + name + '" in the Quality list. Check the internet and try again.' };
+        var found = (res.data || []).filter(function(r) { return String(r.quality || '').trim().toUpperCase() === name; })[0];
+        if (found) { brandMap.set(name, found.std_pcs); continue; }
+        return { name: name, msg: 'Quality row ' + (i + 1) + ': "' + name + '" is not in the Quality list.\n\n' +
+            (qaWaiting_(name) ? 'It is waiting for the Admin\'s approval. Save the order after it is approved.'
+                              : 'Pick a quality from the list, or send it to the Admin with the button under its Quality box.') };
+    }
+    return null;
+}
 
 // ── Order Saving Overlay (reuses the main savingOverlay with order-specific stages) ──
 function setOrderSavingStage(stage, detail) {
@@ -15561,12 +15547,14 @@ function pmAddFromOrder() {
 
 // ── The Parties tab ──
 // ══════════════════════════════════════════════════════════════════════
-// QUALITY MASTER (tab PK_TAB_QUALITY, panel #quality-master-panel)
+// BRAND MASTER tab (key PK_TAB_QUALITY, panel #quality-master-panel; called Quality Master until 2026-12-08)
 // The quality list itself = packing.item_list (quality unique, std_pcs, sku Q-0001 filled by the server
 // trigger item_list_sku_fill, audit trigger zz_audit_item_list). Every active Packing login may read it
 // (RLS pk_rw); adding a quality and changing Std Pcs are offered to the Admin only, everyone else views
 // (qmCanManage_). Never a rename or delete: orders, slips and the warehouse keep the name as text.
-// New qualities still also come from the New Order form's "New Quality — Std Pcs?" box (saveNewQuality).
+// New Quality (this tab, or the button on a New Order row) is ONE form with the Brand Master's compulsory fields
+// (quality-fields.js). The Admin saves it at once; everybody else sends it to the Admin, who approves it on the
+// launcher (sql/QUALITY_ADD_APPROVAL_MIGRATION.sql). Without that file: only the Admin, name + Std Pcs.
 // ══════════════════════════════════════════════════════════════════════
 var _qm = { rows: [], loaded: false, error: '' };
 
@@ -15584,32 +15572,51 @@ function showQualityMasterPanel() {
     updateNavButtons('quality-master-panel');
     if (slipSyncInterval) { clearInterval(slipSyncInterval); slipSyncInterval = null; }
     stopAutoSaveDraft();
-    document.getElementById('qm-new-btn').style.display = qmCanManage_() ? '' : 'none';
-    qmCloseForm();
+    qaClose();
+    qaPaintButton_();
+    qaLoadInbox();
     qmLoad(!_qm.loaded);
 }
 
-// All qualities, 1000 rows a page (a single read stops at 1000).
+// All qualities from the Brand Master, 1000 rows a page (a single read stops at 1000). Std Pcs as the packing
+// side counts it: packing_pcs, empty = 10 (the same as the packing.item_list view).
+var QM_BRAND_COLS = 'pk_item_id, sku, created_at, is_active, ' + SarvQuality.COLUMNS.map(function(c) { return c.k; }).join(', ');
+// the columns shown after ITEM CODE, in the Brand Master's order
+var QM_COLS = SarvQuality.COLUMNS.filter(function(c) { return c.k !== 'item_code'; });
+function qmVal_(r, c) { return c.k === 'packing_pcs' ? r.std_pcs : r[c.k]; }
+async function qmReadBrand_() {
+    var all = [];
+    for (var off = 0; off < 20000; off += 1000) {
+        var { data, error } = await sarvPublic().from('brand_master').select(QM_BRAND_COLS).order('pk_item_id').range(off, off + 999);
+        if (error) return { rows: all, error: error.message || 'error' };
+        all = all.concat((data || []).map(function(b) {
+            return Object.assign({}, b, { id: b.pk_item_id, quality: b.item_code, std_pcs: Math.round(Number(b.packing_pcs) || 0) || 10 });
+        }));
+        if (!data || data.length < 1000) break;
+    }
+    return { rows: all, error: '' };
+}
 async function qmLoad(force) {
     var list = document.getElementById('qm-list');
     if (!force && _qm.loaded) { qmRenderList(); return; }
-    if (!_qm.loaded) list.innerHTML = '<p class="pm-empty">Loading qualities...</p>';
+    if (!_qm.loaded) list.innerHTML = '<p class="pm-empty">Loading brands...</p>';
     var all = [], err = '';
     try {
-        for (var off = 0; off < 20000; off += 1000) {
-            var { data, error } = await supabaseClient.from('item_list').select('id, quality, std_pcs, sku, created_at, is_active, sku_type').order('id').range(off, off + 999);
-            if (error && /is_active|sku_type/i.test(error.message || '')) {   // before BRAND_ITEM_MERGE_MIGRATION.sql
-                var r0 = await supabaseClient.from('item_list').select('id, quality, std_pcs, sku, created_at').order('id').range(off, off + 999);
-                data = r0.data; error = r0.error;
+        var br = await qmReadBrand_();
+        all = br.rows; err = br.error;
+        if (err && /pk_item_id/i.test(err)) {          // before BRAND_ITEM_MERGE_MIGRATION.sql: the old quality list
+            all = []; err = '';
+            for (var off = 0; off < 20000; off += 1000) {
+                var { data, error } = await supabaseClient.from('item_list').select('id, quality, std_pcs, sku, created_at').order('id').range(off, off + 999);
+                if (error) { err = error.message; break; }
+                all = all.concat(data || []);
+                if (!data || data.length < 1000) break;
             }
-            if (error) { err = error.message; break; }
-            all = all.concat(data || []);
-            if (!data || data.length < 1000) break;
         }
     } catch (e) { err = (e && e.message) || String(e); }
     if (err && !all.length) {
         _qm.error = err;
-        document.getElementById('qm-banner').innerHTML = '<div class="pm-banner warn">Could not load the quality list: ' + escapeHtmlJs(err) + '</div>';
+        document.getElementById('qm-banner').innerHTML = '<div class="pm-banner warn">Could not load the Brand Master: ' + escapeHtmlJs(err) + '</div>';
         if (!_qm.loaded) list.innerHTML = '';
         return;
     }
@@ -15624,7 +15631,7 @@ function qmFiltered_() {
     var sort = (document.getElementById('qm-sort') || {}).value || 'az';
     var rows = _qm.rows.filter(function(r) {
         var hay = (String(r.quality || '') + ' ' + String(r.sku || '') + ' ' + String(r.std_pcs || '') + ' ' +
-                   String(r.sku_type || '') + ' ' + (r.is_active === false ? 'INACTIVE' : 'ACTIVE')).toUpperCase();
+                   QM_COLS.map(function(c) { return r[c.k] == null ? '' : String(r[c.k]); }).join(' ') + ' ' + (r.is_active === false ? 'INACTIVE' : 'ACTIVE')).toUpperCase();
         return words.every(function(w) { return hay.indexOf(w) >= 0; });
     });
     rows.sort(function(a, b) {
@@ -15640,56 +15647,167 @@ function qmRenderList() {
     if (!list || !_qm.loaded) return;
     var rows = qmFiltered_(), can = qmCanManage_();
     document.getElementById('qm-count').textContent = rows.length === _qm.rows.length
-        ? _qm.rows.length + ' qualities' : rows.length + ' of ' + _qm.rows.length + ' qualities';
-    if (!rows.length) { list.innerHTML = '<p class="pm-empty">' + (_qm.rows.length ? 'No quality matches the search.' : 'No qualities yet.') + '</p>'; return; }
+        ? _qm.rows.length + ' brands' : rows.length + ' of ' + _qm.rows.length + ' brands';
+    if (!rows.length) { list.innerHTML = '<p class="pm-empty">' + (_qm.rows.length ? 'No brand matches the search.' : 'No brands yet.') + '</p>'; return; }
     var e = escapeHtmlJs;
-    var html = '<div class="qm-wrap"><table class="qm-tbl"><thead><tr><th>#</th><th>Quality</th><th style="text-align:center">Std Pcs</th><th>SKU</th><th>SKU Type</th><th>Status</th><th>Added On</th>' +
-        (can ? '<th></th>' : '') + '</tr></thead><tbody>';
+    var dash = '<span style="color:#cbd5e1">—</span>';
+    var cell = function(v) { return '<td class="dt">' + (v == null || v === '' ? dash : e(String(v))) + '</td>'; };
+    var html = '<div class="qm-wrap"><table class="qm-tbl"><thead><tr><th>#</th><th>ITEM CODE</th>' +
+        QM_COLS.map(function(c) { return '<th>' + e(c.l) + '</th>'; }).join('') +
+        '<th>SKU</th><th>STATUS</th><th>ADDED ON</th>' + (can ? '<th></th>' : '') + '</tr></thead><tbody>';
     rows.forEach(function(r, i) {
         var dt = r.created_at ? formatSlipDate(String(r.created_at).slice(0, 10)) : '';
         var off = r.is_active === false;
-        html += '<tr' + (off ? ' style="opacity:.55"' : '') + '><td class="n">' + (i + 1) + '</td><td class="q">' + e(r.quality || '') + '</td>' +
-            '<td class="std">' + e(String(r.std_pcs == null ? '' : r.std_pcs)) + '</td>' +
+        var dim = off ? ' style="color:#94a3b8"' : '';
+        html += '<tr' + dim + '><td class="n">' + (i + 1) + '</td><td class="q"' + dim + '>' + e(r.quality || '') + '</td>' +
+            QM_COLS.map(function(c) { return c.k === 'packing_pcs' ? '<td class="std">' + e(String(r.std_pcs == null ? '' : r.std_pcs)) + '</td>' : cell(r[c.k]); }).join('') +
             '<td class="sku">' + e(r.sku || '') + '</td>' +
-            '<td class="dt">' + (r.sku_type ? e(r.sku_type) : '<span style="color:#cbd5e1">—</span>') + '</td>' +
             '<td class="dt">' + (off ? '<b style="color:#b91c1c">Inactive</b>' : '<span style="color:#047857">Active</span>') + '</td>' +
             '<td class="dt">' + e(dt) + '</td>' +
-            (can ? '<td><button type="button" class="qm-edit" onclick="qmEditStd(' + Number(r.id) + ')">Std Pcs</button></td>' : '') + '</tr>';
+            (can ? '<td><button type="button" class="qm-edit" onclick="qmEditStd(' + Number(r.id) + ')">Std Qty</button></td>' : '') + '</tr>';
     });
     list.innerHTML = html + '</tbody></table></div>';
 }
 
-function qmOpenForm() {
-    if (!qmCanManage_()) return;
-    document.getElementById('qm-quality').value = '';
-    document.getElementById('qm-std').value = '';
-    document.getElementById('qm-form-card').style.display = '';
-    document.getElementById('qm-quality').focus();
-}
-function qmCloseForm() { var c = document.getElementById('qm-form-card'); if (c) c.style.display = 'none'; }
-
-// A NEW quality only (an existing name is refused, never overwritten: the old upsert path changed its Std Pcs).
-async function qmSaveNew() {
-    if (!qmCanManage_()) return;
-    var q = document.getElementById('qm-quality').value.trim().toUpperCase().replace(/\s+/g, ' ');
-    var std = Number(document.getElementById('qm-std').value);
-    if (!q) { alert('Quality is required.'); document.getElementById('qm-quality').focus(); return; }
-    if (!std || std < 1 || std !== Math.floor(std)) { alert('Std Pcs must be a whole number, 1 or more.'); document.getElementById('qm-std').focus(); return; }
-    var dup = _qm.rows.filter(function(r) { return String(r.quality || '').toUpperCase() === q; })[0];
-    if (dup) { alert('"' + q + '" is already in the Quality Master (Std Pcs ' + dup.std_pcs + ').'); return; }
-    var btn = document.getElementById('qm-save-btn'); btn.disabled = true;
+// ── New Quality: one form for this tab and the New Order rows ──
+var QA = { inbox: null, noMig: false, opts: null, rowId: null, basic: false, busy: false };
+var QA_ERR = {
+    ALREADY_IN_MASTER: 'This Item Code is already in the Brand Master.', ALREADY_REQUESTED: 'This Item Code is already waiting for the Admin',
+    BAD_STD_PCS: 'SLAVE PACKING STANDARD QUANTITY must be a whole number, 1 or more.', NAME_REQUIRED: 'ITEM CODE is required.', NAME_TOO_LONG: 'The name is too long (150 characters at most).',
+    NO_SESSION: 'Your session ended. Open the app again from the launcher.',
+    NOT_ALLOWED: 'Not allowed.', NET: 'No internet. Nothing was saved.', NO_MIGRATION: 'Only the Admin can add a new quality.'
+};
+async function qaRpc_(fn, args) {
     try {
-        var { data, error } = await supabaseClient.from('item_list').insert({ quality: q, std_pcs: std }).select('id, quality, std_pcs, sku, created_at').single();
-        if (error) {
-            alert(/duplicate|unique/i.test(error.message || '') ? ('"' + q + '" is already in the Quality Master.') : ('Not saved: ' + error.message));
-            return;
+        var r = await sarvPublic().rpc(fn, Object.assign({ p_token: ordMtoToken_() }, args || {}));
+        if (r.error) return { success: false, error: /PGRST202|42883/.test(r.error.code || '') ? 'NO_MIGRATION' : 'RPC', detail: r.error.message || '' };
+        return r.data || { success: false, error: 'RPC' };
+    } catch (e) { return { success: false, error: 'NET' }; }
+}
+function qaErrText_(r) {
+    if (r.error === 'REQUIRED' || r.error === 'BAD_NUMBER') {
+        var f = SarvQuality.FIELDS.filter(function(x) { return x.k === r.field; })[0];
+        return (f ? f.l : r.field) + (r.error === 'REQUIRED' ? ' is required.' : ' must be a number.');
+    }
+    if (r.error === 'ALREADY_REQUESTED') return QA_ERR.ALREADY_REQUESTED + (r.by ? ' (sent by ' + r.by + ')' : '') + '.';
+    return QA_ERR[r.error] || ('Not saved: ' + (r.detail || r.error));
+}
+function qaWaiting_(name) { return !!(QA.inbox && (QA.inbox.waiting || []).indexOf(String(name || '').toUpperCase()) >= 0); }
+function qaCanAdd_() { return qmCanManage_() || !QA.noMig; }
+function qaPaintButton_() { var b = document.getElementById('qm-new-btn'); if (b) b.style.display = qaCanAdd_() ? '' : 'none'; }
+function qaRowNote_(name, rowId) {
+    if (qaWaiting_(name)) return '<span class="qr-new-note">New Quality — waiting for the Admin\'s approval</span>';
+    if (!qaCanAdd_()) return '<span class="qr-new-note">New Quality — only the Admin can add it</span>';
+    return '<span class="qr-new-note">New Quality — </span><button type="button" class="qr-add-q" onclick="qaOpen(null,\'' + rowId + '\')">' +
+        (qmCanManage_() ? 'Add this quality' : 'Send to Admin') + '</button>';
+}
+function qaRepaintRows_() {
+    document.querySelectorAll('.quality-row').forEach(function(row) {
+        var input = row.querySelector('.qr-quality'), span = row.querySelector('.qr-stdpcs');
+        var name = input ? input.value.trim().toUpperCase() : '';
+        if (span && name && !brandMap.has(name) && span.querySelector('.qr-new-note')) span.innerHTML = qaRowNote_(name, row.id);
+    });
+}
+async function qaLoadInbox() {
+    var r = await qaRpc_('qual_req_inbox');
+    if (r.success) { QA.inbox = r; QA.noMig = false; }
+    else if (r.error === 'NO_MIGRATION') { QA.noMig = true; QA.inbox = null; }
+    else return;
+    qaPaintButton_(); qaPaintRequests_(); qaRepaintRows_();
+}
+function qaPaintRequests_() {
+    var box = document.getElementById('qm-requests');
+    if (!box) return;
+    var d = QA.inbox, e = escapeHtmlJs, h = '';
+    var n = d && d.isAdmin ? (d.pending || []).length : 0;
+    if (n) h += '<div><b>' + n + ' brand request' + (n > 1 ? 's are' : ' is') + ' waiting for approval.</b> Approve on the Apps screen › Brand Requests.</div>';
+    var mine = ((d && d.mine) || []).filter(function(r) {
+        return r.status === 'PENDING' || (r.status !== 'CANCELLED' && r.decidedAt && Date.now() - new Date(r.decidedAt).getTime() < 7 * 86400000);
+    });
+    if (mine.length) h += '<div><b>My requests</b></div>' + mine.map(function(r) {
+        var st = r.status === 'PENDING' ? '<span class="st">Waiting for the Admin</span>'
+               : r.status === 'APPROVED' ? '<span class="st ok">Approved</span>' + (r.finalQuality !== r.quality ? ' as ' + e(r.finalQuality) : '')
+               : '<span class="st no">Rejected</span>' + (r.remarks ? ': ' + e(r.remarks) : '');
+        return '<div class="qa-req"><b>' + e(r.quality) + '</b><span>Std Qty ' + e(String(r.stdPcs)) + ' · ' + e(SarvQuality.text(r.fields)) + '</span>' + st +
+            (r.status === 'PENDING' ? '<button type="button" class="qm-edit" onclick="qaWithdraw(\'' + e(r.id) + '\')">Withdraw</button>' : '') + '</div>';
+    }).join('');
+    box.innerHTML = h ? '<div class="qa-reqs">' + h + '</div>' : '';
+}
+async function qaWithdraw(id) {
+    if (!confirm('Withdraw this brand request?')) return;
+    var r = await qaRpc_('qual_req_cancel', { p_id: id });
+    if (!r.success) alert(r.error === 'ALREADY_DONE' ? 'The Admin has already decided it.' : qaErrText_(r));
+    else showToast('Request withdrawn');
+    qaLoadInbox();
+}
+
+function qmOpenForm() { qaOpen(''); }
+// name = the quality to start with; rowId = the New Order row it came from (its name is read from there)
+async function qaOpen(name, rowId) {
+    if (QA.noMig && !qmCanManage_()) { alert(QA_ERR.NO_MIGRATION); return; }
+    if (rowId) { var inp = document.querySelector('#' + rowId + ' .qr-quality'); name = inp ? inp.value.trim().toUpperCase() : ''; }
+    QA.rowId = rowId || null;
+    QA.basic = QA.noMig;                       // without the SQL file: only name + Std Pcs, as before
+    if (!QA.basic && !QA.opts) QA.opts = await SarvQuality.options(sarvPublic());
+    qaClose();
+    var adm = qmCanManage_();
+    var m = document.createElement('div'); m.id = 'qa-modal';
+    m.innerHTML = '<div class="qa-box" role="dialog" aria-modal="true" aria-label="New Brand">' +
+        '<div class="qa-head"><b>New Brand</b><p>' + (adm ? 'Saved to the Brand Master at once.' : 'Sent to the Admin for approval. It can be used after it is approved.') + '</p></div>' +
+        '<div class="qa-body">' + SarvQuality.html({ quality: name || '', std_pcs: '', fields: {} }, QA.opts, QA.basic) + '</div>' +
+        '<div class="qa-err" aria-live="polite"></div>' +
+        '<div class="qa-foot"><button type="button" class="btn-cancel-order" onclick="qaClose()">Cancel</button>' +
+        '<button type="button" class="btn-save-order" id="qa-save" onclick="qaSave()">' + (adm ? 'Save Brand' : 'Send for Approval') + '</button></div></div>';
+    document.body.appendChild(m);
+    SarvQuality.wire(m.querySelector('.qa-body'));
+    var first = m.querySelector(name ? '[data-qf="std_pcs"]' : '[data-qf="quality"]');
+    if (first) first.focus();
+}
+function qaClose() { var m = document.getElementById('qa-modal'); if (m) m.remove(); }
+
+// A NEW quality only (an existing name is refused, never overwritten)
+async function qaSave() {
+    var m = document.getElementById('qa-modal');
+    if (!m || QA.busy) return;
+    var d = SarvQuality.read(m), err = m.querySelector('.qa-err'), btn = m.querySelector('#qa-save');
+    var bad = brandMap.has(d.quality) ? QA_ERR.ALREADY_IN_MASTER : SarvQuality.missing(d, QA.basic);
+    err.textContent = bad;
+    if (bad) return;
+    QA.busy = true; btn.disabled = true;
+    try {
+        var args = { p_quality: d.quality, p_std_pcs: Number(d.std_pcs), p_fields: d.fields };
+        var r = null, direct = false;
+        if (qmCanManage_()) {
+            direct = true;
+            if (QA.basic) {
+                var ins = await supabaseClient.from('item_list').insert({ quality: d.quality, std_pcs: Number(d.std_pcs) });
+                r = ins.error ? { success: false, error: /duplicate|unique/i.test(ins.error.message || '') ? 'ALREADY_IN_MASTER' : 'RPC', detail: ins.error.message }
+                              : { success: true, quality: d.quality, stdPcs: Number(d.std_pcs) };
+            } else {
+                r = await qaRpc_('qual_add_save', args);
+                if (r.error === 'NOT_ALLOWED') { direct = false; r = null; }   // not an ERP Admin: it goes as a request
+            }
         }
-        _qm.rows.push(data);
-        qmApplyLocal_(data.quality, data.std_pcs);
-        qmCloseForm(); qmRenderList();
-        showToast('Quality "' + data.quality + '" saved' + (data.sku ? ' (' + data.sku + ')' : ''));
-    } catch (e) { alert('Not saved (check internet): ' + ((e && e.message) || e)); }
-    finally { btn.disabled = false; }
+        if (!r) r = await qaRpc_('qual_req_create', args);
+        if (!r.success) { err.textContent = qaErrText_(r); return; }
+        var rowId = QA.rowId;
+        qaClose();
+        var row = rowId ? document.getElementById(rowId) : null;
+        var input = row ? row.querySelector('.qr-quality') : null;
+        if (direct) {
+            qmApplyLocal_(r.quality, r.stdPcs);
+            if (input) { input.value = r.quality; onQualityRowChange(input, rowId); qrSyncPvcRows(rowId); }
+            _qm.loaded = false;
+            if (document.getElementById('quality-master-panel').style.display === 'block') qmLoad(true);
+            showToast('Brand "' + r.quality + '" saved');
+        } else {
+            if (QA.inbox) (QA.inbox.waiting = QA.inbox.waiting || []).push(r.quality);
+            if (input) onQualityRowChange(input, rowId);
+            showToast('"' + r.quality + '" sent to the Admin for approval');
+            qaLoadInbox();
+        }
+    } catch (e) { err.textContent = 'Not saved (check internet): ' + ((e && e.message) || e); }
+    finally { QA.busy = false; var b = document.getElementById('qa-save'); if (b) b.disabled = false; }
 }
 
 // Change a quality's Std Pcs (pcs in one pack). Used by every NEW packing slip / order from now on.
@@ -15734,14 +15852,14 @@ function qmExportCsv() {
         if (/^[=+@]/.test(s) || /^-\D/.test(s)) s = "'" + s;   // never a spreadsheet formula
         return '"' + s.replace(/"/g, '""') + '"';
     };
-    var lines = [['Sr', 'Quality', 'Std Pcs', 'SKU', 'SKU Type', 'Status', 'Added On'].map(cell).join(',')];
+    var lines = [['Sr', 'ITEM CODE'].concat(QM_COLS.map(function(c) { return c.l; }), ['SKU', 'STATUS', 'ADDED ON']).map(cell).join(',')];
     rows.forEach(function(r, i) {
-        lines.push([i + 1, r.quality, r.std_pcs, r.sku, r.sku_type || '', r.is_active === false ? 'Inactive' : 'Active',
-                    r.created_at ? formatSlipDate(String(r.created_at).slice(0, 10)) : ''].map(cell).join(','));
+        lines.push([i + 1, r.quality].concat(QM_COLS.map(function(c) { return qmVal_(r, c); }),
+            [r.sku, r.is_active === false ? 'Inactive' : 'Active', r.created_at ? formatSlipDate(String(r.created_at).slice(0, 10)) : '']).map(cell).join(','));
     });
     var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = 'Quality_Master.csv';
+    a.href = URL.createObjectURL(blob); a.download = 'Brand_Master.csv';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function() { URL.revokeObjectURL(a.href); }, 4000);
 }

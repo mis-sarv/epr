@@ -1208,7 +1208,7 @@
                     <div id="cdaMsg" class="hidden mb-4 text-sm font-medium rounded-xl border p-4 leading-relaxed"></div>
                     <div id="cdaBody" class="hidden">
                         <div class="mb-5 p-4 rounded-xl border border-red-200 bg-red-50 text-sm text-red-900 font-medium leading-relaxed">
-                            The server checks every <b>15 minutes</b> (and on Run now). A machine / fabric complaint that is still open and is past <b>Expected Completion + the delay below</b> gets an alert. Each complaint is re-alerted at most once per <b>repeat</b> window, only in the hours below, and only for delays that happen <b>after you save</b>. Recipients get a phone push and a Task Manager <b>EA task</b>.
+                            The server checks every <b>15 minutes</b> (and on Run now). A machine / fabric complaint that is still open and is past <b>Expected Completion + the delay below</b> gets an alert. Each complaint is re-alerted at most once per <b>repeat</b> window, only in the hours below, and only for delays that happen <b>after you save</b>. Recipients get a phone push and a Task Manager <b>EA task</b>: <b>one task per complaint</b> until it is marked Done (each repeat only rings the phone). A <b>Machine</b> complaint goes to the Maintenance Incharge, a <b>Fabric</b> complaint to the Production Manager.
                         </div>
                         <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                             <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">Delay (hours)</label>
@@ -1220,14 +1220,14 @@
                             <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">To (hour)</label>
                                 <input type="number" min="0" max="23" step="1" id="cdaTo" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-bold text-slate-800" placeholder="19"></div>
                         </div>
-                        <label class="flex items-center gap-2 cursor-pointer select-none text-sm font-bold text-slate-700 mb-5"><input type="checkbox" id="cdaHost" class="w-4 h-4 accent-red-600"> Also notify the <b>assigned host</b> of the complaint (matched by name to the Employee Master)</label>
+                        <label class="flex items-center gap-2 cursor-pointer select-none text-sm font-bold text-slate-700 mb-5"><input type="checkbox" id="cdaHost" class="w-4 h-4 accent-red-600"> Also notify the <b>assigned host</b> of the complaint</label>
                         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
                             <div class="border border-slate-200 rounded-2xl p-5">
-                                <h3 class="text-sm font-extrabold text-slate-800 mb-2"><i class="ph-fill ph-wrench text-amber-600 mr-1"></i> Maintenance Incharge</h3>
+                                <h3 class="text-sm font-extrabold text-slate-800 mb-2"><i class="ph-fill ph-wrench text-amber-600 mr-1"></i> Maintenance Incharge <span class="text-xs font-bold text-slate-400">· Machine complaints</span></h3>
                                 <div id="cdaMaint" class="flex flex-wrap gap-1.5"></div>
                             </div>
                             <div class="border border-slate-200 rounded-2xl p-5">
-                                <h3 class="text-sm font-extrabold text-slate-800 mb-2"><i class="ph-fill ph-gear text-indigo-600 mr-1"></i> Production Incharge</h3>
+                                <h3 class="text-sm font-extrabold text-slate-800 mb-2"><i class="ph-fill ph-gear text-indigo-600 mr-1"></i> <span id="cdaProdHead">Production Incharge</span> <span class="text-xs font-bold text-slate-400">· Fabric complaints</span></h3>
                                 <div id="cdaProd" class="flex flex-wrap gap-1.5"></div>
                             </div>
                         </div>
@@ -2959,6 +2959,7 @@
                 return;
             }
             EMA.data = res.data;
+            try { const mu = await tmRpc('machine_units', {}); EMA.machineUnits = mu.ok && mu.data ? mu.data.machines || [] : null; } catch (e) { EMA.machineUnits = null; }
             EMA.cfg = JSON.parse(JSON.stringify(res.data.settings || {}));
             await loadTmDropdowns();
             emaMsg('');
@@ -2983,11 +2984,16 @@
             const D = EMA.data, lb = 'block text-[11px] font-bold text-slate-500 mb-1 uppercase tracking-wider';
             const planned = tmDdList('plannedBy');
             const profs = (D.profiles || []).map(p => [p.id, [p.name, p.role, p.allUnits ? 'all units' : p.unit].filter(Boolean).join(' · ')]);
-            const machines = (D.machines || []).map(m => [m.name + '||' + (m.no || ''), m.name + (m.no ? ' / ' + m.no : '')]);
+            // a machine used by both units is two rows with the same name and number: offer it once
+            const machines = [...new Map((D.machines || []).map(m => [m.name + '||' + (m.no || ''), m.name + (m.no ? ' / ' + m.no : '')]))];
             document.getElementById('emAutoUnits').innerHTML = (D.units || []).map(U => {
                 const r = emaRule(U.unit), id = `ema_${U.unit}_`, u = esc(U.unit);
                 const mVal = r.complaint.machine + '||' + (r.complaint.machineNo || '');
-                const mOpts = machines.some(m => m[0] === mVal) ? machines : [[mVal, r.complaint.machine + (r.complaint.machineNo ? ' / ' + r.complaint.machineNo : '') + ' (saved)']].concat(machines);
+                // this emission unit's machines (and those with no unit)
+                const emUnit = /2/.test(String(U.unit)) ? 'Unit-2' : 'Unit-1';
+                const emOk = EMA.machineUnits ? new Set(EMA.machineUnits.filter(x => !x.unit || x.unit === emUnit).map(x => String(x.label).toUpperCase())) : null;
+                const uMach = !emOk ? machines : machines.filter(m => { const [n, no] = m[0].split('||'); return emOk.has((n.trim() + (no.trim() ? ' | ' + no.trim() : '')).toUpperCase()); });
+                const mOpts = uMach.some(m => m[0] === mVal) ? uMach : [[mVal, r.complaint.machine + (r.complaint.machineNo ? ' / ' + r.complaint.machineNo : '') + ' (saved)']].concat(uMach);
                 const pOpts = [['', '-- Select --']].concat(profs.some(p => p[0] === r.complaint.raiseAs) || !r.complaint.raiseAs ? profs : [[r.complaint.raiseAs, 'Saved user (not active any more)']].concat(profs));
                 const pb = planned.includes(r.ea.plannedBy) || !r.ea.plannedBy ? planned : [r.ea.plannedBy].concat(planned);
                 return `<div class="border border-slate-200 rounded-2xl overflow-hidden">
@@ -4973,8 +4979,16 @@
         function cdaRenderEmps() {
             document.getElementById('cdaMaint').innerHTML = CDA.cfg.maint.map((c, i) => cdaChip(c, 'maint', i)).join('')
                 + `<button type="button" onclick="cdaAddEmp('maint')" class="text-xs font-bold text-amber-700 border border-dashed border-amber-300 px-2 py-1 rounded-lg hover:bg-amber-50">+ Add</button>`;
-            document.getElementById('cdaProd').innerHTML = CDA.cfg.prod.map((c, i) => cdaChip(c, 'prod', i)).join('')
-                + `<button type="button" onclick="cdaAddEmp('prod')" class="text-xs font-bold text-indigo-700 border border-dashed border-indigo-300 px-2 py-1 rounded-lg hover:bg-indigo-50">+ Add</button>`;
+            // Fabric: everybody with the complaint role "Production Manager" (sql/TM_COMPLAINT_DELAY_ROLES_MIGRATION.sql);
+            // without that file the server still uses the picked list
+            const pm = CDA.data && CDA.data.prodManagers;
+            document.getElementById('cdaProdHead').textContent = pm ? 'Production Manager' : 'Production Incharge';
+            document.getElementById('cdaProd').innerHTML = pm
+                ? (pm.length ? pm.map(p => `<span class="inline-flex items-center gap-1 bg-indigo-50 border border-indigo-200 text-slate-800 text-xs font-bold px-2 py-1 rounded-lg">${esc(p.name)}${p.emp ? ' (' + esc(p.emp) + ')' : ''} · ${esc(p.unit || '-')}${p.emp ? '' : ' <span class="text-red-600">no Emp Code: no task</span>'}</span>`).join('')
+                             : '<span class="text-xs font-bold text-red-600">Nobody has the role Production Manager.</span>')
+                    + '<p class="w-full text-xs text-slate-400 font-medium mt-1">From the Complaint app: users with the role Production Manager. Change it there.</p>'
+                : CDA.cfg.prod.map((c, i) => cdaChip(c, 'prod', i)).join('')
+                    + `<button type="button" onclick="cdaAddEmp('prod')" class="text-xs font-bold text-indigo-700 border border-dashed border-indigo-300 px-2 py-1 rounded-lg hover:bg-indigo-50">+ Add</button>`;
         }
         window.cdaAddEmp = function (grp) {
             openEmpPicker(grp === 'maint' ? 'Maintenance Incharge' : 'Production Incharge', x => {
@@ -4997,7 +5011,8 @@
         window.cdaSave = async function () {
             if (!CDA.data) return; cdaCollect();
             const c = CDA.cfg;
-            if (c.enabled && !c.notifyHost && !c.maint.length && !c.prod.length && !confirm('Alerts are On but no recipient is set (host off, no incharges). Save anyway?')) return;
+            const fabricNone = CDA.data.prodManagers ? !CDA.data.prodManagers.length : !c.prod.length;
+            if (c.enabled && !c.notifyHost && (!c.maint.length || fabricNone) && !confirm('Alerts are On and the host is off, but ' + (!c.maint.length ? 'no Maintenance Incharge is set: Machine complaints will alert nobody.' : 'there is no Production Manager: Fabric complaints will alert nobody.') + ' Save anyway?')) return;
             setBusy('cdaSaveBtn', true);
             const res = await tmRpc('tm_complaint_delay_save', { p_settings: c });
             setBusy('cdaSaveBtn', false, 'Save alerts');
@@ -7069,6 +7084,9 @@
             const m = await tmRpc('mr_pr_masters', {});
             if (!m.ok) { showCustomModal('Could not open', esc(sqMsg(m)), true); return false; }
             SQ.masters = m.data; SQ.items = new Map((m.data.items || []).map(i => [sqItemLabel(i), i]));
+            // unit-wise machines (sql/MACHINE_UNIT_MIGRATION.sql); without it every machine is offered, as before
+            const mu = await tmRpc('machine_units', {});
+            SQ.machineUnits = mu.ok && mu.data ? mu.data.machines || [] : null;
             return true;
         }
         /* Issue from stock: the Item Master lines actually handed over (1 to 30, "+ Add item"). There is no "Qty against
@@ -7143,8 +7161,11 @@
             if (!(await sqMasters())) return;
             const M = SQ.masters, d = new Date(); d.setDate(d.getDate() + 3);
             const store = r.source === 'store', subj = store ? '' : r.subject;   // a My Requests row names no machine
+            // the machines of the asker's unit (and those with no unit)
+            const unitOk = SQ.machineUnits && r.unit ? new Set(SQ.machineUnits.filter(x => !x.unit || x.unit === r.unit).map(x => sqMachKey(x.label))) : null;
+            const machList = (M.machines || []).filter(x => !unitOk || unitOk.has(sqMachKey(x)));
             const mach = (M.machines || []).length
-                ? `<select id="sqPrMach" class="${SQ_IN}"><option value="">Choose…</option>${M.machines.map(x => `<option value="${esc(x)}" ${subj && sqMachKey(x) === sqMachKey(subj) ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
+                ? `<select id="sqPrMach" class="${SQ_IN}"><option value="">Choose…</option>${machList.map(x => `<option value="${esc(x)}" ${subj && sqMachKey(x) === sqMachKey(subj) ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
                 : `<input id="sqPrMach" type="text" class="${SQ_IN}" value="${esc(subj || '')}">`;
             sqSheet('New PR',
                 `<div class="rounded-xl bg-violet-50 border border-violet-200 p-3 text-xs font-bold text-violet-900">Raised in the name of <b>${esc((r.requester && r.requester.name) || '')}</b> (${esc((r.requester && r.requester.empCode) || '—')}), who asked for it on ${esc(store ? (r.batchNo || '') : (r.complaintNo || ''))}. They track it in My Requests${store ? '' : '; the complaint moves on when it is received'}.</div>`

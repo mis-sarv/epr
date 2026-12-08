@@ -94,9 +94,9 @@
     if (S.dk !== 'fabric') return r.machine_no || '';
     return [r.fabric_quality != null && r.fabric_quality !== '' ? 'Fabric ' + r.fabric_quality : '', r.lot_card_no ? 'Lot ' + r.lot_card_no : ''].filter(Boolean).join(' · ');
   }
-  // one machine = its number when it has one, else its name
-  function machineKey(no, name) { return no ? 'N:' + norm(no) : 'M:' + norm(name); }
-  function rowMachineKey(r) { return machineKey(r.machine_no, machineName(r)); }
+  // one machine = unit + number + name (a number such as "1" is on many machines, and each unit has its own)
+  function machineKey(unit, no, name) { return (unit || '') + '|' + norm(no) + '|' + norm(name); }
+  function rowMachineKey(r) { return machineKey(r.unit, r.machine_no, machineName(r)); }
 
   /* ── figures ───────────────────────────────────────────────────────── */
   function resolvedAt(r) { return r.completed_at || r.closed_at || ''; }
@@ -262,7 +262,7 @@
     });
     if (S.kind === 'machine') {   // machine by machine (number, then name), then the complaint date
       list.sort(function (a, b) {
-        var ka = (a.machine_no || '~') + '|' + machineName(a), kb = (b.machine_no || '~') + '|' + machineName(b);
+        var ka = (a.unit || '') + '|' + (a.machine_no || '~') + '|' + machineName(a), kb = (b.unit || '') + '|' + (b.machine_no || '~') + '|' + machineName(b);
         var c = ka.localeCompare(kb, undefined, { numeric: true, sensitivity: 'base' });
         return c || ((Date.parse(a.problem_date) || 0) - (Date.parse(b.problem_date) || 0));
       });
@@ -471,13 +471,14 @@
   var MLAB = {};
   function machineOptions() {
     var seen = {}, list = [];
-    function add(no, name) {
-      var k = machineKey(no, name); if (!name && !no) return;
+    function add(unit, no, name) {
+      var k = machineKey(unit, no, name); if (!name && !no) return;
+      if (C.allUnits && S.unit !== 'All' && unit && unit !== S.unit) return;
       if (seen[k]) return; seen[k] = 1;
-      var lab = (no ? no + ' — ' : '') + (name || ''); MLAB[k] = lab; list.push({ k: k, l: lab, no: no || '~', name: name || '' });
+      var lab = (no ? no + ' — ' : '') + (name || '') + (C.allUnits && unit ? ' (' + unit + ')' : ''); MLAB[k] = lab; list.push({ k: k, l: lab, no: no || '~', name: name || '' });
     }
-    (C.machines || []).forEach(function (m) { add(m.machine_no, m.machine_name); });
-    S.rows.forEach(function (r) { add(r.machine_no, machineName(r)); });
+    (C.machines || []).forEach(function (m) { if (C.allUnits || !m.unit || !C.profile || m.unit === C.profile.unit) add(m.unit, m.machine_no, m.machine_name); });
+    S.rows.forEach(function (r) { add(r.unit, r.machine_no, machineName(r)); });
     list.sort(function (a, b) { return (a.no + '|' + a.name).localeCompare(b.no + '|' + b.name, undefined, { numeric: true, sensitivity: 'base' }); });
     return list;
   }
@@ -572,7 +573,7 @@
     var ms = $('crpMachine');
     if (ms) ms.addEventListener('change', function () { S.machine = ms.value; count(); });
     var us = $('crpUnit');
-    if (us) { us.value = S.unit; us.addEventListener('change', function () { S.unit = us.value; count(); }); }
+    if (us) { us.value = S.unit; us.addEventListener('change', function () { S.unit = us.value; paintMachines(); count(); }); }
     var sa = $('crpStAll'), sn = $('crpStNone');
     if (sa) sa.addEventListener('click', function () { STATUS.forEach(function (s) { S.status[s.k] = true; }); paintStatus(); count(); });
     if (sn) sn.addEventListener('click', function () { STATUS.forEach(function (s) { S.status[s.k] = false; }); paintStatus(); count(); });

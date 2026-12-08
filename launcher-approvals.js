@@ -23,6 +23,7 @@
     { href: 'mobile.html', name: 'PR / PO Approvals' },    // the mobile approvals app
     { id: 'lvTile' },                                      // Leave Approval
     { id: 'irTile' },                                      // Item Requests
+    { id: 'qaTile' },                                      // Quality Requests (launcher-qualreq.js)
     { id: 'rcTile' },                                      // Edit / Cancel Requests
     { id: 'duTile' },                                      // Duplicate Entry Requests
     { id: 'dfTile' }                                       // Frame Approvals

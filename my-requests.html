@@ -1288,6 +1288,14 @@ async function loadPrMasters() {
   const res = await rpc('mr_pr_masters');
   if (!res.ok) { if (res.error === 'NO_MIGRATION') res.error = 'NO_PR_MIGRATION'; return res; }
   const d = res.data;
+  // unit-wise (sql/MACHINE_UNIT_MIGRATION.sql): only the machines of this user's unit, plus those with no unit
+  try {
+    const mu = await rpc('machine_units');
+    if (mu.ok && mu.data && mu.data.unit) {
+      const ok = new Set((mu.data.machines || []).filter(m => !m.unit || m.unit === mu.data.unit).map(m => normName(m.label)));
+      d.machines = (d.machines || []).filter(m => ok.has(normName(m)));
+    }
+  } catch (e) { /* every machine, as before */ }
   d.byName = {}; d.byId = {};
   (d.items || []).forEach(i => { d.byName[normName(i.name)] = i; d.byId[i.id] = i; });
   // A machine may be typed as "NAME | NO" or as the bare name, as the server accepts.

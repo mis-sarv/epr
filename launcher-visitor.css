@@ -94,6 +94,18 @@ a.app.lv-tile.lv-new{animation:lvPulse 1.6s ease-out 2;}
 .lv-zoom-x:hover{background:#dc2626; border-color:#dc2626;}
 .lv-zoom-x:focus-visible{outline:2px solid #fff; outline-offset:2px;}
 
+/* ── Item Requests (launcher-itemreq.js): the edit form of a requested new item ── */
+.ir-form{background:var(--ls-bg2); border-radius:14px; padding:4px 14px 14px; display:grid; grid-template-columns:1fr 1fr; gap:0 12px;}
+.ir-f{min-width:0; margin-top:10px;}
+.ir-f.full{grid-column:1 / -1;}
+.ir-f label i{color:#f43f5e; font-style:normal;}
+.ir-sec{grid-column:1 / -1; margin-top:16px; padding-bottom:3px; border-bottom:1px solid var(--ls-fill2); font:700 12px var(--ls-font); color:var(--ls-txt2); text-transform:uppercase; letter-spacing:.05em; text-align:left;}
+.ir-f label{display:block; font-size:11.5px; font-weight:600; color:var(--ls-txt2); text-transform:uppercase; letter-spacing:.03em; margin:0 2px 4px;}
+.ir-f input,.ir-f select{width:100%; box-sizing:border-box; border-radius:12px; border:0; outline:none; font:500 16px var(--ls-font); color:var(--ls-txt); background:var(--ls-fill2); padding:11px 12px;}
+.ir-f input:focus,.ir-f select:focus{box-shadow:0 0 0 3px rgba(10,132,255,.35);}
+.ir-chg{min-height:18px; margin:8px 4px 0; font-size:13px; font-weight:600; color:#f59e0b; text-align:left;}
+@media (max-width:420px){ .ir-form{grid-template-columns:1fr;} }
+
 @media (prefers-reduced-motion: reduce){
   a.app.lv-tile.lv-new{animation:none;}
   .lv-ref.spin svg,.lv-pin.shake{animation:none;}

@@ -505,7 +505,7 @@ button.go:hover{background:#1d4ed8; filter:none; box-shadow:none;}</style>
 <!-- Login helpers (launcher-login.js): cursor flow, auto login, wrong-PIN wait, Help popup -->
 <link rel="stylesheet" href="launcher-login.css?v=20261118a">
 <!-- Visitor Approvals (launcher-visitor.js): the Gate-2 visitors waiting for this user's PIN. Uses launcher-lock.css's sheet styles, so after it -->
-<link rel="stylesheet" href="launcher-visitor.css?v=20261201a">
+<link rel="stylesheet" href="launcher-visitor.css?v=20261208b">
 <style>
 /* iOS touch: a tile gives a little under the finger */
 a.app{transition:transform .22s cubic-bezier(.32,.72,0,1),box-shadow .2s,background .2s;}
@@ -1864,6 +1864,8 @@ function renderHome(user){
   if (window.visApprovalTile && !(appOff('HOME_GATE1') && appOff('HOME_GATE2'))) visApprovalTile();
   // Item Requests (launcher-itemreq.js): new Item Master items waiting for this user (an approver of the Dropdown Master list) or this user's own requests
   if (window.itemReqTile) itemReqTile();
+  // Brand Requests (launcher-qualreq.js): new brands / qualities asked from Packing (the Admin approves), or this user's own
+  if (window.qualReqTile) qualReqTile();
   // Edit / Cancel Requests (launcher-changereq.js): a user's request to edit / cancel a saved Store bill, decided here by the MD
   if (window.changeReqTile) changeReqTile();
   // Duplicate Entry Requests (launcher-dupreq.js): a repeated Store entry waiting for an Admin
@@ -2309,6 +2311,9 @@ async function fillEmpDatalist(){
 <script src="web-push.js?v=20261202a"></script>
 <!-- Item Requests (launcher-itemreq.js, sql/ITEM_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new Item Master item -->
 <script src="launcher-itemreq.js?v=20261204a"></script>
+<!-- Brand Requests (launcher-qualreq.js, sql/QUALITY_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new quality -->
+<script src="quality-fields.js?v=20261208b"></script>
+<script src="launcher-qualreq.js?v=20261208b"></script>
 <!-- Edit / Cancel Requests (launcher-changereq.js, sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql): the MD approves / rejects a request to edit or cancel a saved Store bill -->
 <script src="launcher-changereq.js?v=20261204a"></script>
 <!-- Frame Approvals (launcher-framereq.js, sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql): approve / reject a Design Frames change -->
@@ -2316,7 +2321,7 @@ async function fillEmpDatalist(){
 <!-- Duplicate Entry Requests (launcher-dupreq.js, sql/DUPLICATE_APPROVAL_MIGRATION.sql) -->
 <script src="launcher-dupreq.js?v=20261204a"></script>
 <!-- All Approvals (launcher-approvals.js): one home button for every approval tile; after the scripts that make them -->
-<script src="launcher-approvals.js?v=20261202c"></script>
+<script src="launcher-approvals.js?v=20261208a"></script>
 <!-- Find an app (launcher-find.js): floating search bar at the bottom middle of the home screen -->
 <script src="launcher-find.js?v=20261204a"></script>
 <!-- Gestures (launcher-gestures.js): swipe (pull = refresh, up = search, left / right = wheel), draw a taught shape to open an app, the phone icon shortcuts -->

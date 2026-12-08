@@ -363,6 +363,8 @@ function sarvSetStore(s){
   const changed=next!==sarvStore;
   sarvStore=next;
   document.body.dataset.store=next;
+  // the machine pick-list follows the store (try: this can run before the machine code below is ready)
+  try{if(changed&&sarvMachineUnit)sarvMachineApplyUnit_(sarvStoreUnit_(next));}catch(e){}
   if(changed){
     try{consEntryCache=null;}catch(e){}
     /* Lists already on screen were read for the other store: read them again
@@ -396,9 +398,21 @@ function sarvStoreChipSync_(){
   }
   c.textContent=sarvStoreLabel();
   c.className=sarvStore==='STORE 1'?'s1':'s2';
+  // Desktop: the chip sits IN the store header, before its links (the search box docks itself right after the
+  // title, so the chip always ends up to the right of it). Floating at the top centre it covered an open-screen
+  // tab and its close button. Phones keep the floating chip under the tab strip.
+  const hdr=document.querySelector('#storeInterface header');
+  if(hdr&&window.matchMedia&&matchMedia('(min-width: 821px)').matches){
+    if(c.parentNode!==hdr)hdr.insertBefore(c,hdr.querySelector('.nav-tabs'));
+  }else if(c.parentNode!==document.body)document.body.appendChild(c);
   // Desk titles carry the store's code (SIHF-I / SIHF-II).
   const it=byId('inDeskTitle');if(it)it.textContent=sarvStoreCode_()+' - STORE TRACKER';
   const ot=byId('outDeskTitle');if(ot)ot.textContent=ot.textContent.replace(/^SIHF-I{1,2}\b/,sarvStoreCode_());
+}
+// window made narrower / wider: move the chip between the header and its floating place
+if(window.matchMedia){
+  const mq=matchMedia('(min-width: 821px)');
+  if(mq.addEventListener)mq.addEventListener('change',()=>{if(document.getElementById('sarvStoreChip'))sarvStoreChipSync_();});
 }
 // The store's own series; `s` given = that store (Store Transfer numbers both sides), else the store in use.
 const sarvStorePre_=s=>(SARV_STORES[s]||sarvStoreCfg_());
@@ -6351,6 +6365,7 @@ const SARV_STORE_PANELS=['inwardPanel','outwardPanel','itemTrackerPanel','repair
 function activatePanel(id){
   document.body.classList.toggle('sarv-in-store',SARV_STORE_PANELS.includes(id));
   sarvStoreChipSync_();
+  sarvMachineForScreen_(id);
   const storeRoot=byId('storeInterface');
   const fullPurchase=byId('fullPurchasePanel');
   const showingFull=id==='fullPurchasePanel';
@@ -8692,7 +8707,7 @@ const SARV_TABS=[
   {key:'PK_TAB_VERIFY',label:'Verify',hint:'Saved slips: verify, Save Rates, edit, PDFs. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_ORDERS',label:'Orders',hint:'Orders list, new / edit order, Set Status. Default: every role but Data Entry',def:'ALL',pk:'NO_DE'},
   {key:'PK_TAB_PARTIES',label:'Parties',hint:'Party Master. Default: every role but Data Entry',def:'ALL',pk:'NO_DE'},
-  {key:'PK_TAB_QUALITY',label:'Quality Master',hint:'Quality list (packing.item_list): search, Std Pcs, SKU, CSV. View only; Add New Quality / Std Pcs change: Admin only. Default: every role but Data Entry',def:'ALL',pk:'NO_DE'},
+  {key:'PK_TAB_QUALITY',label:'Brand Master',hint:'The Brand Master inside Packing: search, all columns, CSV, New Brand (non-Admin = sent to the Admin for approval). Std Qty change: Admin only. Default: every role but Data Entry',def:'ALL',pk:'NO_DE'},
   {key:'PK_TAB_QUICKPACK',label:'Quick Pack',hint:'Drafts assigned to Data Entry. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_VEHICLES',label:'Vehicles',hint:'Vehicle list, documents, photo, Standard Tare. Default: every Packing role',def:'ALL',pk:'ALL'},
   {key:'PK_TAB_SHIFTING',label:'Shifting',hint:'Shifting entries. Default: every Packing role',def:'ALL',pk:'ALL'},
@@ -9180,6 +9195,7 @@ function sarvShowApPane_(p){
   sarvApPane=p;
   document.querySelectorAll('#sarvAdminPanel .ap-tab').forEach(b=>b.classList.toggle('active',b.dataset.ap===p));
   document.querySelectorAll('#sarvAdminPanel .ap-pane').forEach(x=>x.style.display=x.dataset.apPane===p?'':'none');
+  if(p==='appdef')sarvAdLoad_();           // App Defaults: read fresh, unless there are unsaved ticks
   if(p==='pdf')sarvRenderPdfSettings_();   // PDF Settings: built on opening, with a fresh preview
   if(p==='uploads')sarvUpLoad_();          // Uploads: the list is read fresh on every opening
   if(p==='health')sarvHlLoad_();           // System Health: fresh on every opening, then every minute while open
@@ -10655,6 +10671,7 @@ function sarvOpenUserModal(id,presetRole){
   f('applink')?.addEventListener('click',()=>sarvAutolinkProfiles_());
   // Employee Code fills Name / Contact / Designation / Department (see sarvUserEmpLookup_).
   sarvUserEmpLookup_(ov,u);
+  if(!u)sarvAdForUserForm_(ov);   // a NEW user: preset the apps of their Department / Designation (App Defaults)
   // Other Apps (CMP_USER): say what it means, with the way to choose the apps.
   {
     const roleHint=()=>{
@@ -15794,16 +15811,35 @@ function machinesByNo_(no){const v=machineKey_(no);return v?sarvMachineCatalog.f
 // Valid text for a single "Machine" box: the "NAME | NO." pick, or a bare name.
 function machineValidValues_(){return [...new Set(sarvMachineCatalog.flatMap(m=>[machineCombo_(m),String(m.machine_name||'').trim()]))];}
 function refreshMachineDatalist(machines){
-  sarvMachineCatalog=(machines||[]).filter(m=>m&&m.is_active!==false&&String(m.machine_name||'').trim());
+  sarvMachineAll=(machines||[]).filter(m=>m&&m.is_active!==false&&String(m.machine_name||'').trim());
+  sarvMachineApplyUnit_();
+}
+/* UNIT-WISE (sql/MACHINE_UNIT_MIGRATION.sql, machines.unit): the Store screens offer their store's machines
+   (Store 1 = Unit-1, Store 2 = Unit-2), the PR form the user's own unit; a machine with no unit is offered
+   everywhere. sarvMachineCatalog = what the open screen offers; sarvMachineAll = every active one. */
+let sarvMachineAll=[],sarvMachineUnit='';
+const sarvStoreUnit_=s=>s==='STORE 1'?'Unit-1':s==='STORE 2'?'Unit-2':'';
+function sarvMachineApplyUnit_(unit){
+  if(unit!==undefined)sarvMachineUnit=unit;
+  const seen=new Set();
+  sarvMachineCatalog=sarvMachineAll.filter(m=>!m.unit||!sarvMachineUnit||m.unit===sarvMachineUnit)
+    .filter(m=>{const k=machineKey_(machineCombo_(m));if(seen.has(k))return false;seen.add(k);return true;});
   const dl=byId('dl-inw-machine-name');
   if(dl)dl.innerHTML=sarvMachineCatalog.map(m=>`<option value="${escText(machineCombo_(m))}"></option>`).join('');
+}
+// which unit the screen being opened works in
+function sarvMachineForScreen_(panelId){
+  if(panelId==='fullPurchasePanel'){sarvMachineApplyUnit_('');sarvUserStore_().then(s=>sarvMachineApplyUnit_(sarvStoreUnit_(s||'STORE 2'))).catch(()=>{});return;}
+  sarvMachineApplyUnit_(SARV_STORE_PANELS.includes(panelId)?sarvStoreUnit_(sarvStore):'');
 }
 // A single "Machine" box (PR rows, Inward) — list only. Until the Machine
 // Master has loaded there is nothing to check against, so it is not blanked.
 function lockMachineField_(el){
   if(!el)return;
   el.setAttribute('list','dl-inw-machine-name');el.autocomplete='off';
-  lockToMasterList(el,()=>sarvMachineCatalog.length?machineValidValues_():[el.value]);
+  // a saved value (an old record opened for edit) stays valid when it was only looked at
+  el.addEventListener('focus',()=>{el.dataset.was=el.value;});
+  lockToMasterList(el,()=>sarvMachineCatalog.length?machineValidValues_().concat(el.dataset.was?[el.dataset.was]:[]):[el.value]);
 }
 /* Machine Name + Machine No. pair on an Issue row. Picking "NAME | NO." in
    either box fills both; typing a name that has only one machine, or a number
@@ -15822,11 +15858,12 @@ function attachMachinePair_(tr,nameSel,noSel){
     return false;
   };
   [nameEl,noEl].forEach(el=>{
+    el.addEventListener('focus',()=>{el.dataset.was=el.value;});
     el.addEventListener('input',()=>{if(findMachine_(el.value))resolve(el);});
     el.addEventListener('change',()=>resolve(el));
   });
   nameEl.addEventListener('blur',()=>{
-    if(!sarvMachineCatalog.length)return;
+    if(!sarvMachineCatalog.length||(nameEl.value&&nameEl.value===nameEl.dataset.was))return;
     const v=nameEl.value.trim();
     if(!v){noEl.value='';return;}
     if(findMachine_(v)){resolve(nameEl);return;}
@@ -15836,7 +15873,7 @@ function attachMachinePair_(tr,nameSel,noSel){
     }
   });
   noEl.addEventListener('blur',()=>{
-    if(!sarvMachineCatalog.length)return;
+    if(!sarvMachineCatalog.length||(noEl.value&&noEl.value===noEl.dataset.was))return;
     const no=noEl.value.trim();if(!no)return;
     if(findMachine_(no)){resolve(noEl);return;}
     const n=nameEl.value.trim();
@@ -15851,8 +15888,8 @@ function attachMachinePair_(tr,nameSel,noSel){
 window.loadMachineMaster=async function(){
   const tb=byId('machineMasterBody'),cnt=byId('machineMasterCount');
   if(!tb)return;
-  if(!SB_READY){tb.innerHTML='<tr><td colspan="5" style="text-align:center;padding:20px;color:#f59e0b;">Supabase not configured</td></tr>';return;}
-  tb.innerHTML='<tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">Loading...</td></tr>';
+  if(!SB_READY){tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#f59e0b;">Supabase not configured</td></tr>';return;}
+  tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">Loading...</td></tr>';
   try{
     const{data,error}=await SB.from('machines').select('*').order('machine_name');
     if(error)throw error;
@@ -15861,23 +15898,31 @@ window.loadMachineMaster=async function(){
     renderMachineMasterTable();
   }catch(e){
     if(e?.message?.includes('does not exist')||e?.code==='42P01'){
-      tb.innerHTML='<tr><td colspan="5" style="text-align:center;padding:20px;color:#f59e0b;">Machines table missing. Please run the SQL.</td></tr>';
-    }else{dbError(e);tb.innerHTML='<tr><td colspan="5" style="text-align:center;padding:16px;color:#ef4444;">Error loading machines</td></tr>';}
+      tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#f59e0b;">Machines table missing. Please run the SQL.</td></tr>';
+    }else{dbError(e);tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:16px;color:#ef4444;">Error loading machines</td></tr>';}
   }
 };
 window.renderMachineMasterTable=function(){
   const tb=byId('machineMasterBody'),cnt=byId('machineMasterCount');
   if(!tb)return;
   const q=(byId('machineMasterSearch')?.value||'').toLowerCase().trim();
-  const rows=!q?sarvMachineMasterRows:sarvMachineMasterRows.filter(m=>
-    sarvSearchMatch([m.machine_name,m.machine_no],q));
-  if(cnt)cnt.textContent=q?rows.length+' of '+sarvMachineMasterRows.length+' machines':rows.length+' machines';
-  if(!sarvMachineMasterRows.length){tb.innerHTML='<tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">No machines yet — Add above</td></tr>';return;}
-  if(!rows.length){tb.innerHTML='<tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">No machine matches this search.</td></tr>';return;}
+  // unit-wise once the column exists
+  const hasUnit=sarvMachineMasterRows.some(m=>Object.prototype.hasOwnProperty.call(m,'unit'));
+  const uf=byId('machineMasterUnit')?.value||'';
+  const rows=sarvMachineMasterRows.filter(m=>(!uf||(uf==='none'?!m.unit:m.unit===uf))&&(!q||sarvSearchMatch([m.machine_name,m.machine_no,m.unit||''],q)));
+  if(cnt)cnt.textContent=(q||uf)?rows.length+' of '+sarvMachineMasterRows.length+' machines':rows.length+' machines';
+  const unitCell=m=>{
+    const t=m.unit||(hasUnit?'Not set':'—');
+    if(hasUnit&&isAdmin())return `<button onclick="setMachineUnit('${m.id}')" title="Change the unit (Admin)" style="background:${m.unit?'#eff6ff':'#fef3c7'};border:1px solid ${m.unit?'#bfdbfe':'#fcd34d'};color:${m.unit?'#1d4ed8':'#92400e'};border-radius:6px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;">${escText(t)}</button>`;
+    return escText(t);
+  };
+  if(!sarvMachineMasterRows.length){tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">No machines yet — Add above</td></tr>';return;}
+  if(!rows.length){tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">No machine matches this search.</td></tr>';return;}
   tb.innerHTML=rows.map((m,i)=>`<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;">
       <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
       <td style="padding:5px 6px;font-weight:700;">${escText(m.machine_name)}</td>
       <td style="padding:5px 6px;color:#475569;">${escText(m.machine_no||'—')}</td>
+      <td style="padding:5px 6px;text-align:center;">${unitCell(m)}</td>
       <td style="padding:5px 6px;text-align:center;">
         <span style="background:${m.is_active?'#dcfce7':'#fee2e2'};color:${m.is_active?'#166534':'#dc2626'};border-radius:99px;padding:2px 8px;font-size:10px;font-weight:700;">${m.is_active?'Active':'Inactive'}</span>
       </td>
@@ -15890,8 +15935,11 @@ window.renderMachineMasterTable=function(){
 window.addMasterMachine=async function(){
   const name=(byId('mm_machineName')?.value||'').trim().toUpperCase();
   const no=(byId('mm_machineNo')?.value||'').trim().toUpperCase();
+  const unit=byId('mm_unit')?.value||'';
+  const hasUnit=!sarvMachineMasterRows.length||sarvMachineMasterRows.some(m=>Object.prototype.hasOwnProperty.call(m,'unit'));
   if(!name){showToast('Machine Name required!','error');byId('mm_machineName')?.focus();return;}
   if(!no){showToast('Machine No. required!','error');byId('mm_machineNo')?.focus();return;}
+  if(hasUnit&&byId('mm_unit')&&!unit){showToast('Choose the Unit of this machine','error');byId('mm_unit').focus();return;}
   if(!SB_READY){showToast('Please configure Supabase','warn');return;}
   const btn=document.querySelector('#machineMasterSub .btn-primary');
   if(btn){btn.disabled=true;btn.textContent='Saving...';}
@@ -15899,14 +15947,15 @@ window.addMasterMachine=async function(){
     // A Machine No. may repeat across different machines — only the PAIR
     // (Machine Name + Machine No.) has to be unique. Checking machine_no on
     // its own used to reject perfectly valid second entries.
-    const chk=await SB.from('machines').select('id')
-      .ilike('machine_name',name).ilike('machine_no',no).limit(1);
+    const chk=await SB.from('machines').select('*')
+      .ilike('machine_name',name).ilike('machine_no',no).limit(10);
     if(chk.error)throw chk.error;
-    if((chk.data||[]).length){
-      showToast(`"${name}" + "${no}" is already in the Machine List`,'warn');
+    // the same machine may be in both units, once each (a not-set entry counts for both)
+    if((chk.data||[]).some(m=>!m.unit||!unit||m.unit===unit)){
+      showToast(`"${name}" + "${no}" is already in the Machine List${unit?' of '+unit:''}`,'warn');
       return;
     }
-    const{error}=await SB.from('machines').insert({machine_name:name,machine_no:no,is_active:true});
+    const{error}=await SB.from('machines').insert(hasUnit&&unit?{machine_name:name,machine_no:no,unit,is_active:true}:{machine_name:name,machine_no:no,is_active:true});
     // The database enforces the same rule, so a race between two users still
     // lands here rather than creating a duplicate pair.
     if(error){
@@ -15920,6 +15969,16 @@ window.addMasterMachine=async function(){
   finally{if(btn){btn.disabled=false;btn.innerHTML='Add Machine';}}
 };
 
+window.setMachineUnit=async function(id){
+  if(!isAdmin())return;
+  const m=sarvMachineMasterRows.find(x=>String(x.id)===String(id));if(!m||!window.IosDialog)return;
+  const u=await IosDialog.choose('Unit of '+m.machine_name+' ('+(m.machine_no||'-')+')',[{label:'Unit-1',value:'Unit-1'},{label:'Unit-2',value:'Unit-2'},{label:'Cancel',value:'',cancel:true}]);
+  if(!u||u===m.unit)return;
+  const{error}=await SB.from('machines').update({unit:u}).eq('id',id);
+  if(error){if(error.code==='23505'){showToast(u+' already has this machine','warn');return;}dbError(error);return;}
+  showToast(m.machine_name+' is now in '+u);
+  await loadMachineMaster();
+};
 window.deleteMachine=async function(id){
   if(!sarvCan('DELETE'))return sarvDeny('DELETE');
   if(!confirm('Delete this machine?'))return;
@@ -25969,7 +26028,8 @@ let PR_TEAL=[13,92,83];
        if(!nm||!(qty>0))return;
        const mn=tr.querySelector('.out-machine-name'),mo=tr.querySelector('.out-machine-no');
        const n=(mn?.value||'').trim(),no=(mo?.value||'').trim();
-       const known=!sarvMachineCatalog.length||sarvMachineCatalog.some(m=>machineKey_(m.machine_name)===machineKey_(n)&&machineKey_(m.machine_no)===machineKey_(no));
+       // a new Issue: this store's unit; an edit of a saved one keeps whatever it had
+       const known=!sarvMachineCatalog.length||(sarvEditingOutwardId?sarvMachineAll:sarvMachineCatalog).some(m=>machineKey_(m.machine_name)===machineKey_(n)&&machineKey_(m.machine_no)===machineKey_(no));
        [mn,mo].forEach(el=>{if(el){el.style.border='';el.style.background='';}});
        if(!n||!no||!known){
          if(mn&&(!n||!known)){mn.style.border='2px solid #dc2626';mn.style.background='#fef2f2';}
@@ -39263,4 +39323,264 @@ async function sarvScSave_(){
     if(/admin_save_setting|does not exist/i.test(e.message||''))showToast('Run ADMIN_PANEL_MIGRATION.sql first','warn');
     else dbError(e);
   }
+}
+
+/* ══ APP DEFAULTS ══════════════════════════════════════════════════════════
+   Admin Panel › App Defaults: which launcher apps a NEW employee login gets, by HR Department · Sub Dept ·
+   Designation, with one ALL column for everybody (group ticks add to it). Server and rules:
+   sql/APP_DEFAULTS_BY_GROUP_MIGRATION.sql (hr_app_defaults; a self-signup is handled there by a trigger;
+   Add User presets its Apps switches with sarvAdForUserForm_). "Apply" switches the apps ON for existing logins
+   of the column and never switches anything OFF.
+   BOTH AXES FILL THEMSELVES: the columns come from the server (HR employees + HR's Dropdown Master lists, '*' =
+   ALL), the app rows are read from launcher.html's own APPS list (adLoadApps_), so a new launcher tile is a new
+   row without touching this file. SARV_APPDEF_APPS below is only the fallback for a page opened as a file. */
+const SARV_APPDEF_APPS=[['HOME_ERP_APP','ERP'],['HOME_APPROVAL_APP','Approvals'],['HOME_COMPLAINT_APP','Complaint'],['HOME_PACKING','Packing'],
+  ['HOME_ORDER_FORM','Order Form'],['HOME_SHEET_LINKS','Sheet Links'],['HOME_TASK_MANAGER','Task Manager'],['HOME_MY_TASKS','My Tasks'],
+  ['HOME_MY_REQUESTS','Track My Store Request'],['HOME_DISPATCH_REPORT','Dispatch Report'],['HOME_HR_PAYROLL','HR & Payroll'],
+  ['HOME_UNLOADER','Unloader Supervisor'],['HOME_ISSUER','Issue Supervisor'],['HOME_BYPASS','By-Pass System'],['HOME_BILL_CHECK','Bill Check'],
+  ['HOME_ISSUE_BILL_CHECK','Issue Bill Check'],['HOME_YARN_UNLOADING','Yarn Unloading'],['HOME_GATE1','Gate-1 (Unit-1)'],['HOME_GATE2','Gate-2 (Unit-2)'],
+  ['HOME_CATALOG_MAKER','Catalog Maker'],['HOME_EMISSION_LIVE','Stack Emission (Live)'],['HOME_SOLAR_LIVE','Solar Plant (Live)'],
+  ['HOME_AMAZON_BARCODE','Amazon Barcode'],['HOME_WASTE_SALE','Waste Sale Entry'],['HOME_FMS_TRACKING','FMS-Tracking'],
+  ['HOME_DESIGN_FRAMES','Design Frames'],['HOME_WAREHOUSE_STOCK','Warehouse Stock']];
+// what a self-signup gets today when no setting is saved (shown greyed in a column that is not set)
+const SARV_APPDEF_TODAY=['HOME_COMPLAINT_APP','HOME_MY_TASKS','HOME_MY_REQUESTS'];
+const AD_ALL='*|*|*';
+const AD={groups:[],rules:{},edit:{},apps:[],f:{d:'',s:'',g:'',app:'',saved:false},busy:false};
+const adKey_=g=>g.d+'|'+g.s+'|'+g.g;
+const adTxt_=v=>v==='*'?'ALL':(v||'(blank)');
+const AD_ERR={NOT_ALLOWED:'Only the Admin can do this.',NO_SESSION:'Your session ended. Log in again from the launcher.',ADMIN_PIN_INVALID:'Wrong Admin PIN. Nothing was saved.',
+  NOT_SAVED:'Save this column first.',BAD_DATA:'The data was not accepted.'};
+// the column's own ticks: a Set, or null when no setting (saved or being edited)
+function adOwn_(key){
+  if(key in AD.edit)return AD.edit[key];
+  return AD.rules[key]?new Set(AD.rules[key].apps):null;
+}
+// the launcher's tiles that have an access key, with the launcher's own titles
+function adParseApps_(html){
+  const a=html.indexOf('const APPS = ['),b=a<0?-1:html.indexOf('\n];',a);
+  if(b<0)return [];
+  const out=[],re=/\{\s*key:'(HOME_[A-Z0-9_]+)'[\s\S]*?title:'((?:[^'\\]|\\.)*)'/g,block=html.slice(a,b);
+  let m;while((m=re.exec(block)))out.push([m[1],m[2].replace(/\\(.)/g,'$1')]);
+  return out;
+}
+async function adLoadApps_(){
+  let list=[];
+  try{const r=await fetch('launcher.html',{cache:'no-store'});if(r.ok)list=adParseApps_(await r.text());}catch(e){/* opened as a file */}
+  if(!list.length)list=SARV_APPDEF_APPS.slice();
+  // an app the ERP already knows as a separate app but the launcher list did not give
+  Object.keys(SARV_APP_EXTERNAL).forEach(k=>{if(!list.some(a=>a[0]===k))list.push([k,SARV_APP_LABEL[k]||k]);});
+  AD.apps=list;
+}
+// ticks a column receives from the wider "ALL" columns above it
+function adAbove_(g){
+  const mine=adKey_(g),out=new Set();
+  [AD_ALL,g.d+'|*|*',g.d+'|'+g.s+'|*'].forEach(k=>{if(k!==mine){const o=adOwn_(k);if(o)o.forEach(a=>out.add(a));}});
+  return out;
+}
+// an app this saved column has never been asked about (added to the launcher later)
+function adNewFor_(key,app){return !(key in AD.edit)&&!!AD.rules[key]&&AD.rules[key].keys.indexOf(app)<0;}
+async function adRpc_(fn,args){
+  const r=await SB.rpc(fn,Object.assign({p_token:srsToken_()},args||{}));
+  if(r.error)return {success:false,error:/PGRST202|42883/.test(r.error.code||'')?'NO_MIGRATION':'RPC',detail:r.error.message};
+  return r.data||{success:false,error:'RPC'};
+}
+async function sarvAdLoad_(force){
+  const box=byId('ap_adPane');if(!box)return;
+  if(!force&&Object.keys(AD.edit).length){adRender_();return;}
+  adCss_();
+  box.innerHTML='<div class="ap-empty">Loading…</div>';
+  let d;try{await adLoadApps_();d=await adRpc_('appdef_load');}catch(e){d={success:false,error:'RPC',detail:e.message||String(e)};}
+  if(!d.success){
+    box.innerHTML='<div class="ap-empty">'+escText(d.error==='NO_MIGRATION'?'Not set up on the server yet: run sql/APP_DEFAULTS_BY_GROUP_MIGRATION.sql in the Supabase SQL Editor.':(AD_ERR[d.error]||('Could not load: '+(d.detail||d.error))))+'</div>';
+    return;
+  }
+  AD.groups=d.groups||[];AD.rules={};AD.edit={};
+  (d.rules||[]).forEach(r=>{AD.rules[adKey_(r)]={apps:r.apps||[],keys:r.keys||[],by:r.by,at:r.at};});
+  adRender_();
+}
+function adShownGroups_(){
+  const f=AD.f;
+  return AD.groups.filter(g=>g.d==='*'||((!f.d||g.d===f.d)&&(!f.s||g.s===f.s)&&(!f.g||g.g===f.g)&&(!f.saved||adOwn_(adKey_(g)))));
+
+}
+function adRender_(){
+  const box=byId('ap_adPane');if(!box)return;
+  const f=AD.f,real=AD.groups.filter(g=>g.d!=='*');
+  const opts=(list,cur,all)=>'<option value="">'+all+'</option>'+[...new Set(list)].sort().map(v=>'<option value="'+escText(v)+'"'+(v===cur?' selected':'')+'>'+escText(adTxt_(v))+'</option>').join('');
+  const cols=adShownGroups_(),all=adOwn_(AD_ALL),changed=Object.keys(AD.edit).length;
+  const q=f.app.trim();
+  const rows=AD.apps.filter(a=>!q||sarvSearchMatch(a[1],q));
+  const saved=Object.values(AD.rules);
+  const isNewApp=app=>saved.length&&!saved.some(r=>r.keys.indexOf(app)>=0);
+  const head=(label,pick)=>'<tr><th class="ad-first">'+label+'</th>'+cols.map(g=>'<th class="'+(g.d==='*'?'ad-all':'')+'">'+escText(adTxt_(pick(g)))+'</th>').join('')+'</tr>';
+  const state=g=>{
+    const k=adKey_(g),own=adOwn_(k),edited=k in AD.edit;
+    const st=edited?'<span class="ad-st chg">Changed</span>':own?'<span class="ad-st on">Saved</span>':'<span class="ad-st">Not set</span>';
+    const acts=(own&&!edited&&g.logins?'<button type="button" data-ad-apply="'+escText(k)+'" title="Switch the ticked apps ON for the existing logins of this column">Apply to '+g.logins+'</button>':'')
+      +(own?'<button type="button" class="x" data-ad-clear="'+escText(k)+'" title="Remove this setting">Clear</button>':'')
+      +(edited?'<button type="button" class="x" data-ad-undo="'+escText(k)+'">Undo</button>':'');
+    return '<th class="ad-info'+(g.d==='*'?' ad-all':'')+'"><span class="ad-n">'+g.employees+' emp · '+g.logins+' login'+(g.logins===1?'':'s')+'</span>'+st+'<span class="ad-acts">'+acts+'</span></th>';
+  };
+  const body=rows.map(([app,label])=>'<tr><th class="ad-first" scope="row"><span>'+escText(label)+'</span>'
+      +(isNewApp(app)?' <small class="ad-new" title="Added after the settings were saved: tick it where it is needed">NEW</small>':'')
+      +'<span class="ad-rowacts">'
+      +'<button type="button" data-ad-row="'+app+'" data-on="1" title="Tick '+escText(label)+' in every group shown">✓</button>'
+      +'<button type="button" data-ad-row="'+app+'" data-on="0" title="Untick '+escText(label)+' in every group shown">✕</button></span></th>'
+    +cols.map(g=>{
+      const k=adKey_(g),own=adOwn_(k),isAll=g.d==='*',above=adAbove_(g);
+      const fromAll=above.has(app);
+      const known=!!own&&!adNewFor_(k,app);
+      const on=fromAll||(known?own.has(app):(isAll||!all)&&SARV_APPDEF_TODAY.indexOf(app)>=0);
+      const cls=(isAll?'ad-all ':'')+(fromAll?'from-all':known?'':'unset');
+      const tip=fromAll?label+': already given by a wider ALL column':adTxt_(g.d)+' · '+adTxt_(g.s)+' · '+adTxt_(g.g)+' · '+label+(known?'':' (not set: as today)');
+      return '<td class="'+cls.trim()+'" title="'+escText(tip)+'"><input type="checkbox" data-ad-k="'+escText(k)+'" data-ad-app="'+app+'"'+(on?' checked':'')+(fromAll?' disabled':'')+' aria-label="'+escText(tip)+'"></td>';
+    }).join('')+'</tr>').join('');
+  const wrap=box.querySelector('.ad-wrap'),sx=wrap?wrap.scrollLeft:0,sy=wrap?wrap.scrollTop:0;
+  box.innerHTML='<div class="ad-bar">'
+    +'<label>Department<select data-ad-f="d">'+opts(real.map(g=>g.d),f.d,'All departments')+'</select></label>'
+    +'<label>Sub Dept<select data-ad-f="s">'+opts(real.filter(g=>!f.d||g.d===f.d).map(g=>g.s),f.s,'All sub depts')+'</select></label>'
+    +'<label>Designation<select data-ad-f="g">'+opts(real.filter(g=>(!f.d||g.d===f.d)&&(!f.s||g.s===f.s)).map(g=>g.g),f.g,'All designations')+'</select></label>'
+    +'<label>App<input type="text" data-ad-f="app" value="'+escText(f.app)+'" placeholder="Search app..." autocomplete="off"></label>'
+    +'<label class="ad-chk"><input type="checkbox" data-ad-f="saved"'+(f.saved?' checked':'')+'> Only set columns</label>'
+    +'<span class="ad-sp"></span>'
+    +'<button type="button" class="btn btn-neutral" data-ad-reload>Refresh</button>'
+    +'<button type="button" class="btn btn-neutral" data-ad-discard'+(changed?'':' disabled')+'>Discard</button>'
+    +'<button type="button" class="btn btn-success" data-ad-save'+(changed?'':' disabled')+'>Save'+(changed?' ('+changed+')':'')+'</button></div>'
+    +'<div class="ad-note">Tick = a <b>new</b> employee of that Department · Sub Dept · Designation gets the app. The <b>ALL</b> column is for everybody; a group adds to it. New HR departments / designations and new apps appear here by themselves. '
+    +'Existing logins change only with <b>Apply</b> (it never switches an app off), from their next login. Packing also needs its account: open that user in Users &amp; Roles and Save. '
+    +'ERP gives the ERP button; its screens follow the user&#39;s role. '+(cols.length-1)+' of '+real.length+' groups shown.</div>'
+    +'<div class="ad-wrap"><table class="ad-tbl"><thead>'+head('Department',g=>g.d)+head('Sub Dept',g=>g.s)+head('Designation',g=>g.g)
+    +'<tr><th class="ad-first">Apps</th>'+cols.map(state).join('')+'</tr></thead><tbody>'+(body||'<tr><th class="ad-first">No app matches</th></tr>')+'</tbody></table></div>';
+  const nw=box.querySelector('.ad-wrap');if(nw){nw.scrollLeft=sx;nw.scrollTop=sy;}
+}
+// one tick: a column that had no setting starts from what its people get today
+function adSet_(key,app,on){
+  let own=adOwn_(key);
+  if(!own)own=new Set(key!==AD_ALL&&adOwn_(AD_ALL)?[]:SARV_APPDEF_TODAY);
+  else own=new Set(own);
+  on?own.add(app):own.delete(app);
+  const saved=AD.rules[key];
+  // back to exactly the saved ticks = no change (unless a newer app still has to be decided for this column)
+  const same=saved&&saved.apps.length===own.size&&saved.apps.every(a=>own.has(a))&&AD.apps.every(a=>saved.keys.indexOf(a[0])>=0);
+  if(same)delete AD.edit[key];else AD.edit[key]=own;
+}
+async function adSave_(){
+  const keys=AD.apps.map(a=>a[0]);
+  const changes=Object.keys(AD.edit).map(k=>{
+    const [d,s,g]=k.split('|'),own=AD.edit[k];
+    return own?{d,s,g,apps:[...own],keys}:{d,s,g,remove:true};
+  });
+  if(!changes.length||AD.busy)return;
+  const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:'Save the app defaults',recordInfo:changes.length+' column(s) · new employees get these apps',label:'Admin PIN',confirmText:'Save'});
+  if(pin==null)return;
+  AD.busy=true;
+  try{
+    const r=await adRpc_('appdef_save',{p_admin_pin:pin.trim(),p_changes:changes});
+    if(!r.success){showToast(AD_ERR[r.error]||('Not saved: '+(r.detail||r.error)),'error');return;}
+    showToast('App defaults saved ('+r.saved+')','success');
+    await sarvAdLoad_(true);
+  }catch(e){showToast('Not saved (check internet): '+(e.message||e),'error');}
+  finally{AD.busy=false;}
+}
+async function adApply_(key){
+  if(AD.busy)return;
+  const [d,s,g]=key.split('|'),grp=AD.groups.find(x=>adKey_(x)===key)||{logins:0};
+  const who=d==='*'?'ALL active logins':adTxt_(d)+' · '+adTxt_(s)+' · '+adTxt_(g);
+  const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:'Switch the ticked apps ON for existing logins',recordInfo:who+' ('+grp.logins+') · nothing is switched off',label:'Admin PIN',confirmText:'Apply'});
+  if(pin==null)return;
+  AD.busy=true;
+  try{
+    const r=await adRpc_('appdef_apply',{p_admin_pin:pin.trim(),p_d:d,p_s:s,p_g:g});
+    if(!r.success){showToast(AD_ERR[r.error]||('Not applied: '+(r.detail||r.error)),'error');return;}
+    showToast(r.count?r.count+' login(s) got new apps: '+(r.names||[]).slice(0,6).join(', ')+((r.names||[]).length>6?' …':'')+'. It shows at their next login.':'Everybody in this column already has these apps.','success');
+  }catch(e){showToast('Not applied (check internet): '+(e.message||e),'error');}
+  finally{AD.busy=false;}
+}
+document.addEventListener('change',e=>{
+  const t=e.target;if(!t||!t.closest||!t.closest('#ap_adPane'))return;
+  if(t.dataset.adApp){adSet_(t.dataset.adK,t.dataset.adApp,t.checked);adRender_();return;}
+  const k=t.dataset.adF;if(!k)return;
+  if(k==='saved')AD.f.saved=t.checked;else AD.f[k]=t.value;
+  if(k==='d'){AD.f.s='';AD.f.g='';}
+  if(k==='s')AD.f.g='';
+  adRender_();
+});
+document.addEventListener('input',e=>{
+  const t=e.target;if(!t||!t.dataset||t.dataset.adF!=='app')return;
+  AD.f.app=t.value;adRender_();
+  const n=document.querySelector('#ap_adPane input[data-ad-f="app"]');if(n){n.focus();n.setSelectionRange(n.value.length,n.value.length);}
+});
+document.addEventListener('click',e=>{
+  const b=e.target&&e.target.closest?e.target.closest('#ap_adPane button'):null;if(!b||b.disabled)return;
+  const d=b.dataset;
+  if('adSave' in d)return adSave_();
+  if('adReload' in d)return sarvAdLoad_();
+  if('adDiscard' in d){AD.edit={};adRender_();return;}
+  if(d.adApply)return adApply_(d.adApply);
+  if(d.adUndo){delete AD.edit[d.adUndo];adRender_();return;}
+  if(d.adClear){if(AD.rules[d.adClear])AD.edit[d.adClear]=null;else delete AD.edit[d.adClear];adRender_();return;}
+  if(d.adRow){adShownGroups_().filter(g=>g.d!=='*').forEach(g=>adSet_(adKey_(g),d.adRow,d.on==='1'));adRender_();}
+});
+// Add User (a NEW login): when the Emp Code is typed, the Apps switches take the group's setting. The Admin can
+// still change any of them before Save.
+function sarvAdForUserForm_(ov){
+  const emp=ov.querySelector('[data-f="emp"]');if(!emp)return;
+  let timer=null,done='';
+  const run=async()=>{
+    const code=String(emp.value||'').trim().toUpperCase();
+    if(!code||code===done)return;
+    let r;try{r=await adRpc_('appdef_for',{p_emp:code});}catch(e){return;}
+    if(!r.success||String(emp.value||'').trim().toUpperCase()!==code||!ov.isConnected)return;
+    done=code;
+    if(!r.rule)return;
+    let n=0;
+    (r.rule.keys||[]).forEach(k=>{
+      const s=ov.querySelector('select[data-app="'+k+'"]');if(!s)return;
+      s.value=(r.rule.apps||[]).indexOf(k)>=0?'1':'0';
+      s.dataset.set='1';                       // saved with the user, like a hand-picked switch
+      s.style.background=s.value==='1'?'#dcfce7':'#fee2e2';
+      if(s.value==='1')n++;
+    });
+    if(ov.querySelector('[data-f="accsummary"]'))sarvAccSummary_(ov,null);
+    showToast('App Defaults applied for '+code+': '+n+' app(s) ON. Change any in Manage access.','success');
+  };
+  const later=()=>{clearTimeout(timer);timer=setTimeout(run,500);};
+  emp.addEventListener('input',later);emp.addEventListener('change',later);
+}
+function adCss_(){
+  if(byId('ad-css'))return;
+  const s=document.createElement('style');s.id='ad-css';
+  s.textContent='#ap_adPane .ad-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin-bottom:8px;}'
+   +'#ap_adPane .ad-bar label{display:flex;flex-direction:column;gap:2px;font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;}'
+   +'#ap_adPane .ad-bar select,#ap_adPane .ad-bar input[type=text]{height:32px;min-width:140px;border:1px solid #cbd5e1;border-radius:6px;padding:0 8px;font:600 12px inherit;background:#fff;}'
+   +'#ap_adPane .ad-bar label.ad-chk{flex-direction:row;align-items:center;gap:6px;height:32px;text-transform:none;font-size:12px;color:#334155;}'
+   +'#ap_adPane .ad-sp{flex:1;}#ap_adPane .ad-bar .btn{height:32px;font-size:11px;width:auto;flex:0 0 auto;margin:0;padding:0 14px;}#ap_adPane .ad-bar .btn:disabled{opacity:.5;cursor:default;}'
+   +'#ap_adPane .ad-note{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:8px;padding:7px 10px;font-size:11.5px;margin-bottom:8px;}'
+   +'#ap_adPane .ad-wrap{overflow:auto;max-height:66vh;border:1px solid #cbd5e1;border-radius:8px;background:#fff;}'
+   +'#ap_adPane .ad-tbl{border-collapse:separate;border-spacing:0;font-size:11.5px;}'
+   +'#ap_adPane .ad-tbl th,#ap_adPane .ad-tbl td{border-right:1px solid #cbd5e1;border-bottom:1px solid #cbd5e1;padding:3px 6px;text-align:center;min-width:104px;max-width:150px;}'
+   +'#ap_adPane .ad-tbl thead{position:sticky;top:0;z-index:3;}'
+   +'#ap_adPane .ad-tbl thead th{background:#f8cbad;color:#1f2937;font-weight:700;white-space:normal;line-height:1.25;}'
+   +'#ap_adPane .ad-tbl thead th.ad-info{background:#fdf0e8;font-weight:600;vertical-align:top;}'
+   +'#ap_adPane .ad-tbl .ad-first{position:sticky;left:0;z-index:2;text-align:left;min-width:190px;max-width:220px;background:#8eaadb;color:#0f172a;font-weight:700;}'
+   +'#ap_adPane .ad-tbl thead .ad-first{background:#f8cbad;z-index:4;}'
+   +'#ap_adPane .ad-tbl tbody .ad-first{display:table-cell;}'
+   +'#ap_adPane .ad-tbl .ad-all{position:sticky;left:var(--ad-first,203px);z-index:1;background:#fff7d6;border-right:2px solid #f59e0b;}'
+   +'#ap_adPane .ad-tbl thead th.ad-all{background:#fcd34d;z-index:4;}'
+   +'#ap_adPane .ad-tbl td input{width:17px;height:17px;cursor:pointer;vertical-align:middle;}'
+   +'#ap_adPane .ad-tbl td.unset{background:#f8fafc;}#ap_adPane .ad-tbl td.unset input{opacity:.45;}'
+   +'#ap_adPane .ad-tbl td.ad-all.unset{background:#fffbeb;}'
+   +'#ap_adPane .ad-tbl td.from-all{background:#fef9e7;}#ap_adPane .ad-tbl td.from-all input{cursor:default;accent-color:#d97706;}'
+   +'#ap_adPane .ad-tbl tbody tr:hover td{background:#eef2ff;}'
+   +'#ap_adPane .ad-new{background:#f59e0b;color:#fff;border-radius:4px;padding:0 4px;font-size:9px;font-weight:800;}'
+   +'#ap_adPane .ad-rowacts{float:right;display:inline-flex;gap:2px;}'
+   +'#ap_adPane .ad-rowacts button{border:0;background:rgba(255,255,255,.55);border-radius:4px;width:20px;height:18px;font-size:10px;cursor:pointer;padding:0;}'
+   +'#ap_adPane .ad-n{display:block;font-size:10px;color:#64748b;}'
+   +'#ap_adPane .ad-st{display:inline-block;margin:2px 0;padding:0 7px;border-radius:999px;font-size:10px;font-weight:800;background:#e2e8f0;color:#475569;}'
+   +'#ap_adPane .ad-st.on{background:#dcfce7;color:#166534;}#ap_adPane .ad-st.chg{background:#fef08a;color:#854d0e;}'
+   +'#ap_adPane .ad-acts{display:flex;flex-wrap:wrap;justify-content:center;gap:3px;}'
+   +'#ap_adPane .ad-acts button{border:1px solid #93c5fd;background:#eff6ff;color:#1d4ed8;border-radius:5px;font-size:10px;font-weight:700;padding:1px 6px;cursor:pointer;}'
+   +'#ap_adPane .ad-acts button.x{border-color:#cbd5e1;background:#fff;color:#64748b;}'
+   +'@media (max-width:820px){#ap_adPane .ad-tbl .ad-first{min-width:130px;max-width:140px;}#ap_adPane .ad-tbl .ad-all{position:static;}#ap_adPane .ad-rowacts{float:none;display:flex;margin-top:2px;}}';
+  document.head.appendChild(s);
 }

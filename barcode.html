@@ -95,7 +95,79 @@
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: rgba(142, 142, 147, 0.3); border-radius: 3px; }
     </style>
-<link rel="stylesheet" href="tw/barcode.css?v=be416ef5" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<!-- Phone / tablet layer (2026-12-08). Screen only (the 100 mm print is untouched) and no rule reaches inside
+         #thermalLabelContainer / #printContainer: the sticker looks the same on every device. -->
+    <style id="bcRwd">
+        .bc-po-short { display: none; }
+
+        @media screen and (max-width: 820px) {
+            header input, main input:not([type=checkbox]):not([type=radio]), main select, main textarea,
+            #poModal input, #poModal select, #poModal textarea,
+            #parentModal input, #parentModal select, #parentModal textarea,
+            #slaveModal input, #slaveModal select, #slaveModal textarea { font-size: 16px !important; }
+
+            .fl, .fe, .fh,
+            main .text-\[9px\]:not(#thermalLabelContainer *), main .text-\[10px\]:not(#thermalLabelContainer *), main .text-\[11px\]:not(#thermalLabelContainer *),
+            #poModal .text-\[9px\], #poModal .text-\[10px\], #poModal .text-\[11px\],
+            #parentModal .text-\[10px\], #parentModal .text-\[11px\],
+            #slaveModal .text-\[10px\], #slaveModal .text-\[11px\] { font-size: 12px !important; }
+
+            main button, header button, #poModal button, #parentModal button, #slaveModal button { min-height: 36px; min-width: 36px; }
+
+            #poModal, #parentModal, #slaveModal { padding: 8px !important; }
+            #poModal > div, #parentModal > div, #slaveModal > div { max-height: calc(100vh - 16px) !important; max-height: calc(100dvh - 16px) !important; }
+            /* one scroll in the PO sheet, not a small box scrolling inside it */
+            #poSlavesContainer { max-height: none !important; }
+            body:has(#poModal:not(.hidden)) #sarvAppBack, body:has(#parentModal:not(.hidden)) #sarvAppBack,
+            body:has(#slaveModal:not(.hidden)) #sarvAppBack { display: none !important; }
+
+            /* long SKUs wrap instead of ending in "..." */
+            #parentCardsContainer .truncate, #poSlavesContainer .truncate { white-space: normal; word-break: break-all; }
+        }
+
+        /* the "Apps" pill would sit on the tab bar */
+        @media screen and (max-width: 700px) {
+            body #sarvAppBack { bottom: calc(82px + env(safe-area-inset-bottom)) !important; }
+            body { padding-bottom: calc(140px + env(safe-area-inset-bottom)) !important; }
+        }
+
+        @media screen and (max-width: 600px) {
+            header { padding: 8px 12px !important; }
+            header > div { gap: 8px !important; }
+            header h1 { font-size: 15px !important; line-height: 1.2 !important; }
+            header #globalSearchInput { min-width: 0; }
+            header .relative { min-width: 0; }
+            .bc-po-long { display: none; }
+            .bc-po-short { display: inline; }
+
+            body > nav { left: 8px !important; right: 8px !important; transform: none !important; max-width: none !important;
+                         bottom: calc(8px + env(safe-area-inset-bottom)) !important; padding: 4px !important; gap: 0 !important;
+                         border-radius: 22px !important; }
+            body > nav > button { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 4px 0 !important; line-height: 1.15; text-align: center; }
+            body > nav > button span.text-\[10px\] { font-size: 11px !important; }
+
+            #tab-studio .p-6 { padding: 12px !important; }
+            /* Slave form: photo on top, boxes at full width under it */
+            #slaveModal .flex.gap-4 { flex-direction: column; gap: 10px; }
+            #slaveModal #sfSwatch { margin: 0 auto; }
+
+            /* Saved Orders: each line is a small card, so Ordered Qty is never off screen */
+            .bc-otbl thead { display: none; }
+            .bc-otbl, .bc-otbl tbody { display: block; width: 100%; }
+            .bc-otbl tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px 8px; padding: 10px 0; }
+            .bc-otbl td { display: block; padding: 0 !important; text-align: left !important; word-break: break-word; }
+            .bc-otbl td:nth-child(1) { grid-column: 1 / -1; }
+            .bc-otbl td:nth-child(2), .bc-otbl td:nth-child(3) { grid-column: span 3; }
+            .bc-otbl td:nth-child(n+4) { grid-column: span 2; }
+            .bc-otbl td::before { display: block; font-size: 12px; font-weight: 600; color: #94a3b8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; text-transform: none; }
+            .bc-otbl td:nth-child(2)::before { content: "ASIN"; }
+            .bc-otbl td:nth-child(3)::before { content: "Colour"; }
+            .bc-otbl td:nth-child(4)::before { content: "MRP"; }
+            .bc-otbl td:nth-child(5)::before { content: "Selling Price"; }
+            .bc-otbl td:nth-child(6)::before { content: "Ordered Qty"; }
+        }
+    </style>
+<link rel="stylesheet" href="tw/barcode.css?v=e6e7d996" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-[#F2F2F7] dark:bg-black text-slate-900 dark:text-white min-h-full pb-28 font-sf transition-colors duration-200 selection:bg-ios-blue selection:text-white">
 
@@ -122,7 +194,7 @@
                     <input type="text" id="globalSearchInput" oninput="handleGlobalSearch(this.value)" placeholder="Search SKU, ASIN, Title, PO..." class="w-full bg-slate-200/70 dark:bg-neutral-800/90 text-sm rounded-xl pl-9 pr-3 py-2 text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:ring-2 focus:ring-ios-blue transition">
                 </div>
                 <button onclick="openAcceptPOModal()" class="bg-ios-blue text-white px-4 py-2 rounded-xl font-semibold text-sm shadow-sm hover:opacity-95 active:scale-95 transition flex items-center gap-2 whitespace-nowrap">
-                    <i class="fa-solid fa-square-plus text-base"></i><span>ACCEPT AMAZON PO</span>
+                    <i class="fa-solid fa-square-plus text-base"></i><span class="bc-po-long">ACCEPT AMAZON PO</span><span class="bc-po-short">ACCEPT PO</span>
                 </button>
                 <button onclick="reloadAll(true)" title="Read the data again" aria-label="Refresh" class="hidden md:flex w-9 h-9 rounded-xl bg-slate-200/70 dark:bg-neutral-800 items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-300/70 dark:hover:bg-neutral-700 transition"><i class="fa-solid fa-rotate dbSpin"></i></button>
                 <button onclick="toggleDarkMode()" title="Dark / Light" aria-label="Dark / Light" class="hidden md:flex w-9 h-9 rounded-xl bg-slate-200/70 dark:bg-neutral-800 items-center justify-center text-slate-700 dark:text-amber-400 hover:bg-slate-300/70 dark:hover:bg-neutral-700 transition">
@@ -1442,7 +1514,7 @@
                         <span class="bg-ios-blue text-white px-2.5 py-1 rounded-lg">PACKING FINAL QUNATITY: ${c.final} Master Box${c.final === 1 ? '' : 'es'} (${c.full} Full + ${c.rem} Loose)</span>
                     </div>
                 </div>
-                <div class="overflow-x-auto"><table class="w-full text-xs text-left">
+                <div class="overflow-x-auto"><table class="bc-otbl w-full text-xs text-left">
                     <thead><tr class="text-slate-400 font-semibold uppercase text-[10px] border-b border-slate-200/40 dark:border-neutral-800">
                         <th class="pb-1">SLAVE SKU</th><th class="pb-1">ASIN</th><th class="pb-1">DESIGN / COLOR</th><th class="pb-1 no-cut">MRP</th><th class="pb-1 no-cut">SELLING PRICE</th><th class="pb-1 text-center">ORDERED QTY</th>
                     </tr></thead>
@@ -1599,8 +1671,17 @@
                      asin: $('studioAsin').value, sku: $('studioSku').value, mrp: num($('studioMrp').value), sp: num($('studioSp').value),
                      hsn: $('studioHsn').value, stdPack: $('studioStdPack').value, extras: f ? labelExtras(f.slave.custom) : [] };
         }
+        // The sticker is drawn at its true size (378px = 100 mm). On a narrow screen only the PREVIEW is shrunk to fit.
+        function fitLabelPreview() {
+            const c = $('thermalLabelContainer'); if (!c) return;
+            const box = c.parentElement, cs = getComputedStyle(box);
+            const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+            if (room > 0) c.style.zoom = room < 378 ? String(room / 378) : '';
+        }
+        window.addEventListener('resize', fitLabelPreview);
         function updateStudioPreview() {
             const c = $('thermalLabelContainer'); if (!c) return;
+            fitLabelPreview();
             if (state.studioKind === 'master') {   // master-carton sticker (2026-12-07)
                 const d = masterData();
                 if (!d.parent) { c.innerHTML = '<div class="m-auto text-center text-xs text-slate-400 font-semibold">Choose a product to make a master carton label.</div>'; return; }
@@ -1624,11 +1705,13 @@
             if (!$('studioSku').value) { toast('Choose a SKU first', true); return; } printLabels([studioData()]);
         }
         function downloadStudioLabelPNG() {
-            html2canvas($('thermalLabelContainer'), { scale: 3, backgroundColor: '#ffffff' }).then(canvas => {
+            const box = $('thermalLabelContainer');
+            box.style.zoom = '';   // the PNG is always the true-size sticker, not the shrunk phone preview
+            html2canvas(box, { scale: 3, backgroundColor: '#ffffff' }).then(canvas => {
                 const link = document.createElement('a');
                 link.download = 'Barcode_' + ($('studioSku').value || 'Label').replace(/[^\w.-]+/g, '_') + '.png';
                 link.href = canvas.toDataURL('image/png'); link.click();
-            });
+            }).finally(fitLabelPreview);
         }
 
         /* ── BATCH PRINT QUEUE (this device) ───────────────────────────── */

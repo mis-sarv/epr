@@ -4714,6 +4714,11 @@ body { min-width: 0; }
 #sarvStoreChip.s1{background:#7c3aed}
 #sarvStoreChip.s2{background:#0f766e}
 body.sarv-in-store:not(.erp-shell-open) #sarvStoreChip{display:block}
+/* desktop: in the header (the white edge keeps the maroon Store 1 chip visible on the maroon header) */
+#storeInterface header #sarvStoreChip{position:static;transform:none;flex:0 0 auto;align-self:center;
+  border:1px solid rgba(255,255,255,.6);box-shadow:none;white-space:nowrap}
+/* the search box gives up the room, not the screen's name */
+@media (min-width:821px){ #storeInterface header .erp-hdr-title{flex-shrink:0} }
 
 /* ── Store 1 theme: maroon → burgundy (store-core.js sets body[data-store]) ──
    Only while a Store 1 screen is open (body.sarv-in-store + data-store="STORE 1"),

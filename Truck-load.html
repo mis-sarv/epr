@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <!-- ERP app shell: offline cache + x-sarv-token header, then the single sign-on gate (any logged-in user).
        Opened from the barcode app's bottom nav. Saved plans sync to the server (sql/TRUCK_LOAD_MIGRATION.sql);
        localStorage stays the offline cache. -->
@@ -885,6 +885,52 @@
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
+
+    /* ==========================================================================
+       SCREEN SIZES (2026-12-08): the page was one 480px phone column everywhere
+       ========================================================================== */
+    .history-top { gap: 8px; }
+    .history-top > div { min-width: 0; word-break: break-word; }
+    .history-top > span { flex-shrink: 0; }
+    .tl-out > .ios-section-header:first-child { margin-top: 18px; }
+
+    /* phone and small tablet: readable text, finger-sized controls, no zoom jump on a box */
+    @media (max-width: 899px) {
+      .ios-inline-input { font-size: 16px; min-height: 38px; }
+      .sku-name-input, .sku-grid .ios-input { font-size: 16px; min-height: 40px; min-width: 0; }
+      .ios-field label, .sku-grid .ios-field label, .metric-label, .metric-sub, .canvas-legend,
+      .tab-item, .badge-best, .badge-multi, .ios-navbar-badge { font-size: 12px; }
+      .ios-nav-btn { min-height: 40px; min-width: 44px; }
+      .ios-segmented.small button { min-height: 34px; } #boxModeSeg button { min-height: 38px; }
+      .preset-pill, .history-btn, .sku-del-btn { min-height: 40px; }
+    }
+    @media (max-width: 420px) {
+      .sku-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .canvas-header { flex-wrap: wrap; gap: 8px; }
+    }
+    /* the floating "Apps" pill sat on the History tab */
+    @media (max-width: 899px) {
+      body #sarvAppBack { bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important; }
+      .app-content { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
+    }
+
+    @media (min-width: 600px) {
+      .app-shell { max-width: 640px; }
+      #suggestList, #historyList { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; align-items: start; }
+      .suggest-card, .history-card { margin-bottom: 0; }
+      #historyList .empty-state { grid-column: 1 / -1; }
+      .preset-scroll { flex-wrap: wrap; overflow-x: visible; }
+    }
+
+    /* desktop: inputs on the left, the answer on the right */
+    @media (min-width: 900px) {
+      .app-shell { max-width: 1120px; }
+      #tab-calculator.active { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+      .tl-out > .ios-section-header:first-child { margin-top: 4px; }
+      .canvas-container { height: 300px; }
+      .ios-tabbar { bottom: 12px; max-width: 420px; border: 0.5px solid var(--ios-separator); border-radius: 22px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14); }
+      .app-content { padding-bottom: 104px; }
+    }
   </style>
 </head>
 <body>
@@ -909,6 +955,7 @@
            ==================================================================== -->
       <section class="tab-pane active" id="tab-calculator">
 
+        <div class="tl-in">
         <!-- 1. TRUCK CONFIGURATION -->
         <div class="ios-section-header">
           <span>1. Truck / Container Size</span>
@@ -1025,6 +1072,9 @@
           </div>
         </div>
 
+        </div><!-- /tl-in -->
+
+        <div class="tl-out">
         <!-- 3. LOAD RESULTS & VERDICT -->
         <div class="ios-section-header">
           <span>3. Load Result &amp; Verdict</span>
@@ -1118,6 +1168,7 @@
             <span>📋</span> Copy WhatsApp
           </button>
         </div>
+        </div><!-- /tl-out -->
 
       </section>
 
@@ -1383,6 +1434,8 @@
         return this;
       };
     }
+
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     let toastTimer = null;
     function showToast(msg) {
@@ -1907,15 +1960,15 @@
         div.className = 'sku-card';
         div.innerHTML = `
           <div class="sku-header">
-            <input type="text" class="sku-name-input" value="${item.name}" data-idx="${idx}" data-field="name" placeholder="SKU NAME" />
+            <input type="text" class="sku-name-input" value="${esc(item.name)}" data-idx="${idx}" data-field="name" placeholder="SKU NAME" />
             ${state.mixedBoxes.length > 1 ? `<button type="button" class="sku-del-btn" data-del="${idx}">Remove</button>` : ''}
           </div>
           <div class="sku-grid">
-            <div class="ios-field"><label>L</label><input type="number" step="any" class="ios-input" value="${item.l}" data-idx="${idx}" data-field="l" /></div>
-            <div class="ios-field"><label>W</label><input type="number" step="any" class="ios-input" value="${item.w}" data-idx="${idx}" data-field="w" /></div>
-            <div class="ios-field"><label>H</label><input type="number" step="any" class="ios-input" value="${item.h}" data-idx="${idx}" data-field="h" /></div>
-            <div class="ios-field"><label>Qty</label><input type="number" step="1" class="ios-input" value="${item.qty}" data-idx="${idx}" data-field="qty" /></div>
-            <div class="ios-field"><label>Kg</label><input type="number" step="any" class="ios-input" value="${item.wt}" data-idx="${idx}" data-field="wt" /></div>
+            <div class="ios-field"><label>L</label><input type="number" step="any" class="ios-input" value="${esc(item.l)}" data-idx="${idx}" data-field="l" /></div>
+            <div class="ios-field"><label>W</label><input type="number" step="any" class="ios-input" value="${esc(item.w)}" data-idx="${idx}" data-field="w" /></div>
+            <div class="ios-field"><label>H</label><input type="number" step="any" class="ios-input" value="${esc(item.h)}" data-idx="${idx}" data-field="h" /></div>
+            <div class="ios-field"><label>Qty</label><input type="number" step="1" class="ios-input" value="${esc(item.qty)}" data-idx="${idx}" data-field="qty" /></div>
+            <div class="ios-field"><label>Kg</label><input type="number" step="any" class="ios-input" value="${esc(item.wt)}" data-idx="${idx}" data-field="wt" /></div>
           </div>
         `;
         el.skuListContainer.appendChild(div);
@@ -1978,7 +2031,7 @@
             <div style="font-size: 18px; font-weight: 700; color: ${ok ? 'var(--ios-green)' : 'var(--ios-red)'};">
               ${Math.min(100, pct)}%
             </div>
-            <div style="font-size: 11px; color: var(--ios-text-secondary);">
+            <div style="font-size: 12px; color: var(--ios-text-secondary);">
               ${ok ? '1 Truck' : `${c.res.boxesFit}/${c.res.qty} fit`}
             </div>
           </div>
@@ -2067,19 +2120,19 @@
         card.innerHTML = `
           <div class="history-top">
             <div>
-              <div style="font-size: 15px; font-weight: 700;">${item.poRef}</div>
-              <div style="font-size: 12px; color: var(--ios-text-secondary); margin-top: 2px;">${item.date} • ${item.truckName}</div>
+              <div style="font-size: 15px; font-weight: 700;">${esc(item.poRef)}</div>
+              <div style="font-size: 12px; color: var(--ios-text-secondary); margin-top: 2px;">${esc(item.date)} • ${esc(item.truckName)}</div>
             </div>
-            <span style="font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: ${item.verdict === 'FIT' ? 'var(--ios-green-soft)' : 'var(--ios-red-soft)'}; color: ${item.verdict === 'FIT' ? 'var(--ios-green)' : 'var(--ios-red)'};">
-              ${item.verdict} (${item.spacePct}%)
+            <span style="font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: ${item.verdict === 'FIT' ? 'var(--ios-green-soft)' : 'var(--ios-red-soft)'}; color: ${item.verdict === 'FIT' ? 'var(--ios-green)' : 'var(--ios-red)'};">
+              ${esc(item.verdict)} (${esc(item.spacePct)}%)
             </span>
           </div>
           <div style="font-size: 13px; color: var(--ios-text-secondary);">
-            Truck: ${item.truckL}×${item.truckW}×${item.truckH} ${item.truckUnit} • Boxes: ${item.qty} (${item.boxMode.toUpperCase()})
+            Truck: ${esc(item.truckL)}×${esc(item.truckW)}×${esc(item.truckH)} ${esc(item.truckUnit)} • Boxes: ${esc(item.qty)} (${esc(String(item.boxMode || '').toUpperCase())})
           </div>
           <div class="history-actions">
-            <button type="button" class="history-btn" style="background: var(--ios-blue-soft); color: var(--ios-blue);" data-load="${item.id}">Load Plan</button>
-            <button type="button" class="history-btn" style="background: var(--ios-red-soft); color: var(--ios-red);" data-del="${item.id}">Delete</button>
+            <button type="button" class="history-btn" style="background: var(--ios-blue-soft); color: var(--ios-blue);" data-load="${esc(item.id)}">Load Plan</button>
+            <button type="button" class="history-btn" style="background: var(--ios-red-soft); color: var(--ios-red);" data-del="${esc(item.id)}">Delete</button>
           </div>
         `;
         el.historyList.appendChild(card);
@@ -2282,6 +2335,9 @@
     document.getElementById('btnSaveHistory').addEventListener('click', saveHistoryItem);
     document.getElementById('btnCopyWhatsApp').addEventListener('click', copyWhatsAppSummary);
     document.getElementById('btnClearHistory').addEventListener('click', () => {
+      const n = getHistory().length;
+      if (!n) return;
+      if (!confirm('Delete all ' + n + ' saved load plans? This cannot be undone.')) return;
       const ids = getHistory().map(x => x.id).filter(isUuid);
       localStorage.removeItem(HISTORY_KEY);
       renderHistory();

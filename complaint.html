@@ -1293,6 +1293,9 @@ const normKey_ = v => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const canManageMachines_ = p => !!p && (p.role === "Admin" || p.role === "Maintenance");
 // What the Machine box shows / searches for one machine
 const machineLabel_ = m => (m.machine_no ? m.machine_no + " — " : "") + m.machine_name;
+/* UNIT-WISE (sql/MACHINE_UNIT_MIGRATION.sql): machines.unit; each unit has its own entry (the same name + no may
+   be in both). Empty = not decided yet: offered in every unit. */
+const machineInUnit_ = (m, unit) => !unit || !m.unit || m.unit === unit;
 // Typed text → the machine it names, or null. Exact label first; then a
 // machine no. or a machine name that only ONE machine has.
 function resolveMachine_(list, text){
@@ -1314,7 +1317,9 @@ function machineFromScan_(list, code){
   const raw = String(code || "").trim();
   const qr = parseMachineQr_(raw);
   if (qr){
-    const exact = list.find(m => normKey_(m.machine_name) === normKey_(qr.name) && normKey_(m.machine_no) === normKey_(qr.no));
+    const same = list.filter(m => normKey_(m.machine_name) === normKey_(qr.name) && normKey_(m.machine_no) === normKey_(qr.no));
+    // a newer sticker also says the unit: that entry first
+    const exact = (qr.unit && same.find(m => m.unit === qr.unit)) || same[0];
     if (exact) return { m: exact };
   }
   const c = qr ? (qr.no || qr.name) : raw;
@@ -1409,10 +1414,12 @@ function NewComplaintModal({profile, machines: allMachines, processes, fabricQua
      to their own; the trigger ignores a value sent by anybody else. */
   const hasUnits = unitsOn(profile);
   const pickUnit = hasUnits && seesAllUnits(profile);
-  const [unit, setUnit] = useState(profile.unit || (units[0] && units[0].code) || "");
+  // a scanned machine of another unit opens the form on that unit (only for someone who may pick the unit)
+  const preUnit = pickUnit && prefill && prefill.machine && prefill.machine.unit;
+  const [unit, setUnit] = useState(preUnit || profile.unit || (units[0] && units[0].code) || "");
   // A machine with no unit is shared by every unit; others only in their own.
   const machines = useMemo(() => hasUnits
-    ? allMachines.filter(m => !m.unit || m.unit === unit)
+    ? allMachines.filter(m => machineInUnit_(m, unit))
     : allMachines, [allMachines, unit, hasUnits]);
   const pre = prefill || {};
   const preM = !isFabric && pre.machine ? pre.machine : null;
@@ -1484,6 +1491,9 @@ function NewComplaintModal({profile, machines: allMachines, processes, fabricQua
     setShowScan(false);
     const r = machineFromScan_(machines, code);
     if (r.m) return pickMachine(r.m);
+    const other = hasUnits && machineFromScan_(allMachines, code).m;
+    if (other && !machineInUnit_(other, unit))
+      return toast(`${other.machine_name} (${other.machine_no || "—"}) is a ${other.unit} machine. A ${unit} complaint cannot be raised for it.` + (pickUnit ? " Choose that unit first, then scan again." : ""), true);
     if (r.text) typeMachine(r.text);
     toast(r.msg, true);
   };
@@ -3222,14 +3232,16 @@ function loadScriptOnce_(src, ready){
   }));
 }
 function machineQrText_(m){
-  return "Machine Name: " + String(m.machine_name || "").trim() + "\nMachine No: " + String(m.machine_no || "").trim();
+  return "Machine Name: " + String(m.machine_name || "").trim() + "\nMachine No: " + String(m.machine_no || "").trim()
+    + (m.unit ? "\nMachine Unit: " + m.unit : "");
 }
 // Scanned text → { name, no } when it is one of our machine QR codes, else null
 function parseMachineQr_(code){
   const s = String(code || "");
   const name = (s.match(/machine\s*name\s*[:=]\s*(.+)/i) || [])[1];
   const no   = (s.match(/machine\s*no\.?\s*[:=]\s*(.+)/i) || [])[1];
-  return (name || no) ? { name: (name || "").trim(), no: (no || "").trim() } : null;
+  const unit = (s.match(/machine\s*unit\s*[:=]\s*(.+)/i) || [])[1];
+  return (name || no) ? { name: (name || "").trim(), no: (no || "").trim(), unit: (unit || "").trim() } : null;
 }
 async function downloadMachineQrSticker_(m){
   await Promise.all([
@@ -3256,7 +3268,7 @@ async function downloadMachineQrSticker_(m){
 
   g.fillStyle = "#111111"; g.textAlign = "center"; g.textBaseline = "alphabetic";
   g.font = "700 44px " + FONT;
-  g.fillText("MACHINE  ·  SCAN FOR COMPLAINT", S / 2, 98);
+  g.fillText("MACHINE  ·  " + (m.unit ? m.unit.toUpperCase() + "  ·  " : "") + "SCAN FOR COMPLAINT", S / 2, 98);
 
   // QR, whole modules only (sharp edges), 4-module quiet zone
   const n = qr.getModuleCount(), quiet = 4;
@@ -3299,14 +3311,19 @@ async function downloadMachineQrSticker_(m){
   const pdf = new jsPDF({ orientation: "portrait", unit: "in", format: [4, 4] });
   pdf.addImage(cv.toDataURL("image/png"), "PNG", 0, 0, 4, 4);
   const safe = s => String(s || "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
-  pdf.save("QR_" + [safe(no), safe(name)].filter(Boolean).join("_") + ".pdf");
+  pdf.save("QR_" + [safe(m.unit), safe(no), safe(name)].filter(Boolean).join("_") + ".pdf");
 }
 
-function MachineFormModal({editing, allList, onClose, onSaved, toast}){
+function MachineFormModal({editing, allList, profile, defaultUnit, hasUnitCol, onClose, onSaved, toast}){
   const isEdit = !!editing;
+  const units = React.useContext(UnitsCtx);
+  // Admin / "all units": choose (and move). Another Maintenance: always their own unit.
+  const anyUnit = seesAllUnits(profile);
+  const showUnit = hasUnitCol && unitsOn(profile);
   const [f, setF] = useState({
     machine_name: editing?.machine_name || "",
     machine_no: editing?.machine_no || "",
+    unit: anyUnit ? (editing ? (editing.unit || "") : (defaultUnit || "")) : (editing?.unit || profile.unit || ""),
   });
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
@@ -3338,21 +3355,23 @@ function MachineFormModal({editing, allList, onClose, onSaved, toast}){
     const e = {};
     if (!name) e.machine_name = "Please enter the machine name.";
     if (!no) e.machine_no = "Please enter the machine number.";
+    if (showUnit && !f.unit) e.unit = "Choose the unit of this machine.";
     if (photoOk !== false && !photo && !oldPhoto) e.photo = "The machine photo is required. Take it with the camera.";
     // Same rule as ERP › Machine Master: the PAIR name + no is unique
     // (one machine no. may repeat on different machines).
     if (name && no && (allList || []).some(m => m.id !== editing?.id
-          && normKey_(m.machine_name) === normKey_(name) && normKey_(m.machine_no) === normKey_(no)))
-      e.machine_no = `${name} (${no}) is already in the machine list.`;
+          && normKey_(m.machine_name) === normKey_(name) && normKey_(m.machine_no) === normKey_(no)
+          && (!showUnit || !m.unit || !f.unit || m.unit === f.unit)))
+      e.machine_no = `${name} (${no}) is already in the machine list${showUnit && f.unit ? " of " + f.unit : ""}.`;
     setErrs(e);
     if (Object.keys(e).length) return;
 
     setBusy(true);
-    const row = { machine_name: name, machine_no: no };
+    const row = { machine_name: name, machine_no: no, ...(showUnit ? { unit: f.unit } : {}) };
     const { data: saved, error } = isEdit
       ? await sb.from("machines").update(row).eq("id", editing.id).select("id").maybeSingle()
       : await sb.from("machines").insert({ ...row, is_active: true }).select("id").single();
-    if (error){ setBusy(false); return toast(error.code === "23505" ? `${name} (${no}) is already in the machine list.` : friendlyError(error), true); }
+    if (error){ setBusy(false); return toast(error.code === "23505" ? `${name} (${no}) is already in the machine list${showUnit ? " of " + f.unit : ""}.` : machineErr_(error), true); }
     const id = (saved && saved.id) || (editing && editing.id);
     let photoMsg = "";
     if (photo && id){
@@ -3374,6 +3393,15 @@ function MachineFormModal({editing, allList, onClose, onSaved, toast}){
         <Btn variant="outline" onClick={onClose}>Cancel</Btn>
         <Btn variant="primary" onClick={save} disabled={busy}>{busy?<Spinner/>:null}{busy?"Saving…":(isEdit?"Save changes":"Add machine")}</Btn>
       </>}>
+      {showUnit && (
+        <Field label="Unit" hindi="यूनिट" required error={errs.unit}
+               hint={anyUnit ? "Each unit has its own entry; the same name and number may be in both units." : "You add and change machines of your own unit."}>
+          <select className={inputCls(errs.unit)} value={f.unit} disabled={!anyUnit} onChange={e=>set("unit", e.target.value)}>
+            <option value="">— Choose the unit —</option>
+            {units.map(u => <option key={u.code} value={u.code}>{u.name || u.code}</option>)}
+          </select>
+        </Field>
+      )}
       <Field label="Machine name" hindi="मशीन का नाम" required error={errs.machine_name}>
         <input className={inputCls(errs.machine_name)+" uppercase"} value={f.machine_name}
                onChange={e=>set("machine_name", e.target.value)} placeholder="CIRCULAR KNITTING MACHINE" />
@@ -3484,8 +3512,11 @@ function PreventiveModal({machine, machines, toast, onClose, onSaved}){
       ? "Preventive tasks are not set up yet. Ask the Admin to run CMP_PREVENTIVE_MIGRATION.sql." : friendlyError(tk.error)); setRows([]); return; }
     const list = (dd.data || []).map(r => String(r.value || "").trim().toUpperCase()).filter(Boolean);
     setTaskList(list.length ? [...new Set(list)] : PM_TASK_DEFAULTS);
-    setDoers((pr.data || []).filter(p => p.role === "Maintenance" || (p.host_types || []).some(t => MACHINE_TYPES.includes(t))));
     const all = tk.data || [];
+    // only people who see the machine's unit (a doer already on one of this machine's tasks stays listed)
+    const kept = new Set(all.filter(t => t.machine_id === machine.id).map(t => t.doer_id));
+    setDoers((pr.data || []).filter(p => (p.role === "Maintenance" || (p.host_types || []).some(t => MACHINE_TYPES.includes(t)))
+      && (!machine.unit || p.all_units || p.unit === machine.unit || kept.has(p.id))));
     setAllTasks(all);
     const mine = all.filter(t => t.machine_id === machine.id);
     setRows(mine.map(t => ({ ...t, task: t.task_name })));
@@ -3573,7 +3604,7 @@ function PreventiveModal({machine, machines, toast, onClose, onSaved}){
   };
 
   return (
-    <Modal title="Preventive Tasks" subtitle={`${machine.machine_name} · ${machine.machine_no || "—"}`} onClose={onClose} wide
+    <Modal title="Preventive Tasks" subtitle={`${machine.machine_name} · ${machine.machine_no || "—"}${machine.unit ? " · " + machine.unit : ""}`} onClose={onClose} wide
       footer={<>
         <Btn variant="outline" onClick={runNow} disabled={busy || !!setupErr} className="mr-auto" title="Raise every due complaint now (it also runs every hour)">Run due now</Btn>
         <Btn variant="outline" onClick={onClose}>Close</Btn>
@@ -3591,7 +3622,7 @@ function PreventiveModal({machine, machines, toast, onClose, onSaved}){
             <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">Copy all tasks from machine</label>
             <select className={inputCls(false)} value={copyFrom} onChange={e=>setCopyFrom(e.target.value)}>
               <option value="">— Choose a machine —</option>
-              {machinesWithTasks.map(m => <option key={m.id} value={m.id}>{m.machine_name} · {m.machine_no || "—"} ({allTasks.filter(t => t.machine_id === m.id).length} tasks)</option>)}
+              {machinesWithTasks.map(m => <option key={m.id} value={m.id}>{m.machine_name} · {m.machine_no || "—"}{m.unit ? " · " + m.unit : ""} ({allTasks.filter(t => t.machine_id === m.id).length} tasks)</option>)}
             </select>
           </div>
           <Btn variant="outline" onClick={doCopy} disabled={!copyFrom}>Copy</Btn>
@@ -3647,8 +3678,15 @@ function PreventiveModal({machine, machines, toast, onClose, onSaved}){
   );
 }
 
+// the server's own refusals (machines_guard_) in plain words
+const machineErr_ = e => /NOT_ALLOWED|MACHINE_EXISTS/.test((e && e.message) || "") ? e.message.replace(/^.*?(NOT_ALLOWED|MACHINE_EXISTS):\s*/, "").replace(/^./, c => c.toUpperCase()) : friendlyError(e);
 function AdminMachines({profile, toast, onMachinesChanged}){
   const isAdmin = profile?.role === "Admin";
+  const units = React.useContext(UnitsCtx);
+  const anyUnit = seesAllUnits(profile);
+  const [unitF, setUnitF] = useState("");          // "" all | a unit | "none" = not decided
+  const [picked, setPicked] = useState({});        // not-decided machines ticked for "Set unit"
+  const [setBusyU, setSetBusyU] = useState(false);
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
@@ -3670,7 +3708,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
 
   const load = useCallback(async ()=>{
     setLoading(true);
-    const { data, error } = await sb.from("machines").select("id,machine_name,machine_no,is_active")
+    const { data, error } = await sb.from("machines").select("*")
       .order("machine_name").order("machine_no");
     setLoading(false);
     if (error) return toast(friendlyError(error), true);
@@ -3686,22 +3724,44 @@ function AdminMachines({profile, toast, onMachinesChanged}){
   },[toast]);
   useEffect(()=>{ load(); },[load]);
 
+  // before MACHINE_UNIT_MIGRATION.sql the rows have no `unit` and the tab works as before
+  const hasUnitCol = list.length > 0 && Object.prototype.hasOwnProperty.call(list[0], "unit");
+  const unitWise = hasUnitCol && unitsOn(profile);
+  // a Maintenance of one unit sees that unit's machines and the not-decided ones
+  const mine = useMemo(()=> unitWise && !anyUnit ? list.filter(m => machineInUnit_(m, profile.unit)) : list, [list, unitWise, anyUnit, profile.unit]);
   const shown = useMemo(()=>{
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return list.filter(m => {
+    return mine.filter(m => {
       if (stateF === "active" && !m.is_active) return false;
       if (stateF === "inactive" && m.is_active) return false;
+      if (unitWise && unitF && (unitF === "none" ? !!m.unit : m.unit !== unitF)) return false;
       const hay = [m.machine_name, m.machine_no].join(" ").toLowerCase();
       return words.every(w => hay.includes(w));
     });
-  },[list,q,stateF]);
-  const activeCount = list.filter(m => m.is_active).length;
+  },[mine,q,stateF,unitF,unitWise]);
+  const activeCount = mine.filter(m => m.is_active).length;
+  const notSet = unitWise ? mine.filter(m => !m.unit && m.is_active).length : 0;
+  const shownNone = unitWise ? shown.filter(m => !m.unit) : [];
+  const pickedIds = shownNone.filter(m => picked[m.id]).map(m => m.id);
+  const setUnitOf = async (code) => {
+    if (!pickedIds.length || setBusyU) return;
+    if (!window.confirm(`Set ${pickedIds.length} machine(s) to ${code}?`)) return;
+    setSetBusyU(true);
+    let done = 0, err = "";
+    for (const id of pickedIds){
+      const { data, error } = await sb.from("machines").update({ unit: code }).eq("id", id).select("id");
+      if (error) err = machineErr_(error); else if (data && data.length) done++;
+    }
+    setSetBusyU(false); setPicked({});
+    toast(`${done} machine(s) set to ${code}` + (err ? `; some were not: ${err}` : "."), !!err);
+    saved();
+  };
 
   const saved = () => { load(); onMachinesChanged && onMachinesChanged(); };
 
   const setActive = async (m, on) => {
     const { error } = await sb.from("machines").update({ is_active: on }).eq("id", m.id);
-    if (error) return toast(friendlyError(error), true);
+    if (error) return toast(machineErr_(error), true);
     toast(on ? `${m.machine_name} is active again (back in the New Complaint list).`
              : `${m.machine_name} is inactive (hidden from the New Complaint list).`);
     saved();
@@ -3712,7 +3772,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
     const { error } = await sb.from("machines").delete().eq("id", m.id);
     setDelBusy(false);
     setConfirm(null);
-    if (error) return toast(friendlyError(error), true);
+    if (error) return toast(machineErr_(error), true);
     toast(`${m.machine_no || m.machine_name} has been deleted.`);
     saved();
   };
@@ -3723,7 +3783,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
         <div>
           <h2 className="font-bold text-[15px] sm:text-[17px]">Machine List</h2>
           <p className="text-[11px] sm:text-[12.5px] text-slate-500">मशीन सूची &mdash; Admin / Maintenance Incharge</p>
-          <p className="text-[11px] sm:text-[12px] text-slate-500 mt-0.5">The New Complaint form's Machine list is this list (ERP › Master Data › Machine Master). {activeCount} active.</p>
+          <p className="text-[11px] sm:text-[12px] text-slate-500 mt-0.5">The New Complaint form's Machine list is this list (ERP › Master Data › Machine Master), unit by unit. {activeCount} active{unitWise && !anyUnit ? " · " + profile.unit : ""}.</p>
         </div>
         <Btn variant="primary" size="sm" icon={I.plus} className="ml-auto" onClick={()=>setEditing(null)}>Add machine</Btn>
       </div>
@@ -3734,6 +3794,13 @@ function AdminMachines({profile, toast, onMachinesChanged}){
           <input className={inputCls(false)+" pl-9 text-[14px]"} value={q} onChange={e=>setQ(e.target.value)} placeholder="Search machine name or no…" />
         </div>
         <div className="flex gap-2 w-full sm:w-auto">
+          {unitWise && (
+            <select className={inputCls(false)+" flex-1 sm:w-auto text-[14px]"} value={unitF} onChange={e=>{ setUnitF(e.target.value); setPicked({}); }} aria-label="Unit">
+              <option value="">{anyUnit ? "All units" : "All"}</option>
+              {(anyUnit ? units : units.filter(u => u.code === profile.unit)).map(u => <option key={u.code} value={u.code}>{u.name || u.code}</option>)}
+              <option value="none">Unit not set ({notSet})</option>
+            </select>
+          )}
           <select className={inputCls(false)+" flex-1 sm:w-auto text-[14px]"} value={stateF} onChange={e=>setStateF(e.target.value)}>
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
@@ -3742,6 +3809,17 @@ function AdminMachines({profile, toast, onMachinesChanged}){
           <Btn variant="outline" icon={I.refresh} onClick={load} aria-label="Refresh" className="shrink-0" />
         </div>
       </div>
+
+      {unitWise && notSet > 0 && (
+        <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12.5px] text-amber-900 flex flex-wrap items-center gap-2">
+          <span className="grow min-w-[200px]"><b>{notSet}</b> machine(s) have no unit yet: they show in both units until you set it. Tick them and choose the unit.</span>
+          {unitF !== "none" && <Btn size="sm" variant="outline" onClick={()=>{ setUnitF("none"); setPicked({}); }}>Show them</Btn>}
+          {shownNone.length > 0 && <Btn size="sm" variant="outline" onClick={()=>setPicked(pickedIds.length === shownNone.length ? {} : Object.fromEntries(shownNone.map(m => [m.id, true])))}>{pickedIds.length === shownNone.length ? "Untick all" : `Tick all shown (${shownNone.length})`}</Btn>}
+          {(anyUnit ? units : units.filter(u => u.code === profile.unit)).map(u => (
+            <Btn key={u.code} size="sm" variant="primary" disabled={!pickedIds.length || setBusyU} onClick={()=>setUnitOf(u.code)}>Set {u.name || u.code}{pickedIds.length ? ` (${pickedIds.length})` : ""}</Btn>
+          ))}
+        </div>
+      )}
 
       <div className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden divide-y divide-slate-200 shadow-sm">
         {loading ? Array.from({length:4}).map((_,i)=>(
@@ -3758,6 +3836,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
              meaning is in each button's tooltip. */
           <div key={m.id} className={`px-4 py-3.5 flex flex-wrap items-center gap-x-3 gap-y-2 ${m.is_active ? "" : "opacity-60"}`}>
             <div className="flex items-center gap-3 flex-1 min-w-[180px]">
+              {unitWise && !m.unit && <input type="checkbox" className="w-5 h-5 shrink-0" checked={!!picked[m.id]} onChange={e=>setPicked(p => ({ ...p, [m.id]: e.target.checked }))} aria-label={"Tick " + m.machine_name} />}
               <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-700 grid place-items-center font-bold text-[11px] shrink-0">
                 {String(m.machine_no || m.machine_name || "").slice(0,2).toUpperCase()}
               </div>
@@ -3767,6 +3846,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
               </div>
             </div>
             <div className="flex items-center gap-1.5 flex-wrap justify-start sm:justify-end max-w-full">
+              {unitWise && <Badge tone={m.unit ? "slate" : "rose"}>{m.unit || "Unit not set"}</Badge>}
               <Badge tone={m.is_active ? "emerald" : "slate"}>{m.is_active ? "Active" : "Inactive"}</Badge>
               {extra.photos && !extra.photos.has(m.id) ? <Badge tone="rose" title="Open Edit and take the machine photo">No photo</Badge> : null}
               <Btn size="sm" variant="outline" icon={I.calendar} onClick={()=>setPmFor(m)}
@@ -3795,7 +3875,8 @@ function AdminMachines({profile, toast, onMachinesChanged}){
       </p>
 
       {editing !== undefined && (
-        <MachineFormModal editing={editing} allList={list} onClose={()=>setEditing(undefined)} onSaved={saved} toast={toast} />
+        <MachineFormModal editing={editing} allList={list} profile={profile} hasUnitCol={hasUnitCol || !list.length} defaultUnit={unitF && unitF !== "none" ? unitF : ""}
+          onClose={()=>setEditing(undefined)} onSaved={saved} toast={toast} />
       )}
       {pmFor && <PreventiveModal machine={pmFor} machines={list} toast={toast} onClose={()=>setPmFor(null)} onSaved={load} />}
       {confirm && (
@@ -4401,11 +4482,12 @@ function App(){
   /* The machine to complain about comes ONLY from the ERP's Master Data ›
      Machine Master (table `machines`), the same list the Store uses, so a
      machine has one name everywhere. cmp_machine_list (this app's old list)
-     is no longer read by the form. `machines` has no unit, so every machine
-     shows in every unit. A new machine is added only in this app's Machines
+     is no longer read by the form. `machines.unit` decides the unit (empty =
+     every unit). A new machine is added only in this app's Machines
      tab (Admin / Maintenance Incharge, AdminMachines), never from the form. */
   const loadMachines = useCallback(async ()=>{
-    const { data, error } = await sb.from("machines").select("id,machine_name,machine_no,is_active").eq("is_active",true)
+    // "*" so that `unit` rides along once MACHINE_UNIT_MIGRATION.sql has run
+    const { data, error } = await sb.from("machines").select("*").eq("is_active",true)
       .order("machine_name").order("machine_no");
     if (error) return console.warn("Machine Master:", error.message);
     setMachines(data||[]);
@@ -4613,7 +4695,14 @@ function App(){
     const k = scanFor;
     setScanFor(null);
     if (k === "machine"){
-      const r = machineFromScan_(machines, code);
+      // the user's own unit first; someone covering every unit may then get another unit's machine
+      const own = unitsOn(profile) ? machines.filter(m => machineInUnit_(m, profile.unit)) : machines;
+      let r = machineFromScan_(own, code);
+      if (!r.m && !r.text){
+        const any = machineFromScan_(machines, code);
+        if (any.m && seesAllUnits(profile)) r = any;
+        else if (any.m) r = { msg: `${any.m.machine_name} (${any.m.machine_no || "—"}) is a ${any.m.unit} machine. You can raise complaints for ${profile.unit} machines only.` };
+      }
       if (r.m){
         toast(`${r.m.machine_name}${r.m.machine_no ? " (" + r.m.machine_no + ")" : ""} selected. Write the problem and add a photo.`);
         return startComplaint("machine", { machine: r.m });
@@ -4877,7 +4966,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(<App />);
 <script src="app-back.js?v=20261203a"></script>
 <!-- Reports tab popup (Machine-wise / Complaints report: CSV / Excel / PDF / WhatsApp). See complaint-reports.js. -->
 <script src="office-time.js?v=20261204a"></script>
-<script src="complaint-reports.js?v=20261204a"></script>
+<script src="complaint-reports.js?v=20261208a"></script>
 <!-- Yellow spotlight that follows the mouse (desktop only). See cursor-glow.js. -->
 <script src="cursor-glow.js"></script>
 </body>
