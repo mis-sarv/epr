@@ -6,6 +6,13 @@
 <script src="date-dmy.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
+<!-- Install to Home Screen (phone browser): manifest + icons, popup in launcher-install.js -->
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Sarv India">
+<meta name="mobile-web-app-capable" content="yes">
+<script src="launcher-install.js?v=20261208a"></script>
 <!-- Dark / Light (button top right, #themeBtn): the choice is kept on this device in localStorage
      sarv_theme = 'light' / 'dark' (none = follow the phone / PC setting). Set here, before the page
      paints, so a reload never flashes the other theme. -->

@@ -11,6 +11,7 @@
   <link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
   <script>try { var t = localStorage.getItem('sarv_theme'); if (t === 'dark' || (!t && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark'); } catch (e) {}</script>
   <script src="sso-preboot.js"></script>
+  <script src="amz-boxes.js?v=20261208a"></script>
   <script src="sso-gate.js"></script>
   <script src="app-back.js?v=20261203a"></script>
   <title>Truck Load Pro — iOS Load Calculator</title>
@@ -474,6 +475,11 @@
     .sku-grid .ios-field label {
       font-size: 10px;
     }
+
+    /* Amazon PO fetch */
+    .amz-refresh { flex: none; width: 42px; border: none; border-radius: 10px; background: var(--ios-blue-soft); color: var(--ios-blue); font-size: 18px; font-weight: 700; cursor: pointer; }
+    .sku-note { font-size: 11px; color: var(--ios-text-secondary); margin-top: 6px; word-break: break-word; }
+    #amzPoNote:empty { display: none; }
 
     .sku-grid .ios-input {
       background: #FFFFFF;
@@ -1009,6 +1015,17 @@
         </div>
 
         <div class="ios-card">
+          <!-- A PO saved in the barcode app fills the Mixed Boxes rows -->
+          <div style="padding: 12px 14px 0 14px;">
+            <div class="ios-field">
+              <label for="amzPoSelect">Fetch from Amazon PO No.</label>
+              <div style="display: flex; gap: 8px;">
+                <select class="ios-input" id="amzPoSelect" style="flex: 1; min-width: 0;"><option value="">Loading POs...</option></select>
+                <button type="button" class="amz-refresh" id="amzPoRefresh" title="Read the POs again" aria-label="Read the POs again">↻</button>
+              </div>
+            </div>
+            <div class="ios-row-sub" id="amzPoNote" role="status"></div>
+          </div>
           <div style="padding: 12px 14px 4px 14px;">
             <div class="ios-segmented" id="boxModeSeg">
               <button type="button" data-mode="single" class="active">Single Box Type</button>
@@ -1338,6 +1355,13 @@
                spacePct: e.spacePct || 0, qty: e.qty || 0, totalWt: e.totalWt || 0, data };
     }
 
+    function defaultMixedBoxes() {
+      return [
+        { id: 1, name: 'SKU-A', l: 60, w: 40, h: 40, qty: 80, wt: 10 },
+        { id: 2, name: 'SKU-B', l: 50, w: 35, h: 30, qty: 60, wt: 8 }
+      ];
+    }
+
     // Application State
     let state = {
       activeTab: 'calculator',
@@ -1346,10 +1370,7 @@
       boxUnit: 'CM',
       boxMode: 'single', // 'single' | 'mixed'
       viewMode: '3d',    // '3d' | 'side' | 'top'
-      mixedBoxes: [
-        { id: 1, name: 'SKU-A', l: 60, w: 40, h: 40, qty: 80, wt: 10 },
-        { id: 2, name: 'SKU-B', l: 50, w: 35, h: 30, qty: 60, wt: 8 }
-      ],
+      mixedBoxes: defaultMixedBoxes(),
       lastResult: null
     };
 
@@ -1564,10 +1585,12 @@
           }
         }
 
+        const missingDim = state.mixedBoxes.some(b => (parseInt(b.qty, 10) || 0) > 0 && !(parseFloat(b.l) > 0 && parseFloat(b.w) > 0 && parseFloat(b.h) > 0));
+
         // Practical 88% mixed-carton packing efficiency + optional 5% buffer
         const efficiency = useBuffer ? 0.83 : 0.88;
         const effectiveTruckVolCm3 = truckVolCm3 * efficiency;
-        const fitsVolume = !anyOversized && effectiveTruckVolCm3 > 0 && totalBoxVolCm3 <= effectiveTruckVolCm3;
+        const fitsVolume = !missingDim && !anyOversized && effectiveTruckVolCm3 > 0 && totalBoxVolCm3 <= effectiveTruckVolCm3;
         const trucksNeeded = effectiveTruckVolCm3 > 0 ? Math.ceil(totalBoxVolCm3 / effectiveTruckVolCm3) : (totalQty > 0 ? Infinity : 0);
 
         const rawPct = truckVolCm3 > 0 ? (totalBoxVolCm3 / truckVolCm3) * 100 : 0;
@@ -1597,7 +1620,8 @@
           freeCbm: freeVolCm3 / CM3_PER_CBM,
           fitsVolume,
           weightOverload,
-          anyOversized
+          anyOversized,
+          missingDim
         };
       }
     }
@@ -1624,6 +1648,11 @@
         el.verdictIcon.textContent = '📦';
         el.verdictTitle.textContent = 'ENTER BOX QUANTITY';
         el.verdictSub.textContent = 'Add box dimensions and quantity to calculate load.';
+      } else if (res.missingDim) {
+        el.verdictBanner.classList.add('weight-warn');
+        el.verdictIcon.textContent = '⚠️';
+        el.verdictTitle.textContent = 'BOX SIZE MISSING';
+        el.verdictSub.textContent = 'Type L, W and H for every row that has a quantity.';
       } else if (res.fitsVolume && !res.weightOverload) {
         el.verdictBanner.classList.add('fit');
         el.verdictIcon.textContent = '✅';
@@ -1971,6 +2000,7 @@
             <div class="ios-field"><label>Qty</label><input type="number" step="1" class="ios-input" value="${esc(item.qty)}" data-idx="${idx}" data-field="qty" /></div>
             <div class="ios-field"><label>Kg</label><input type="number" step="any" class="ios-input" value="${esc(item.wt)}" data-idx="${idx}" data-field="wt" /></div>
           </div>
+          ${item.note ? `<div class="sku-note">${esc(item.note)}</div>` : ''}
         `;
         el.skuListContainer.appendChild(div);
       });
@@ -2022,7 +2052,7 @@
         card.innerHTML = `
           <div>
             ${idx === 0 && ok ? '<div class="badge-best">BEST FIT</div>' : ''}
-            ${!ok ? `<div class="badge-multi">${c.res.weightOverload ? 'WEIGHT OVER' : `${c.res.trucksNeeded} TRUCKS NEEDED`}</div>` : ''}
+            ${!ok ? `<div class="badge-multi">${c.res.missingDim ? 'BOX SIZE MISSING' : c.res.weightOverload ? 'WEIGHT OVER' : `${c.res.trucksNeeded} TRUCKS NEEDED`}</div>` : ''}
             <div style="font-size: 16px; font-weight: 700;">${c.preset.name}</div>
             <div style="font-size: 12px; color: var(--ios-text-secondary); margin-top: 2px;">
               ${c.preset.l} × ${c.preset.w} × ${c.preset.h} ft • Max ${c.preset.wt} kg
@@ -2081,7 +2111,7 @@
         boxQty: el.boxQty.value,
         boxWt: el.boxWt.value,
         mixedBoxes: JSON.parse(JSON.stringify(state.mixedBoxes)),
-        verdict: res.fitsVolume && !res.weightOverload ? 'FIT' : 'OVERLOAD',
+        verdict: res.missingDim ? 'SIZE MISSING' : res.fitsVolume && !res.weightOverload ? 'FIT' : 'OVERLOAD',
         spacePct: round2(res.spaceUsedPct),
         totalWt: round2(res.totalWt),
         qty: res.qty,
@@ -2187,7 +2217,7 @@
       if (!res) return;
       const preset = TRUCK_PRESETS.find(p => p.id === state.presetId);
       const po = (el.poRefInput.value || 'N/A').toUpperCase();
-      const status = res.fitsVolume && !res.weightOverload
+      const status = res.missingDim ? '⚠️ BOX SIZE MISSING' : res.fitsVolume && !res.weightOverload
         ? '✅ FIT HO JAYEGA (ALL BOXES FIT)'
         : (res.weightOverload ? '⚠️ WEIGHT OVERLOAD' : `🚫 OVERLOAD (${res.overflow} Extra Boxes, ${res.trucksNeeded} Trucks Needed)`);
 
@@ -2270,21 +2300,18 @@
       });
     });
 
-    // Bind Box Unit Switcher
+    // Bind Box Unit Switcher (converts the single box AND every mixed row)
+    function setBoxUnit(newUnit) {
+      if (newUnit === state.boxUnit) return;
+      const conv = v => (v === '' || v == null) ? v : round2(fromCm(toCm(v, state.boxUnit), newUnit));
+      [el.boxL, el.boxW, el.boxH].forEach(i => { i.value = conv(i.value); });
+      state.mixedBoxes.forEach(b => { b.l = conv(b.l); b.w = conv(b.w); b.h = conv(b.h); });
+      state.boxUnit = newUnit;
+      syncUnitUI();
+      renderMixedSkus();
+    }
     el.boxUnitSeg.querySelectorAll('button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const newUnit = btn.dataset.unit;
-        if (newUnit === state.boxUnit) return;
-        const lCm = toCm(el.boxL.value, state.boxUnit);
-        const wCm = toCm(el.boxW.value, state.boxUnit);
-        const hCm = toCm(el.boxH.value, state.boxUnit);
-        state.boxUnit = newUnit;
-        el.boxL.value = round2(fromCm(lCm, newUnit));
-        el.boxW.value = round2(fromCm(wCm, newUnit));
-        el.boxH.value = round2(fromCm(hCm, newUnit));
-        syncUnitUI();
-        updateAll();
-      });
+      btn.addEventListener('click', () => { setBoxUnit(btn.dataset.unit); updateAll(); });
     });
 
     // Bind Box Mode Switcher
@@ -2327,7 +2354,7 @@
       state.mixedBoxes.push({
         id: Date.now(),
         name: `SKU-${String.fromCharCode(65 + state.mixedBoxes.length)}`,
-        l: 45, w: 35, h: 30, qty: 40, wt: 8
+        l: round2(fromCm(45, state.boxUnit)), w: round2(fromCm(35, state.boxUnit)), h: round2(fromCm(30, state.boxUnit)), qty: 40, wt: 8
       });
       renderMixedSkus();
       updateAll();
@@ -2358,6 +2385,10 @@
       el.poRefInput.value = '';
       el.toggleUpright.checked = true;
       el.toggleBuffer.checked = true;
+      state.mixedBoxes = defaultMixedBoxes();
+      document.getElementById('amzPoSelect').value = '';
+      document.getElementById('amzPoNote').textContent = '';
+      renderMixedSkus();
       syncUnitUI();
       syncModeUI();
       selectPreset('14ft');
@@ -2369,6 +2400,150 @@
         drawCanvas(state.lastResult);
       }
     });
+
+    /* ==========================================================================
+       AMAZON PO (barcode.html) -> MIXED BOXES
+       A PO's quantities are PIECES; the truck takes CARTONS. Per Parent SKU (its own standard packing and outer box):
+       every Slave SKU's full cartons are a row of their own, and the loose pieces of all its slaves go together into
+       one "<PARENT> MIXED" row. So the carton count is the same as the barcode app's PACKING FINAL QUNATITY.
+       The outer box (L*W*H) is in INCHES. Carton weight = pieces x the Parent's weight per piece.
+       ========================================================================== */
+    const AMZ_KEY = 'tl_amz_po_v1';   // last answer, so a PO can be picked without internet
+    let AMZ = { orders: [], parents: {} };
+
+    function amzDims(text) {
+      const m = String(text || '').split(/[*xX×]/).map(v => parseFloat(v));
+      return [0, 1, 2].map(i => m[i] > 0 ? m[i] : '');
+    }
+    function amzKg(text) {
+      const t = String(text || '').trim().toLowerCase(), n = parseFloat(t) || 0;
+      return /\d\s*(g|gm|gms|gram|grams)\.?$/.test(t) ? n / 1000 : n;
+    }
+
+    // The box counts follow the way the loose pcs were set to be packed on the PO (amz-boxes.js, same as the barcode app)
+    function amzRows(order) {
+      const groups = new Map();
+      (order.items || []).forEach(it => {
+        if (!(parseInt(it.qty, 10) > 0)) return;
+        if (!groups.has(it.parentSku)) groups.set(it.parentSku, []);
+        groups.get(it.parentSku).push(it);
+      });
+      const info = Array.from(groups, ([parentSku, items]) => {
+        const parent = AMZ.parents[parentSku] || {};
+        return {
+          parentSku, items,
+          std: Math.max(1, parseInt(items[0].stdPackingQty || parent.stdPackingQty, 10) || 1),
+          box: items[0].outerBox || parent.outerBox || '',   // filled later on the Parent = used too
+          kg: amzKg(parent.wt),
+          total: items.reduce((t, i) => t + parseInt(i.qty, 10), 0)
+        };
+      });
+      const plan = AmzBoxes.plan(info.map(g => ({ sku: g.parentSku, total: g.total, std: g.std, box: g.box })), order.loosePlan);
+      const rows = [], noSize = [], noWt = [];
+      const add = (name, box, qty, wt, note) => {
+        const [l, w, h] = amzDims(box);
+        rows.push({ id: rows.length + 1, name: String(name).toUpperCase(), l, w, h, qty, wt: round2(wt), note });
+      };
+      info.forEach((g, i) => {
+        const r = plan.rows[i], std = g.std, kg = g.kg;
+        if (!amzDims(g.box).every(v => v)) noSize.push(g.parentSku);
+        if (!kg) noWt.push(g.parentSku);
+        // FILL: the loose pcs sit inside the parent's boxes, so every box is heavier. MIX: they leave for a shared box.
+        const filled = r.method === 'FILL', shared = r.method === 'MIX';
+        const boxKg = filled ? g.total * kg / r.boxes.length : std * kg;
+        const loose = [];
+        g.items.forEach(it => {
+          const qty = parseInt(it.qty, 10), full = Math.floor(qty / std), rem = qty % std;
+          if (full) add(it.sku, g.box, full, boxKg, full + ' carton x ' + std + ' pcs = ' + (full * std) + ' pcs' + (filled ? ' (+ loose pcs: ' + AmzBoxes.text(r.boxes) + ')' : ''));
+          if (rem) loose.push({ sku: it.sku, rem });
+        });
+        const left = loose.reduce((t, x) => t + x.rem, 0);
+        if (!left) return;
+        const n = (filled || shared) ? Math.floor(left / std) : Math.ceil(left / std);
+        if (!n) return;
+        add(g.parentSku + ' MIXED', g.box, n, filled || shared ? boxKg : left * kg / n,
+          left + ' loose pcs: ' + loose.map(x => x.sku + ' ' + x.rem).join(', ')
+          + (filled ? ' (boxes: ' + AmzBoxes.text(r.boxes) + ')' : shared ? ' (' + r.loose + ' of these go in a mixed-Parent box)' : ''));
+      });
+      // boxes shared by several parents: one row per outer box size
+      const sizes = new Map();
+      plan.mixed.forEach(m => { const k = AmzBoxes.boxKey(m.box); if (!sizes.has(k)) sizes.set(k, []); sizes.get(k).push(m); });
+      sizes.forEach(list => {
+        const kgAll = list.reduce((t, m) => t + m.pcs.reduce((s, x) => s + x.qty * (info.find(g => g.parentSku === x.sku).kg), 0), 0);
+        add('MIXED PARENTS', list[0].box, list.length, kgAll / list.length,
+          list.map(m => m.pcs.map(x => x.sku + ' ' + x.qty).join(' + ')).join('; ') + ' pcs');
+      });
+      return {
+        rows, noSize, noWt, undecided: plan.undecided,
+        pieces: info.reduce((t, g) => t + g.total, 0),
+        cartons: rows.reduce((t, r) => t + r.qty, 0)
+      };
+    }
+
+    function applyAmazonPo(id) {
+      const note = document.getElementById('amzPoNote');
+      const order = AMZ.orders.find(o => o.id === id);
+      if (!order) { note.textContent = ''; return; }
+      const r = amzRows(order);
+      if (!r.rows.length) { note.textContent = 'PO ' + order.poNumber + ' has no quantity.'; return; }
+      setBoxUnit('IN');
+      state.mixedBoxes = r.rows;
+      state.boxMode = 'mixed';
+      el.poRefInput.value = String(order.poNumber || '').toUpperCase();
+      syncModeUI();
+      renderMixedSkus();
+      updateAll();
+      note.textContent = 'PO ' + order.poNumber + ': ' + r.pieces + ' pcs = ' + r.cartons + ' cartons (box size in inches).'
+        + (r.noSize.length ? ' Outer box size missing: ' + r.noSize.join(', ') + ' - type L, W, H.' : '')
+        + (r.noWt.length ? ' Weight missing: ' + r.noWt.join(', ') + '.' : '')
+        + (r.undecided.length ? ' Loose pcs not decided for ' + r.undecided.join(', ') + ': counted as a separate box.' : '');
+      showToast('PO ' + order.poNumber + ' added');
+    }
+
+    function paintAmzList(message) {
+      const sel = document.getElementById('amzPoSelect'), cur = sel.value;
+      const label = o => {
+        const pcs = (o.items || []).reduce((t, i) => t + (parseInt(i.qty, 10) || 0), 0);
+        const d = String(o.dispatchDate || '').split('-').reverse().join('/');
+        return o.poNumber + (o.confirmed === false ? ' (not confirmed)' : '') + ' · ' + pcs + ' pcs' + (o.shipToCode ? ' · ' + o.shipToCode : '') + (d ? ' · ' + d : '');
+      };
+      sel.innerHTML = '<option value="">' + esc(message || (AMZ.orders.length ? 'Select a PO No...' : 'No saved Amazon PO')) + '</option>'
+        + AMZ.orders.map(o => `<option value="${esc(o.id)}">${esc(label(o))}</option>`).join('');
+      if (AMZ.orders.some(o => o.id === cur)) sel.value = cur;
+    }
+
+    async function loadAmazonPos() {
+      const note = document.getElementById('amzPoNote');
+      try {
+        const d = await tlRpc('amz_load', {});
+        AMZ = { orders: d.orders || [], parents: {} };
+        (d.catalog || []).forEach(p => { AMZ.parents[p.parentSku] = { stdPackingQty: p.stdPackingQty, outerBox: p.outerBox, wt: p.wt }; });
+        try { localStorage.setItem(AMZ_KEY, JSON.stringify(AMZ)); } catch (e) {}
+        paintAmzList();
+        return true;
+      } catch (e) {
+        if (!e.net && !e.missing) {   // the server said no: this login does not have the Amazon app
+          AMZ = { orders: [], parents: {} };
+          try { localStorage.removeItem(AMZ_KEY); } catch (x) {}
+          paintAmzList('Not available for this login');
+          note.textContent = 'Amazon POs need the Amazon Barcode app. Ask the Admin to switch it on.';
+          return false;
+        }
+        try { AMZ = JSON.parse(localStorage.getItem(AMZ_KEY)) || AMZ; } catch (x) {}
+        paintAmzList(AMZ.orders.length ? '' : 'POs could not be read');
+        note.textContent = e.missing ? 'The Amazon Barcode server is not set up yet.' : 'No internet' + (AMZ.orders.length ? ': showing the last PO list.' : '.');
+        return false;
+      }
+    }
+
+    document.getElementById('amzPoSelect').addEventListener('change', e => applyAmazonPo(e.target.value));
+    // read again and fill the picked PO again (it may have been edited in the barcode app)
+    document.getElementById('amzPoRefresh').addEventListener('click', async () => {
+      const id = document.getElementById('amzPoSelect').value;
+      document.getElementById('amzPoNote').textContent = '';
+      if (await loadAmazonPos()) { if (document.getElementById('amzPoSelect').value === id && id) applyAmazonPo(id); else showToast('PO list updated'); }
+    });
+    window.addEventListener('sarv-sync', e => e.detail.waitFor(loadAmazonPos()));   // Sync button: the list only
 
     // Initial Boot
     renderPresets();
@@ -2383,6 +2558,7 @@
       catch (e) { /* the gate redirects on a real failure */ }
       finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
       CLOUD.ready = true;
+      loadAmazonPos();
       cloudSync().then(() => { if (state.activeTab === 'history') renderHistory(); });
       setInterval(() => {
         if (document.visibilityState === 'visible' && state.activeTab === 'history') {

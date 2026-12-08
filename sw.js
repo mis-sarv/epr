@@ -96,3 +96,6 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
+
+// ---------- Fetch: nothing is changed or cached; only so older browsers offer "Install app" ----------
+self.addEventListener('fetch', () => {});

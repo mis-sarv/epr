@@ -55,6 +55,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- the stickers: barcode-labels.js draws them, barcode-designer.js (Admin) edits them -->
     <script src="sarv-qr.js?v=20261123a"></script>
+    <script src="amz-boxes.js?v=20261208a"></script>
     <script src="barcode-labels.js?v=20261208a"></script>
     <link rel="stylesheet" href="barcode-designer.css?v=20261208a">
     <script src="barcode-designer.js?v=20261208a"></script>
@@ -121,8 +122,6 @@
 
             #poModal, #parentModal, #slaveModal { padding: 8px !important; }
             #poModal > div, #parentModal > div, #slaveModal > div { max-height: calc(100vh - 16px) !important; max-height: calc(100dvh - 16px) !important; }
-            /* one scroll in the PO sheet, not a small box scrolling inside it */
-            #poSlavesContainer { max-height: none !important; }
             body:has(#poModal:not(.hidden)) #sarvAppBack, body:has(#parentModal:not(.hidden)) #sarvAppBack,
             body:has(#slaveModal:not(.hidden)) #sarvAppBack { display: none !important; }
 
@@ -172,7 +171,7 @@
             .bc-otbl td:nth-child(6)::before { content: "Ordered Qty"; }
         }
     </style>
-<link rel="stylesheet" href="tw/barcode.css?v=b0dd5672" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/barcode.css?v=1772f177" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-[#F2F2F7] dark:bg-black text-slate-900 dark:text-white min-h-full pb-28 font-sf transition-colors duration-200 selection:bg-ios-blue selection:text-white">
 
@@ -334,6 +333,14 @@
         </section>
 
         <!-- TAB 5: CUSTOM FIELDS & SETTINGS -->
+        <section id="tab-shipto" class="tab-content hidden space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div><h2 class="font-extrabold text-base text-slate-900 dark:text-white">Ship To Locations</h2><p class="text-xs text-slate-500">The code picked on a PO fills its address from here.</p></div>
+                <button onclick="openShipForm()" class="bg-ios-blue text-white text-xs font-semibold px-3 py-2 rounded-xl shadow-sm"><i class="fa-solid fa-plus mr-1"></i> Add Location</button>
+            </div>
+            <div id="shipToList" class="space-y-2"></div>
+        </section>
+
         <section id="tab-settings" class="tab-content hidden space-y-6">
             <div class="bg-white dark:bg-ios-darkCard rounded-2xl p-4 shadow-sm border border-slate-200/60 dark:border-neutral-800 space-y-4">
                 <div>
@@ -388,11 +395,25 @@
         <button onclick="switchTab('orders')" id="nav-orders" class="tab-nav-btn flex flex-col items-center px-3 py-1 rounded-2xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition relative"><i class="fa-solid fa-file-invoice text-base"></i><span class="text-[10px] font-semibold mt-0.5">Orders</span><span id="tabOrdersBadge" class="hidden absolute -top-1 -right-1 bg-ios-blue text-white text-[9px] font-extrabold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center">0</span></button>
         <button onclick="switchTab('studio')" id="nav-studio" class="tab-nav-btn flex flex-col items-center px-3 py-1 rounded-2xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"><i class="fa-solid fa-barcode text-base"></i><span class="text-[10px] font-semibold mt-0.5">4x4 Studio</span></button>
         <button onclick="switchTab('queue')" id="nav-queue" class="tab-nav-btn flex flex-col items-center px-3 py-1 rounded-2xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition relative"><i class="fa-solid fa-print text-base"></i><span class="text-[10px] font-semibold mt-0.5">Queue</span><span id="tabQueueBadge" class="hidden absolute -top-1 -right-1 bg-ios-green text-white text-[9px] font-extrabold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center">0</span></button>
+        <button onclick="switchTab('shipto')" id="nav-shipto" class="tab-nav-btn flex flex-col items-center px-3 py-1 rounded-2xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"><i class="fa-solid fa-location-dot text-base"></i><span class="text-[10px] font-semibold mt-0.5">Ship To</span></button>
         <button onclick="window.location.href='Truck-load.html'" id="nav-truck" class="tab-nav-btn flex flex-col items-center px-3 py-1 rounded-2xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition" title="Truck Load Calculator"><i class="fa-solid fa-truck-ramp-box text-base"></i><span class="text-[10px] font-semibold mt-0.5">Truck Load</span></button>
         <button onclick="switchTab('settings')" id="nav-settings" class="tab-nav-btn flex flex-col items-center px-3 py-1 rounded-2xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"><i class="fa-solid fa-sliders text-base"></i><span class="text-[10px] font-semibold mt-0.5">Settings</span></button>
     </nav>
 
     <!-- MODAL 1: ACCEPT / EDIT AMAZON PO -->
+    <div id="shipModal" class="fixed inset-0 z-50 hidden bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div class="bg-white dark:bg-ios-darkCard rounded-3xl max-w-md w-full p-5 space-y-3 shadow-2xl border border-slate-200/80 dark:border-neutral-800">
+            <h3 id="shipTitle" class="font-bold text-base text-slate-900 dark:text-white">ADD SHIP TO LOCATION</h3>
+            <div><label for="shipCode" class="fl">SHIP TO LOCATION CODE <i class="req">*</i></label><input type="text" id="shipCode" maxlength="60" autocomplete="off" oninput="this.value=this.value.toUpperCase()" placeholder="e.g. DED4-GURUGRAM, HARYANA" class="fx font-mono uppercase"><span class="fe" id="shipCodeErr"></span></div>
+            <div><label for="shipAddr" class="fl">SHIPPING ADDRESS <i class="req">*</i></label><textarea id="shipAddr" maxlength="400" rows="3" oninput="this.value=this.value.toUpperCase()" placeholder="FULL WAREHOUSE ADDRESS..." class="fx uppercase"></textarea><span class="fe" id="shipAddrErr"></span></div>
+            <p class="fe" id="shipErr"></p>
+            <div class="flex justify-end gap-2">
+                <button type="button" onclick="closeModal('shipModal')" class="text-xs font-bold px-4 py-2.5 rounded-xl text-slate-500">Cancel</button>
+                <button type="button" id="shipSaveBtn" onclick="saveShipForm()" class="text-xs font-bold px-5 py-2.5 rounded-xl bg-ios-blue text-white">Save</button>
+            </div>
+        </div>
+    </div>
+
     <div id="poModal" class="fixed inset-0 z-50 hidden bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
         <div class="bg-white dark:bg-ios-darkCard rounded-3xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200/80 dark:border-neutral-800 overflow-hidden">
             <div class="p-4 border-b border-slate-200/60 dark:border-neutral-800 flex items-center justify-between bg-slate-50/50 dark:bg-neutral-800/40">
@@ -409,24 +430,48 @@
                 <input type="hidden" id="poEditingId" value="">
                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                     <div>
-                        <label for="poNumberInput" class="fl">PO NO <i class="req">*</i> <span class="font-normal text-slate-400">(no spaces)</span></label>
+                        <span class="fl" id="poConfLbl">PO CONFIRMATION <i class="req">*</i></span>
+                        <div class="flex gap-2" role="radiogroup" aria-labelledby="poConfLbl">
+                            <label class="fx flex items-center gap-2 cursor-pointer font-bold"><input type="radio" name="poConf" id="poConfYes" onchange="setPOConfirmed(true)" class="w-4 h-4"> Yes</label>
+                            <label class="fx flex items-center gap-2 cursor-pointer font-bold"><input type="radio" name="poConf" id="poConfNo" onchange="setPOConfirmed(false)" class="w-4 h-4"> No</label>
+                        </div>
+                        <span class="fe" id="poConfErr"></span>
+                    </div>
+                    <div>
+                        <label for="poNumberInput" class="fl">PO NO <i class="req">*</i> <span class="font-normal text-slate-400" id="poNumberHint">(no spaces)</span></label>
                         <input type="text" id="poNumberInput" onkeydown="preventSpaceKey(event)" oninput="handlePOSpaceFilter(this)" placeholder="e.g. 4X98A1B2" class="fx font-mono font-bold uppercase">
                         <span class="fe" id="poNumberInputErr"></span>
                     </div>
-                    <div><label for="poShipToCodeInput" class="fl">SHIP TO LOCATION CODE</label><input type="text" id="poShipToCodeInput" maxlength="60" oninput="this.value=this.value.toUpperCase()" placeholder="e.g. DED4-GURUGRAM, HARYANA" class="fx font-mono uppercase"></div>
+                    <div><label for="poShipToCodeInput" class="fl">SHIP TO LOCATION CODE</label><input type="text" id="poShipToCodeInput" maxlength="60" list="dlShipTo" autocomplete="off" oninput="this.value=this.value.toUpperCase(); poShipToChanged()" onchange="poShipToChanged()" placeholder="e.g. DED4-GURUGRAM, HARYANA" class="fx font-mono uppercase"><datalist id="dlShipTo"></datalist><span class="fh" id="poShipToHint"></span></div>
                     <div><label for="poPackingDate" class="fl">PACKING DATE</label><input type="date" id="poPackingDate" class="fx"></div>
                     <div><label for="poDispatchDate" class="fl">DISPATCH DATE</label><input type="date" id="poDispatchDate" class="fx"><span class="fe" id="poDispatchDateErr"></span></div>
                     <div><label for="poCheckInDate" class="fl">CHECK-IN DATE &amp; TIME</label><input type="datetime-local" id="poCheckInDate" class="fx"></div>
-                    <div><label for="poParentSelect" class="fl">SELECT PARENT SKU</label><select id="poParentSelect" data-iosdd-search onchange="loadPOSlavesForParent(this.value)" class="fx font-bold"></select><span class="fh">Multiple parents allowed — pick one, enter quantities, then pick another; all are kept.</span></div>
                 </div>
-                <div><label for="poShippingAddressInput" class="fl">SHIPPING ADDRESS</label><textarea id="poShippingAddressInput" oninput="this.value=this.value.toUpperCase()" rows="2" placeholder="FULL WAREHOUSE ADDRESS..." class="fx uppercase"></textarea></div>
-                <div class="space-y-2 pt-2 border-t border-slate-200/60 dark:border-neutral-800">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold text-slate-700 dark:text-slate-300">ENTER SLAVE QUANTITIES FOR THIS ORDER</span>
-                        <span class="text-[11px] text-slate-400">Kept when you switch to another Parent SKU</span>
+                <div id="poAddrBox"><label for="poShippingAddressInput" class="fl">SHIPPING ADDRESS</label><textarea id="poShippingAddressInput" oninput="this.value=this.value.toUpperCase()" rows="2" placeholder="FULL WAREHOUSE ADDRESS..." class="fx uppercase"></textarea><span class="fh hidden" id="poDemandNote"></span></div>
+                <div id="poDemandBox" class="hidden"><label for="poDemandedInput" class="fl">DEMANDED SHIPPING ADDRESS <i class="req">*</i></label><textarea id="poDemandedInput" maxlength="400" oninput="this.value=this.value.toUpperCase()" rows="2" placeholder="ADDRESS ASKED FOR, TILL THE PO IS CONFIRMED..." class="fx uppercase"></textarea><span class="fe" id="poDemandedInputErr"></span></div>
+                <!-- Parent SKUs: tick one or MORE; every ticked parent's slaves are listed below and saved in this PO.
+                     The list opens inside the sheet (not floating) so nothing is clipped and the keyboard cannot cover it. -->
+                <div class="pt-2 border-t border-slate-200/60 dark:border-neutral-800">
+                    <label for="poParentBtn" class="fl">SELECT PARENT SKU <span class="font-normal text-slate-400">(one or more)</span></label>
+                    <button type="button" id="poParentBtn" aria-expanded="false" aria-controls="poParentPanel" onclick="togglePOParentPanel()" class="fx font-bold flex items-center justify-between gap-2 text-left">
+                        <span id="poParentBtnText" class="min-w-0 truncate">Tap to select Parent SKUs</span><i class="fa-solid fa-chevron-down text-slate-400 shrink-0"></i>
+                    </button>
+                    <div id="poParentPanel" class="hidden mt-1 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden">
+                        <div class="flex flex-wrap items-center gap-2 p-2 border-b border-slate-200 dark:border-neutral-700">
+                            <input type="text" id="poParentSearch" aria-label="Search Parent SKU" placeholder="Search Parent SKU / brand..." autocomplete="off" oninput="renderPOParentList()" onkeydown="poParentSearchKey(event)" class="fx" style="flex:1 1 160px;width:auto">
+                            <button type="button" onclick="selectAllPOParents(true)" class="text-[11px] font-bold text-ios-blue px-2 py-2">Select all</button>
+                            <button type="button" onclick="selectAllPOParents(false)" class="text-[11px] font-bold text-slate-500 px-2 py-2">Clear</button>
+                            <button type="button" onclick="togglePOParentPanel(false)" class="text-[11px] font-bold bg-ios-blue text-white rounded-lg px-3 py-2">Done</button>
+                        </div>
+                        <div id="poParentList" class="max-h-52 overflow-y-auto"></div>
                     </div>
-                    <div id="poSlavesContainer" class="space-y-2 max-h-56 overflow-y-auto pr-1"></div>
-                    <p id="poAllParentsLine" class="text-[11px] font-semibold text-slate-500"></p>
+                </div>
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-slate-700 dark:text-slate-300">ENTER SLAVE QUANTITIES FOR THIS ORDER</span>
+                        <span class="text-[11px] text-slate-400 text-right">All selected Parent SKUs</span>
+                    </div>
+                    <div id="poSlavesContainer" class="space-y-3"></div>
                     <span class="fe" id="poItemsErr"></span>
                 </div>
                 <div class="bg-slate-900 text-white rounded-2xl p-4 border border-slate-700 space-y-3">
@@ -434,13 +479,17 @@
                         <span class="text-xs font-bold tracking-wider text-sky-300 uppercase">Master Packing Calculation</span>
                         <span id="poCalcParentBadge" class="text-xs bg-sky-400/20 text-sky-300 px-2.5 py-0.5 rounded-full font-mono font-bold">-</span>
                     </div>
-                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+                    <div id="poCalcPerParent" class="space-y-3"></div>
+                    <p id="poCalcTotalHead" class="hidden text-xs font-bold tracking-wider text-sky-300 uppercase border-t border-slate-700/80 pt-3">Total of all Parent SKUs</p>
+                    <div id="poCalcTotals" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
                         <div class="bg-white/5 p-2 rounded-xl"><span class="block text-[10px] text-slate-400">Total Slaves Qty</span><span id="poCalcTotalSlaves" class="text-base font-extrabold text-white">0</span></div>
                         <div class="bg-white/5 p-2 rounded-xl"><span class="block text-[10px] text-slate-400">STANDARD PACKING QTY</span><span id="poCalcStdQty" class="text-base font-extrabold text-amber-400">0</span></div>
                         <div class="bg-white/5 p-2 rounded-xl"><span class="block text-[10px] text-slate-400">Full Master Cartons</span><span id="poCalcFullBoxes" class="text-base font-extrabold text-emerald-400">0</span></div>
                         <div class="bg-white/5 p-2 rounded-xl"><span class="block text-[10px] text-slate-400">Remaining Slaves</span><span id="poCalcRemSlaves" class="text-base font-extrabold text-sky-400">0</span></div>
                         <div class="bg-sky-400/20 border border-sky-400/40 p-2 rounded-xl col-span-2 sm:col-span-1"><span class="block text-[9px] text-sky-300 font-bold tracking-tighter">PACKING FINAL QUNATITY</span><span id="poCalcFinalBoxes" class="text-base font-black text-white">0</span></div>
                     </div>
+                    <div id="poCalcOneLine" class="space-y-2"></div>
+                    <div id="poCalcMixed" class="space-y-1"></div>
                 </div>
                 <div><label for="poRemarksInput" class="fl">REMARKS / INTERNAL NOTES</label><input type="text" id="poRemarksInput" placeholder="Optional notes..." class="fx"></div>
                 <p id="poSaveErr" class="fe"></p>
@@ -796,7 +845,7 @@
         let state = {
             catalog: [], orders: [], queue: [], customFields: { parent: [], slave: [] },
             expandedParents: {}, skuView: 'cards', studioKind: 'slave', studioCurrentSku: null, studioLayout: '', studioInputs: {}, studioOver: {}, studioOverSku: '', queueLayout: '', queueInputs: {},
-            poTempQuantities: {}, me: { name: '', admin: false }
+            poTempQuantities: {}, poParents: [], poPlan: {}, shipTo: [], nextToken: '', me: { name: '', admin: false }
         };
         let DB = { loaded: false, offline: false, nomig: false, at: null, busy: false };
 
@@ -854,6 +903,8 @@
             return d || {};
         }
         const ERR = {
+            DEMANDED_REQUIRED: 'Demanded Shipping Address is required.', ALREADY_CONFIRMED: 'This PO is already confirmed; it cannot be made unconfirmed.',
+            TOKEN_AS_PO: 'Type the actual Amazon PO No. (not the token).', CODE_REQUIRED: 'Ship To Location Code is required.', ADDRESS_REQUIRED: 'Shipping Address is required.', CODE_EXISTS: 'This code is already in the list.',
             BAD_PARENT_SKU: 'Parent SKU is required and cannot have spaces.', BRAND_REQUIRED: 'Brand is required.', BAD_STD_QTY: 'Standard Packing Qty must be a whole number from 1.',
             PARENT_EXISTS: 'This Parent SKU already exists.', NOT_FOUND: 'It is no longer on the server (deleted meanwhile). The list is read again.',
             CONFLICT: 'Someone else changed it meanwhile. The latest copy is loaded; check it and save again.', SKU_REQUIRED: 'Slave SKU is required.',
@@ -877,7 +928,7 @@
             if (DB.busy) return;
             DB.busy = true; document.querySelectorAll('.dbSpin').forEach(i => i.classList.add('fa-spin'));
             try {
-                const [d] = await Promise.all([rpc('amz_load'), loadLayouts()]);
+                const [d] = await Promise.all([rpc('amz_load'), loadLayouts(), loadShipTo()]);
                 applyServer(d);
                 lsSet(CACHE_KEY, { at: new Date().toISOString(), data: d });
                 DB.offline = false; DB.nomig = false; DB.loaded = true; DB.at = new Date().toISOString();
@@ -910,7 +961,7 @@
             s.className = 'text-xs mt-0.5 ' + (DB.nomig ? 'text-red-600' : DB.offline ? 'text-amber-600' : 'text-emerald-600 dark:text-emerald-400');
         }
         function renderAll() {
-            renderSKUsTab(curQuery()); renderSavedOrdersTab(curQuery()); populateStudioSelect(); renderBatchQueueTab(); renderSettingsTab(); updateGlobalBadges(); fillDatalists();
+            renderSKUsTab(curQuery()); renderSavedOrdersTab(curQuery()); populateStudioSelect(); renderBatchQueueTab(); renderSettingsTab(); updateGlobalBadges(); fillDatalists(); renderShipToTab(curQuery());
         }
         const curQuery = () => ($('globalSearchInput') || {}).value || '';
         function canSave() {
@@ -961,7 +1012,7 @@
             if (document.visibilityState === 'visible' && DB.loaded && !anyModalOpen() && (!DB.at || Date.now() - new Date(DB.at).getTime() > 60000)) reloadAll(false);
         });
         window.addEventListener('online', () => { if (DB.offline) reloadAll(false); });
-        const anyModalOpen = () => ['poModal', 'parentModal', 'slaveModal'].some(id => !$(id).classList.contains('hidden')) || !!(window.SarvDesigner && SarvDesigner.isOpen());
+        const anyModalOpen = () => ['poModal', 'parentModal', 'slaveModal', 'shipModal'].some(id => !$(id).classList.contains('hidden')) || !!(window.SarvDesigner && SarvDesigner.isOpen());
 
         function toggleDarkMode() {
             const isDark = document.documentElement.classList.toggle('dark');
@@ -1008,8 +1059,6 @@
         const swatchOf = s => (s && s.customImage) || generateProceduralSwatch(s && s.color);
         const findParent = sku => state.catalog.find(p => p.parentSku === sku);
         function findSlave(sku) { for (const p of state.catalog) { const s = p.slaves.find(x => x.sku === sku); if (s) return { parent: p, slave: s }; } return null; }
-        // the box packing of a qty: full master boxes + the loose rest (the last box is a part box)
-        function packCalc(total, std) { std = Math.max(1, parseInt(std) || 1); const full = Math.floor(total / std), rem = total % std; return { std, full, rem, final: full + (rem > 0 ? 1 : 0) }; }
 
         /* ── SKU tab ───────────────────────────────────────────────────── */
         function switchSKUView(mode) {
@@ -1343,19 +1392,111 @@
             catch (e) { $('sfErr').textContent = errText(e); }
         }
 
+        /* ── SHIP TO LOCATIONS + PO CONFIRMATION (server: sql/AMAZON_PO_CONFIRM_MIGRATION.sql) ── */
+        const SHIP_KEY = 'sarv_amz_shipto_v1';
+        const extra = { noSql: false };
+        const NO_SQL_MSG = 'The Admin must run sql/AMAZON_PO_CONFIRM_MIGRATION.sql in the Supabase SQL Editor first.';
+        async function loadShipTo() {
+            try {
+                const d = await rpc('amz_shipto_list');
+                extra.noSql = false; state.shipTo = d.rows || []; state.nextToken = d.nextToken || ''; lsSet(SHIP_KEY, state.shipTo);
+            } catch (e) {
+                if (e.missing) { extra.noSql = true; state.shipTo = []; } else state.shipTo = lsGet(SHIP_KEY, []);
+            }
+            $('dlShipTo').innerHTML = state.shipTo.map(s => `<option value="${esc(s.code)}">${esc(s.address.slice(0, 60))}</option>`).join('');
+        }
+        function renderShipToTab(query) {
+            const list = state.shipTo.filter(s => hit(s.code + ' ' + s.address, query));
+            $('shipToList').innerHTML = extra.noSql ? `<p class="text-xs font-semibold text-red-600">${NO_SQL_MSG}</p>`
+                : !list.length ? `<p class="text-sm font-semibold text-slate-500">${query ? 'No location matches the search.' : 'No Ship To location yet. Add the first one.'}</p>`
+                : list.map(s => `<div class="bg-white dark:bg-ios-darkCard rounded-2xl p-3 border border-slate-200/70 dark:border-neutral-800 flex items-start justify-between gap-3" data-ship="${esc(s.code)}">
+                    <div class="min-w-0"><p class="font-mono font-extrabold text-sm text-slate-900 dark:text-white">${esc(s.code)}</p><p class="text-xs text-slate-500 break-words">${esc(s.address)}</p><p class="text-[11px] text-slate-400">${esc(s.updatedBy || '')}${s.updatedAt ? ' · ' + esc(whenTxt(s.updatedAt)) : ''}</p></div>
+                    <div class="flex gap-2 shrink-0"><button onclick="openShipForm(${ja(s.code)})" class="text-xs font-bold text-ios-blue px-2 py-1">Edit</button>${state.me.admin ? `<button onclick="deleteShipTo(${ja(s.code)})" class="text-xs font-bold text-ios-red px-2 py-1">Delete</button>` : ''}</div>
+                </div>`).join('');
+        }
+        let SHIP_EDIT = null;
+        function openShipForm(code) {
+            if (extra.noSql) { toast(NO_SQL_MSG, true); return; }
+            SHIP_EDIT = code ? state.shipTo.find(s => s.code === code) : null;
+            clearErrs($('shipModal'));
+            $('shipTitle').textContent = SHIP_EDIT ? 'EDIT SHIP TO LOCATION' : 'ADD SHIP TO LOCATION';
+            $('shipCode').value = SHIP_EDIT ? SHIP_EDIT.code : ''; $('shipCode').readOnly = !!SHIP_EDIT;
+            $('shipAddr').value = SHIP_EDIT ? SHIP_EDIT.address : '';
+            $('shipModal').classList.remove('hidden');
+        }
+        async function saveShipForm() {
+            if (!canSave()) return;
+            clearErrs($('shipModal'));
+            const row = { code: $('shipCode').value.trim().toUpperCase(), address: $('shipAddr').value.trim().toUpperCase() };
+            let ok = true;
+            if (!row.code) ok = setErr('shipCode', 'Required') && ok;
+            if (!row.address) ok = setErr('shipAddr', 'Required') && ok;
+            if (!ok) return;
+            const btn = $('shipSaveBtn'); btn.disabled = true;
+            try {
+                await rpc('amz_shipto_save', { p_row: row, p_new: !SHIP_EDIT, p_rev: SHIP_EDIT ? SHIP_EDIT.rev : null });
+                closeModal('shipModal'); toast(row.code + ' saved');
+                await loadShipTo(); renderShipToTab(curQuery());
+            } catch (e) { $('shipErr').textContent = errText(e); }
+            finally { btn.disabled = false; }
+        }
+        async function deleteShipTo(code) {
+            if (!canSave() || !(await askConfirm('Delete Ship To location ' + code + '? Saved POs keep their address.'))) return;
+            try { await rpc('amz_shipto_delete', { p_code: code }); toast(code + ' deleted'); }
+            catch (e) { toast(errText(e), true); }
+            await loadShipTo(); renderShipToTab(curQuery());
+        }
+
+        // PO Confirmation. null = not chosen yet; false = the PO No. box holds the automatic token.
+        let PO_CONF = null, PO_ORDER = null, PO_TYPED = '', PO_FILLED = '';
+        function setPOConfirmed(v) {
+            if (v === false && (extra.noSql || (PO_ORDER && PO_ORDER.confirmed !== false))) {
+                if (extra.noSql) toast(NO_SQL_MSG, true);
+                v = PO_ORDER ? true : null;
+            }
+            PO_CONF = v;
+            $('poConfYes').checked = v === true; $('poConfNo').checked = v === false;
+            $('poConfErr').textContent = ''; setErr('poNumberInput', ''); setErr('poDemandedInput', ''); $('poSaveErr').textContent = '';
+            const no = v === false, box = $('poNumberInput');
+            if (no) {
+                if (!box.readOnly) PO_TYPED = box.value;
+                box.readOnly = true; box.value = (PO_ORDER && PO_ORDER.token) || state.nextToken || 'AUTO';
+            } else if (box.readOnly) { box.readOnly = false; box.value = PO_TYPED; }
+            $('poNumberHint').textContent = no ? '(automatic token)' : '(no spaces)';
+            box.placeholder = PO_ORDER && PO_ORDER.confirmed === false ? 'Actual Amazon PO No.' : 'e.g. 4X98A1B2';
+            $('poAddrBox').classList.toggle('hidden', no); $('poDemandBox').classList.toggle('hidden', !no);
+            const asked = $('poDemandedInput').value.trim();
+            $('poDemandNote').textContent = asked ? 'Demanded shipping address: ' + asked : '';
+            $('poDemandNote').classList.toggle('hidden', !asked);
+            const target = $(no ? 'poDemandedInput' : 'poShippingAddressInput');
+            if (!target.value.trim()) poShipToChanged();
+        }
+        // a saved code fills the address in use (Demanded one while not confirmed)
+        function poShipToChanged() {
+            const code = $('poShipToCodeInput').value.trim().toUpperCase();
+            const found = state.shipTo.find(s => s.code === code);
+            const target = $(PO_CONF === false ? 'poDemandedInput' : 'poShippingAddressInput');
+            if (found) { if (target.value !== found.address) { target.value = found.address; setErr(target.id, ''); } PO_FILLED = found.address; }
+            else if (PO_FILLED && target.value === PO_FILLED) target.value = '';
+            $('poShipToHint').textContent = found ? 'Address filled from the Ship To list.' : code && !extra.noSql ? 'Not in the Ship To list (add it in the Ship To tab).' : '';
+        }
+
         /* ── ACCEPT AMAZON PO ──────────────────────────────────────────── */
         let PO_REV = null;
         function openAcceptPOModal(editingOrderId = null) {
             if (!state.catalog.length) { toast('Add a Parent SKU with its Slave SKUs first', true); switchTab('skus'); return; }
             const modal = $('poModal'); clearErrs(modal);
-            state.poTempQuantities = {}; PO_REV = null;
-            const parentSelect = $('poParentSelect');
-            parentSelect.innerHTML = state.catalog.map(p => `<option value="${esc(p.parentSku)}">${esc(p.parentSku)} (${esc(p.brand)})</option>`).join('');
+            state.poTempQuantities = {}; state.poParents = []; state.poPlan = {}; PO_REV = null;
             const order = editingOrderId ? state.orders.find(o => o.id === editingOrderId) : null;
             $('poModalTitle').textContent = order ? 'EDIT SAVED AMAZON PO' : 'ACCEPT AMAZON PURCHASE ORDER';
             $('poEditingId').value = order ? order.id : '';
-            $('poNumberInput').value = order ? order.poNumber : '';
+            $('poNumberInput').value = order && order.confirmed !== false ? order.poNumber : '';   // a token is not a PO No.
             $('poShipToCodeInput').value = order ? order.shipToCode || '' : '';
+            PO_ORDER = order || null; PO_TYPED = ''; PO_FILLED = ''; PO_CONF = null;
+            $('poNumberInput').readOnly = false;
+            $('poDemandedInput').value = order ? order.demandedAddress || '' : '';
+            $('poConfNo').disabled = !!order && order.confirmed !== false;
+            $('poShipToHint').textContent = '';
             $('poShippingAddressInput').value = order ? order.shippingAddress || '' : '';
             $('poPackingDate').value = order ? order.packingDate || '' : localToday();
             $('poDispatchDate').value = order ? order.dispatchDate || '' : '';
@@ -1363,56 +1504,163 @@
             $('poRemarksInput').value = order ? order.remarks || '' : '';
             if (order) {
                 PO_REV = order.rev;
-                order.items.forEach(it => { state.poTempQuantities[it.sku] = it.qty; });
-                const first = order.items.find(it => findParent(it.parentSku));
-                if (first) parentSelect.value = first.parentSku;
+                state.poPlan = Object.assign({}, order.loosePlan || {});
+                order.items.forEach(it => {
+                    state.poTempQuantities[it.sku] = it.qty;
+                    const f = findSlave(it.sku);   // the parent the slave has NOW
+                    if (f && state.poParents.indexOf(f.parent.parentSku) < 0) state.poParents.push(f.parent.parentSku);
+                });
             }
-            loadPOSlavesForParent(parentSelect.value);
+            $('poParentSearch').value = '';
+            togglePOParentPanel(false);
+            renderPOParentList();
+            renderPOSlaves();
+            // an old PO keeps what it is; a new one must be answered
+            setPOConfirmed(order ? order.confirmed !== false : null);
             modal.classList.remove('hidden');
+            // fresh Ship To list and next token (someone else may have added)
+            if (!DB.offline) loadShipTo().then(() => { if (PO_CONF === false && !(PO_ORDER && PO_ORDER.token)) $('poNumberInput').value = state.nextToken || 'AUTO'; });
         }
         function closePOModal() { $('poModal').classList.add('hidden'); }
         function preventSpaceKey(e) { if (e.key === ' ' || e.keyCode === 32) { e.preventDefault(); return false; } }
         function handlePOSpaceFilter(input) { input.value = input.value.replace(/\s+/g, '').toUpperCase(); }
-        function loadPOSlavesForParent(parentSku) {
-            const parent = findParent(parentSku); if (!parent) return;
-            $('poCalcParentBadge').textContent = parent.parentSku;
-            $('poSlavesContainer').innerHTML = parent.slaves.length ? parent.slaves.map(slave => `
-                <div class="flex items-center justify-between gap-2 bg-slate-100 dark:bg-neutral-800 p-2.5 rounded-xl border border-slate-200 dark:border-neutral-700">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <img src="${esc(swatchOf(slave))}" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0">
-                        <div class="min-w-0">
-                            <span class="block font-mono font-bold text-xs uppercase truncate text-slate-900 dark:text-white">${esc(slave.sku)}</span>
-                            <span class="text-[10px] text-slate-500 font-mono">ASIN: ${esc(slave.asin)} | ${esc(slave.color)}</span>
-                        </div>
-                    </div>
-                    <label class="flex items-center gap-2 shrink-0"><span class="text-xs font-semibold text-slate-500">Qty</span>
-                        <input type="number" min="0" step="1" value="${esc(state.poTempQuantities[slave.sku] || 0)}" oninput="updatePOSlaveQty(${ja(parent.parentSku)}, ${ja(slave.sku)}, this.value)" class="w-20 text-center font-bold text-xs bg-white dark:bg-neutral-900 p-1.5 rounded-lg border border-slate-300 dark:border-neutral-600 outline-none focus:ring-2 focus:ring-ios-blue">
-                    </label>
-                </div>`).join('') : '<p class="text-xs text-slate-400 font-semibold">This Parent SKU has no Slave SKU yet.</p>';
-            calculatePOMasterPacking(parentSku);
+        // The ticked Parent SKUs, in the order they were ticked. What is listed is what gets saved: a parent that is
+        // unticked is left out, but what was typed for it stays until the sheet is closed.
+        const poParents = () => (state.poParents || []).map(findParent).filter(Boolean);
+        const poQtyOf = parent => parent.slaves.reduce((t, s) => t + (state.poTempQuantities[s.sku] || 0), 0);
+
+        function togglePOParentPanel(open) {
+            const panel = $('poParentPanel'), show = typeof open === 'boolean' ? open : panel.classList.contains('hidden');
+            panel.classList.toggle('hidden', !show);
+            $('poParentBtn').setAttribute('aria-expanded', show ? 'true' : 'false');
+            if (show) renderPOParentList();
         }
-        function updatePOSlaveQty(parentSku, slaveSku, qtyStr) {
+        function poParentsShown() {
+            const q = $('poParentSearch').value;
+            return state.catalog.filter(p => hit([p.parentSku, p.brand].concat(p.slaves.map(s => s.sku)).join(' '), q));
+        }
+        function renderPOParentList() {
+            const list = poParentsShown();
+            $('poParentList').innerHTML = list.length ? list.map(p => `
+                <label class="flex items-center gap-3 px-3 py-2.5 cursor-pointer border-b border-slate-100 dark:border-neutral-800">
+                    <input type="checkbox" class="w-5 h-5 shrink-0" ${(state.poParents || []).indexOf(p.parentSku) >= 0 ? 'checked' : ''} onchange="togglePOParent(${ja(p.parentSku)}, this.checked)">
+                    <span class="min-w-0 flex-1">
+                        <span class="block font-mono font-bold text-xs text-slate-900 dark:text-white">${esc(p.parentSku)}</span>
+                        <span class="block text-[10px] text-slate-500">${esc(p.brand)} · ${p.slaves.length} Slave SKU${p.slaves.length === 1 ? '' : 's'}</span>
+                    </span>
+                </label>`).join('') : '<p class="text-xs text-slate-400 font-semibold p-3">No Parent SKU matches.</p>';
+        }
+        function poParentSearchKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); togglePOParentPanel(false); } else if (e.key === 'Enter') e.preventDefault(); }
+        function togglePOParent(sku, on) {
+            const list = (state.poParents || []).filter(x => x !== sku);
+            if (on) list.push(sku);
+            state.poParents = list;
+            $('poItemsErr').textContent = '';
+            renderPOSlaves();
+            if (!$('poParentPanel').classList.contains('hidden')) {
+                const i = poParentsShown().findIndex(p => p.parentSku === sku), box = $('poParentList').querySelectorAll('input')[i];
+                if (box) box.checked = on;
+            }
+        }
+        // "Select all" = every parent the search shows now
+        function selectAllPOParents(on) {
+            if (on) poParentsShown().forEach(p => { if (state.poParents.indexOf(p.parentSku) < 0) state.poParents.push(p.parentSku); });
+            else state.poParents = [];
+            renderPOParentList(); renderPOSlaves();
+        }
+        function renderPOSlaves() {
+            const parents = poParents();
+            $('poParentBtnText').textContent = !parents.length ? 'Tap to select Parent SKUs'
+                : parents.length === 1 ? parents[0].parentSku + ' (' + parents[0].brand + ')'
+                : parents.length + ' selected: ' + parents.map(p => p.parentSku).join(', ');
+            $('poSlavesContainer').innerHTML = parents.length ? parents.map(parent => `
+                <div class="space-y-1.5" data-po-parent="${esc(parent.parentSku)}">
+                    <div class="flex items-center justify-between gap-2 px-1">
+                        <span class="min-w-0 truncate font-mono font-extrabold text-xs text-ios-blue">${esc(parent.parentSku)} <span class="font-sans font-medium text-slate-400">${esc(parent.brand)}</span></span>
+                        <button type="button" onclick="togglePOParent(${ja(parent.parentSku)}, false)" aria-label="Remove ${esc(parent.parentSku)}" class="shrink-0 text-[11px] font-bold text-slate-400">✕ Remove</button>
+                    </div>
+                    ${parent.slaves.length ? parent.slaves.map(slave => `
+                    <div class="flex items-center justify-between gap-2 bg-slate-100 dark:bg-neutral-800 p-2.5 rounded-xl border border-slate-200 dark:border-neutral-700">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <img src="${esc(swatchOf(slave))}" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0">
+                            <div class="min-w-0">
+                                <span class="block font-mono font-bold text-xs uppercase truncate text-slate-900 dark:text-white">${esc(slave.sku)}</span>
+                                <span class="text-[10px] text-slate-500 font-mono">ASIN: ${esc(slave.asin)} | ${esc(slave.color)}</span>
+                            </div>
+                        </div>
+                        <label class="flex items-center gap-2 shrink-0"><span class="text-xs font-semibold text-slate-500">Qty</span>
+                            <input type="number" min="0" step="1" data-po-qty="${esc(slave.sku)}" value="${esc(state.poTempQuantities[slave.sku] || 0)}" onfocus="this.select()" oninput="updatePOSlaveQty(${ja(slave.sku)}, this.value)" class="w-20 text-center font-bold text-xs bg-white dark:bg-neutral-900 p-1.5 rounded-lg border border-slate-300 dark:border-neutral-600 outline-none focus:ring-2 focus:ring-ios-blue">
+                        </label>
+                    </div>`).join('') : '<p class="text-xs text-slate-400 font-semibold px-1">This Parent SKU has no Slave SKU yet.</p>'}
+                </div>`).join('') : '<p class="text-xs text-slate-400 font-semibold">Select one or more Parent SKUs above.</p>';
+            calculatePOMasterPacking();
+        }
+        function updatePOSlaveQty(slaveSku, qtyStr) {
             const v = Math.max(0, parseInt(qtyStr, 10) || 0);
             if (v) state.poTempQuantities[slaveSku] = v; else delete state.poTempQuantities[slaveSku];
-            calculatePOMasterPacking(parentSku);
+            calculatePOMasterPacking();
         }
-        function calculatePOMasterPacking(parentSku) {
-            const parent = findParent(parentSku); if (!parent) return;
-            const total = parent.slaves.reduce((t, s) => t + (state.poTempQuantities[s.sku] || 0), 0);
-            const c = packCalc(total, parent.stdPackingQty);
-            $('poCalcTotalSlaves').textContent = total; $('poCalcStdQty').textContent = c.std;
-            $('poCalcFullBoxes').textContent = c.full; $('poCalcRemSlaves').textContent = c.rem; $('poCalcFinalBoxes').textContent = c.final;
-            // The whole order can have SEVERAL Parent SKUs: pick a parent, enter its slave quantities, then pick
-            // another — everything typed is kept and saved. The chips below show the parents already in this order;
-            // tap one to jump back to it (2026-12-07).
-            const per = state.catalog.map(p => ({ p, t: p.slaves.reduce((t, s) => t + (state.poTempQuantities[s.sku] || 0), 0) })).filter(x => x.t > 0);
-            $('poAllParentsLine').innerHTML = per.length
-                ? '<span class="text-slate-500">Parents in this order (tap to edit): </span>' + per.map(x =>
-                    `<button type="button" onclick="switchPOParent(${ja(x.p.parentSku)})" class="inline-flex items-center gap-1 bg-ios-blue/10 text-ios-blue font-bold px-2 py-0.5 rounded-md mr-1 mb-1 text-[11px]${x.p.parentSku === parentSku ? ' ring-1 ring-ios-blue' : ''}">${esc(x.p.parentSku)} · ${x.t} pcs = ${packCalc(x.t, x.p.stdPackingQty).final} box</button>`).join('')
-                : '<span class="text-slate-400">Add more than one Parent SKU: pick a Parent SKU above, enter its slave quantities, then pick another — all are saved in this PO.</span>';
+        // Cartons are packed per Parent SKU. The box maths (and what each way of adjusting the loose pcs gives) is in
+        // amz-boxes.js, which Truck Load uses too.
+        const poBoxPlan = () => AmzBoxes.plan(poParents().map(p => ({ sku: p.parentSku, total: poQtyOf(p), std: p.stdPackingQty, box: p.outerBox })), state.poPlan);
+        function setPOLoose(parentSku, method) {
+            state.poPlan[parentSku] = method;
+            $('poSaveErr').textContent = '';
+            calculatePOMasterPacking();
         }
-        // Jump back to a Parent SKU already in this order (keeps every parent's quantities).
-        function switchPOParent(sku) { const sel = $('poParentSelect'); if (sel) sel.value = sku; loadPOSlavesForParent(sku); }
+        function calculatePOMasterPacking() {
+            const plan = poBoxPlan(), parents = poParents();
+            const per = plan.rows.map((r, i) => ({ p: parents[i], r }));
+            const sum = f => plan.rows.reduce((t, r) => t + f(r), 0);
+            const stds = plan.rows.map(r => r.std).filter((v, i, a) => a.indexOf(v) === i);
+            $('poCalcParentBadge').textContent = !per.length ? '-' : per.length === 1 ? per[0].p.parentSku : per.length + ' Parent SKUs';
+            $('poCalcTotalSlaves').textContent = sum(r => r.total);
+            $('poCalcStdQty').textContent = !stds.length ? 0 : stds.length === 1 ? stds[0] : 'mixed';
+            $('poCalcFullBoxes').textContent = sum(r => r.full);
+            $('poCalcRemSlaves').textContent = sum(r => r.loose);
+            $('poCalcFinalBoxes').textContent = plan.totalBoxes;
+            $('poCalcOneLine').innerHTML = per.length === 1 ? poCalcLine(per[0].r) + poLooseHtml(per[0].r) : '';
+            // two or more parents: a full calculation for EACH one, then the total of all of them
+            $('poCalcTotalHead').classList.toggle('hidden', per.length < 2);
+            $('poCalcPerParent').innerHTML = per.length > 1 ? per.map(x => `
+                <div class="rounded-xl border border-slate-700/80 p-2 space-y-2" data-po-calc="${esc(x.p.parentSku)}">
+                    <div class="flex flex-wrap items-center justify-between gap-x-2">
+                        <span class="font-mono font-bold text-xs text-sky-300">${esc(x.p.parentSku)} <span class="font-sans font-medium text-slate-400">${esc(x.p.brand)}</span></span>
+                        ${x.r.total ? '' : '<span class="text-[10px] font-semibold text-amber-400">No quantity yet (not saved)</span>'}
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+                        ${poCalcTile('Total Slaves Qty', x.r.total, 'text-white')}
+                        ${poCalcTile('STANDARD PACKING QTY', x.r.std, 'text-amber-400')}
+                        ${poCalcTile('Full Master Cartons', x.r.full, 'text-emerald-400')}
+                        ${poCalcTile('Remaining Slaves', x.r.loose, 'text-sky-400')}
+                        <div class="bg-sky-400/20 border border-sky-400/40 p-2 rounded-xl col-span-2 sm:col-span-1"><span class="block text-[9px] text-sky-300 font-bold tracking-tighter">PACKING FINAL QUNATITY</span><span class="text-base font-black text-white">${x.r.boxes.length}</span>${x.r.method === 'MIX' ? '<span class="block text-[10px] text-sky-300">+ mixed box</span>' : ''}</div>
+                    </div>
+                    ${poCalcLine(x.r)}
+                    ${poLooseHtml(x.r)}
+                </div>`).join('') : '';
+            $('poCalcMixed').innerHTML = plan.mixed.map((m, i) => `
+                <p class="bg-sky-400/20 border border-sky-400/40 rounded-lg px-2.5 py-2 text-xs text-white" data-po-mixed><b>Mixed box ${i + 1}</b> ${m.box ? '(' + esc(m.box) + ')' : '(outer box size not set)'}: ${m.pcs.map(x => esc(x.sku) + ' ' + x.qty + ' pcs').join(' + ')}${m.pcs.length === 1 ? ' <span class="text-amber-400">— only one Parent so far</span>' : ''}</p>`).join('');
+        }
+        // Total Slaves / STD PCS = full master carton boxes + loose pcs
+        const poCalcLine = r => `<p class="bg-white/5 rounded-lg px-2.5 py-2 text-xs font-mono text-slate-300 text-center" data-po-line>Total Slaves <b class="text-white">${r.total}</b> ÷ STD <b class="text-amber-400">${r.std}</b> PCS = <b class="text-emerald-400">${r.full}</b> FULL MASTER CARTON BOXES + <b class="text-sky-400">${r.loose}</b> LOOSE PCS</p>`;
+        // asks how the loose pcs are to be packed; nothing is chosen for the user
+        function poLooseHtml(r) {
+            if (!r.loose) return '';
+            const why = [];
+            if (!r.full) why.push('B and C need at least one full box.');
+            if (!r.allowed.MIX) why.push('D needs another Parent with loose pcs and the same outer box size.');
+            return `<div class="rounded-lg border p-2 space-y-2 ${r.method ? 'border-slate-700/80' : 'border-amber-400'}" data-po-loose="${esc(r.sku)}">
+                <p class="text-xs font-bold ${r.method ? 'text-slate-300' : 'text-amber-400'}">${r.loose} loose pcs: how do you want to adjust them?${r.method ? '' : ' (choose one)'}</p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" role="group" aria-label="Adjust loose pcs of ${esc(r.sku)}">${AmzBoxes.METHODS.map(m => {
+                    const on = r.method === m, n = r.allowed[m] ? AmzBoxes.countFor(r, m) : null;
+                    const sub = n === null ? 'not possible' : m === 'MIX' ? n + ' own + mixed box' : n + (n === 1 ? ' box' : ' boxes');
+                    return `<button type="button" data-method="${m}" aria-pressed="${on}" ${r.allowed[m] ? '' : 'disabled'} onclick="setPOLoose(${ja(r.sku)}, '${m}')" class="rounded-lg px-2 py-2 text-left border ${on ? 'bg-sky-400 text-slate-900 border-sky-400' : 'bg-white/5 text-white border-slate-700/80'} ${r.allowed[m] ? '' : 'opacity-40 cursor-not-allowed'}"><span class="block text-[11px] font-bold">${esc(AmzBoxes.NAMES[m])}</span><span class="block text-[10px]">${sub}</span></button>`;
+                }).join('')}</div>
+                ${r.method ? `<p class="text-xs text-emerald-400 font-semibold" data-po-result>Boxes: ${AmzBoxes.text(r.boxes)}${r.method === 'MIX' ? ' · ' + r.loose + ' loose pcs go in the mixed box' : ''}</p>` : ''}
+                ${why.length ? `<p class="text-[10px] text-slate-400">${why.join(' ')}</p>` : ''}
+            </div>`;
+        }
+        const poCalcTile = (label, value, colour) => `<div class="bg-white/5 p-2 rounded-xl"><span class="block text-[10px] text-slate-400">${label}</span><span class="text-base font-extrabold ${colour}">${value}</span></div>`;
         async function saveAmazonPO() {
             if (!canSave()) return;
             const m = $('poModal'); clearErrs(m);
@@ -1421,19 +1669,40 @@
                 shipToCode: $('poShipToCodeInput').value.trim().toUpperCase(), shippingAddress: $('poShippingAddressInput').value.trim().toUpperCase(),
                 packingDate: $('poPackingDate').value, dispatchDate: $('poDispatchDate').value, checkInDate: $('poCheckInDate').value,
                 remarks: $('poRemarksInput').value.trim(),
-                items: Object.keys(state.poTempQuantities).filter(k => state.poTempQuantities[k] > 0 && findSlave(k)).map(k => ({ sku: k, qty: state.poTempQuantities[k] }))
+                items: [].concat(...poParents().map(p => p.slaves.filter(x => state.poTempQuantities[x.sku] > 0).map(x => ({ sku: x.sku, qty: state.poTempQuantities[x.sku] }))))
             };
             let ok = true;
-            if (!row.poNumber) ok = setErr('poNumberInput', 'Required') && ok;
+            row.confirmed = PO_CONF !== false;
+            row.demandedAddress = $('poDemandedInput').value.trim().toUpperCase();
+            if (PO_CONF === null) { $('poConfErr').textContent = 'Choose Yes or No'; ok = false; }
+            if (PO_CONF === false) {
+                row.shippingAddress = '';
+                if (!row.demandedAddress) ok = setErr('poDemandedInput', 'Required') && ok;
+            }
+            else if (!row.poNumber) ok = setErr('poNumberInput', 'Required') && ok;
+            else if (row.poNumber.indexOf('TKN-') === 0) ok = setErr('poNumberInput', 'Type the actual Amazon PO No.') && ok;
             else if (state.orders.some(o => o.poNumber.toUpperCase() === row.poNumber && o.id !== row.id)) ok = setErr('poNumberInput', 'This PO No is already saved') && ok;
             if (row.packingDate && row.dispatchDate && row.dispatchDate < row.packingDate) ok = setErr('poDispatchDate', 'Cannot be before the Packing Date') && ok;
-            if (!row.items.length) { $('poItemsErr').textContent = 'Enter a quantity for at least one Slave SKU.'; ok = false; }
+            if (!row.items.length) { $('poItemsErr').textContent = poParents().length ? 'Enter a quantity for at least one Slave SKU.' : 'Select a Parent SKU and enter its slave quantities.'; ok = false; }
             if (!ok) { $('poSaveErr').textContent = 'Correct the fields marked in red.'; return; }
+            // every parent with loose pcs must have its way chosen
+            const plan = poBoxPlan();
+            if (plan.undecided.length) {
+                $('poSaveErr').textContent = 'Choose how to adjust the loose pcs of: ' + plan.undecided.join(', ');
+                const ask = $('poModal').querySelector('[data-po-loose="' + CSS.escape(plan.undecided[0]) + '"]');
+                if (ask) { ask.scrollIntoView({ block: 'center' }); const b = ask.querySelector('button:not([disabled])'); if (b) b.focus({ preventScroll: true }); }
+                return;
+            }
+            row.loosePlan = {};
+            plan.rows.forEach(r => { if (r.method) row.loosePlan[r.sku] = r.method; });
             const btn = $('poSaveBtn'); btn.disabled = true; btn.textContent = 'Saving...';
             try {
-                await rpc('amz_order_save', { p_row: row, p_rev: PO_REV });
-                closePOModal(); toast('PO ' + row.poNumber + ' saved');
+                const saved = await rpc('amz_order_save', { p_row: row, p_rev: PO_REV });
+                const notKept = Object.keys(row.loosePlan).length && saved && saved.row && !('loosePlan' in saved.row);
+                const savedNo = (saved && saved.row && saved.row.poNumber) || row.poNumber;
+                closePOModal(); toast(row.confirmed ? 'PO ' + savedNo + ' saved' : 'Saved with token ' + savedNo + ' (not confirmed)');
                 await reloadAll(false); switchTab('orders');
+                if (notKept) alert('PO saved, but the loose pcs choice was NOT saved. The Admin must run sql/AMAZON_LOOSE_PLAN_MIGRATION.sql in the Supabase SQL Editor, then choose it again with Edit PO.');
             } catch (e) {
                 $('poSaveErr').textContent = errText(e);
                 if (e.code === 'CONFLICT') await reloadAll(false);
@@ -1443,7 +1712,7 @@
         /* ── SAVED ORDERS ──────────────────────────────────────────────── */
         function renderSavedOrdersTab(filterQuery = "") {
             const container = $('savedOrdersList');
-            const list = state.orders.filter(o => hit([o.poNumber, o.shipToCode, o.remarks, o.shippingAddress].concat(o.items.map(i => i.sku + ' ' + i.asin)).join(' '), filterQuery));
+            const list = state.orders.filter(o => hit([o.poNumber, o.token, o.shipToCode, o.remarks, o.shippingAddress, o.demandedAddress, o.confirmed === false ? 'not confirmed' : ''].concat(o.items.map(i => i.sku + ' ' + i.asin)).join(' '), filterQuery));
             if (!list.length) {
                 container.innerHTML = `<div class="bg-white dark:bg-ios-darkCard rounded-2xl p-8 text-center border border-slate-200/60 dark:border-neutral-800">
                     <i class="fa-solid fa-file-circle-xmark text-4xl text-slate-300 dark:text-neutral-700 mb-2"></i>
@@ -1456,13 +1725,16 @@
                 const groups = {};
                 order.items.forEach(it => { (groups[it.parentSku] = groups[it.parentSku] || { parentSku: it.parentSku, stdPackingQty: it.stdPackingQty, items: [] }).items.push(it); });
                 const O = ja(order.id);
+                const plan = AmzBoxes.plan(Object.values(groups).map(g => ({ sku: g.parentSku, total: g.items.reduce((t, i) => t + (parseInt(i.qty) || 0), 0), std: g.stdPackingQty,
+                    box: g.items[0].outerBox || (findParent(g.parentSku) || {}).outerBox })), order.loosePlan);
                 return `<div class="bg-white dark:bg-ios-darkCard rounded-2xl shadow-sm border border-slate-200/70 dark:border-neutral-800 overflow-hidden">
                     <div class="p-4 bg-slate-50/80 dark:bg-neutral-800/60 border-b border-slate-200/60 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
                         <div class="flex items-center gap-3 min-w-0">
                             <div class="w-10 h-10 shrink-0 rounded-xl bg-ios-blue/10 text-ios-blue flex items-center justify-center font-bold"><i class="fa-solid fa-receipt text-lg"></i></div>
                             <div class="min-w-0">
                                 <div class="flex items-center gap-2 flex-wrap">
-                                    <h3 class="font-extrabold text-base tracking-tight text-slate-900 dark:text-white font-mono uppercase">PO: ${esc(order.poNumber)}</h3>
+                                    <h3 class="font-extrabold text-base tracking-tight text-slate-900 dark:text-white font-mono uppercase">${order.confirmed === false ? 'TOKEN' : 'PO'}: ${esc(order.poNumber)}</h3>
+                                    ${order.confirmed === false ? '<span class="bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-md">NOT CONFIRMED</span>' : order.token ? `<span class="text-[10px] font-mono text-slate-400">was ${esc(order.token)}</span>` : ''}
                                     ${order.shipToCode ? `<span class="bg-ios-blue text-white text-[10px] font-bold px-2 py-0.5 rounded-md uppercase">${esc(order.shipToCode)}</span>` : ''}
                                 </div>
                                 <p class="text-xs text-slate-500 font-mono mt-0.5">Packing: ${esc(dmy(order.packingDate) || 'N/A')} | Dispatch: ${esc(dmy(order.dispatchDate) || 'N/A')}${order.checkInDate ? ' | Check-in: ' + esc(String(order.checkInDate).replace('T', ' ')) : ''}</p>
@@ -1475,23 +1747,28 @@
                             ${state.me.admin ? `<button onclick="deleteAmazonPO(${O})" title="Delete PO (Admin)" aria-label="Delete PO" class="bg-ios-red/10 text-ios-red hover:bg-ios-red/20 text-xs font-bold px-2.5 py-1.5 rounded-xl"><i class="fa-solid fa-trash"></i></button>` : ''}
                         </div>
                     </div>
-                    <div class="p-4 space-y-4">${Object.values(groups).map(g => renderOrderParentGroupHtml(order.id, g)).join('')}</div>
-                    ${order.shippingAddress ? `<div class="px-4 py-2 border-t border-slate-200/60 dark:border-neutral-800 text-xs text-slate-500">Ship to: ${esc(order.shippingAddress)}</div>` : ''}
+                    <div class="p-4 space-y-4">${Object.values(groups).map((g, i) => renderOrderParentGroupHtml(order.id, g, plan.rows[i])).join('')}
+                        ${plan.mixed.map((m, i) => `<p class="bg-ios-blue/10 text-ios-blue rounded-xl px-3 py-2 text-xs font-bold">Mixed box ${i + 1}${m.box ? ' (' + esc(m.box) + ')' : ''}: ${m.pcs.map(x => esc(x.sku) + ' ' + x.qty + ' pcs').join(' + ')}</p>`).join('')}
+                        ${Object.keys(groups).length > 1 ? `<p class="text-xs font-extrabold text-right text-slate-700 dark:text-slate-200">Total master boxes of this PO: ${plan.totalBoxes}</p>` : ''}
+                    </div>
+                    ${order.confirmed === false ? `<div class="px-4 py-2 border-t border-slate-200/60 dark:border-neutral-800 text-xs text-amber-600 dark:text-amber-400">Demanded shipping address: ${esc(order.demandedAddress)}</div>`
+                        : order.shippingAddress ? `<div class="px-4 py-2 border-t border-slate-200/60 dark:border-neutral-800 text-xs text-slate-500">Ship to: ${esc(order.shippingAddress)}</div>` : ''}
                     ${order.remarks ? `<div class="px-4 py-2 bg-slate-50 dark:bg-neutral-900/40 border-t border-slate-200/60 dark:border-neutral-800 text-xs text-slate-500">Remarks: ${esc(order.remarks)}</div>` : ''}
                 </div>`;
             }).join('');
         }
-        function renderOrderParentGroupHtml(orderId, group) {
-            const total = group.items.reduce((t, i) => t + (parseInt(i.qty) || 0), 0), c = packCalc(total, group.stdPackingQty);
+        function renderOrderParentGroupHtml(orderId, group, r) {
+            const total = r.total, n = r.boxes.length;
             return `<div class="bg-slate-100/70 dark:bg-black/30 rounded-xl p-3 border border-slate-200/60 dark:border-neutral-800 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/60 dark:border-neutral-800 pb-2">
                     <div class="flex items-center gap-2">
                         <span class="font-mono font-bold text-sm uppercase text-slate-900 dark:text-white">${esc(group.parentSku)}</span>
-                        <span class="text-xs bg-slate-200 dark:bg-neutral-700 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded font-mono">STD: ${c.std} pcs</span>
+                        <span class="text-xs bg-slate-200 dark:bg-neutral-700 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded font-mono">STD: ${r.std} pcs</span>
                     </div>
                     <div class="flex items-center gap-2 text-xs font-bold flex-wrap">
                         <span class="text-slate-500">Total Slaves: <b class="text-slate-900 dark:text-white">${total}</b></span>
-                        <span class="bg-ios-blue text-white px-2.5 py-1 rounded-lg">PACKING FINAL QUNATITY: ${c.final} Master Box${c.final === 1 ? '' : 'es'} (${c.full} Full + ${c.rem} Loose)</span>
+                        <span class="bg-ios-blue text-white px-2.5 py-1 rounded-lg">PACKING FINAL QUNATITY: ${n} Master Box${n === 1 ? '' : 'es'}${r.method === 'MIX' ? ' + mixed box' : ''} (${r.full} Full + ${r.loose} Loose)</span>
+                        ${!r.loose ? '' : r.method ? `<span class="text-emerald-600 dark:text-emerald-400">${esc(AmzBoxes.NAMES[r.method])}: ${AmzBoxes.text(r.boxes)}</span>` : '<span class="text-amber-600 dark:text-amber-400">Loose pcs not decided (Edit PO)</span>'}
                     </div>
                 </div>
                 <div class="overflow-x-auto"><table class="bc-otbl w-full text-xs text-left">
@@ -1974,6 +2251,7 @@
             const tab = (document.querySelector('.tab-content:not(.hidden)') || {}).id;
             if (tab === 'tab-skus') renderSKUsTab(query);
             else if (tab === 'tab-orders') renderSavedOrdersTab(query);
+            else if (tab === 'tab-shipto') renderShipToTab(query);
         }
     </script>
 <!-- Floating "‹ Back | Apps" pill (hidden inside the ERP iframe). See app-back.js. -->
