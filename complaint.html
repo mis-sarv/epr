@@ -62,7 +62,7 @@
 <script src="ios-dropdown.js?v=20261203a" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- The iOS look of this page (system colours, translucent bars, sheets, segmented tabs, banner toasts): complaint-ios.css -->
-<link rel="stylesheet" href="complaint-ios.css?v=20261119c">
+<link rel="stylesheet" href="complaint-ios.css?v=20261208b">
 </head>
 <body class="text-black antialiased min-h-screen">
 
@@ -3830,12 +3830,11 @@ function AdminMachines({profile, toast, onMachinesChanged}){
             <p className="font-semibold text-slate-700">No machines found</p>
           </div>
         ) : shown.map(m => (
-          /* The name block never shrinks below 180 px and the name wraps
-             (no truncate); the badges / buttons wrap onto more lines instead,
-             so nothing on the row is ever hidden. Short labels; the full
-             meaning is in each button's tooltip. */
-          <div key={m.id} className={`px-4 py-3.5 flex flex-wrap items-center gap-x-3 gap-y-2 ${m.is_active ? "" : "opacity-60"}`}>
-            <div className="flex items-center gap-3 flex-1 min-w-[180px]">
+          /* Every row has the same shape: name and no. on top, then ONE line with the tags and the buttons,
+             both in fixed columns (complaint-ios.css .mc-tags / .mc-acts); a narrow screen puts them one under the other.
+             Short labels; the full meaning is in each button's tooltip. */
+          <div key={m.id} className={`mc-row px-4 py-3 ${m.is_active ? "" : "opacity-60"}`}>
+            <div className="flex items-center gap-3 flex-1 min-w-0">
               {unitWise && !m.unit && <input type="checkbox" className="w-5 h-5 shrink-0" checked={!!picked[m.id]} onChange={e=>setPicked(p => ({ ...p, [m.id]: e.target.checked }))} aria-label={"Tick " + m.machine_name} />}
               <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-700 grid place-items-center font-bold text-[11px] shrink-0">
                 {String(m.machine_no || m.machine_name || "").slice(0,2).toUpperCase()}
@@ -3845,10 +3844,14 @@ function AdminMachines({profile, toast, onMachinesChanged}){
                 <p className="text-[11.5px] text-slate-500 break-all font-mono">{m.machine_no || "—"}</p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 flex-wrap justify-start sm:justify-end max-w-full">
-              {unitWise && <Badge tone={m.unit ? "slate" : "rose"}>{m.unit || "Unit not set"}</Badge>}
+            <div className="mc-line">
+            <div className="mc-tags">
+              {unitWise ? <Badge tone={m.unit ? "slate" : "rose"}>{m.unit || "Unit not set"}</Badge> : <span/>}
               <Badge tone={m.is_active ? "emerald" : "slate"}>{m.is_active ? "Active" : "Inactive"}</Badge>
-              {extra.photos && !extra.photos.has(m.id) ? <Badge tone="rose" title="Open Edit and take the machine photo">No photo</Badge> : null}
+              {!extra.photos ? <span/> : extra.photos.has(m.id) ? <Badge tone="emerald">Photo</Badge>
+                : <Badge tone="rose" title="Open Edit and take the machine photo">No photo</Badge>}
+            </div>
+            <div className="mc-acts">
               <Btn size="sm" variant="outline" icon={I.calendar} onClick={()=>setPmFor(m)}
                    title="Preventive Tasks: raised automatically as complaints for this machine, every N days">
                 PM{extra.pm[m.id] ? ` (${extra.pm[m.id].n})` : ""}
@@ -3863,14 +3866,15 @@ function AdminMachines({profile, toast, onMachinesChanged}){
                    title={m.is_active ? "Deactivate: hide from the New Complaint list (kept on record)" : "Activate: show in the New Complaint list again"}>
                 {m.is_active ? "Off" : "On"}
               </Btn>
-              {isAdmin && <Btn size="sm" variant="ghost" icon={I.x} onClick={()=>setConfirm(m)} title="Delete (Admin)" />}
+              {isAdmin ? <Btn size="sm" variant="ghost" icon={I.x} onClick={()=>setConfirm(m)} title="Delete (Admin)" aria-label={"Delete " + m.machine_name} /> : <span/>}
+            </div>
             </div>
           </div>
         ))}
       </div>
 
       <p className="text-[11.5px] text-slate-400 mt-3 leading-relaxed">
-        <b>PM</b> = Preventive Tasks (raised automatically as complaints every N days). <b>QR</b> downloads a 4 × 4 inch sticker PDF for that machine (print at 100 %, "actual size"); scanning it in New Complaint picks the machine. Re-print it after the name or number is changed.
+        <b>PM</b> = Preventive Tasks (raised automatically as complaints every N days). <b>QR</b> downloads a 4 × 4 inch sticker PDF for that machine (print at 100 %, "actual size"); scanning it in New Complaint picks the machine. Re-print it after the name or number is changed.{" "}
         <b>Off</b> hides a machine from the New Complaint form and keeps it on record (<b>On</b> shows it again). ✕ Delete (Admin only) removes it from the ERP Machine Master for good; old complaints keep the machine name as text.
       </p>
 

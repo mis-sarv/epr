@@ -53,6 +53,11 @@
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- the stickers: barcode-labels.js draws them, barcode-designer.js (Admin) edits them -->
+    <script src="sarv-qr.js?v=20261123a"></script>
+    <script src="barcode-labels.js?v=20261208a"></script>
+    <link rel="stylesheet" href="barcode-designer.css?v=20261208a">
+    <script src="barcode-designer.js?v=20261208a"></script>
 
     <style>
         body {
@@ -81,7 +86,7 @@
         .fe:empty { display: none; }
         .fh { display: block; font-size: 10px; color: #94a3b8; margin-top: 3px; }
 
-        /* Print = the 100 mm x 100 mm thermal labels only, one label per page */
+        /* Print = the thermal labels only, one label per page. 100 x 100 mm unless the layout says another size (setPageSize) */
         #printContainer { display: none; }
         @media print {
             @page { size: 100mm 100mm; margin: 0; }
@@ -167,7 +172,7 @@
             .bc-otbl td:nth-child(6)::before { content: "Ordered Qty"; }
         }
     </style>
-<link rel="stylesheet" href="tw/barcode.css?v=e6e7d996" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/barcode.css?v=9628a11f" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-[#F2F2F7] dark:bg-black text-slate-900 dark:text-white min-h-full pb-28 font-sf transition-colors duration-200 selection:bg-ios-blue selection:text-white">
 
@@ -267,7 +272,7 @@
                     <div class="bg-white dark:bg-ios-darkCard rounded-2xl p-4 shadow-sm border border-slate-200/60 dark:border-neutral-800 space-y-4">
                         <h2 class="font-bold text-base text-slate-900 dark:text-white flex items-center justify-between">
                             <span>Label Configuration</span>
-                            <span class="text-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full font-semibold">100mm x 100mm (4" x 4")</span>
+                            <span id="studioSizeBadge" class="text-xs bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full font-semibold">100 x 100 mm</span>
                         </h2>
                         <div>
                             <span class="fl">Sticker Type</span>
@@ -280,48 +285,16 @@
                             <label for="studioSkuSelect" class="fl" id="studioSkuSelectLbl">Select Product / Slave SKU</label>
                             <select id="studioSkuSelect" data-iosdd-search onchange="loadStudioSku(this.value)" class="fx font-semibold"></select>
                         </div>
-                        <!-- MASTER sticker (master carton) fields — editable per print; shown only in Master mode (2026-12-07) -->
-                        <div id="studioMasterFields" class="hidden space-y-3 pt-2 border-t border-slate-200/60 dark:border-neutral-800" data-no-caps>
-                            <p class="text-[11px] text-slate-400">Master carton label for the selected product's <b>Parent SKU</b>. The barcode is the Parent SKU; the contents are its slave SKUs.</p>
-                            <div class="grid grid-cols-2 gap-2">
-                                <div><label for="mstPo" class="fl">PO NO</label><input type="text" id="mstPo" oninput="this.value=this.value.toUpperCase(); updateStudioPreview()" class="fx font-mono uppercase" placeholder="e.g. 4X98A1B2"></div>
-                                <div><label for="mstShipTo" class="fl">SHIP TO</label><input type="text" id="mstShipTo" maxlength="60" oninput="this.value=this.value.toUpperCase(); updateStudioPreview()" class="fx font-mono uppercase" placeholder="e.g. DED4-GURUGRAM, HARYANA"></div>
+                        <div>
+                            <label for="studioLayout" class="fl">Layout</label>
+                            <div class="flex gap-2">
+                                <select id="studioLayout" onchange="pickStudioLayout(this.value)" class="fx font-semibold flex-1 min-w-0"></select>
+                                <button type="button" id="studioDesignBtn" onclick="openLabelDesigner()" class="hidden shrink-0 bg-ios-indigo text-white text-xs font-bold px-3 py-2 rounded-xl hover:opacity-90 transition flex items-center gap-1.5"><i class="fa-solid fa-pen-ruler"></i> Design layouts</button>
                             </div>
-                            <div class="grid grid-cols-3 gap-2">
-                                <div><label for="mstTotal" class="fl">TOTAL UNITS</label><input type="number" id="mstTotal" min="0" oninput="updateStudioPreview()" class="fx"></div>
-                                <div><label for="mstBoxNo" class="fl">BOX NO</label><input type="number" id="mstBoxNo" min="1" value="1" oninput="updateStudioPreview()" class="fx"></div>
-                                <div><label for="mstBoxCount" class="fl">OF (TOTAL BOXES)</label><input type="number" id="mstBoxCount" min="1" value="1" oninput="updateStudioPreview()" class="fx"></div>
-                            </div>
+                            <span class="fh" id="studioLayoutNote"></span>
                         </div>
-                        <div id="studioTplBlock">
-                            <span class="fl">Label Design Template</span>
-                            <div class="ios-segmented flex p-0.5 text-xs font-semibold">
-                                <button id="tplStandardBtn" onclick="switchStudioTemplate('standard')" class="ios-segmented-btn active flex-1 py-1.5">Amazon FBA Standard</button>
-                                <button id="tplWarehouseBtn" onclick="switchStudioTemplate('warehouse')" class="ios-segmented-btn flex-1 py-1.5">Warehouse Bold</button>
-                                <button id="tplRetailBtn" onclick="switchStudioTemplate('retail')" class="ios-segmented-btn flex-1 py-1.5">Compact Tag</button>
-                            </div>
-                            <span class="fh">The Batch Print Queue prints with the template chosen here.</span>
-                        </div>
-                        <!-- changes here are for this print only; the catalog is changed with the Slave's Edit form -->
-                        <div id="studioSlaveFields" class="space-y-3 pt-2 border-t border-slate-200/60 dark:border-neutral-800" data-no-caps>
-                            <p class="text-[11px] text-slate-400">Changes below are for this print only. To change the catalog use Edit on the Slave SKU.</p>
-                            <div>
-                                <label for="studioTitle" class="fl">ASIN Title (exact casing kept)</label>
-                                <textarea id="studioTitle" oninput="updateStudioPreview()" rows="2" class="fx"></textarea>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <div><label for="studioAsin" class="fl">ASIN</label><input type="text" id="studioAsin" oninput="this.value=this.value.toUpperCase(); updateStudioPreview()" class="fx font-mono uppercase"></div>
-                                <div><label for="studioSku" class="fl">SKU</label><input type="text" id="studioSku" oninput="this.value=this.value.toUpperCase(); updateStudioPreview()" class="fx font-mono uppercase"></div>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <div><label for="studioMrp" class="fl">MRP (₹)</label><input type="number" id="studioMrp" oninput="updateStudioPreview()" class="fx"></div>
-                                <div><label for="studioSp" class="fl">SELLING PRICE (₹)</label><input type="number" id="studioSp" oninput="updateStudioPreview()" class="fx"></div>
-                            </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <div><label for="studioHsn" class="fl">HSN Code</label><input type="text" id="studioHsn" oninput="updateStudioPreview()" class="fx"></div>
-                                <div><label for="studioStdPack" class="fl">STANDARD PACK QTY</label><input type="text" id="studioStdPack" oninput="updateStudioPreview()" class="fx"></div>
-                            </div>
-                        </div>
+                        <!-- made from what the chosen layout uses: print-time boxes, then "for this print only" values -->
+                        <div id="studioBoxes" class="space-y-3 pt-2 border-t border-slate-200/60 dark:border-neutral-800" data-no-caps oninput="studioTyped(event)"></div>
                         <div class="pt-2 flex items-center gap-2">
                             <button onclick="printSingleStudioLabel()" class="flex-1 bg-ios-blue text-white py-2.5 rounded-xl text-xs font-bold shadow-sm hover:bg-ios-blue/90 transition flex items-center justify-center gap-2"><i class="fa-solid fa-print"></i> Direct Thermal Print</button>
                             <button onclick="downloadStudioLabelPNG()" class="flex-1 bg-slate-100 dark:bg-neutral-800 text-slate-800 dark:text-slate-200 py-2.5 rounded-xl text-xs font-bold hover:bg-slate-200 transition flex items-center justify-center gap-2"><i class="fa-solid fa-download"></i> Save PNG</button>
@@ -330,8 +303,8 @@
                 </div>
                 <div class="lg:col-span-7 flex flex-col items-center justify-start">
                     <div class="bg-white dark:bg-ios-darkCard rounded-2xl p-6 shadow-sm border border-slate-200/60 dark:border-neutral-800 w-full flex flex-col items-center overflow-x-auto">
-                        <div class="text-xs font-bold text-slate-400 mb-4 flex items-center gap-2"><i class="fa-solid fa-eye"></i> LIVE 100mm x 100mm THERMAL PREVIEW (378px x 378px)</div>
-                        <div id="thermalLabelContainer" class="w-[378px] h-[378px] shrink-0 bg-white text-black p-4 border-2 border-black flex flex-col justify-between select-none shadow-xl relative overflow-hidden font-sans"></div>
+                        <div class="text-xs font-bold text-slate-400 mb-4 flex items-center gap-2"><i class="fa-solid fa-eye"></i> LIVE PREVIEW <span id="studioPreviewName"></span></div>
+                        <div id="thermalLabelContainer" class="shrink-0 bg-white text-black border-2 border-black select-none shadow-xl relative overflow-hidden"></div>
                         <p class="text-[11px] text-slate-400 mt-4 text-center">Both <b>MRP</b> and <b>SELLING PRICE</b> print in bold, never struck through.</p>
                     </div>
                 </div>
@@ -350,6 +323,13 @@
                     <button onclick="printBatchQueue()" class="bg-ios-blue text-white text-xs px-4 py-2 rounded-xl font-bold shadow-sm hover:opacity-95 transition"><i class="fa-solid fa-print mr-1"></i> Print All Queue Labels</button>
                 </div>
             </div>
+            <div id="queueOptions" class="hidden bg-white dark:bg-ios-darkCard rounded-2xl p-4 shadow-sm border border-slate-200/60 dark:border-neutral-800 space-y-3">
+                <div class="max-w-sm">
+                    <label for="queueLayout" class="fl">Layout for this queue</label>
+                    <select id="queueLayout" onchange="pickQueueLayout(this.value)" class="fx font-semibold"></select>
+                </div>
+                <div id="queueBoxes" class="grid grid-cols-2 md:grid-cols-4 gap-2" data-no-caps oninput="queueTyped(event)"></div>
+            </div>
             <div id="queueListContainer" class="space-y-3"></div>
         </section>
 
@@ -358,7 +338,7 @@
             <div class="bg-white dark:bg-ios-darkCard rounded-2xl p-4 shadow-sm border border-slate-200/60 dark:border-neutral-800 space-y-4">
                 <div>
                     <h2 class="font-bold text-slate-900 dark:text-white">Custom Fields</h2>
-                    <p class="text-xs text-slate-500">Extra fields on every Parent or Slave SKU form. A Slave field marked "Print on 4x4" prints on the label. <span id="cfAdminNote"></span></p>
+                    <p class="text-xs text-slate-500">Extra fields on every Parent or Slave SKU form. A Slave field marked "Print on 4x4" prints in a layout's Extra fields list; any field can also be placed on a sticker with 4x4 Studio › Design layouts. <span id="cfAdminNote"></span></p>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div class="bg-slate-50 dark:bg-neutral-800/60 p-3 rounded-xl border border-slate-200/60 dark:border-neutral-700">
@@ -815,7 +795,7 @@
         /* Application state: catalog / orders / customFields come from the server (amz_load); queue is this device's */
         let state = {
             catalog: [], orders: [], queue: [], customFields: { parent: [], slave: [] },
-            expandedParents: {}, skuView: 'cards', studioTemplate: 'standard', studioKind: 'slave', studioCurrentSku: null,
+            expandedParents: {}, skuView: 'cards', studioKind: 'slave', studioCurrentSku: null, studioLayout: '', studioInputs: {}, studioOver: {}, studioOverSku: '', queueLayout: '', queueInputs: {},
             poTempQuantities: {}, me: { name: '', admin: false }
         };
         let DB = { loaded: false, offline: false, nomig: false, at: null, busy: false };
@@ -897,7 +877,7 @@
             if (DB.busy) return;
             DB.busy = true; document.querySelectorAll('.dbSpin').forEach(i => i.classList.add('fa-spin'));
             try {
-                const d = await rpc('amz_load');
+                const [d] = await Promise.all([rpc('amz_load'), loadLayouts()]);
                 applyServer(d);
                 lsSet(CACHE_KEY, { at: new Date().toISOString(), data: d });
                 DB.offline = false; DB.nomig = false; DB.loaded = true; DB.at = new Date().toISOString();
@@ -981,7 +961,7 @@
             if (document.visibilityState === 'visible' && DB.loaded && !anyModalOpen() && (!DB.at || Date.now() - new Date(DB.at).getTime() > 60000)) reloadAll(false);
         });
         window.addEventListener('online', () => { if (DB.offline) reloadAll(false); });
-        const anyModalOpen = () => ['poModal', 'parentModal', 'slaveModal'].some(id => !$(id).classList.contains('hidden'));
+        const anyModalOpen = () => ['poModal', 'parentModal', 'slaveModal'].some(id => !$(id).classList.contains('hidden')) || !!(window.SarvDesigner && SarvDesigner.isOpen());
 
         function toggleDarkMode() {
             const isDark = document.documentElement.classList.toggle('dark');
@@ -1560,7 +1540,7 @@
                 state.queue.push({
                     queueId: 'Q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), poNumber: order.poNumber,
                     sku: it.sku, asin: it.asin, title: it.title, color: it.color, mrp: it.mrp, sp: it.sp, brand: it.brand || (parent && parent.brand) || 'SARV',
-                    size: it.size || (parent && parent.size) || '', stdPackingQty: it.stdPackingQty, hsn: it.hsn, custom: it.custom || (cur && cur.slave.custom) || {},
+                    parentSku: it.parentSku || (parent && parent.parentSku) || '', size: it.size || (parent && parent.size) || '', stdPackingQty: it.stdPackingQty, hsn: it.hsn, custom: it.custom || (cur && cur.slave.custom) || {},
                     labelQty: parseInt(it.qty) || 1
                 });
                 n += parseInt(it.qty) || 0;
@@ -1569,154 +1549,297 @@
             toast(n + ' labels of PO ' + order.poNumber + ' added to the Batch Print Queue');
         }
 
+        /* ── STICKER LAYOUTS (server: sql/AMAZON_LABEL_LAYOUTS_MIGRATION.sql) ───────── */
+        const LAYOUT_KEY = 'sarv_amz_layouts_v1';              // the last layouts, so printing works offline
+        const labels = { doc: null, rev: 0, noSql: false };
+        function useLayouts(d) { labels.rev = (d && d.rev) || 0; labels.doc = d && d.doc ? SarvLabels.normalize(d.doc) : SarvLabels.starters(); }
+        useLayouts(lsGet(LAYOUT_KEY, null));
+        async function loadLayouts() {
+            try {
+                const d = await rpc('amz_layouts_get');
+                labels.noSql = false; useLayouts(d); lsSet(LAYOUT_KEY, { rev: d.rev || 0, doc: d.doc || null });
+            } catch (e) {
+                if (e.missing) { labels.noSql = true; useLayouts(null); }   // the built-in designs; offline keeps the cached ones
+            }
+        }
+        // the Slave custom fields marked "Print on 4x4" that have a value
+        const labelExtras = custom => (state.customFields.slave || []).filter(f => f.printOn4x4 && custom && custom[f.name]).map(f => ({ name: f.name, value: custom[f.name] }));
+
         /* ── 4x4 STUDIO ────────────────────────────────────────────────── */
         function populateStudioSelect() {
             const select = $('studioSkuSelect'), keep = state.studioCurrentSku && state.studioCurrentSku.slave.sku;
             select.innerHTML = state.catalog.filter(p => p.slaves.length).map(p => `<optgroup label="${esc(p.parentSku + ' (' + p.brand + ')')}">${p.slaves.map(s => `<option value="${esc(s.sku)}">${esc(s.sku + ' - ' + s.color)}</option>`).join('')}</optgroup>`).join('');
+            $('studioDesignBtn').classList.toggle('hidden', !state.me.admin);
             const first = keep && findSlave(keep) ? keep : (state.catalog.find(p => p.slaves.length) || { slaves: [{}] }).slaves[0].sku;
-            if (first) { select.value = first; loadStudioSku(first); } else { state.studioCurrentSku = null; updateStudioPreview(); }
+            if (first) { select.value = first; loadStudioSku(first); } else { state.studioCurrentSku = null; paintStudio(); }
         }
         function quickPrintStudio(sku) { switchTab('studio'); $('studioSkuSelect').value = sku; loadStudioSku(sku); }
         function loadStudioSku(sku) {
             const f = findSlave(sku); if (!f) return;
             state.studioCurrentSku = f;
-            $('studioTitle').value = f.slave.title; $('studioAsin').value = f.slave.asin; $('studioSku').value = f.slave.sku;
-            $('studioMrp').value = f.slave.mrp; $('studioSp').value = f.slave.sp; $('studioHsn').value = f.parent.hsn; $('studioStdPack').value = f.parent.stdPackingQty;
-            if (state.studioKind === 'master') { const mt = $('mstTotal'); if (mt && !String(mt.value).trim()) mt.value = f.parent.stdPackingQty || ''; }
-            updateStudioPreview();
+            if (state.studioOverSku !== sku) { state.studioOver = {}; state.studioOverSku = sku; }
+            paintStudio();
         }
-        function switchStudioTemplate(tpl) {
-            state.studioTemplate = tpl;
-            $('tplStandardBtn').classList.toggle('active', tpl === 'standard'); $('tplWarehouseBtn').classList.toggle('active', tpl === 'warehouse'); $('tplRetailBtn').classList.toggle('active', tpl === 'retail');
-            updateStudioPreview();
-        }
-        // Slave sticker (per SKU) vs Master sticker (per Parent carton) — 2026-12-07.
         function switchStudioKind(kind) {
             state.studioKind = kind === 'master' ? 'master' : 'slave';
             const master = state.studioKind === 'master';
             $('stkSlaveBtn').classList.toggle('active', !master); $('stkMasterBtn').classList.toggle('active', master);
-            $('studioTplBlock').classList.toggle('hidden', master);
-            $('studioSlaveFields').classList.toggle('hidden', master);
-            $('studioMasterFields').classList.toggle('hidden', !master);
             $('studioSkuSelectLbl').textContent = master ? 'Select Product (its Parent carton)' : 'Select Product / Slave SKU';
-            if (master) { const f = state.studioCurrentSku; const mt = $('mstTotal'); if (f && !String(mt.value).trim()) mt.value = f.parent.stdPackingQty || ''; }
+            state.studioLayout = '';
+            paintStudio();
+        }
+        function pickStudioLayout(id) { state.studioLayout = id; paintStudio(); }
+        function studioLayoutObj() {
+            const f = state.studioCurrentSku, kind = state.studioKind;
+            return labels.doc.layouts.find(l => l.id === state.studioLayout && l.kind === kind)
+                || SarvLabels.choose(labels.doc, kind, f && f.parent.parentSku, f && f.parent.brand);
+        }
+        const layoutText = l => l.name + ' · ' + l.w + ' x ' + l.h + ' mm';
+        function paintLayoutSelect() {
+            const f = state.studioCurrentSku, kind = state.studioKind;
+            const auto = SarvLabels.choose(labels.doc, kind, f && f.parent.parentSku, f && f.parent.brand);
+            const sel = $('studioLayout');
+            sel.innerHTML = `<option value="">Auto: ${esc(auto.name)}</option>` + labels.doc.layouts.filter(l => l.kind === kind).map(l => `<option value="${esc(l.id)}">${esc(layoutText(l))}</option>`).join('');
+            if (!labels.doc.layouts.some(l => l.id === state.studioLayout && l.kind === kind)) state.studioLayout = '';
+            sel.value = state.studioLayout;
+            const why = f && labels.doc.rules.find(r => r.kind === kind && r.layout === auto.id && String(r.value).toUpperCase() === String(r.by === 'parent' ? f.parent.parentSku : f.parent.brand).toUpperCase());
+            $('studioLayoutNote').textContent = state.studioLayout ? 'Chosen for this print only.' : why ? 'Auto: the rule for ' + (why.by === 'parent' ? 'Parent SKU ' : 'Brand ') + why.value + '.' : 'Auto: the default layout.';
+        }
+        const UPPER_BOXES = ['po', 'shipto', 'asin', 'sku'], NUMBER_BOXES = ['mrp', 'sp', 'total', 'boxno', 'boxcount'];
+        function boxHtml(f, value, scope) {
+            const k = f.key.toLowerCase(), id = 'box_' + scope + '_' + k.replace(/[^a-z0-9]+/g, '_');
+            const attrs = `id="${esc(id)}" data-key="${esc(k)}" data-scope="${scope}" class="fx${UPPER_BOXES.includes(k) ? ' font-mono uppercase' : ''}"`;
+            const input = k === 'title' ? `<textarea rows="2" ${attrs}>${esc(value)}</textarea>`
+                : `<input type="${NUMBER_BOXES.includes(k) ? 'number' : 'text'}" ${attrs} value="${esc(value)}">`;
+            return `<div class="${k === 'title' ? 'col-span-2' : ''}"><label for="${esc(id)}" class="fl">${esc(f.label)}</label>${input}</div>`;
+        }
+        function paintStudioBoxes() {
+            const box = $('studioBoxes'), f = state.studioCurrentSku;
+            if (!f) { box.innerHTML = ''; return; }
+            const layout = studioLayoutObj(), master = layout.kind === 'master';
+            const all = SarvLabels.fields(labels.doc, state.customFields), byKey = k => all.find(x => x.key.toLowerCase() === k);
+            const used = SarvLabels.used(layout);
+            const rank = (a, b) => all.indexOf(a) - all.indexOf(b);   // the usual order (SKU, ASIN, title, MRP ...), not the order on the sticker
+            const print = used.filter(SarvLabels.isPrintBox).map(byKey).filter(Boolean).sort(rank);
+            const groups = master ? ['Parent SKU', 'Custom (Parent)'] : ['Slave SKU', 'Parent SKU', 'Custom (Slave)', 'Custom (Parent)'];
+            const own = used.map(byKey).filter(x => x && !SarvLabels.isPrintBox(x.key) && groups.includes(x.group) && x.key !== 'parentSku' && x.key !== 'brand').sort(rank);
+            const base = SarvLabels.values({ slave: master ? {} : f.slave, parent: f.parent });
+            const dflt = k => k === 'boxno' || k === 'boxcount' ? '1' : k === 'total' && master ? (f.parent.stdPackingQty || '') : '';
+            const val = k => state.studioInputs[k] !== undefined ? state.studioInputs[k] : dflt(k);
+            const over = k => state.studioOver[k] !== undefined ? state.studioOver[k] : (base[k] == null ? '' : base[k]);
+            box.innerHTML = (print.length ? `<div class="grid grid-cols-2 gap-2">${print.map(x => boxHtml(x, val(x.key.toLowerCase()), 'print')).join('')}</div>` : '')
+                + (own.length ? `<p class="text-[11px] text-slate-400">Changes below are for this print only. To change the catalog use Edit on the SKU.</p>
+                    <div class="grid grid-cols-2 gap-2">${own.map(x => boxHtml(x, over(x.key.toLowerCase()), 'own')).join('')}</div>` : '');
+        }
+        function studioTyped(e) {
+            const el = e.target, k = el.dataset && el.dataset.key; if (!k) return;
+            if (UPPER_BOXES.includes(k)) { const at = el.selectionStart; el.value = el.value.toUpperCase(); try { el.setSelectionRange(at, at); } catch (x) {} }
+            (el.dataset.scope === 'print' ? state.studioInputs : state.studioOver)[k] = el.value;
             updateStudioPreview();
         }
-        // The master-carton data for the selected product's PARENT (barcode = Parent SKU).
-        function masterData() {
-            const f = state.studioCurrentSku, p = f ? f.parent : null;
-            return { _master: true, parent: p ? p.parentSku : '', sku: p ? p.parentSku : '', brand: p ? p.brand : 'SARV',
-                hsn: p ? p.hsn : '', size: p ? p.size : '',
-                po: $('mstPo').value.trim().toUpperCase(), shipTo: $('mstShipTo').value.trim().toUpperCase(),
-                total: $('mstTotal').value, boxNo: $('mstBoxNo').value || '1', boxCount: $('mstBoxCount').value || '1',
-                slaves: p ? p.slaves.map(s => ({ sku: s.sku, color: s.color })) : [] };
+        function paintStudio() { paintLayoutSelect(); paintStudioBoxes(); updateStudioPreview(); }
+
+        // everything one Studio sticker is drawn from
+        function studioItem() {
+            const f = state.studioCurrentSku; if (!f) return null;
+            const layout = studioLayoutObj(), master = layout.kind === 'master';
+            const inputs = Object.assign({}, state.studioInputs);
+            if (!inputs.boxno) inputs.boxno = '1';
+            if (!inputs.boxcount) inputs.boxcount = '1';
+            if (master && !inputs.total) inputs.total = String(f.parent.stdPackingQty || '');
+            const po = String(inputs.po || '').trim().toUpperCase();
+            const order = po ? state.orders.find(o => String(o.poNumber).toUpperCase() === po) : null;
+            const line = s => order ? (order.items || []).find(i => i.sku === s.sku) : null;
+            const vals = SarvLabels.values({ slave: master ? {} : f.slave, parent: f.parent, order, line: master ? null : line(f.slave), inputs, over: state.studioOver });
+            const rows = master ? f.parent.slaves.map(s => SarvLabels.values({ slave: s, parent: f.parent, line: line(s) })) : [];
+            const extras = master ? [] : labelExtras(f.slave.custom).map(x => {
+                const k = ('slave:' + x.name).toLowerCase(); return state.studioOver[k] !== undefined ? { name: x.name, value: state.studioOver[k] } : x;
+            });
+            return { layout, vals, rows, extras };
         }
-        function masterLabelInnerHtml(d, svgId) {
-            const items = (d.slaves || []).slice(0, 10).map(s => `<div class="flex justify-between gap-2"><span class="font-mono truncate">${esc(s.sku)}</span><span class="shrink-0">${esc(s.color || '')}</span></div>`).join('')
-                + ((d.slaves || []).length > 10 ? `<div class="text-center font-bold">+ ${(d.slaves.length - 10)} more</div>` : '');
-            return `<div class="flex flex-col h-full justify-between leading-tight text-black">
-                    <div class="bg-black text-white text-center font-black text-sm uppercase tracking-widest py-1">${esc(d.brand)} · MASTER CARTON</div>
-                    <div class="text-center">
-                        <div class="font-mono font-black text-xl uppercase">${esc(d.parent)}</div>
-                        <div class="text-[11px] font-bold">${d.po ? 'PO: ' + esc(d.po) : ''}${d.po && d.shipTo ? ' · ' : ''}${d.shipTo ? 'SHIP TO: ' + esc(d.shipTo) : ''}</div>
-                    </div>
-                    <div class="flex flex-col items-center"><svg id="${svgId}" class="w-full h-14"></svg></div>
-                    <div class="border border-black p-1 text-[10px] font-semibold flex-1 overflow-hidden">
-                        <div class="font-black border-b border-black mb-0.5 flex justify-between"><span>CARTON CONTENTS</span><span>HSN: ${esc(d.hsn)}</span></div>
-                        ${items || '<div class="text-center text-slate-500">No slave SKUs on this parent</div>'}
-                    </div>
-                    <div class="flex justify-between items-center border-t-2 border-black pt-1 font-black text-sm no-cut">
-                        <span>TOTAL UNITS: ${esc(d.total || '0')}</span><span>BOX ${esc(d.boxNo)} OF ${esc(d.boxCount)}</span>
-                    </div></div>`;
+        const hasQr = layout => layout.els.some(e => e.type === 'qr');
+        let qrAsked = false;
+        function wantQr(layout) {   // the QR maker comes from a CDN on first use
+            if (!hasQr(layout) || qrAsked || !window.SarvQR) return;
+            qrAsked = true; SarvQR.ready().then(ok => { if (ok) updateStudioPreview(); else qrAsked = false; });
         }
-        // the Slave custom fields marked "Print on 4x4" that have a value
-        const labelExtras = custom => (state.customFields.slave || []).filter(f => f.printOn4x4 && custom && custom[f.name]).map(f => ({ name: f.name, value: custom[f.name] }));
-        // ONE label layout for the preview, the single print and the batch print
-        function labelInnerHtml(d, tpl, svgId) {
-            if (d._master) return masterLabelInnerHtml(d, svgId);   // master-carton sticker (2026-12-07)
-            const ex = d.extras && d.extras.length ? `<div class="flex flex-wrap gap-x-3 font-mono text-[10px]">${d.extras.map(x => `<span>${esc(x.name)}: ${esc(x.value)}</span>`).join('')}</div>` : '';
-            if (tpl === 'warehouse') return `<div class="flex flex-col h-full justify-between leading-tight text-black p-1">
-                    <div class="bg-black text-white p-1 text-center font-black text-sm uppercase tracking-widest">${esc(d.brand)} WAREHOUSE FBA</div>
-                    <p class="text-[10px] font-bold line-clamp-2 text-center">${esc(d.title)}</p>
-                    <div class="flex flex-col items-center justify-center my-1"><svg id="${svgId}" class="w-full h-16"></svg><span class="font-mono font-black text-base uppercase">${esc(d.sku)}</span></div>
-                    <div class="border-2 border-black p-1 text-[11px] font-black space-y-0.5">
-                        <div class="flex justify-between"><span>ASIN: ${esc(d.asin)}</span><span>COLOR: ${esc(d.color)}</span></div>${ex}
-                        <div class="flex justify-between no-cut"><span>MRP: ${money(d.mrp)}</span><span>SP: ${money(d.sp)}</span></div>
-                    </div></div>`;
-            if (tpl === 'retail') return `<div class="flex flex-col h-full justify-between leading-tight text-black p-2 border border-black">
-                    <div class="text-center font-black text-lg uppercase border-b-2 border-black pb-1">${esc(d.brand)} PREMIUM</div>
-                    <div class="text-xs font-bold uppercase truncate font-mono">SKU: ${esc(d.sku)}</div>
-                    <div class="flex flex-col items-center"><svg id="${svgId}" class="w-full h-12"></svg></div>
-                    <p class="text-[10px] font-medium line-clamp-2">${esc(d.title)}</p>${ex}
-                    <div class="bg-slate-100 p-1.5 rounded border border-black font-black text-xs flex justify-between no-cut"><span>MRP: ${money(d.mrp)}</span><span>OFFER: ${money(d.sp)}</span></div></div>`;
-            return `<div class="flex flex-col h-full justify-between leading-tight text-black">
-                    <div>
-                        <div class="flex justify-between items-center border-b border-black pb-1 mb-1"><span class="font-black text-sm tracking-wider uppercase">${esc(d.brand)} INDIA</span><span class="font-mono font-bold text-xs">HSN: ${esc(d.hsn)}</span></div>
-                        <p class="text-[11px] font-semibold line-clamp-3 leading-snug break-words">${esc(d.title)}</p>
-                    </div>
-                    <div class="flex flex-col items-center justify-center py-1"><svg id="${svgId}" class="w-full h-14"></svg><span class="font-mono font-black text-sm tracking-widest uppercase mt-0.5">${esc(d.sku)}</span></div>
-                    <div class="border-t border-black pt-1 text-[11px] font-bold space-y-0.5">
-                        <div class="flex justify-between font-mono"><span>ASIN: ${esc(d.asin)}</span><span>COLOR: ${esc(d.color)}</span></div>
-                        <div class="flex justify-between font-mono"><span>SIZE: ${esc(d.size)}</span><span>STD PACK QTY: ${esc(d.stdPack)} Pcs</span></div>${ex}
-                        <div class="flex justify-between items-center pt-1 border-t border-black/40 text-xs no-cut"><span>MRP: <b class="font-black">${money(d.mrp)}</b></span><span>SELLING PRICE: <b class="font-black text-sm">${money(d.sp)}</b></span></div>
-                    </div></div>`;
-        }
-        function drawBarcode(sel, value) {
-            try { JsBarcode(sel, value || 'UNKNOWN', { format: 'CODE128', width: 2, height: 50, displayValue: false, margin: 0 }); }
-            catch (e) { console.error('Barcode render error', e); }
-        }
-        function studioData() {
-            const f = state.studioCurrentSku;
-            return { brand: f ? f.parent.brand : 'SARV', color: f ? f.slave.color : '', size: f ? f.parent.size : '', title: $('studioTitle').value,
-                     asin: $('studioAsin').value, sku: $('studioSku').value, mrp: num($('studioMrp').value), sp: num($('studioSp').value),
-                     hsn: $('studioHsn').value, stdPack: $('studioStdPack').value, extras: f ? labelExtras(f.slave.custom) : [] };
-        }
-        // The sticker is drawn at its true size (378px = 100 mm). On a narrow screen only the PREVIEW is shrunk to fit.
+        // The sticker is drawn at its true size. Only the PREVIEW is shrunk (narrow screen) or enlarged (small sticker).
         function fitLabelPreview() {
             const c = $('thermalLabelContainer'); if (!c) return;
+            c.style.zoom = '';
             const box = c.parentElement, cs = getComputedStyle(box);
-            const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-            if (room > 0) c.style.zoom = room < 378 ? String(room / 378) : '';
+            const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), width = c.offsetWidth;
+            if (room > 0 && width) c.style.zoom = width > room ? String(room / width) : width < 260 ? String(Math.min(2, room / width)) : '';
         }
         window.addEventListener('resize', fitLabelPreview);
         function updateStudioPreview() {
             const c = $('thermalLabelContainer'); if (!c) return;
+            const it = studioItem();
+            c.innerHTML = '';
+            c.style.width = it ? '' : '378px'; c.style.height = it ? '' : '378px';
+            $('studioPreviewName').textContent = it ? '· ' + layoutText(it.layout) : '';
+            $('studioSizeBadge').textContent = it ? it.layout.w + ' x ' + it.layout.h + ' mm' : '100 x 100 mm';
+            if (!it) { c.innerHTML = '<div class="p-8 text-center text-xs text-slate-400 font-semibold">Add a Slave SKU to make a label.</div>'; return; }
+            wantQr(it.layout);
+            SarvLabels.mount(it.layout, it.vals, it, c);
             fitLabelPreview();
-            if (state.studioKind === 'master') {   // master-carton sticker (2026-12-07)
-                const d = masterData();
-                if (!d.parent) { c.innerHTML = '<div class="m-auto text-center text-xs text-slate-400 font-semibold">Choose a product to make a master carton label.</div>'; return; }
-                c.innerHTML = labelInnerHtml(d, state.studioTemplate, 'labelBarcodeSvg');
-                drawBarcode('#labelBarcodeSvg', d.sku); return;
-            }
-            if (!state.studioCurrentSku && !$('studioSku').value) { c.innerHTML = '<div class="m-auto text-center text-xs text-slate-400 font-semibold">Add a Slave SKU to make a label.</div>'; return; }
-            c.innerHTML = labelInnerHtml(studioData(), state.studioTemplate, 'labelBarcodeSvg');
-            drawBarcode('#labelBarcodeSvg', $('studioSku').value);
         }
-        const LABEL_BOX = 'label-page w-[378px] h-[378px] bg-white text-black p-4 flex flex-col justify-between overflow-hidden font-sans';
-        function printLabels(list) {
-            const pc = $('printContainer');
-            pc.innerHTML = list.map((d, i) => `<div class="${LABEL_BOX}">${labelInnerHtml(d, state.studioTemplate, 'pl-bc-' + i)}</div>`).join('');
-            list.forEach((d, i) => drawBarcode('#pl-bc-' + i, d.sku));
-            setTimeout(() => { window.print(); }, 250);
+
+        /* ── PRINT ─────────────────────────────────────────────────────── */
+        function setPageSize(w, h) {
+            let s = $('lblPageSize');
+            if (!s) { s = document.createElement('style'); s.id = 'lblPageSize'; document.head.appendChild(s); }
+            s.textContent = `@media print { @page { size: ${w}mm ${h}mm; margin: 0; } .label-page { width: ${w}mm; height: ${h}mm; } }`;
+        }
+        // pictures on a sticker must be loaded before the print dialog opens
+        function picturesReady(list) {
+            const srcs = new Set();
+            list.forEach(it => it.layout.els.forEach(e => { if (e.type === 'image' && e.src) srcs.add(e.src === 'logo' ? 'logo.png' : e.src); }));
+            return Promise.all(Array.from(srcs).map(src => new Promise(res => { const i = new Image(); i.onload = i.onerror = res; i.src = src; })));
+        }
+        // list = [{layout, vals, rows, extras}] (the same object repeated = copies). A browser prints one paper size per job.
+        async function printLabels(list) {
+            const groups = [];
+            list.forEach(it => {
+                const k = it.layout.w + 'x' + it.layout.h;
+                let g = groups.find(x => x.k === k);
+                if (!g) groups.push(g = { k, w: it.layout.w, h: it.layout.h, items: [] });
+                g.items.push(it);
+            });
+            if (list.some(it => hasQr(it.layout)) && window.SarvQR && !(await SarvQR.ready())) toast('The QR code could not be loaded (no internet): it will be blank', true);
+            await picturesReady(list);
+            for (let i = 0; i < groups.length; i++) {
+                const g = groups[i];
+                if (groups.length > 1 && !(await askConfirm((i ? '' : 'These labels use ' + groups.length + ' paper sizes, printed one size at a time. ') + 'Load ' + g.w + ' x ' + g.h + ' mm paper, then OK to print ' + g.items.length + ' label(s).'))) return;
+                setPageSize(g.w, g.h);
+                const pc = $('printContainer'), drawn = new Map();
+                pc.innerHTML = '';
+                g.items.forEach(it => {
+                    const page = document.createElement('div'); page.className = 'label-page'; pc.appendChild(page);
+                    if (drawn.has(it)) page.appendChild(drawn.get(it).cloneNode(true));
+                    else drawn.set(it, SarvLabels.mount(it.layout, it.vals, it, page));
+                });
+                await new Promise(res => setTimeout(res, 250));
+                window.print();
+            }
         }
         window.addEventListener('afterprint', () => { $('printContainer').innerHTML = ''; });
         function printSingleStudioLabel() {
-            if (state.studioKind === 'master') { const d = masterData(); if (!d.parent) { toast('Choose a product first', true); return; } printLabels([d]); return; }
-            if (!$('studioSku').value) { toast('Choose a SKU first', true); return; } printLabels([studioData()]);
+            const it = studioItem(); if (!it) { toast('Choose a product first', true); return; }
+            printLabels([it]);
         }
         function downloadStudioLabelPNG() {
-            const box = $('thermalLabelContainer');
-            box.style.zoom = '';   // the PNG is always the true-size sticker, not the shrunk phone preview
-            html2canvas(box, { scale: 3, backgroundColor: '#ffffff' }).then(canvas => {
+            const it = studioItem(), root = $('thermalLabelContainer').querySelector('.lbl-root');
+            if (!it || !root) { toast('Choose a product first', true); return; }
+            // a true-size copy off screen (the preview may be zoomed); the picture library needs the barcode size in pixels
+            const stage = document.createElement('div'); stage.style.cssText = 'position:absolute;left:-10000px;top:0';
+            const copy = root.cloneNode(true); stage.appendChild(copy); document.body.appendChild(stage);
+            copy.querySelectorAll('svg[data-code]').forEach(s => { const r = s.getBoundingClientRect(); s.setAttribute('width', r.width); s.setAttribute('height', r.height); s.style.width = r.width + 'px'; s.style.height = r.height + 'px'; });
+            // the picture library measures letters with an <img>; Tailwind's "img is a block" rule pushes all text down
+            const fix = document.createElement('style'); fix.textContent = 'img { display: inline-block !important; }'; document.head.appendChild(fix);
+            picturesReady([it]).then(() => html2canvas(copy, { scale: 3, backgroundColor: '#ffffff' })).then(canvas => {
                 const link = document.createElement('a');
-                link.download = 'Barcode_' + ($('studioSku').value || 'Label').replace(/[^\w.-]+/g, '_') + '.png';
+                link.download = 'Barcode_' + String(it.vals.sku || it.vals.parentsku || 'Label').replace(/[^\w.-]+/g, '_') + '.png';
                 link.href = canvas.toDataURL('image/png'); link.click();
-            }).finally(fitLabelPreview);
+            }).catch(e => { console.error(e); toast('The picture could not be made', true); }).finally(() => { stage.remove(); fix.remove(); });
+        }
+
+        /* ── DESIGN LAYOUTS (Admin) ────────────────────────────────────── */
+        const DEMO = { parent: { parentSku: 'SARV-DEMO', brand: 'SARV', hsn: '63014000', size: '220X240 CM', stdPackingQty: 6, slaves: [] },
+            slave: { sku: 'SARV-DEMO-CAMEL', asin: 'B0DEMO1234', color: 'CAMEL', title: 'SARV INDIA Mink Blanket Double Bed Ultra Soft Embossed Design', mrp: 2999, sp: 1499 } };
+        function designSamples(kind) {
+            const list = kind === 'master' ? state.catalog.filter(p => p.slaves.length).map(p => ({ id: p.parentSku, label: p.parentSku + ' (' + p.brand + ')' }))
+                : state.catalog.reduce((a, p) => a.concat(p.slaves.map(s => ({ id: s.sku, label: s.sku + ' - ' + s.color }))), []);
+            return list.length ? list : [{ id: '', label: 'Sample data' }];
+        }
+        // real catalog data; a field with nothing in it shows its own name, so every box can be seen while designing
+        function designSample(kind, id, doc) {
+            const master = kind === 'master';
+            const f = master ? null : findSlave(id);
+            const parent = (master ? state.catalog.find(p => p.parentSku === id) : f && f.parent) || DEMO.parent;
+            const slave = master ? {} : (f && f.slave) || DEMO.slave;
+            const order = state.orders.find(o => (o.items || []).some(i => master ? i.parentSku === parent.parentSku : i.sku === slave.sku)) || null;
+            const line = s => order ? order.items.find(i => i.sku === s.sku) : null;
+            const inputs = { po: order ? order.poNumber : '4X98A1B2', shipTo: (order && order.shipToCode) || 'DED4-GURUGRAM, HARYANA', total: parent.stdPackingQty || 6, boxNo: '1', boxCount: '4' };
+            (doc.inputs || []).forEach(i => { inputs[i.key] = i.label.toUpperCase(); });
+            const vals = SarvLabels.values({ slave, parent, order, line: master ? null : line(slave) || { qty: 24 }, inputs });
+            SarvLabels.fields(doc, state.customFields).forEach(x => {
+                const k = x.key.toLowerCase(), slaveOnly = x.group === 'Slave SKU' || x.group === 'Custom (Slave)';
+                if (!(master && slaveOnly) && (vals[k] === undefined || vals[k] === '')) vals[k] = x.money ? 0 : '(' + x.label + ')';
+            });
+            const kids = parent.slaves && parent.slaves.length ? parent.slaves : ['CAMEL', 'MOUSE', 'WINE'].map(c => ({ sku: parent.parentSku + '-' + c, color: c }));
+            const rows = master ? kids.map(s => SarvLabels.values({ slave: s, parent, line: line(s) })) : [];
+            const extras = master ? [] : (state.customFields.slave || []).filter(x => x.printOn4x4).map(x => ({ name: x.name, value: (slave.custom && slave.custom[x.name]) || '(value)' }));
+            return { vals, rows, extras };
+        }
+        const LAYOUT_ERR = { CONFLICT: 'Someone else saved the layouts meanwhile. Export yours first, then close the editor and open it again.',
+            BAD_LAYOUT: 'The server refused this layout (a size or an element is not valid).', TOO_BIG: 'The layouts are too big to save: use smaller pictures.' };
+        const layoutFail = e => new Error(e.missing ? 'Not saved: run sql/AMAZON_LABEL_LAYOUTS_MIGRATION.sql in the Supabase SQL Editor first.' : LAYOUT_ERR[e.code] || errText(e));
+        function openLabelDesigner() {
+            if (!state.me.admin) { toast(ERR.ADMIN_ONLY, true); return; }
+            SarvDesigner.open({
+                doc: JSON.parse(JSON.stringify(labels.doc)), rev: labels.rev, layoutId: studioLayoutObj().id,
+                note: labels.noSql ? 'Layouts cannot be saved yet: run sql/AMAZON_LABEL_LAYOUTS_MIGRATION.sql. You can try the editor meanwhile.' : DB.offline ? 'No internet: layouts cannot be saved right now.' : '',
+                custom: () => state.customFields,
+                brands: Array.from(new Set(state.catalog.map(p => p.brand))).sort(), parents: state.catalog.map(p => p.parentSku).sort(),
+                samples: designSamples, sample: designSample,
+                startSample: kind => state.studioCurrentSku ? (kind === 'master' ? state.studioCurrentSku.parent.parentSku : state.studioCurrentSku.slave.sku) : '',
+                save: async (doc, rev) => {
+                    let d;
+                    try { d = await rpc('amz_layouts_save', { p_doc: doc, p_rev: rev }); } catch (e) { throw layoutFail(e); }
+                    labels.noSql = false; useLayouts({ doc, rev: d.rev }); lsSet(LAYOUT_KEY, { rev: d.rev, doc });
+                    paintStudio(); renderBatchQueueTab();
+                    return d.rev;
+                },
+                history: async () => { try { return (await rpc('amz_layouts_history')).versions; } catch (e) { throw layoutFail(e); } },
+                version: async id => { try { return (await rpc('amz_layouts_version', { p_id: id })).doc; } catch (e) { throw layoutFail(e); } },
+                addField: async (type, name, print) => {
+                    if (!canSave()) return false;
+                    const next = JSON.parse(JSON.stringify(state.customFields)); next[type] = (next[type] || []).concat([{ name, printOn4x4: !!print }]);
+                    await saveCustomFields(next);
+                    return (state.customFields[type] || []).some(x => x.name === name);
+                },
+                printTest: item => printLabels([item]),
+                closed: () => paintStudio()
+            });
         }
 
         /* ── BATCH PRINT QUEUE (this device) ───────────────────────────── */
+        // layout + values of one queued SKU (the queue keeps its own copy of the SKU as it was ordered)
+        function queueSource(it) {
+            const f = findSlave(it.sku), order = state.orders.find(o => o.poNumber === it.poNumber) || { poNumber: it.poNumber };
+            const parent = Object.assign({}, f ? f.parent : {}, { brand: it.brand || (f && f.parent.brand) || 'SARV', hsn: it.hsn, stdPackingQty: it.stdPackingQty, size: it.size || (f && f.parent.size) || '' });
+            if (it.parentSku) parent.parentSku = it.parentSku;
+            const slave = { sku: it.sku, asin: it.asin, color: it.color, title: it.title, mrp: it.mrp, sp: it.sp, custom: it.custom || {} };
+            const layout = labels.doc.layouts.find(l => l.id === state.queueLayout && l.kind === 'slave')
+                || SarvLabels.choose(labels.doc, 'slave', parent.parentSku, parent.brand);
+            return { layout, src: { slave, parent, order, line: (order.items || []).find(i => i.sku === it.sku) || { qty: it.labelQty }, inputs: state.queueInputs }, extras: labelExtras(it.custom) };
+        }
+        function queueLabels(it) {
+            const q = queueSource(it), n = Math.max(1, parseInt(it.labelQty, 10) || 1);
+            const make = i => ({ layout: q.layout, vals: SarvLabels.values(Object.assign({ copy: i, copies: n }, q.src)), rows: [], extras: q.extras });
+            if (SarvLabels.used(q.layout).includes('copy')) return Array.from({ length: n }, (_, i) => make(i + 1));
+            return new Array(n).fill(make(1));   // identical copies are drawn once
+        }
+        function pickQueueLayout(id) { state.queueLayout = id; renderBatchQueueTab(); }
+        function queueTyped(e) { const k = e.target.dataset && e.target.dataset.key; if (k) state.queueInputs[k] = e.target.value; }
+        function paintQueueOptions() {
+            $('queueOptions').classList.toggle('hidden', !state.queue.length);
+            if (!state.queue.length) return;
+            const slaves = labels.doc.layouts.filter(l => l.kind === 'slave');
+            if (!slaves.some(l => l.id === state.queueLayout)) state.queueLayout = '';
+            $('queueLayout').innerHTML = '<option value="">By the Brand / SKU rules</option>' + slaves.map(l => `<option value="${esc(l.id)}">${esc(layoutText(l))}</option>`).join('');
+            $('queueLayout').value = state.queueLayout;
+            // print-time values the queued layouts ask for (PO No and Ship To come from each order)
+            const need = new Set();
+            state.queue.forEach(it => SarvLabels.used(queueSource(it).layout).filter(k => SarvLabels.isPrintBox(k) && k !== 'po' && k !== 'shipto').forEach(k => need.add(k)));
+            const all = SarvLabels.fields(labels.doc, state.customFields);
+            $('queueBoxes').innerHTML = Array.from(need).map(k => all.find(x => x.key.toLowerCase() === k)).filter(Boolean)
+                .map(x => boxHtml(x, state.queueInputs[x.key.toLowerCase()] || '', 'queue')).join('');
+        }
         function renderBatchQueueTab() {
             const box = $('queueListContainer');
+            paintQueueOptions();
             if (!state.queue.length) {
                 box.innerHTML = `<div class="bg-white dark:bg-ios-darkCard rounded-2xl p-8 text-center border border-slate-200/60 dark:border-neutral-800">
                     <i class="fa-solid fa-print text-4xl text-slate-300 dark:text-neutral-700 mb-2"></i>
@@ -1730,6 +1853,7 @@
                     <div class="min-w-0">
                         <div class="flex items-center gap-2 flex-wrap"><span class="font-mono font-bold text-xs uppercase text-slate-900 dark:text-white">${esc(it.sku)}</span><span class="text-[10px] bg-ios-blue/10 text-ios-blue px-2 py-0.5 rounded font-mono font-bold uppercase">PO: ${esc(it.poNumber)}</span></div>
                         <p class="text-xs text-slate-500 font-mono">ASIN: ${esc(it.asin)} | Colour: ${esc(it.color)} | HSN: ${esc(it.hsn)}</p>
+                        <p class="text-[10px] text-slate-400">Layout: ${esc(layoutText(queueSource(it).layout))}</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-3">
@@ -1744,20 +1868,13 @@
         // Print just ONE queue row's labels (SKU / slave-sticker-wise), not the whole queue (2026-12-07).
         function printQueueRow(queueId) {
             const it = state.queue.find(q => q.queueId === queueId); if (!it) { toast('That item is no longer in the queue', true); return; }
-            const d = { brand: it.brand || 'SARV', title: it.title, asin: it.asin, sku: it.sku, mrp: it.mrp, sp: it.sp, hsn: it.hsn, stdPack: it.stdPackingQty, color: it.color, size: it.size || '', extras: labelExtras(it.custom) };
-            const n = Math.max(1, parseInt(it.labelQty, 10) || 1), list = [];
-            for (let i = 0; i < n; i++) list.push(d);
-            printLabels(list);
+            printLabels(queueLabels(it));
         }
         function removeFromQueue(queueId) { state.queue = state.queue.filter(q => q.queueId !== queueId); saveQueue(); renderBatchQueueTab(); }
         async function clearBatchQueue() { if (!state.queue.length) return; if (!(await askConfirm('Clear all items from the Thermal Print Queue?'))) return; state.queue = []; saveQueue(); renderBatchQueueTab(); }
         async function printBatchQueue() {
             if (!state.queue.length) { toast('The queue is empty', true); return; }
-            const list = [];
-            state.queue.forEach(it => {
-                const d = { brand: it.brand || 'SARV', title: it.title, asin: it.asin, sku: it.sku, mrp: it.mrp, sp: it.sp, hsn: it.hsn, stdPack: it.stdPackingQty, color: it.color, size: it.size || '', extras: labelExtras(it.custom) };
-                for (let i = 0; i < (parseInt(it.labelQty) || 0); i++) list.push(d);
-            });
+            const list = state.queue.reduce((a, it) => a.concat(queueLabels(it)), []);
             if (list.length > 300 && !(await askConfirm(list.length + ' labels will print. Continue?'))) return;
             printLabels(list);
         }

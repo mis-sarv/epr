@@ -90,3 +90,16 @@ html { -webkit-overflow-scrolling: touch; overscroll-behavior-y: none; }
 @media (prefers-reduced-motion: reduce) {
     .ios-backdrop, .ios-sheet, .ios-toast, .ios-drawer { animation: none !important; transition: none !important; }
 }
+
+/* Machines tab: one shape for every row, tags and buttons in fixed columns so they line up from row to row */
+.mc-row, .mc-line { display: flex; flex-direction: column; gap: 8px; }
+.mc-tags { display: grid; grid-template-columns: 88px 70px 76px; gap: 6px; align-items: center; }
+.mc-tags > span { justify-content: center; white-space: nowrap; padding-left: 4px; padding-right: 4px; }
+.mc-acts { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr 36px; gap: 6px; align-items: center; }
+.mc-acts > .ios-btn { min-width: 0; padding-left: 4px; padding-right: 4px; gap: 5px; white-space: nowrap; }
+@media (min-width: 700px) {
+  .mc-line { flex-direction: row; align-items: center; justify-content: space-between; }
+  .mc-acts { flex: none; grid-template-columns: 102px 70px 76px 54px 36px; }
+}
+/* a small phone: words only, so a count such as PM (3) still fits (the delete cross stays) */
+@media (max-width: 479px) { .mc-acts > .ios-btn:not(:last-child) > svg { display: none; } }

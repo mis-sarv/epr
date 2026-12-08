@@ -303,7 +303,7 @@ button.cell:active,.cell.tap:active{background:var(--fill)}
 .vbar .vt{position:absolute;left:84px;right:84px;text-align:center;min-width:0}
 .vbar .vt b{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vbar .vt small{display:block;font-size:12px;color:rgba(235,235,245,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.car{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-behavior:smooth}
+.car{flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;overflow-anchor:none}
 .car::-webkit-scrollbar{display:none}
 .car.lock{overflow-x:hidden}
 .vs{flex:none;width:100%;height:100%;scroll-snap-align:center;scroll-snap-stop:always;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:pan-x;position:relative}
@@ -314,13 +314,23 @@ button.cell:active,.cell.tap:active{background:var(--fill)}
 .vs .msg b{display:block;color:#fff;font-size:19px;margin-bottom:6px}
 .vs .ld{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .vs .ld .spin{border-color:rgba(255,255,255,.2);border-top-color:#fff;width:28px;height:28px}
-.vnav{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:44px;height:44px;border-radius:50%;background:rgba(60,60,67,.7);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);color:#fff;display:none;align-items:center;justify-content:center}
-.vnav.l{left:12px}.vnav.r{right:12px}
-.vnav.go{background:var(--green)}
+/* ‹ › : a wide, tall strip on each side takes the click; the round button in it is only what is seen */
+/* centred WITHOUT transform: ios-ui.css puts transform:scale() on a pressed button, which replaced translateY(-50%),
+   so ‹ jumped down while pressed and the click was lost (› had an inline transform and kept working) */
+.vnav{position:absolute;top:0;bottom:0;margin:auto 0;z-index:3;width:112px;height:50%;min-height:180px;background:transparent;color:#fff;display:none;align-items:center;justify-content:center;cursor:pointer;-webkit-user-select:none;user-select:none}
+.vnav::before{content:"";position:absolute;z-index:-1;width:64px;height:64px;border-radius:50%;background:rgba(60,60,67,.78);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);transition:transform .12s,background .15s}
+.vnav svg{width:30px;height:30px}
+.vnav.r svg{transform:scaleX(-1)}
+.vnav:active{transform:none}
+.vnav.l{left:0}.vnav.r{right:0}
+.vnav:not(:disabled):hover::before{background:rgba(99,99,102,.95)}.vnav:not(:disabled):active::before{transform:scale(.9)}
+.vnav.go::before,.vnav.go:hover::before{background:var(--green)}
 .vgo{display:none;height:32px;padding:0 14px;border-radius:16px;background:var(--green);color:#fff;font-size:15px;font-weight:600;white-space:nowrap;align-items:center;gap:6px}
 .vgo.on{display:inline-flex}
 @media (hover:hover) and (pointer:fine){.vnav{display:flex}.vnav:disabled{opacity:.25}}
 .vfoot{flex:none;background:rgba(28,28,30,.78);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);padding:8px 0 calc(var(--sab) + 8px)}
+.vby{margin:0 auto 6px;width:fit-content;max-width:calc(100% - 32px);padding:4px 12px;border-radius:14px;background:rgba(10,132,255,.22);color:#fff;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vby b{font-weight:700}.vby span{color:rgba(235,235,245,.6)}.vby[hidden]{display:none}
 .vcap{padding:0 16px 8px;font-size:13px;color:rgba(235,235,245,.7);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vcap .open{color:#0a84ff;margin-left:8px;text-decoration:none}
 /* Comment on one attachment (viewer), highlighted under the commenter's step (ATTACHMENT COMMENTS) */
@@ -477,7 +487,9 @@ const ERR = {
   DEBIT_NO_REQUIRED:'Enter the Debit No.', AMOUNT_REQUIRED:'Enter the Debit amount (more than 0).', BAD_STATUS:'This choice is not possible on this step.', BAD_FILE:'Only a photo or a PDF can be attached.',
   FILE_TOO_BIG:'That file is too big. Use a smaller photo / PDF.', TOO_MANY_FILES:'At most 6 proof files per Debit Note.',
   NO_DEBIT:'An Issue bill has no Debit Note.', BAD_STEP:'This step is not part of this bill’s pipeline. Refresh the list.',
-  WAIT_MD1:'Not yet: MD-1 Bill Check must be OKAY first.'
+  WAIT_MD1:'Not yet: MD-1 Bill Check must be OKAY first.',
+  NOT_OKAY:'{x} is not OKAY any more. Refresh the list.', NEXT_DONE:'{x} has already acted on this bill, so this check cannot be taken back.',
+  DEBIT_VERIFIED:'The Party Consent of this Debit Note is done, so this check cannot be taken back.', STILL_OKAY:'{x} is OKAY again; the sign stays.'
 };
 const SESSION_ERR = { NO_TOKEN:1, NO_SESSION:1, SESSION_REVOKED:1, SESSION_EXPIRED:1, USER_INACTIVE:1 };
 
@@ -554,6 +566,17 @@ async function chooseRole(manual){
 }
 function stageOf(r){ for (const s of S.flow) { const x = stepOf(r, s.code); if (!x || x.status !== 'OKAY') return { step:s, hold:!!x && x.status === 'HOLD' }; } return { step:null, hold:false }; }
 function prevOk(r, code){ for (const s of S.flow) { if (s.code === code) return { ok:true }; const x = stepOf(r, s.code); if (!x || x.status !== 'OKAY') return { ok:false, label:s.label }; } return { ok:true }; }
+/* Un-OKAY (sql/BILL_CHECK_UNCHECK_MIGRATION.sql): a step may take its OKAY back while no later step has done anything
+   (the last step has none, so any time); not once the Party Consent of its own Debit Note is done. The server checks again. */
+const ownDebit = (r, code) => { const d = debitOf(r), x = stepOf(r, code); return d && d.raisedStep === code && x && /^\[DEBIT\]/.test(x.remarks || '') ? d : null; };
+function canUncheck(r, s){
+  if (r.cancelled || SAVING[r.key] || !canDo(s.code, r.store)) return false;
+  const x = stepOf(r, s.code); if (!x || x.status !== 'OKAY') return false;
+  const d = debitOf(r);
+  if (S.flow.slice(S.flow.findIndex(n => n.code === s.code) + 1).some(n => stepOf(r, n.code) || (d && d.raisedStep === n.code))) return false;
+  const own = ownDebit(r, s.code);
+  return !(own && own.status === 'VERIFIED');
+}
 function mineStep(r){                         // the step this record waits at, when it is this user's
   if (r.cancelled) return null;
   const st = stageOf(r);
@@ -913,6 +936,7 @@ async function loadAttachments(r, force){
     const pd = {};
     try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=eq.' + encodeURIComponent(r.no))).forEach(p => { if (p.public_url) pd[p.variant] = p.public_url; }); } catch (e) {}
     const ctx = { rec, invUnload:[], pd };
+    ctx.who = uploaders_(r, rec);                                   // a promise: who made the entry, who marked it Out
     // no entry PDF at all: OKAY / DEBIT are refused (also by the server, sql/BILL_CHECK_NEEDS_COPY_MIGRATION.sql)
     a.noCopy = !!rec.id && !(pd.SINGLE || pd.TWO_PAGE || rec.pdf_url_single || rec.pdf_url_two_page);
     const run = (id, fn) => fn(r, ctx).then(x => ({ id, x }), e => ({ id, e: e.message || String(e) }));
@@ -953,11 +977,20 @@ async function loadAttachments(r, force){
   paintSheet();
   return a;
 }
+/* WHO UPLOADED (sql/BILL_CHECK_UPLOADER_MIGRATION.sql, bc_uploaders): a slide's `by` is shown in the viewer. The captions
+   are not changed, because comments are kept against them. Without the migration only what the record itself says. */
+async function uploaders_(r, rec){
+  const own = r.kind === 'outward' && rec.issue_info && rec.issue_info.requested_by;
+  try { const d = await rpc('bc_uploaders', { p_kind:r.kind, p_record_id:String(r.id) }); return { store:d.store || own || '', gateOut:d.gateOut || '' }; }
+  catch (e) { return { store:own || '', gateOut:'' }; }
+}
+// the person named in the footer of a page of the Original Invoice (Unloader photos), else ''
+const footWho_ = txt => ((String(txt).match(/(?:uploaded by|verified by)\s+([^·]+?)\s+·\s+Printed:/i) || [])[1] || '').trim();
 async function attStore(r, ctx){
   const url = ctx.pd.SINGLE || ctx.pd.TWO_PAGE;
   if (!url) return { slides:[], empty:'The ' + (r.kind === 'inward' ? 'Supplier' : 'Receiver') + ' Copy PDF is not in the index yet.' };
-  const doc = await pdfDoc(url), slides = [];
-  for (let p = 1; p <= doc.numPages; p++) slides.push({ type:'pdf', doc, page:p, open:url, caption:(r.kind === 'inward' ? 'Supplier Copy' : 'Receiver Copy') + (doc.numPages > 1 ? ' · page ' + p + ' of ' + doc.numPages : '') });
+  const doc = await pdfDoc(url), slides = [], who = await ctx.who;
+  for (let p = 1; p <= doc.numPages; p++) slides.push({ type:'pdf', doc, page:p, open:url, by:who.store, byWord:'Made by', caption:(r.kind === 'inward' ? 'Supplier Copy' : 'Receiver Copy') + (doc.numPages > 1 ? ' · page ' + p + ' of ' + doc.numPages : '') });
   return { slides };
 }
 /* The Accountant Copy as the latest step left it (GM / MD-1 / MD-2 sign + remarks). Nothing before the GM checks. */
@@ -976,12 +1009,12 @@ async function attAccount(r, ctx){
 async function attBill(r, ctx){
   const url = ctx.pd.INVOICE, what = r.kind === 'inward' ? 'bill' : 'attachment';
   if (!url) return { slides:[], empty:'No ' + what + ' photo was attached when this record was saved.' };
-  const doc = await pdfDoc(url), slides = [];
+  const doc = await pdfDoc(url), slides = [], who = await ctx.who;
   for (let p = 1; p <= doc.numPages; p++) {
     let txt = '';                                                  // the Unloader's photos are appended; their footer names them
     try { const pg = await doc.getPage(p); const tc = await pg.getTextContent(); txt = tc.items.map(x => x.str).join(' '); } catch (e) {}
     const cap = ((txt.match(/((?:UNLOADING PHOTO|Photo)[^·]*?)\s+·\s+Printed:/i) || [])[1] || '').trim();
-    const s = { type:'pdf', doc, page:p, open:url, caption:(r.kind === 'inward' ? 'Actual bill' : 'Attachment') + ' · page ' + p + ' of ' + doc.numPages + (cap ? ' · ' + cap : '') };
+    const s = { type:'pdf', doc, page:p, open:url, by:footWho_(txt) || who.store, byWord:'Uploaded by', needBy:true, caption:(r.kind === 'inward' ? 'Actual bill' : 'Attachment') + ' · page ' + p + ' of ' + doc.numPages + (cap ? ' · ' + cap : '') };
     if (/UNLOADING PHOTO/i.test(txt) && r.kind === 'inward') { ctx.invUnload.push(Object.assign({}, s, { caption:cap || ('Unloading photo · invoice page ' + p) })); continue; }
     slides.push(s);
   }
@@ -1003,13 +1036,15 @@ function gatePhotos_(r, ctx){
 // a photo: a data URL as before, or a link of the photo bucket (PHOTOS IN THE BUCKET, offline-sync.js signs it)
 const isPhoto_ = v => /^data:image/.test(String(v || '')) || !!(window.sarvIsPhotoLink && window.sarvIsPhotoLink(v));
 const gateWho_ = d => { const g = ((d && d.entries) || [])[0]; return g ? ' · ' + (g.gate === 'G1' ? 'Gate-1' : 'Gate-2') + ' ' + g.no : ''; };
+// the guard of the gate entry a photo belongs to (an Outward's label ends with its gate entry no.)
+const gateGuard_ = (d, label) => { const l = (d && d.entries) || [], g = l.find(x => String(label || '').endsWith('· ' + x.no)) || l[0]; return (g && g.guard) || ''; };
 async function attGateIn(r, ctx){
   if (r.kind !== 'inward') return null;
   const d = await gatePhotos_(r, ctx);
   if (!d) return null;
   if (d._err) return { slides:[], empty:d._err };
   const list = (d.in || []).filter(p => isPhoto_(p.image));
-  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + gateWho_(d) })),
+  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + gateWho_(d), by:gateGuard_(d, p.label), byWord:'Uploaded by guard', needBy:true })),
            empty:'Gate entry ' + String(ctx.rec.gate_entry_no || '') + ': no photo of it at In is on the server.' };
 }
 async function attGateOut(r, ctx){
@@ -1018,7 +1053,8 @@ async function attGateOut(r, ctx){
   if (d._err) return r.kind === 'inward' ? null : { slides:[], empty:d._err };   // one note per bill is enough (Gate Inward says it)
   const list = (d.out || []).filter(p => isPhoto_(p.image));
   if (!list.length && r.kind === 'outward' && !(d.entries || []).length) return null;   // this Outward never went through a gate
-  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + (r.kind === 'inward' ? gateWho_(d) : '') })),
+  const who = await ctx.who;
+  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + (r.kind === 'inward' ? gateWho_(d) : ''), by:(r.kind === 'inward' && who.gateOut) || gateGuard_(d, p.label), byWord:'Uploaded by guard', needBy:true })),
            empty:r.kind === 'inward' ? 'The vehicle has no Out photo at the gate yet.' : 'No photo of this Outward at the gate.' };
 }
 async function attUnload(r, ctx){
@@ -1030,8 +1066,8 @@ async function attUnload(r, ctx){
     try { photos = (await rest('inward_unload_photos?select=seq,image_data&approval_id=eq.' + encodeURIComponent(aid) + '&order=seq')).filter(p => isPhoto_(p.image_data)); }
     catch (e) { if (ctx.invUnload.length) return { slides:ctx.invUnload }; throw e; }
   }
-  if (photos.length) return { slides:photos.map((p, i) => ({ type:'img', src:p.image_data, caption:'Unloading photo ' + (i + 1) + ' of ' + photos.length + (who ? ' · verified by ' + who : '') })) };
-  if (ctx.invUnload.length) return { slides:ctx.invUnload };
+  if (photos.length) return { slides:photos.map((p, i) => ({ type:'img', src:p.image_data, by:who, byWord:'Uploaded by', needBy:true, caption:'Unloading photo ' + (i + 1) + ' of ' + photos.length + (who ? ' · verified by ' + who : '') })) };
+  if (ctx.invUnload.length) return { slides:ctx.invUnload.map(s => Object.assign({}, s, { by:s.by || who })) };
   if (src && (src.via === 'GATE' || src.viaGate)) return { slides:[], empty:'Unloaded by ' + (who || '-') + ' (assigned by the gate approver): the photos they uploaded are in the Actual Bill.' };
   return { slides:[], empty:a ? ('Verified by ' + who + ', but no photo was saved.') : 'This Inward was not verified by an Unloader Supervisor (older entry or Admin edit).' };
 }
@@ -1053,6 +1089,7 @@ async function attField(r, ctx){
     const ph = ln.photo && typeof ln.photo === 'object' ? ln.photo : null;
     if (!ph || !ph.url) return;
     slides.push({ type:'img', src:ph.url, open:/^https?:/i.test(ph.url) ? ph.url : '',
+      by:ph.by && !/^field boy$/i.test(ph.by) ? ph.by : (pr.purchaser_name || ph.by || ''), byWord:'Uploaded by', needBy:true,
       caption:(names[l.item_id] || l.item_name || 'Item') + ' · Qty ' + (l.qty != null ? l.qty : '-') + (l.uom ? ' ' + l.uom : '') + ' · ' + (pr.req_no || '') + ' · ' + (pr.purchaser_name || 'Field Boy') });
   });
   return { slides, empty:'Field Boy PR ' + prs.map(p => p.req_no).join(', ') + ': no item photo for the items on this Inward.' };
@@ -1463,7 +1500,7 @@ function nextTodo(){ LOCKS = null; const d = segData(baseRows()); const list = [
    (scs_history) and the attachment comments under it (highlighted), Party Consent after MD-1, then the comments
    of no step. Drawn in the sheet's Attachments card AND as the "Bill Check Pipeline" slide of the viewer (right
    after the Supplier Copy), so the two are always the same. */
-function pipeTimeline(r){
+function pipeTimeline(r, actions){
   const store = r.store, stage = stageOf(r);
   // Each step carries its own history (scs_history rows of that step, oldest first) instead of a separate list at the bottom.
   const histOf = code => (CUR.hist || []).filter(x => x.step === code);
@@ -1476,7 +1513,7 @@ function pipeTimeline(r){
       : (cls === 'next' ? 'Waiting here' : 'Not reached yet');
     const cms = (CUR.cmts || []).filter(c => c.step === s.code);
     return '<div class="step' + (x && x.status === 'OKAY' ? ' done' : '') + (cms.length ? ' has-cm' : '') + '"><span class="dot ' + cls + '">' + (cls === 'ok' ? IC.check : cls === 'hold' ? IC.bang : '') + '</span><div class="bd"><b>' + esc(s.label) + '</b>'
-      + (x ? '<span class="pill ' + (x.status === 'OKAY' ? 'ok' : 'hold') + ' me">' + esc(x.status) + '</span>' : '') + (can ? '<span class="pill blue me">Your step</span>' : '') + '<small>' + esc(sub) + '</small>' + hxHtml(s.code) + (cms.length ? '<div class="cms">' + cms.map(cmItemHtml).join('') + '</div>' : '') + '</div></div>'
+      + (x ? '<span class="pill ' + (x.status === 'OKAY' ? 'ok' : 'hold') + ' me">' + esc(x.status) + '</span>' : '') + (can ? '<span class="pill blue me">Your step</span>' : '') + '<small>' + esc(sub) + '</small>' + (actions && canUncheck(r, s) ? '<button class="btn sm gray" style="margin-top:8px;color:var(--red)" data-uncheck="' + esc(s.code) + '">Un-OKAY</button>' : '') + hxHtml(s.code) + (cms.length ? '<div class="cms">' + cms.map(cmItemHtml).join('') + '</div>' : '') + '</div></div>'
       + (s.code === 'MD1' ? consentStepHtml(r, store) : '');
   }).join('') + (() => {
     // comments without a step of this flow (the commenter has no step here)
@@ -1505,7 +1542,7 @@ function paintSheet(){
     + '</div></div>';
   // Bill check pipeline: drawn INSIDE the Attachments card, under the attachments (it used to be its own section below)
   const stage = stageOf(r), started = rowOf(r) && Object.keys(rowOf(r).steps || {}).length;
-  const pipe = '<div class="att-pipe-h">Bill check pipeline' + (CUR.hist == null ? '<span class="n">…</span>' : '') + '</div>' + pipeTimeline(r);
+  const pipe = '<div class="att-pipe-h">Bill check pipeline' + (CUR.hist == null ? '<span class="n">…</span>' : '') + '</div>' + pipeTimeline(r, true);
   // Attachments
   h += '<div class="sec"><h3>Attachments' + (a && needSeen(a).length ? '<span class="n">' + needSeen(a).length + '</span>' : '') + '</h3><div class="grp">';
   if (!a || a.state === 'loading') h += '<div class="film">' + [0, 1, 2, 3].map(() => '<div class="th"><div class="im sk"></div></div>').join('') + '</div><div class="note" style="padding:0 16px 12px">Collecting the PDF, bill and photos…</div>';
@@ -1548,6 +1585,8 @@ function paintSheet(){
   // A signing step of mine that is OKAY but not on the Accountant Copy yet (the stamp failed, or the PIN was skipped)
   const miss = S.flow.filter(s => signOf(s) && canDo(s.code, store) && stepOf(r, s.code) && stepOf(r, s.code).status === 'OKAY' && CUR.acc && CUR.acc.hasBase && !(CUR.acc.stamps && CUR.acc.stamps[s.code]) && meIs(stepOf(r, s.code)));
   miss.forEach(s => { h += '<div class="gap"></div><button class="btn gray" data-restamp="' + esc(s.code) + '">Sign Accountant Copy: ' + esc(s.label) + '</button>'; });
+  S.flow.filter(s => signOf(s) && canDo(s.code, store) && !SAVING[r.key] && CUR.acc && CUR.acc.stamps && CUR.acc.stamps[s.code] && !(stepOf(r, s.code) && stepOf(r, s.code).status === 'OKAY'))
+    .forEach(s => { h += '<div class="gap"></div><button class="btn gray" style="color:var(--red)" data-unstamp="' + esc(s.code) + '">Remove sign from Accountant Copy: ' + esc(s.label) + '</button>'; });
   // Debit Note (not on an Issue)
   if (!ISSUE_MODE) h += debitHtml(r, store, db);
   // (History now sits under each step of the pipeline above.)
@@ -1643,6 +1682,42 @@ function wrapText(text, font, size, maxW){
   });
   if (line) out.push(line); return out;
 }
+async function openCopy(a){
+  if (!window.PDFLib) throw new Error('pdf-lib did not load (check the internet connection).');
+  const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
+  const res = await fetch(pubUrl(a.currentPath || a.basePath) + '?v=' + Date.now(), { cache:'no-store' });
+  if (!res.ok) throw new Error('The Accountant Copy could not be downloaded (' + res.status + ').');
+  const pdf = await PDFDocument.load(await res.arrayBuffer());
+  return { pdf, bold: await pdf.embedFont(StandardFonts.HelveticaBold), reg: await pdf.embedFont(StandardFonts.Helvetica),
+    ink: rgb(30 / 255, 58 / 255, 138 / 255), white: rgb(1, 1, 1), pages: pdf.getPages(), slots: (a.layout && a.layout.slots) || [] };
+}
+const MM = 72 / 25.4;
+// a sign cell made blank (before a new sign, or when a sign is taken off)
+const wipeSlot = (f, s) => { const page = f.pages[s.p - 1]; if (page) page.drawRectangle({ x:s.x * MM, y:page.getHeight() - (s.y - 0.3) * MM, width:s.w * MM, height:14 * MM, color:f.white }); };
+// CHECK REMARKS: one line per step that has checked, oldest step first, rewritten as a whole
+function drawRemarks(f, stamps){
+  const rb = f.slots.find(s => s.st === 'remarks');
+  if (!rb || !f.pages[rb.p - 1]) return;
+  const page = f.pages[rb.p - 1], H = page.getHeight(), size = 5.5, lh = size * 1.28, maxW = (rb.w - 4) * MM;
+  page.drawRectangle({ x:(rb.x + .4) * MM, y:H - (rb.y + rb.h - .4) * MM, width:(rb.w - .8) * MM, height:(rb.h - 3.6) * MM, color:f.white });
+  let y = rb.y + 3.6 + size * .3528 + .9; const maxY = rb.y + rb.h - .6;
+  S.flow.forEach(s => {
+    const x = stamps[s.code]; if (!x) return;
+    const txt = s.short + ': ' + (String(x.remarks || '').replace(/^\[DEBIT\]\s*/, 'DEBIT - ') || 'Checked') + '  (' + String(x.by || '').toUpperCase() + ', ' + stampText(x.at) + ')';
+    wrapText(winAnsi(txt), f.reg, size, maxW).forEach((ln, i) => {
+      if (y > maxY) return;
+      page.drawText(ln, { x:(rb.x + 2) * MM + (i ? 6 : 0), y:H - y * MM, size, font:f.reg, color:f.ink }); y += lh * .3528;
+    });
+  });
+}
+async function uploadCopy(a, pdf){
+  const blob = new Blob([await pdf.save()], { type:'application/pdf' });
+  const path = /_ACCOUNT_BASE\.pdf$/.test(a.basePath) ? a.basePath.replace(/_ACCOUNT_BASE\.pdf$/, '_ACCOUNT.pdf') : a.basePath + '.account.pdf';
+  const up = await fetch(SUPABASE_URL + '/storage/v1/object/' + BUCKET + '/' + path.split('/').map(encodeURIComponent).join('/'),
+    { method:'POST', headers:{ apikey:SUPABASE_ANON, Authorization:'Bearer ' + SUPABASE_ANON, 'Content-Type':'application/pdf', 'x-upsert':'true', 'cache-control':'3600' }, body:blob });
+  if (!up.ok) throw new Error('The Accountant Copy could not be saved (' + up.status + ').');
+  return { path, url: pubUrl(path) + '?v=' + Date.now() };
+}
 /* Adds this step's sign (image, NAME, time) into its cell and rewrites the CHECK REMARKS box with every
    step's remark so far, on the latest copy; uploads it over the copy and records it. Geometry = the ERP's
    SIG_SLOT_LAYOUT (image box 8 mm above the line, name 3.4 mm, time 1 mm) as the mobile app stamps it. */
@@ -1650,50 +1725,74 @@ async function stampCopy(r, step, sig, remarks){
   if (!window.PDFLib) throw new Error('pdf-lib did not load (check the internet connection).');
   const a = await accOf(r);
   if (!a.hasBase) return false;                                    // a bill from before the Accountant Copy existed
-  const { PDFDocument, StandardFonts, rgb } = window.PDFLib, MM = 72 / 25.4;
-  const src = a.currentPath || a.basePath;
-  const res = await fetch(pubUrl(src) + '?v=' + Date.now(), { cache:'no-store' });
-  if (!res.ok) throw new Error('The Accountant Copy could not be downloaded (' + res.status + ').');
-  const pdf = await PDFDocument.load(await res.arrayBuffer());
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold), reg = await pdf.embedFont(StandardFonts.Helvetica), ink = rgb(30 / 255, 58 / 255, 138 / 255);
-  const pages = pdf.getPages(), slots = (a.layout && a.layout.slots) || [], now = new Date(), at = stampText(now);
+  const f = await openCopy(a), now = new Date(), at = stampText(now);
   let img = null;
-  if (sig.signature) { try { img = /^data:image\/jpe?g/i.test(sig.signature) ? await pdf.embedJpg(sig.signature) : await pdf.embedPng(sig.signature); } catch (e) { img = null; } }
-  slots.filter(s => s.st === signOf(step)).forEach(s => {
-    const page = pages[s.p - 1]; if (!page) return;
+  if (sig.signature) { try { img = /^data:image\/jpe?g/i.test(sig.signature) ? await f.pdf.embedJpg(sig.signature) : await f.pdf.embedPng(sig.signature); } catch (e) { img = null; } }
+  f.slots.filter(s => s.st === signOf(step)).forEach(s => {
+    const page = f.pages[s.p - 1]; if (!page) return;
     const H = page.getHeight();
-    page.drawRectangle({ x:s.x * MM, y:H - (s.y - 0.3) * MM, width:s.w * MM, height:14 * MM, color:rgb(1, 1, 1) });   // a re-check never prints over an older sign
+    wipeSlot(f, s);   // a re-check never prints over an older sign
     if (img) { const boxH = 8, top = s.y - 13.5, k = Math.min(s.w / img.width, boxH / img.height), iw = img.width * k, ih = img.height * k;
       page.drawImage(img, { x:(s.x + (s.w - iw) / 2) * MM, y:H - (top + (boxH - ih) / 2 + ih) * MM, width:iw * MM, height:ih * MM }); }
     const line = (txt, font, yMm) => { let t = winAnsi(txt), size = 5; while (font.widthOfTextAtSize(t, size) > s.w * MM && size > 3) size -= .25;
-      page.drawText(t, { x:(s.x + s.w / 2) * MM - font.widthOfTextAtSize(t, size) / 2, y:H - yMm * MM, size, font, color:ink }); };
-    line(String(sig.name || '').toUpperCase(), bold, s.y - 3.4); line(at, reg, s.y - 1);
+      page.drawText(t, { x:(s.x + s.w / 2) * MM - font.widthOfTextAtSize(t, size) / 2, y:H - yMm * MM, size, font, color:f.ink }); };
+    line(String(sig.name || '').toUpperCase(), f.bold, s.y - 3.4); line(at, f.reg, s.y - 1);
   });
-  // CHECK REMARKS: one line per step that has checked, oldest step first, rewritten as a whole
   const stamps = Object.assign({}, a.stamps || {}); stamps[step.code] = { by:sig.name, at:now.toISOString(), remarks:remarks || '' };
-  const rb = slots.find(s => s.st === 'remarks');
-  if (rb && pages[rb.p - 1]) {
-    const page = pages[rb.p - 1], H = page.getHeight(), size = 5.5, lh = size * 1.28, maxW = (rb.w - 4) * MM;
-    page.drawRectangle({ x:(rb.x + .4) * MM, y:H - (rb.y + rb.h - .4) * MM, width:(rb.w - .8) * MM, height:(rb.h - 3.6) * MM, color:rgb(1, 1, 1) });
-    let y = rb.y + 3.6 + size * .3528 + .9; const maxY = rb.y + rb.h - .6;
-    S.flow.forEach(s => {
-      const x = stamps[s.code]; if (!x) return;
-      const txt = s.short + ': ' + (String(x.remarks || '').replace(/^\[DEBIT\]\s*/, 'DEBIT - ') || 'Checked') + '  (' + String(x.by || '').toUpperCase() + ', ' + stampText(x.at) + ')';
-      wrapText(winAnsi(txt), reg, size, maxW).forEach((ln, i) => {
-        if (y > maxY) return;
-        page.drawText(ln, { x:(rb.x + 2) * MM + (i ? 6 : 0), y:H - y * MM, size, font:reg, color:ink }); y += lh * .3528;
-      });
-    });
-  }
-  const blob = new Blob([await pdf.save()], { type:'application/pdf' });
-  const path = /_ACCOUNT_BASE\.pdf$/.test(a.basePath) ? a.basePath.replace(/_ACCOUNT_BASE\.pdf$/, '_ACCOUNT.pdf') : a.basePath + '.account.pdf';
-  const up = await fetch(SUPABASE_URL + '/storage/v1/object/' + BUCKET + '/' + path.split('/').map(encodeURIComponent).join('/'),
-    { method:'POST', headers:{ apikey:SUPABASE_ANON, Authorization:'Bearer ' + SUPABASE_ANON, 'Content-Type':'application/pdf', 'x-upsert':'true', 'cache-control':'3600' }, body:blob });
-  if (!up.ok) throw new Error('The stamped copy could not be saved (' + up.status + ').');
-  const d = await rpc('acc_stamp_save', { p_kind:r.kind, p_record_id:String(r.id), p_step:step.code, p_path:path, p_url:pubUrl(path) + '?v=' + Date.now(), p_remarks:remarks || '', p_signed:!!img });
+  drawRemarks(f, stamps);
+  const saved = await uploadCopy(a, f.pdf);
+  const d = await rpc('acc_stamp_save', { p_kind:r.kind, p_record_id:String(r.id), p_step:step.code, p_path:saved.path, p_url:saved.url, p_remarks:remarks || '', p_signed:!!img });
   if (CUR && CUR.r === r) CUR.acc = d.row || CUR.acc;
   S.seen[r.key] = new Set(); loadAttachments(r, true);
   return true;
+}
+/* Takes one step's sign and remark off the copy. With no other sign left the server just goes back to the clean copy. */
+async function unstampCopy(r, step){
+  const a = await accOf(r);
+  if (!a.stamps || !a.stamps[step.code]) return;
+  const rest = Object.assign({}, a.stamps); delete rest[step.code];
+  let saved = { path:null, url:null };
+  if (Object.keys(rest).length) {
+    const f = await openCopy(a);
+    f.slots.filter(s => s.st === signOf(step)).forEach(s => wipeSlot(f, s));
+    drawRemarks(f, rest);
+    saved = await uploadCopy(a, f.pdf);
+  }
+  const d = await rpc('acc_unstamp_save', { p_kind:r.kind, p_record_id:String(r.id), p_step:step.code, p_path:saved.path, p_url:saved.url });
+  if (CUR && CUR.r === r) CUR.acc = d.row || CUR.acc;
+  S.seen[r.key] = new Set(); loadAttachments(r, true);
+}
+
+/* ── Un-OKAY: the step takes its OKAY back; the bill waits at that step again ── */
+async function unOkay(code){
+  const r = CUR && CUR.r, step = S.flow.find(s => s.code === code); if (!r || !step) return;
+  if (!canUncheck(r, step)) return paintSheet();
+  const own = ownDebit(r, code), signed = !!(CUR.acc && CUR.acc.stamps && CUR.acc.stamps[code]);
+  const c = await iosAlert({ title:'Un-OKAY ' + step.label + '?',
+    message:(r.no || '') + (r.party ? '\n' + r.party : '') + '\nThe bill comes back to this step.' + (own ? '\nIts Debit Note is withdrawn too.' : '') + (signed ? '\nThe signature is removed from the Accountant Copy.' : ''),
+    input:'Reason (needed)', buttons:[{ t:'Cancel' }, { t:'Un-OKAY', s:'d' }] });
+  if (c.i !== 1) return;
+  const why = String(c.value || '').trim();
+  if (why.length < 3) return toast('Write a reason of at least 3 letters.', true);
+  busy(true);
+  try {
+    const res = await rpc('scs_uncheck_save', { p_kind:r.kind, p_record_id:String(r.id), p_step:code, p_reason:why });
+    if (res.row) S.map[res.row.key] = res.row;
+    LOCKS = null; PLOCKS = null;
+    if (code === 'MD1') delete S.printed[r.key];                    // the server dropped the "printed" mark too
+    if (CUR && CUR.r === r && res.acc) CUR.acc = res.acc;
+    let signErr = '';
+    if (res.acc && res.acc.stamps && res.acc.stamps[code]) { try { await unstampCopy(r, step); } catch (se) { signErr = se.message || String(se); } }
+    else if (code === 'MD1') loadAttachments(r, true);              // the EA no longer sees the Accountant Copy
+    busy(false);
+    toast(signErr ? r.no + ': Un-OKAY done, but the sign is still on the Accountant Copy (' + signErr + '). Press Remove sign.' : r.no + ' · ' + step.label + ' · Un-OKAY done', !!signErr);
+  } catch (e) {
+    busy(false);
+    toast(e.missing ? 'Un-OKAY needs sql/BILL_CHECK_UNCHECK_MIGRATION.sql (ask the Admin).' : (e.message || String(e)), true);
+    if (!e.missing) loadList();                                     // someone else acted meanwhile
+  }
+  if (CUR && CUR.r === r) { CUR.hist = null; CUR.proofs = null; loadHistory(r); loadProofs(r); paintSheet(); }
+  paintAll();
 }
 
 /* ── Check form: a small sheet. OKAY forwards the bill, HOLD keeps it at this step (the next step
@@ -1916,8 +2015,8 @@ function openViewer(r, start, onDone){
   const el = document.createElement('div'); el.className = 'viewer'; el.style.zIndex = String(80 + LAYERS.length * 2);
   el.innerHTML = '<div class="vbar"><button class="nbtn" data-x="1">' + IC.back + '<span>Done</span></button><div class="vt"><b data-t="1"></b><small data-s="1"></small></div><span style="min-width:70px;display:flex;justify-content:flex-end"><button class="vgo" data-go="1">Bill Check</button></span></div>'
     + '<div class="car" id="car">' + slides.map(s => '<div class="vs" data-n="' + s.n + '"></div>').join('') + '</div>'
-    + '<button class="vnav l" data-nv="-1" aria-label="Previous">' + IC.back + '</button><button class="vnav r" data-nv="1" aria-label="Next" style="transform:translateY(-50%) scaleX(-1)">' + IC.back + '</button>'
-    + '<div class="vfoot"><div class="vcap" data-c="1"></div><div class="vcmrow"><button class="vdl" data-dl="1">Download</button><button class="vcm" data-cm="1">' + IC.cmt + '<span>Comment</span><span class="n" data-cmn="1" hidden></span></button><span class="vcml" data-cml="1"></span></div><div class="vfilm">' + slides.map(s => '<button class="vf' + (ss.has(s.n) ? ' seen' : '') + '" data-f="' + s.n + '"><span class="tk"></span></button>').join('') + '</div></div>';
+    + '<button class="vnav l" data-nv="-1" aria-label="Previous">' + IC.back + '</button><button class="vnav r" data-nv="1" aria-label="Next">' + IC.back + '</button>'
+    + '<div class="vfoot"><div class="vby" data-by="1" hidden></div><div class="vcap" data-c="1"></div><div class="vcmrow"><button class="vdl" data-dl="1">Download</button><button class="vcm" data-cm="1">' + IC.cmt + '<span>Comment</span><span class="n" data-cmn="1" hidden></span></button><span class="vcml" data-cml="1"></span></div><div class="vfilm">' + slides.map(s => '<button class="vf' + (ss.has(s.n) ? ' seen' : '') + '" data-f="' + s.n + '"><span class="tk"></span></button>').join('') + '</div></div>';
   $('layer').appendChild(el);
   const l = { kind:'viewer', el, onClose:() => { if (onDone) onDone(); if (CUR) paintSheet(); } };
   pushLayer(l); requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
@@ -1970,6 +2069,8 @@ function openViewer(r, start, onDone){
     el.querySelector('[data-t]').textContent = s.label + (s.of > 1 ? ' ' + s.pos + ' / ' + s.of : '');
     { const need = needSeen(a); el.querySelector('[data-s]').textContent = (i + 1) + ' of ' + slides.length + ' · looked at ' + need.filter(x => ss.has(x.n)).length + ' of ' + need.length; }
     el.querySelector('[data-c]').innerHTML = esc(s.caption || '') + (s.open ? '<a class="open" href="' + esc(s.open) + '" target="_blank" rel="noopener">Open original</a>' : '');
+    { const who = el.querySelector('[data-by]'); who.hidden = !(s.by || s.needBy);
+      who.innerHTML = s.by ? esc(s.byWord || 'Uploaded by') + ' <b>' + esc(s.by) + '</b>' : '<span>Uploader not recorded</span>'; }
     cmPaint();
     [i - 1, i, i + 1].forEach(k => { if (k >= 0 && k < slides.length) mount(k); });
     zooms.forEach((z, k) => { if (k !== i) z.reset(); });
@@ -1977,22 +2078,26 @@ function openViewer(r, start, onDone){
     const last = i === slides.length - 1, can = last && !!ckCode();
     el.querySelectorAll('.vnav').forEach(b => { const fwd = +b.dataset.nv > 0; b.disabled = (!fwd && i === 0) || (fwd && last && !can); b.classList.toggle('go', fwd && can); b.title = fwd && can ? 'Bill Check' : ''; });
     el.querySelector('.vgo').classList.toggle('on', can);
-    if (jump) car.scrollTo({ left:i * car.clientWidth, behavior:'auto' });
+    if (jump) car.scrollTo({ left:i * car.clientWidth, behavior:'instant' });
   };
+  /* Arrows, thumbnails and keys go straight to the page. A smooth scroll could be pulled back while a page to the left
+     was still loading (‹ worked only sometimes), and a second click during it was lost. A finger swipe stays smooth. */
+  const go = i => { if (i < 0 || i >= slides.length) return; car.scrollTo({ left:i * car.clientWidth, behavior:'instant' }); show(i); };
   let st = null;
   car.addEventListener('scroll', () => { clearTimeout(st); st = setTimeout(() => { const i = Math.round(car.scrollLeft / Math.max(1, car.clientWidth)); if (i >= 0 && i < slides.length) show(i); }, 60); }, { passive:true });
+  el.querySelectorAll('.vnav').forEach(b => b.addEventListener('wheel', e => { e.preventDefault(); if (boxes[cur]) boxes[cur].dispatchEvent(new WheelEvent('wheel', e)); }, { passive:false }));
   el.addEventListener('click', e => {
     if (e.target.closest('[data-x]')) return closeLayer(l);
     if (e.target.closest('[data-dl]')) { dlSlide(r, slides[cur]); return; }
     if (e.target.closest('[data-cm]')) { const s = slides[cur]; if (s) addComment(r, s).then(ok => { if (ok) cmPaint(); }); return; }
     if (e.target.closest('.vgo')) return goCheck();
     const nv = e.target.closest('[data-nv]'); if (nv && !nv.disabled && +nv.dataset.nv > 0 && cur === slides.length - 1) return goCheck();
-    if (nv && !nv.disabled) return car.scrollTo({ left:(cur + +nv.dataset.nv) * car.clientWidth, behavior:'smooth' });
-    const f = e.target.closest('[data-f]'); if (f) { const i = +f.dataset.f; car.scrollTo({ left:i * car.clientWidth, behavior:'smooth' }); }
+    if (nv && !nv.disabled) return go(cur + +nv.dataset.nv);
+    const f = e.target.closest('[data-f]'); if (f) go(+f.dataset.f);
   });
-  const key = e => { if (l.closed || LAYERS[LAYERS.length - 1] !== l) return; if (e.key === 'ArrowRight') { if (cur === slides.length - 1) goCheck(); else car.scrollTo({ left:(cur + 1) * car.clientWidth, behavior:'smooth' }); } else if (e.key === 'ArrowLeft') car.scrollTo({ left:(cur - 1) * car.clientWidth, behavior:'smooth' }); else if (e.key === 'Escape') closeLayer(l); };
+  const key = e => { if (l.closed || LAYERS[LAYERS.length - 1] !== l) return; if (e.key === 'ArrowRight') { if (cur === slides.length - 1) goCheck(); else go(cur + 1); } else if (e.key === 'ArrowLeft') go(cur - 1); else if (e.key === 'Escape') closeLayer(l); };
   document.addEventListener('keydown', key); const oc = l.onClose; l.onClose = () => { document.removeEventListener('keydown', key); oc(); };
-  show(idx, true); setTimeout(() => car.scrollTo({ left:idx * car.clientWidth, behavior:'auto' }), 30);
+  show(idx, true); setTimeout(() => { if (cur === idx) car.scrollTo({ left:idx * car.clientWidth, behavior:'instant' }); }, 30);
   return l;
 }
 /* Pinch, double-tap and wheel zoom on one slide; a one-finger drag pans only while zoomed
@@ -2073,6 +2178,15 @@ document.addEventListener('click', async e => {
   const vw = t.closest('[data-view]'); if (vw && CUR) { const v = vw.dataset.view; return openViewer(CUR.r, v === 'next' ? 'next' : +v); }
   if (t.closest('[data-retry]') && CUR) return loadAttachments(CUR.r, true);
   const ck = t.closest('[data-check]'); if (ck) return openCheck(ck.dataset.check);
+  const unc = t.closest('[data-uncheck]'); if (unc && CUR) return unOkay(unc.dataset.uncheck);
+  const us = t.closest('[data-unstamp]');
+  if (us && CUR) {
+    const stp = S.flow.find(s => s.code === us.dataset.unstamp), rec = CUR.r; if (!stp) return;
+    const c = await iosAlert({ title:'Remove the sign?', message:(rec.no || '') + '\n' + stp.label + ' is not OKAY any more. Its signature is removed from the Accountant Copy.', buttons:[{ t:'Cancel' }, { t:'Remove', s:'d' }] });
+    if (c.i !== 1) return;
+    busy(true); try { await unstampCopy(rec, stp); busy(false); toast('Signature removed'); paintSheet(); } catch (er) { busy(false); toast(er.message || String(er), true); }
+    return;
+  }
   const rs = t.closest('[data-restamp]');
   if (rs && CUR) {
     const stp = S.flow.find(s => s.code === rs.dataset.restamp), x = stp && stepOf(CUR.r, stp.code); if (!stp || !x) return;
