@@ -16305,7 +16305,6 @@ function shValidate_(e) {
     if (!e.type) return 'Select the Type.';
     if (!e.shiftFrom) return 'Select Shift From.';
     if (!e.shiftTo) return 'Select Shift To.';
-    if (e.shiftFrom.toUpperCase() === e.shiftTo.toUpperCase()) return 'Shift From and Shift To cannot be the same.';
     if (!e.lotNo) return 'Lot No. is required.';
     if (!e.itemType) return 'Select the Item Type.';
     if (!e.quality) return 'Quality is required.';

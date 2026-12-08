@@ -8,11 +8,17 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>FMS Tracking</title>
 <script src="date-dmy.js"></script>
+<script src="office-time.js?v=20261204a"></script>
 <script src="sso-preboot.js"></script>
 <script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
 <!--
   FMS TRACKING (launcher app HOME_FMS_TRACKING; server sql/FMS_TRACKING_MIGRATION.sql, read only)
-    Two flows, one row per document, every step with PLANNED time, ACTUAL time, who did it / who has to, and delay:
+    The page opens on HOME: one button per FMS with its Running / Delayed counts (#inward, #dispatch, #machine, #fabric).
+    Four flows, one row per document, every step with PLANNED time, ACTUAL time, who did it / who has to, and delay:
+      MACHINE / FABRIC (2026-12-08, sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql, fmt_complaint): Complaint Raised → Host
+                Assign → Material (only with an Item Request) → Work Completed (planned = the Host's expected date) →
+                Maintenance Info (machine only) → User OK. Open complaints are listed whatever their date.
+    SETTINGS PER FMS (Admin, fmt_settings_save): TAT hours, steps switched off, "To do" names, office time only.
       INWARD    (2026-11-26) a FIELD BOY PR (no PO): PR Entry → Field Boy Pickup (item photos, mobile.html) → Requester
                 Approval (my-requests.html) → Gate In …; every other PR:
                 PR Entry → Vendor Info → PO Generated → MD Approval (PO) → Sent to Vendor (delivery date +
@@ -135,6 +141,26 @@ table.tb{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
 .note{margin:10px 0;padding:12px 14px;border-radius:12px;font-size:14px;background:color-mix(in srgb,var(--orange) 14%,var(--card));color:var(--text)}
 .toast{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));transform:translate(-50%,-140%);background:color-mix(in srgb,var(--card) 92%,transparent);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);padding:11px 16px;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.18);font-size:14px;font-weight:600;z-index:80;transition:transform .35s cubic-bezier(.2,.9,.25,1);max-width:calc(100vw - 32px)}
 .toast.show{transform:translate(-50%,0)}.toast.bad{color:var(--red)}
+[hidden]{display:none!important}
+.home{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:8px}
+.fms{position:relative;display:flex}
+.fms-go{flex:1;text-align:left;border:0;background:var(--card);color:var(--text);border-radius:16px;box-shadow:var(--shadow);padding:16px 16px 14px;font:inherit;cursor:pointer;border-top:4px solid var(--c)}
+.fms-go:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.fms-name{display:block;font-size:19px;font-weight:800;letter-spacing:-.3px;padding-right:40px}
+.fms-sub{display:block;font-size:12px;color:var(--muted);margin-top:2px;min-height:32px}
+.fms-nums{display:flex;gap:22px;margin-top:10px}
+.fms-nums b{display:block;color:var(--text);font-size:30px;font-weight:800;letter-spacing:-.5px;line-height:1.1}
+.fms-nums span{font-size:12px;color:var(--muted)}
+.fms-nums .bad b{color:var(--red)}
+.fms-msg{display:block;margin-top:12px;font-size:13px;color:var(--orange);min-height:49px}
+.fms-set{position:absolute;top:12px;right:10px}
+.home-note{font-size:12px;color:var(--muted);margin:12px 4px}
+.set{display:grid;grid-template-columns:auto 1fr 84px;gap:6px 10px;align-items:center;padding:10px 0;border-bottom:.5px solid var(--sep)}
+.set:last-child{border-bottom:0}
+.set input[type=checkbox],.swt input{width:20px;height:20px;accent-color:var(--blue);margin:0}
+.set .nm{font-size:14px;font-weight:600}.set .inp{padding:7px 9px;font-size:14px}
+.set .who{grid-column:2/4}
+.swt{display:flex;gap:12px;align-items:center;padding:12px 0;font-weight:600;font-size:14px}
 .spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
@@ -147,14 +173,16 @@ table.tb{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
 </head>
 <body>
 <div class="nav" id="nav"><div class="nav-in">
-  <h1>FMS Tracking</h1>
+  <button class="icon-btn" id="bHome" title="All FMS" aria-label="All FMS" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <h1 id="title">FMS Tracking</h1>
   <button class="icon-btn" id="bCsv" title="Download CSV" aria-label="Download CSV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></button>
-  <button class="icon-btn" id="bTat" title="TAT settings (Admin)" aria-label="TAT settings" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+  <button class="icon-btn" id="bTat" title="Settings of this FMS (Admin)" aria-label="Settings of this FMS" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></button>
   <button class="icon-btn" id="bRefresh" title="Refresh" aria-label="Refresh"><svg id="refIco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
 </div><div class="nav-sub" id="navSub">Loading…</div></div>
 
 <div class="wrap">
-  <div class="seg" id="flowSeg"><span class="thumb"></span><button data-flow="inward">Inward &amp; Bill Check</button><button data-flow="dispatch">Dispatch &amp; Dharam Kanta</button></div>
+  <div id="homeView" hidden><div class="home" id="home"></div><div class="home-note" id="homeNote"></div></div>
+  <div id="flowView" hidden>
   <div id="noMig" class="note" style="display:none"></div>
 
   <div class="card filters">
@@ -170,6 +198,7 @@ table.tb{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
 
   <div class="sec"><span id="countTxt">Rows</span><span class="r"><button class="mini" data-view="list">List</button><button class="mini" data-view="table">Table</button></span></div>
   <div id="out"></div>
+  </div>
 </div>
 
 <div class="dim" id="dim" style="display:none"></div>
@@ -184,14 +213,16 @@ const REFRESH_MS = 60000;   // a report: every minute while on screen (not the 5
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 
-/* ── THE TWO FLOWS ───────────────────────────────────────────────────────────────────────────────
+/* ── THE FLOWS ───────────────────────────────────────────────────────────────────────────────
    Each step: code, label, who works on it (doer), default TAT hours (planned = previous actual + TAT) and
    read(row) → { st, at, by, lines[], need } from the server's row:
      st: 'done' | 'wait' (not done yet) | 'na' (not needed for this row) | 'hold' | 'rej'   (late / overdue / skipped
      are worked out after, from the planned time and the later steps). */
 const TAT_DEF = {
   inward:   { FB_PICK: 24, FB_APPR: 24, VENDOR: 24, PO_GEN: 24, PO_MD: 24, PO_SENT: 12, GATE_IN: 72, GATE_APPR: 1, UNLOADER: 2, STORE: 4, MD_APPR: 4, GM: 24, EA: 24, MD1: 24, AC: 24, DEBIT: 48 },
-  dispatch: { LOADING: 6, DK_GROSS: 2, DISP_APPR: 1, GATE_OUT: 1 }
+  dispatch: { LOADING: 6, DK_GROSS: 2, DISP_APPR: 1, GATE_OUT: 1 },
+  machine:  { ASSIGN: 1, MATERIAL: 48, WORK: 24, MAINT: 4, USER_OK: 24 },
+  fabric:   { ASSIGN: 1, MATERIAL: 48, WORK: 24, USER_OK: 24 }
 };
 const tim = v => v ? new Date(v) : null;
 const chk = (r, k) => ((r.steps || {}).CHECK || {})[k] || null;
@@ -334,9 +365,71 @@ function promisedAt(r) {
   posOf(r).forEach(p => { const fu = (p.followups || []).slice(-1)[0], d = (fu && fu.date) || p.delivery; if (d) { const t = new Date(String(d).slice(0, 10) + 'T23:59:00'); if (!isNaN(t) && (!best || t > best)) best = t; } });
   return best;
 }
+/* COMPLAINT FLOWS (Machine / Fabric). r = the complaint row + log (every tab move), items (Item Requests), maint
+   (Maintenance Info entries) from fmt_complaint. */
+const WORKED = ['Completed', 'Closed'];
+const reopenAt = r => maxAt((r.log || []).filter(x => x.from === 'Awaiting' && x.to === 'In Progress').map(x => tim(x.at)));
+const hostEmp = r => (window.OfficeTime && OfficeTime.empOfCmp(r.host_user_id)) || '';
+const IR_TXT = { Open: 'waiting at the Store', 'PR Raised': 'PR raised', Received: 'received', Withdrawn: 'withdrawn', Rejected: 'rejected' };
+const complaintSteps = domain => [
+  { code: 'RAISED', label: 'Complaint Raised', doer: 'User', read: r => ({ st: 'done', at: tim(r.created_at), by: r.entered_by,
+      lines: [r.problem_desc || '', r.remarks ? 'Remarks: ' + r.remarks : ''].filter(Boolean) }) },
+  { code: 'ASSIGN', label: 'Host Assign', doer: domain === 'machine' ? 'Maintenance' : 'Production Manager', read: r => {
+      const lines = r.host_name ? ['Host: ' + r.host_name + (r.expected_completion ? ' · Expected ' + fmt(tim(r.expected_completion)) : '')] : [];
+      if (r.assigned_at || r.status !== 'Pending') return { st: 'done', at: tim(r.assigned_at), by: r.assigned_by_name, lines };
+      return { st: 'wait' }; } },
+  { code: 'MATERIAL', label: 'Material (Item Request)', doer: 'Store', read: r => {
+      const all = r.items || [], live = all.filter(x => x.state !== 'Withdrawn' && x.state !== 'Rejected');
+      if (!all.length) return { st: 'na', lines: ['No item was requested'] };
+      const items = all.map(x => ({ at: tim(x.at), by: x.by, txt: x.item + ' · Qty ' + num(x.qty) + ' · ' + (IR_TXT[x.state] || x.state)
+        + (Number(x.issued) > 0 ? ' · issued ' + num(x.issued) : '') + (x.receivedAt ? ' · received ' + fmt(tim(x.receivedAt)) : '') + (x.note ? ' · ' + x.note : '') }));
+      if (!live.length) return { st: 'na', lines: ['Request withdrawn'], items };
+      const open = live.filter(x => x.state !== 'Received');
+      if (!open.length) return { st: 'done', at: maxAt(live.map(x => tim(x.receivedAt || x.closedAt))), by: [...new Set(live.map(x => x.decidedBy).filter(Boolean))].join(', '), items };
+      return { st: 'wait', startAt: minAt(open.map(x => tim(x.at))), lines: [open.length + ' item(s) awaited'], items }; } },
+  { code: 'WORK', label: 'Work Completed', doer: 'Host', read: r => {
+      const back = reopenAt(r), eta = tim(r.expected_completion);
+      // the Host's own expected date is the plan; after "not resolved" an older date no longer counts (TAT from then)
+      const planAt = eta && (!back || eta > back) ? eta : null;
+      const items = (r.log || []).map(x => x.from === 'Awaiting' && x.to === 'In Progress' ? { at: tim(x.at), by: x.by, txt: 'Sent back by the user: not resolved' }
+        : (x.to === 'MaintInfo' && x.from !== 'Awaiting') || (x.to === 'Awaiting' && x.from !== 'MaintInfo') ? { at: tim(x.at), by: x.by, txt: 'Marked completed' } : null).filter(Boolean);
+      const base = { planAt, startAt: back || null, emp: hostEmp(r), items: back ? items : [] };
+      if (WORKED.includes(r.status)) return Object.assign(base, { st: 'done', at: tim(r.completed_at || r.closed_at), by: r.host_name,
+        lines: r.completion_remarks ? ['Remarks: ' + r.completion_remarks] : [] });
+      return Object.assign(base, { st: 'wait', who: r.host_name, lines: [planAt ? 'Planned by the Host' : '', back && r.feedback_remarks ? 'User: ' + r.feedback_remarks : ''].filter(Boolean) }); } }
+].concat(domain === 'machine' ? [
+  { code: 'MAINT', label: 'Maintenance Info', doer: 'Maintenance', read: r => {
+      const done = tim(r.completed_at), all = r.maint || [];
+      const mine = done && all.find(m => Math.abs(new Date(m.completedAt) - done) < 1000);
+      if (mine) return { st: 'done', at: tim(mine.at), by: mine.by, lines: [[mine.action, mine.item, mine.qty != null ? num(mine.qty) + ' ' + (mine.uom || '') : ''].filter(Boolean).join(' · ')] };
+      if (!WORKED.includes(r.status)) return { st: 'wait' };
+      if (r.status === 'Completed' && S.maintFrom && done && done >= new Date(S.maintFrom)) return { st: 'wait' };
+      return { st: 'na', lines: ['Not asked for this complaint'] }; } }
+] : []).concat([
+  { code: 'USER_OK', label: 'User OK (Closed)', doer: 'User', read: r => r.status === 'Closed'
+      ? { st: 'done', at: tim(r.closed_at || r.feedback_at), by: r.entered_by, lines: r.feedback_remarks ? ['Remarks: ' + r.feedback_remarks] : [] }
+      : { st: 'wait', who: r.entered_by } }
+]);
+const complaintFlow = (domain, label, color) => {
+  const what = r => domain === 'machine' ? [r.machine_name || r.other_machine_name, r.machine_no].filter(Boolean).join(' | ')
+    : [r.process_name, r.fabric_quality ? 'Fabric ' + r.fabric_quality : '', r.lot_card_no ? 'Lot ' + r.lot_card_no : ''].filter(Boolean).join(' · ');
+  return {
+    label, color, complaint: domain, noun: 'complaints', one: 'complaint', officeDefault: true, steps: complaintSteps(domain),
+    about: 'Raised → Host → Material → Work → ' + (domain === 'machine' ? 'Maintenance Info → ' : '') + 'User OK',
+    head: domain === 'machine' ? 'Complaint / Machine' : 'Complaint / Process',
+    title: r => r.complaint_no || '-',
+    party: r => what(r) || '-',
+    sub: r => [r.unit, r.complaint_type, r.department, r.host_name ? 'Host ' + r.host_name : ''].filter(Boolean).join(' · '),
+    hay: r => [r.complaint_no, what(r), r.problem_desc, r.entered_by, r.host_name, r.department, r.complaint_type, r.unit].concat((r.items || []).map(x => x.item)),
+    info: r => [['Complaint No.', r.complaint_no || '-'], [domain === 'machine' ? 'Machine' : 'Process / Fabric', what(r) || '-'], ['Problem', r.problem_desc || '-'], ['Type', r.complaint_type || '-'],
+      ['Unit', r.unit || '-'], ['Raised by', [r.entered_by, r.department].filter(Boolean).join(' · ') || '-'], ['Host', r.host_name || 'Not assigned'],
+      ['Expected', r.expected_completion ? fmt(tim(r.expected_completion)) : '-'], ['Status', r.status || '-']]
+  };
+};
 const FLOWS = {
   inward: {
-    label: 'Inward',
+    label: 'Inward', color: 'var(--blue)', noun: 'inwards', one: 'inward', head: 'Inward / Gate', about: 'PR → PO → Gate → Store → Bill Check',
+    info: r => [['Inward No.', r.docNo || 'Not booked yet'], ['PR', prsOf(r).map(p => p.no).join(', ') || '-'], ['PO', posOf(r).map(p => p.no + ' (' + (p.status || '') + ')').join(', ') || '-'], ['Gate Entry', r.gateNo || (r.preGate ? 'Not at the gate yet' : '-')], ['Unit', r.store || '-'], ['Party', r.party || '-'], ['Bill / Invoice', r.invoiceNo || '-'], ['PO / Ref', r.ref || '-'], ['Vehicle', r.vehicle || '-']],
     steps: PURCHASE_STEPS.concat([
       { code: 'GATE_IN', label: 'Gate Inward', doer: 'Gate guard', read: r => {
           if (r.preGate) return { st: 'wait', planAt: promisedAt(r), lines: [r.oldOpen ? 'Older PO (before 17-Nov) — tracked for pending receipt / bill check' : 'The material has not come to the gate yet'] };
@@ -378,12 +471,12 @@ const FLOWS = {
     sub: r => [r.oldOpen ? 'OLD OPEN PO' + (r.poStatus ? ' · ' + r.poStatus : '') : (r.preGate ? 'Not at the gate yet' : ''), isFbRow(r) ? 'Field Boy PR' : '', r.gateNo && r.docNo ? 'Gate ' + r.gateNo : '', r.store, r.ref && !r.preGate ? 'Ref ' + r.ref : '',
                prsOf(r).length ? 'PR ' + prsOf(r).map(p => p.no).join(', ') : '', r.vehicle].filter(Boolean).join(' · '),
     party: r => r.party || '-',
-    unit: r => r.store === 'STORE 1' ? '1' : r.store === 'STORE 2' ? '2' : r.gate === 'G1' ? '1' : '2',
     hay: r => [r.docNo, r.gateNo, r.party, r.vehicle, r.ref, r.invoiceNo, r.entryType, r.store]
       .concat(prsOf(r).flatMap(p => [p.no, p.by, p.dept, p.notes]), posOf(r).flatMap(p => [p.no, p.vendor]))
   },
   dispatch: {
-    label: 'Dispatch',
+    label: 'Dispatch', color: 'var(--teal)', noun: 'vehicles', one: 'Dharam Kanta slip', head: 'Vehicle / DK', about: 'Dharam Kanta → Loading → Weighing → Gate Out',
+    info: r => [['Vehicle', r.vehicle || '-'], ['Dharam Kanta slip', r.dkNo], ['Gate', r.gate === 'G1' ? 'Gate-1' : 'Gate-2'], ['Tare', num(r.tare) + ' Kg'], ['Dispatch entry', (r.dispNo || '-') + (r.outwardNo ? ' · ' + r.outwardNo : '')], ['Next DK slip of the vehicle', r.nextDkAt ? fmt(tim(r.nextDkAt)) : '-']],
     steps: [
       { code: 'DK_TARE', label: 'Dharam Kanta (Tare)', doer: 'Gate guard', read: r => {
           const s = r.steps.DK_TARE; return { st: 'done', at: tim(s.at), by: s.by, lines: ['Slip ' + r.dkNo + ' · Tare ' + num(s.tare) + ' Kg'] }; } },
@@ -411,34 +504,51 @@ const FLOWS = {
     title: r => r.vehicle || '-',
     sub: r => ['DK ' + r.dkNo, r.gate === 'G1' ? 'Gate-1' : 'Gate-2', r.dispNo ? 'Dispatch ' + r.dispNo : ''].filter(Boolean).join(' · '),
     party: r => { const L = (r.steps.LOADING || {}); const p = [...new Set([...(L.slips || []), ...(L.waste || [])].map(x => x.party).filter(Boolean))]; return p.length ? p.join(', ') : 'No loading yet'; },
-    unit: r => r.gate === 'G1' ? '1' : '2',
     hay: r => { const L = (r.steps.LOADING || {}); return [r.vehicle, r.dkNo, r.dispNo, r.outwardNo].concat([...(L.slips || []), ...(L.waste || [])].flatMap(x => [x.no, x.party, x.to, x.by])); }
-  }
+  },
+  machine: complaintFlow('machine', 'Machine Complaint', 'var(--orange)'),
+  fabric: complaintFlow('fabric', 'Fabric Complaint', 'var(--indigo)')
 };
+const FLOW_KEYS = Object.keys(FLOWS);
+
+/* ── the settings of one FMS ── */
+const optsOf = f => (S.cfg && S.cfg.opts && S.cfg.opts[f]) || {};
+const officeOn = f => { const o = optsOf(f); return o.office != null ? !!o.office : !!FLOWS[f].officeDefault; };
+const tatOf = f => Object.assign({}, TAT_DEF[f], (S.cfg && S.cfg[f]) || {});
+// a step switched off is not shown and not counted; the first step (no TAT) cannot be switched off
+const stepsOf = f => { const off = optsOf(f).off || []; return FLOWS[f].steps.filter(s => TAT_DEF[f][s.code] == null || off.indexOf(s.code) < 0); };
+/* OFFICE TIME (office-time.js): only the hours the office (the Host's own week on the Work step) is open count, for
+   steps starting on / after the day Office Timing was first saved; before that, and with the switch off, 24 hours. */
+const ymdOf = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+const byOffice = (office, from) => office && !!window.OfficeTime && OfficeTime.applies(ymdOf(from));
+const addHours = (office, emp, from, h) => byOffice(office, from) ? OfficeTime.add(emp || '', from, h * 3600000) : new Date(from.getTime() + h * 3600000);
+const lateBy = (office, emp, plan, at) => !(at > plan) ? 0 : byOffice(office, plan) ? OfficeTime.ms(emp || '', plan, at) : at - plan;
 
 /* ── the row's steps with planned time, state and delay ── */
 function evalRow(flow, r, now) {
-  const F = FLOWS[flow], tat = Object.assign({}, TAT_DEF[flow], (S.cfg && S.cfg[flow]) || {});
-  const steps = F.steps.map(s => Object.assign({ code: s.code, label: s.label, doer: s.doer }, s.read(r) || { st: 'wait' }));
+  const tat = tatOf(flow), office = officeOn(flow), names = optsOf(flow).who || {};
+  const steps = stepsOf(flow).map(s => Object.assign({ code: s.code, label: s.label, doer: names[s.code] || s.doer }, s.read(r) || { st: 'wait' }));
   // a step not recorded while a later one is done: Skipped (old record / a route without it), never blocking
   let lastDone = -1; steps.forEach((s, i) => { if (s.st === 'done') lastDone = i; });
   steps.forEach((s, i) => { if (s.st === 'wait' && i < lastDone) s.st = 'skip'; });
   let prevAt = null, cur = null, lateAny = false, stop = false, nextPlan = null;
   steps.forEach(s => {
     if (s.st === 'na' || s.st === 'skip') return;
-    // a step after the waiting one: its planned time follows the waiting step's plan (or now)
-    if (stop) { s.st = 'later'; const hh = tat[s.code]; if (nextPlan && hh != null) { s.plan = new Date(nextPlan.getTime() + hh * 3600000); nextPlan = s.plan; } return; }
     const h = tat[s.code];
-    s.plan = s.planAt || (prevAt && h != null ? new Date(prevAt.getTime() + h * 3600000) : null);
+    // a step after the waiting one: its planned time follows the waiting step's plan (or now)
+    if (stop) { s.st = 'later'; s.plan = s.planAt || (nextPlan && h != null ? addHours(office, s.emp, nextPlan, h) : null); nextPlan = s.plan || nextPlan; return; }
+    // startAt: a step that starts at its own moment (item requested, debit raised, work sent back)
+    const from = s.startAt || prevAt;
+    s.plan = s.planAt || (from && h != null ? addHours(office, s.emp, from, h) : null);
     if (s.st === 'done') {
-      if (s.plan && s.at && s.at > s.plan) { s.late = s.at - s.plan; lateAny = true; }
+      const late = s.plan && s.at ? lateBy(office, s.emp, s.plan, s.at) : 0;
+      if (late > 0) { s.late = late; lateAny = true; }
       prevAt = s.at || prevAt;
       return;
     }
     // the first step not done is the one the row waits at
     cur = s; stop = true;
-    if (s.startAt && !s.plan && h != null) s.plan = new Date(s.startAt.getTime() + h * 3600000);
-    if (s.st === 'wait' && s.plan && now > s.plan) { s.over = now - s.plan; }
+    if (s.st === 'wait' && s.plan) { const over = lateBy(office, s.emp, s.plan, now); if (over > 0) s.over = over; }
     nextPlan = s.plan && s.plan > now ? s.plan : now;
   });
   const done = !cur && lastDone >= 0;
@@ -453,6 +563,7 @@ function evalRow(flow, r, now) {
 const p2 = n => String(n).padStart(2, '0');
 const fmt = d => !d || isNaN(d) ? '' : p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
 const dur = ms => { const m = Math.round(ms / 60000); if (m < 60) return m + ' min'; const h = Math.floor(m / 60), r = m % 60; if (h < 48) return h + 'h' + (r ? ' ' + r + 'm' : ''); const d = Math.floor(h / 24); return d + 'd ' + (h % 24) + 'h'; };
+const late = (ms, flow) => { if (!officeOn(flow || S.flow)) return dur(ms); const m = Math.round(ms / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : ''); };
 const num = v => v == null || v === '' ? '-' : (Math.round(Number(v) * 100) / 100).toLocaleString('en-IN');
 const today = () => { const t = new Date(); return t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate()); };
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
@@ -469,7 +580,7 @@ async function rpc(fn, args) {
   if (!r.ok) { const e = new Error((d && (d.message || d.hint)) || ('HTTP ' + r.status)); e.code = d && d.code; e.missing = e.code === 'PGRST202' || e.code === '42883' || e.code === '42P01'; throw e; }
   if (d && d.success === false) {
     if (SESSION_ERR[d.error]) { location.replace('launcher.html?why=' + d.error); return new Promise(() => {}); }
-    const e = new Error({ BAD_DATES: 'Choose a date range of at most 62 days', WRONG_PIN: 'Incorrect PIN', NOT_ALLOWED: 'Admin only', BAD_DATA: 'A value is not valid' }[d.error] || d.error); e.code = d.error; throw e;
+    const e = new Error({ BAD_DATES: 'Choose a date range of at most 62 days', NO_APP_ACCESS: 'No access', WRONG_PIN: 'Incorrect PIN', NOT_ALLOWED: 'Admin only', BAD_DATA: 'A value is not valid' }[d.error] || d.error); e.code = d.error; throw e;
   }
   return d;
 }
@@ -478,29 +589,94 @@ async function rpc(fn, args) {
 const LS = 'fmt_ui_v1';
 const lsGet = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { return {}; } };
 const lsSet = v => { try { localStorage.setItem(LS, JSON.stringify(v)); } catch (e) {} };
-const S = { flow: 'inward', view: 'list', quick: 'all', rows: { inward: null, dispatch: null }, ev: [], cfg: null, me: null, busy: false, at: 0, sig: '' };
+const HOME_MS = 5 * 60000;   // the home counts: four reports, so less often
+// flow null = the home screen
+const S = { flow: null, view: 'list', quick: 'all', rows: {}, err: {}, at: {}, run: {}, ev: [], cfg: null, me: null, maintFrom: null, sig: '', pushed: false, gen: 0 };
 
 /* ── load ── */
-async function load(quiet) {
-  if (S.busy) return; S.busy = true; $('refIco').classList.add('spin');
+const SQL_OF = f => FLOWS[f].complaint ? 'sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql' : 'sql/FMS_TRACKING_MIGRATION.sql';
+function ask(f) {
   const from = $('fFrom').value, to = $('fTo').value, unit = $('fUnit').value;
+  if (f === 'inward') return rpc('fmt_inward', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
+  if (f === 'dispatch') return rpc('fmt_dispatch', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
+  return rpc('fmt_complaint', { p_domain: f, p_from: from, p_to: to, p_unit: unit ? 'Unit-' + unit : null });
+}
+// one read of one FMS at a time; a second caller gets the same one
+function loadFlow(f) {
+  const gen = S.gen, key = f + ':' + gen;
+  if (S.run[key]) return S.run[key];
+  S.run[key] = ask(f).then(d => {
+    if (gen !== S.gen) return;            // the dates / unit changed meanwhile
+    S.me = d.me; S.cfg = d.cfg || null; if ('maintFrom' in d) S.maintFrom = d.maintFrom;
+    S.rows[f] = d.rows || []; S.at[f] = Date.now(); delete S.err[f];
+  }, e => {
+    if (gen !== S.gen) return;
+    S.err[f] = e.missing ? 'Not set up on the server yet. Admin: run ' + SQL_OF(f) + ' in the Supabase SQL Editor.' : e.message;
+    throw e;
+  }).finally(() => delete S.run[key]);
+  return S.run[key];
+}
+async function load(quiet) {
+  const f = S.flow;
+  $('refIco').classList.add('spin');
   try {
-    const d = S.flow === 'inward'
-      ? await rpc('fmt_inward', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null })
-      : await rpc('fmt_dispatch', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
-    S.me = d.me; S.cfg = d.cfg || null; S.at = Date.now();
-    $('bTat').style.display = S.me && S.me.admin ? '' : 'none';
-    const sig = JSON.stringify(d.rows || []).length + ':' + (d.rows || []).length + ':' + JSON.stringify(d.rows || []).slice(0, 200);
-    S.rows[S.flow] = d.rows || [];
-    $('noMig').style.display = 'none';
-    if (!quiet || sig !== S.sig) { S.sig = sig; paint(); } else paintSub();
-  } catch (e) {
-    if (e.missing) { $('noMig').style.display = ''; $('noMig').textContent = 'FMS Tracking is not set up on the server yet. Admin: run sql/FMS_TRACKING_MIGRATION.sql in the Supabase SQL Editor.'; S.rows[S.flow] = []; paint(); }
-    else if (!quiet) toast(e.message, true);
-  } finally { S.busy = false; $('refIco').classList.remove('spin'); }
+    if (!f) { await loadHome(); return; }
+    try {
+      await loadFlow(f);
+      if (S.flow !== f) return;
+      $('noMig').style.display = 'none';
+      const rows = S.rows[f] || [], txt = JSON.stringify(rows), sig = f + ':' + txt.length + ':' + rows.length + ':' + txt.slice(0, 200);
+      if (!quiet || sig !== S.sig) { S.sig = sig; paint(); } else paintSub();
+    } catch (e) {
+      if (S.flow !== f) return;
+      if (e.missing) { $('noMig').style.display = ''; $('noMig').textContent = S.err[f]; S.rows[f] = []; paint(); }
+      else if (!quiet) toast(e.message, true);
+    }
+  } finally { $('refIco').classList.remove('spin'); }
+}
+// one after the other (the database server is small); each button fills as its answer comes
+async function loadHome() {
+  paintHome();
+  for (const f of FLOW_KEYS) {
+    if (S.flow) return;
+    try { await loadFlow(f); } catch (e) { console.warn('[FMT]', f, e.message); }
+    if (!S.flow) paintHome();
+  }
 }
 function paintSub() {
-  $('navSub').textContent = (S.me ? S.me.name + ' · ' : '') + (S.at ? 'Updated ' + fmt(new Date(S.at)).slice(6) : '') + ' · ' + FLOWS[S.flow].label + ' flow';
+  const at = S.flow ? S.at[S.flow] : Math.max(0, ...FLOW_KEYS.map(f => S.at[f] || 0));
+  $('navSub').textContent = [S.me && S.me.name, at ? 'Updated ' + fmt(new Date(at)).slice(6) : '', S.flow ? (officeOn(S.flow) ? 'office time' : '24-hour time') : 'Choose an FMS'].filter(Boolean).join(' · ');
+}
+const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>';
+function paintHome() {
+  const now = new Date();
+  $('home').innerHTML = FLOW_KEYS.map(f => {
+    const F = FLOWS[f], rows = S.rows[f];
+    let body;
+    if (rows) {
+      const ev = rows.map(r => evalRow(f, r, now)), running = ev.filter(e => e.status === 'run' || e.status === 'over').length, over = ev.filter(e => e.status === 'over').length;
+      body = '<span class="fms-nums"><span><b>' + running + '</b><span>Running</span></span><span class="' + (over ? 'bad' : '') + '"><b>' + over + '</b><span>Delayed</span></span></span>';
+    } else body = '<span class="fms-msg">' + esc(S.err[f] || 'Counting…') + '</span>';
+    return '<div class="fms" style="--c:' + F.color + '"><button type="button" class="fms-go" data-go="' + f + '"><span class="fms-name">' + esc(F.label) + '</span><span class="fms-sub">' + esc(F.about) + '</span>' + body + '</button>'
+      + (S.me && S.me.admin ? '<button type="button" class="icon-btn fms-set" data-set="' + f + '" title="Settings of ' + esc(F.label) + '" aria-label="Settings of ' + esc(F.label) + '">' + GEAR + '</button>' : '') + '</div>';
+  }).join('');
+  const unit = $('fUnit').value;
+  $('homeNote').textContent = 'Counts for ' + dmy($('fFrom').value) + ' to ' + dmy($('fTo').value) + (unit ? ' · Unit ' + unit : ' · Both units') + '. Open complaints are counted whatever their date.';
+  paintSub();
+}
+/* HOME ↔ one FMS: the address says which (#machine …), so Back (browser or phone) returns to the home */
+function show() {
+  const k = location.hash.slice(1), f = FLOWS[k] ? k : null, changed = f !== S.flow;
+  S.flow = f;
+  if (sheetOpen()) closeSheet();
+  $('homeView').hidden = !!f; $('flowView').hidden = !f;
+  $('bHome').hidden = !f; $('bCsv').hidden = !f;
+  $('bTat').hidden = !(f && S.me && S.me.admin);
+  $('title').textContent = f ? FLOWS[f].label : 'FMS Tracking';
+  if (changed) { S.quick = 'all'; $('fStep').value = ''; $('fQ').value = ''; $('noMig').style.display = 'none'; S.sig = ''; window.scrollTo(0, 0); }
+  if (!f) { loadHome(); return; }
+  if (S.rows[f]) paint(); else { $('out').innerHTML = '<div class="card empty">Loading…</div>'; $('stats').innerHTML = ''; $('quick').innerHTML = ''; $('countTxt').textContent = 'Rows'; paintSub(); }
+  load().then(() => { $('bTat').hidden = !(S.flow && S.me && S.me.admin); });
 }
 
 /* ── filters + paint ── */
@@ -530,25 +706,25 @@ function filtered() {
 function paint() {
   paintSub();
   const F = FLOWS[S.flow];
-  const stepSel = $('fStep'), keep = stepSel.value;
-  stepSel.innerHTML = '<option value="">Any step</option>' + F.steps.map(s => '<option value="' + s.code + '">' + esc(s.label) + '</option>').join('');
-  stepSel.value = F.steps.some(s => s.code === keep) ? keep : '';
+  const stepSel = $('fStep'), keep = stepSel.value, shown = stepsOf(S.flow);
+  stepSel.innerHTML = '<option value="">Any step</option>' + shown.map(s => '<option value="' + s.code + '">' + esc(s.label) + '</option>').join('');
+  stepSel.value = shown.some(s => s.code === keep) ? keep : '';
   const { all, list } = filtered();
   S.ev = list;
   // quick chips with their counts (over every row of the dates)
   const cnt = k => { const was = S.quick; S.quick = k; const n = all.filter(matchQuick).length; S.quick = was; return n; };
-  $('quick').innerHTML = QUICK.map(([k, l]) => '<button class="chip' + (S.quick === k ? ' on' : '') + (k === 'over' ? ' warn' : '') + '" data-q="' + k + '">' + esc(l) + ' <b>' + cnt(k) + '</b></button>').join('');
+  $('quick').innerHTML = QUICK.filter(([k]) => !F.complaint || (k !== 'hold' && k !== 'cancel')).map(([k, l]) => '<button class="chip' + (S.quick === k ? ' on' : '') + (k === 'over' ? ' warn' : '') + '" data-q="' + k + '">' + esc(l) + ' <b>' + cnt(k) + '</b></button>').join('');
   // tiles: where the running rows wait
   const wait = {}; all.forEach(e => { if (e.cur && !e.done && e.status !== 'cancel') { const k = e.cur.code; wait[k] = wait[k] || { n: 0, over: 0 }; wait[k].n++; if (e.cur.over) wait[k].over++; } });
-  $('stats').innerHTML = F.steps.filter(s => wait[s.code]).map(s => '<div class="card stat' + ($('fStep').value === s.code ? ' sel' : '') + '" data-step="' + s.code + '"><div class="n">' + wait[s.code].n + '</div><div class="l">Waiting · ' + esc(s.label) + (wait[s.code].over ? ' · <span style="color:var(--red);font-weight:700">' + wait[s.code].over + ' delayed</span>' : '') + '</div></div>').join('');
-  $('countTxt').textContent = list.length + ' of ' + all.length + ' ' + (S.flow === 'inward' ? 'inwards' : 'vehicles');
+  $('stats').innerHTML = shown.filter(s => wait[s.code]).map(s => '<div class="card stat' + ($('fStep').value === s.code ? ' sel' : '') + '" data-step="' + s.code + '"><div class="n">' + wait[s.code].n + '</div><div class="l">Waiting · ' + esc(s.label) + (wait[s.code].over ? ' · <span style="color:var(--red);font-weight:700">' + wait[s.code].over + ' delayed</span>' : '') + '</div></div>').join('');
+  $('countTxt').textContent = list.length + ' of ' + all.length + ' ' + F.noun;
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.getAttribute('data-view') === S.view));
-  $('out').innerHTML = !list.length ? '<div class="card empty">' + (all.length ? 'Nothing matches these filters.' : 'No ' + (S.flow === 'inward' ? 'inward' : 'Dharam Kanta slip') + ' in these dates.') + '</div>'
+  $('out').innerHTML = !list.length ? '<div class="card empty">' + (all.length ? 'Nothing matches these filters.' : 'No ' + F.one + ' in these dates.') + '</div>'
     : S.view === 'table' ? tableHtml(list) : '<div class="list">' + list.map((e, i) => cardHtml(e, i)).join('') + '</div>';
 }
 function stCls(s) { return s.st === 'done' ? (s.late ? 'late' : 'done') : s.st === 'na' ? 'na' : s.st === 'skip' ? 'skip' : s.st === 'hold' ? 'hold' : s.st === 'rej' ? 'rej' : s.over ? 'over' : s.st === 'later' ? '' : 'cur'; }
 function statusPill(e) {
-  return { done: '<span class="pill p-green">Completed' + (e.lateAny ? ' · late' : '') + '</span>', over: '<span class="pill p-red">Delayed ' + dur(e.delay) + '</span>',
+  return { done: '<span class="pill p-green">Completed' + (e.lateAny ? ' · late' : '') + '</span>', over: '<span class="pill p-red">Delayed ' + late(e.delay) + '</span>',
     run: '<span class="pill p-blue">Running</span>', hold: '<span class="pill p-orange">On Hold</span>', rej: '<span class="pill p-red">Rejected</span>', cancel: '<span class="pill p-gray">Cancelled</span>' }[e.status] || '';
 }
 function cardHtml(e, i) {
@@ -559,7 +735,7 @@ function cardHtml(e, i) {
   if (e.cur) {
     const who = e.cur.who || e.cur.doer;
     now = '<span class="pill ' + (e.cur.over ? 'p-red' : e.cur.st === 'hold' ? 'p-orange' : e.cur.st === 'rej' ? 'p-red' : 'p-blue') + '">' + esc(e.cur.st === 'hold' ? 'On hold: ' : e.cur.st === 'rej' ? 'Rejected: ' : e.cur.running ? 'Loading: ' : 'Waiting: ') + esc(e.cur.label) + '</span>'
-      + '<span style="color:var(--muted)">' + esc(who) + (e.cur.plan ? ' · plan ' + fmt(e.cur.plan) : '') + (e.cur.over ? ' · <b style="color:var(--red)">' + dur(e.cur.over) + ' late</b>' : '') + '</span>';
+      + '<span style="color:var(--muted)">' + esc(who) + (e.cur.plan ? ' · plan ' + fmt(e.cur.plan) : '') + (e.cur.over ? ' · <b style="color:var(--red)">' + late(e.cur.over) + ' late</b>' : '') + '</span>';
   } else if (e.done) now = '<span class="pill p-green">All steps done</span><span style="color:var(--muted)">' + (e.endAt ? 'at ' + fmt(e.endAt) : '') + (e.startAt && e.endAt ? ' · total ' + dur(e.endAt - e.startAt) : '') + '</span>';
   return '<div class="card row" data-i="' + i + '"><div class="t1"><span class="no">' + esc(F.title(r)) + '</span>' + statusPill(e) + '<span class="tm">' + esc(fmt(e.startAt)) + '</span></div>'
     + '<div class="party">' + esc(F.party(r)) + '</div><div class="meta">' + esc(F.sub(r)) + '</div>'
@@ -567,13 +743,13 @@ function cardHtml(e, i) {
 }
 function tableHtml(list) {
   const F = FLOWS[S.flow];
-  const head = '<tr><th>' + (S.flow === 'inward' ? 'Inward / Gate' : 'Vehicle / DK') + '</th><th>Party</th><th>Status</th>' + F.steps.map(s => '<th>' + esc(s.label) + '</th>').join('') + '</tr>';
+  const head = '<tr><th>' + F.head + '</th><th>' + (F.complaint ? (F.complaint === 'machine' ? 'Machine' : 'Process / Fabric') : 'Party') + '</th><th>Status</th>' + stepsOf(S.flow).map(s => '<th>' + esc(s.label) + '</th>').join('') + '</tr>';
   const cell = s => {
     if (s.st === 'na') return '<td class="c-na">n/a</td>';
     if (s.st === 'skip') return '<td class="c-na">skipped</td>';
     if (s.st === 'later') return '<td class="c-na">' + (s.plan ? 'plan ' + esc(fmt(s.plan)) : '-') + '</td>';
-    if (s.st === 'done') return '<td class="' + (s.late ? 'c-late' : 'c-done') + '">' + esc(fmt(s.at)) + '<small>' + esc(s.by || '') + (s.late ? ' · +' + dur(s.late) : '') + '</small></td>';
-    return '<td class="' + (s.over || s.st === 'rej' ? 'c-over' : 'c-cur') + '">' + esc(s.st === 'hold' ? 'HOLD' : s.st === 'rej' ? 'REJECTED' : 'waiting') + '<small>' + (s.plan ? 'plan ' + esc(fmt(s.plan)) : '') + (s.over ? ' · ' + dur(s.over) + ' late' : '') + '</small></td>';
+    if (s.st === 'done') return '<td class="' + (s.late ? 'c-late' : 'c-done') + '">' + esc(fmt(s.at)) + '<small>' + esc(s.by || '') + (s.late ? ' · +' + late(s.late) : '') + '</small></td>';
+    return '<td class="' + (s.over || s.st === 'rej' ? 'c-over' : 'c-cur') + '">' + esc(s.st === 'hold' ? 'HOLD' : s.st === 'rej' ? 'REJECTED' : 'waiting') + '<small>' + (s.plan ? 'plan ' + esc(fmt(s.plan)) : '') + (s.over ? ' · ' + late(s.over) + ' late' : '') + '</small></td>';
   };
   return '<div class="card tblwrap"><table class="tb"><thead>' + head + '</thead><tbody>' + list.map((e, i) => '<tr data-i="' + i + '"><td><b>' + esc(F.title(e.r)) + '</b><small>' + esc(F.sub(e.r)) + '</small></td><td>' + esc(F.party(e.r)) + '</td><td>' + statusPill(e) + '</td>' + e.steps.map(cell).join('') + '</tr>').join('') + '</tbody></table></div>';
 }
@@ -593,15 +769,13 @@ function closeSheet() {
 const sheetOpen = () => $('sheet').style.display !== 'none';
 function showRow(e) {
   const F = FLOWS[S.flow], r = e.r;
-  const info = S.flow === 'inward'
-    ? [['Inward No.', r.docNo || 'Not booked yet'], ['PR', prsOf(r).map(p => p.no).join(', ') || '-'], ['PO', posOf(r).map(p => p.no + ' (' + (p.status || '') + ')').join(', ') || '-'], ['Gate Entry', r.gateNo || (r.preGate ? 'Not at the gate yet' : '-')], ['Unit', r.store || '-'], ['Party', r.party || '-'], ['Bill / Invoice', r.invoiceNo || '-'], ['PO / Ref', r.ref || '-'], ['Vehicle', r.vehicle || '-']]
-    : [['Vehicle', r.vehicle || '-'], ['Dharam Kanta slip', r.dkNo], ['Gate', r.gate === 'G1' ? 'Gate-1' : 'Gate-2'], ['Tare', num(r.tare) + ' Kg'], ['Dispatch entry', (r.dispNo || '-') + (r.outwardNo ? ' · ' + r.outwardNo : '')], ['Next DK slip of the vehicle', r.nextDkAt ? fmt(tim(r.nextDkAt)) : '-']];
+  const info = F.info(r);
   const tl = e.steps.map((s, k) => {
     const c = stCls(s) || 'later', icon = s.st === 'done' ? '✓' : s.st === 'rej' ? '✕' : s.st === 'na' || s.st === 'skip' ? '–' : String(k + 1);
-    const tag = s.st === 'done' ? (s.late ? '<span class="pill p-orange">+' + dur(s.late) + ' late</span>' : '<span class="pill p-green">On time</span>')
+    const tag = s.st === 'done' ? (s.late ? '<span class="pill p-orange">+' + late(s.late) + ' late</span>' : '<span class="pill p-green">On time</span>')
       : s.st === 'na' ? '<span class="pill p-gray">Not needed</span>' : s.st === 'skip' ? '<span class="pill p-gray">Skipped</span>'
       : s.st === 'later' ? '<span class="pill p-gray">Later</span>' : s.st === 'hold' ? '<span class="pill p-orange">On hold</span>' : s.st === 'rej' ? '<span class="pill p-red">Rejected</span>'
-      : s.over ? '<span class="pill p-red">' + dur(s.over) + ' late</span>' : '<span class="pill p-blue">' + (s.running ? 'Loading' : 'Waiting') + '</span>';
+      : s.over ? '<span class="pill p-red">' + late(s.over) + ' late</span>' : '<span class="pill p-blue">' + (s.running ? 'Loading' : 'Waiting') + '</span>';
     const ln = [];
     if (s.plan) ln.push('Planned <b>' + esc(fmt(s.plan)) + '</b>');
     if (s.at) ln.push('Actual <b>' + esc(fmt(s.at)) + '</b>');
@@ -617,32 +791,46 @@ function showRow(e) {
     + (e.startAt && (e.endAt || e.cur) ? '<div class="sec">Time</div><div class="card kv"><div class="r"><span>Started</span><span>' + esc(fmt(e.startAt)) + '</span></div><div class="r"><span>' + (e.endAt ? 'Completed' : 'Running for') + '</span><span>' + esc(e.endAt ? fmt(e.endAt) + ' · ' + dur(e.endAt - e.startAt) : dur(Date.now() - e.startAt)) + '</span></div></div>' : ''));
 }
 
-/* ── TAT settings (Admin) ── */
-function openTat() {
-  const tat = f => Object.assign({}, TAT_DEF[f], (S.cfg && S.cfg[f]) || {});
-  const block = f => '<div class="sec">' + esc(FLOWS[f].label) + ' · hours after the previous step</div><div class="card kv">'
-    + FLOWS[f].steps.filter(s => TAT_DEF[f][s.code] != null).map(s => '<div class="r"><span style="flex:1">' + esc(s.label) + '</span><input class="inp" style="width:90px;text-align:right" type="number" min="0" max="720" step="0.5" data-tat="' + f + ':' + s.code + '" value="' + esc(tat(f)[s.code]) + '"></div>').join('') + '</div>';
-  const sh = openSheet('<div class="sh-h"><h3>TAT settings</h3><button class="icon-btn" data-x aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>'
-    + '<div style="font-size:13px;color:var(--muted);margin:0 4px 6px">Planned time of a step = the previous step\'s actual time + these hours. A row is <b>Delayed</b> while its waiting step is past its planned time.'
-    + (S.cfg && S.cfg.savedAt ? ' Last saved ' + esc(fmt(tim(S.cfg.savedAt))) + ' by ' + esc(S.cfg.savedBy || '-') + '.' : '') + '</div>'
-    + block('inward') + block('dispatch')
+/* ── settings of one FMS (Admin) ── */
+const X_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
+function openSettings(f) {
+  const F = FLOWS[f], tat = tatOf(f), o = optsOf(f), off = o.off || [], who = o.who || {};
+  const rows = F.steps.map(s => {
+    const start = TAT_DEF[f][s.code] == null;
+    return '<div class="set"><input type="checkbox" data-on="' + s.code + '" aria-label="Use the step ' + esc(s.label) + '"' + (start || off.indexOf(s.code) < 0 ? ' checked' : '') + (start ? ' disabled' : '') + '>'
+      + '<span class="nm">' + esc(s.label) + (F.complaint && s.code === 'WORK' ? ' <span class="pill">TAT only without a Host date</span>' : '') + (start ? ' <span class="pill">Start</span>' : '') + '</span>'
+      + (start ? '<span></span>' : '<input class="inp" style="text-align:right" type="number" min="0" max="720" step="0.5" data-tat="' + s.code + '" aria-label="TAT hours of ' + esc(s.label) + '" value="' + esc(tat[s.code]) + '">')
+      + (start ? '' : '<input class="inp who" data-who="' + s.code + '" maxlength="60" autocomplete="off" aria-label="To do name of ' + esc(s.label) + '" placeholder="To do: ' + esc(s.doer) + '" value="' + esc(who[s.code] || '') + '">') + '</div>';
+  }).join('');
+  const noOffice = !window.OfficeTime || !OfficeTime.ready || !(OfficeTime.cfg() || {}).applyFrom;
+  const sh = openSheet('<div class="sh-h"><h3>' + esc(F.label) + ' settings</h3><button class="icon-btn" data-x aria-label="Close">' + X_ICON + '</button></div>'
+    + '<div class="card kv"><label class="swt"><input type="checkbox" id="setOffice"' + (officeOn(f) ? ' checked' : '') + '>Count office time only</label>'
+    + '<div style="font-size:12px;color:var(--muted);padding:0 0 10px">' + (noOffice ? 'Office Timing is not saved yet (Task Manager › Leave / Holiday), so 24 hours are counted.'
+        : 'From Task Manager › Office Timing, for steps starting on or after ' + esc(dmy(OfficeTime.cfg().applyFrom)) + '. Off = 24 hours.') + '</div></div>'
+    + '<div class="sec">Steps · use, TAT hours, who is shown as "To do"</div><div class="card kv">' + rows + '</div>'
+    + '<div style="font-size:12px;color:var(--muted);margin:8px 4px">Planned time = the previous step\'s actual time + these hours. A step switched off is not shown or counted. Where the record itself names a person (assigned Host, Purchaser…), that name is shown.'
+    + (o.savedAt ? ' Last saved ' + esc(fmt(tim(o.savedAt))) + ' by ' + esc(o.savedBy || '-') + '.' : '') + '</div>'
     + '<div class="sec">Your PIN</div><div class="card kv"><div class="r"><input class="inp" type="password" inputmode="numeric" id="tatPin" name="pin" autocomplete="off" placeholder="Admin PIN"></div></div>'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px"><button class="btn gray" data-x>Cancel</button><button class="btn blue" id="tatSave">Save</button></div>');
   sh.querySelector('#tatSave').addEventListener('click', async () => {
-    const cfg = { inward: {}, dispatch: {} };
-    sh.querySelectorAll('[data-tat]').forEach(i => { const [f, k] = i.getAttribute('data-tat').split(':'); if (i.value !== '') cfg[f][k] = Number(i.value); });
+    const cfg = { tat: {}, who: {}, off: [], office: sh.querySelector('#setOffice').checked };
+    sh.querySelectorAll('[data-tat]').forEach(i => { if (i.value !== '') cfg.tat[i.getAttribute('data-tat')] = Number(i.value); });
+    sh.querySelectorAll('[data-who]').forEach(i => { if (i.value.trim()) cfg.who[i.getAttribute('data-who')] = i.value.trim(); });
+    sh.querySelectorAll('[data-on]').forEach(i => { if (!i.checked) cfg.off.push(i.getAttribute('data-on')); });
     const pin = sh.querySelector('#tatPin').value.trim();
     if (!/^\d{4,}$/.test(pin)) return toast('Type your PIN', true);
-    try { const d = await rpc('fmt_tat_save', { p_cfg: cfg, p_pin: pin }); S.cfg = d.cfg; closeSheet(); paint(); toast('TAT saved'); }
-    catch (e) { toast(e.missing ? 'Server not set up: run sql/FMS_TRACKING_MIGRATION.sql' : e.message, true); }
+    try {
+      const d = await rpc('fmt_settings_save', { p_flow: f, p_cfg: cfg, p_pin: pin });
+      S.cfg = d.cfg; closeSheet(); if (S.flow) paint(); else paintHome(); toast(F.label + ' settings saved');
+    } catch (e) { toast(e.missing ? 'Server not set up: run sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql' : e.message, true); }
   });
 }
 
 /* ── CSV of what is on screen ── */
 function csv() {
-  const F = FLOWS[S.flow], rows = [[S.flow === 'inward' ? 'Inward / Gate' : 'Vehicle / DK', 'Details', 'Party', 'Status', 'Waiting at', 'Delay']
-    .concat(F.steps.flatMap(s => [s.label + ' planned', s.label + ' actual', s.label + ' by']))];
-  S.ev.forEach(e => rows.push([F.title(e.r), F.sub(e.r), F.party(e.r), e.status, e.cur ? e.cur.label : '', e.delay ? dur(e.delay) : '']
+  const F = FLOWS[S.flow], rows = [[F.head, 'Details', 'Party / Machine', 'Status', 'Waiting at', 'To do', 'Delay']
+    .concat(stepsOf(S.flow).flatMap(s => [s.label + ' planned', s.label + ' actual', s.label + ' by']))];
+  S.ev.forEach(e => rows.push([F.title(e.r), F.sub(e.r), F.party(e.r), e.status, e.cur ? e.cur.label : '', e.cur ? e.cur.who || e.cur.doer : '', e.delay ? late(e.delay) : '']
     .concat(e.steps.flatMap(s => [s.plan ? fmt(s.plan) : '', s.st === 'na' ? 'n/a' : s.st === 'skip' ? 'skipped' : s.at ? fmt(s.at) : '', s.by || '']))));
   const txt = rows.map(r => r.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
   const a = document.createElement('a');
@@ -652,22 +840,21 @@ function csv() {
 }
 
 /* ── wiring ── */
-function segPaint() {
-  const seg = $('flowSeg'), b = seg.querySelector('[data-flow="' + S.flow + '"]'), th = seg.querySelector('.thumb');
-  seg.querySelectorAll('button').forEach(x => x.style.fontWeight = x === b ? '700' : '600');
-  th.style.left = b.offsetLeft + 'px'; th.style.width = b.offsetWidth + 'px';
-}
-function saveUi() { lsSet({ flow: S.flow, view: S.view, unit: $('fUnit').value, sort: $('fSort').value }); }
+function saveUi() { lsSet({ view: S.view, unit: $('fUnit').value, sort: $('fSort').value }); }
 (async function boot() {
   try { await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'FMS Tracking' }); }
   finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
   const u = lsGet();
-  S.flow = u.flow === 'dispatch' ? 'dispatch' : 'inward'; S.view = u.view === 'table' ? 'table' : (window.innerWidth >= 1100 && !u.view ? 'table' : 'list');
+  S.view = u.view === 'table' ? 'table' : (window.innerWidth >= 1100 && !u.view ? 'table' : 'list');
   $('fUnit').value = u.unit || ''; $('fSort').value = u.sort || 'new';
   $('fTo').value = today(); $('fFrom').value = addDays(today(), -6);
-  segPaint(); window.addEventListener('resize', segPaint);
-  $('flowSeg').addEventListener('click', ev => { const b = ev.target.closest('[data-flow]'); if (!b || b.getAttribute('data-flow') === S.flow) return; S.flow = b.getAttribute('data-flow'); S.quick = 'all'; $('fStep').value = ''; segPaint(); saveUi(); if (S.rows[S.flow]) paint(); load(); });
-  ['fFrom', 'fTo', 'fUnit'].forEach(id => $(id).addEventListener('change', () => { saveUi(); S.rows = { inward: null, dispatch: null }; load(); }));
+  $('home').addEventListener('click', ev => {
+    const set = ev.target.closest('[data-set]'); if (set) return openSettings(set.getAttribute('data-set'));
+    const go = ev.target.closest('[data-go]'); if (go) { S.pushed = true; location.hash = go.getAttribute('data-go'); }
+  });
+  $('bHome').addEventListener('click', () => { if (S.pushed) history.back(); else { history.replaceState(null, '', location.pathname + location.search); show(); } });
+  window.addEventListener('hashchange', show);
+  ['fFrom', 'fTo', 'fUnit'].forEach(id => $(id).addEventListener('change', () => { saveUi(); S.gen++; S.rows = {}; S.at = {}; load(); }));
   ['fStep', 'fSort'].forEach(id => $(id).addEventListener('change', () => { saveUi(); paint(); }));
   $('fQ').addEventListener('input', () => { clearTimeout(boot.t); boot.t = setTimeout(paint, 200); });
   $('quick').addEventListener('click', ev => { const b = ev.target.closest('[data-q]'); if (!b) return; S.quick = b.getAttribute('data-q'); paint(); });
@@ -678,11 +865,15 @@ function saveUi() { lsSet({ flow: S.flow, view: S.view, unit: $('fUnit').value, 
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
   $('bRefresh').addEventListener('click', () => load());
   $('bCsv').addEventListener('click', csv);
-  $('bTat').addEventListener('click', openTat);
+  $('bTat').addEventListener('click', () => openSettings(S.flow));
   window.addEventListener('scroll', () => $('nav').classList.toggle('scrolled', window.scrollY > 4), { passive: true });
-  await load();
-  setInterval(() => { if (!document.hidden && !sheetOpen() && navigator.onLine !== false && !(document.activeElement && document.activeElement.id === 'fQ')) load(true); }, REFRESH_MS);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - S.at > REFRESH_MS) load(true); });
+  // office hours before the first delay is worked out (a device copy opens it at once)
+  if (window.OfficeTime) await OfficeTime.load(() => rpc('tm_office_hours_get'));
+  show();
+  const due = () => !S.flow ? Date.now() - Math.min(...FLOW_KEYS.map(f => S.at[f] || 0)) > HOME_MS : Date.now() - (S.at[S.flow] || 0) > REFRESH_MS - 1000;
+  const idle = () => !document.hidden && !sheetOpen() && navigator.onLine !== false && !(document.activeElement && document.activeElement.id === 'fQ');
+  setInterval(() => { if (idle() && due()) load(true); }, REFRESH_MS);
+  document.addEventListener('visibilitychange', () => { if (idle() && due()) load(true); });
 })();
 </script>
 <!-- Floating "← Apps" button back to the launcher (hidden inside iframes / without a session). See app-back.js. -->
