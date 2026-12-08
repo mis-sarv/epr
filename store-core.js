@@ -11526,7 +11526,7 @@ async function fetchAllRows(table,selectCols,orderCol,filterFn,opts){
   lcUsed.set(key,Date.now());
   // A save-time check: always the server (and the copy is brought up to date).
   if(opts&&opts.live)return lcClone_(await lcFetch_(key,table,selectCols,orderCol,calls));
-  const now=Date.now(),forced=now-lcRefreshClickAt<2500;
+  const now=Date.now(),forced=!!window.__sarvSyncing||now-lcRefreshClickAt<2500;   // __sarvSyncing: sync-button.js
   let e=lcMem.get(key);
   if(!e){
     e=await lcIdbGet_(key);
@@ -14566,6 +14566,59 @@ function refreshSupplierDatalist(suppliers){
     dl.innerHTML=suppliers.map(s=>`<option value="${escText(s.supplier_name)}">`).join('');
   });
 }
+
+/* The lists the entry forms offer (items, employees, category > purchaser, suppliers, machines). Read when the ERP
+   opens and again by the Sync button; only the lists are refilled, nothing typed in a form is touched. */
+function sarvLoadMasterLists_(){
+  return Promise.all([
+    // Pre-load item catalog for auto-fill across all panels — fetchAllRows
+    // pages past Supabase's ~1000-row default cap so large item catalogs
+    // aren't silently truncated in the Item Name / Make dropdowns.
+    fetchAllRows('items','*','name')
+      .then(data=>{if(data&&data.length)refreshItemDatalist(data);})
+      .catch(()=>{}),
+    // Pre-load employee catalog for PR form Employee Code auto-fill
+    fetchAllRows('employees','*','emp_code')
+      .then(data=>{if(data&&data.length)refreshEmployeeDatalist(data);})
+      .catch(()=>{}),
+    // Category -> Purchaser map, so the PR form can fill Purchaser Name as
+    // soon as an item's category is known. Failing silently is fine — the
+    // field just stays manual.
+    loadCategoryPurchasers().catch(()=>{}),
+    // Pre-load supplier catalog for Supplier/Party/Vendor name auto-fill.
+    // Explicit columns, never '*': pin_hash is not readable by this key, and
+    // selecting it fails the whole query — which is what left the Inward /
+    // Outward supplier dropdowns empty until Supplier Master was refreshed.
+    fetchAllRows('suppliers',SARV_SUPPLIER_COLS,'supplier_name')
+      .then(data=>{if(data&&data.length)refreshSupplierDatalist(data);})
+      .catch(e=>console.warn('[SARV] Supplier list preload failed:',e.message||e)),
+    // Pre-load machine catalog for Machine Name auto-fill (Inward/PR forms)
+    fetchAllRows('machines','*','machine_name')
+      .then(data=>{if(data&&data.length)refreshMachineDatalist(data);})
+      .catch(()=>{}),
+  ]);
+}
+// Sync button (sync-button.js): the master lists, Dropdown Master, Field Boys and the PO / PR pickers of the Inward form
+window.sarvSyncMasters=async function(){
+  if(!SB_READY)return;
+  sarvCatPurLoaded=false;
+  await Promise.all([sarvLoadMasterLists_(),sarvLoadDropdowns_(true),sarvLoadFieldBoys_(true)]);
+  /* The pickers un-tick a PO / PR that is no longer open. Not on a Sync: a tick on the form (an entry being filled or
+     edited) stays, with its row, or Sync would unlink the receipt from its order without a word. */
+  const keptPo=sarvSelectedPoNos.slice(),keptPr=sarvSelectedPrNos.slice();
+  const poRows=(sarvPoCatalog||[]).filter(p=>keptPo.includes(p.po_no)),prRows=sarvPrCatalog.filter(p=>keptPr.includes(p.req_no));
+  const quiet=p=>Promise.resolve(p).catch(e=>console.warn('[SARV] picker refresh skipped:',e.message||e));
+  await quiet(loadOpenPoDropdown());
+  if(keptPo.length){
+    poRows.forEach(r=>{if(!sarvPoCatalog.some(p=>p.po_no===r.po_no))sarvPoCatalog.push(r);});
+    sarvSelectedPoNos=keptPo;renderPoNumberPanel();
+  }
+  await quiet(loadPrDropdown_());
+  if(keptPr.length){
+    prRows.forEach(r=>{if(!sarvPrCatalog.some(p=>p.req_no===r.req_no))sarvPrCatalog.push(r);});
+    sarvSelectedPrNos=keptPr;renderPrNumberPanel();
+  }
+};
 
 /* Whose stock the Item Master shows. null = both stores together (Master
    Data › Item Master, the common master). 'STORE 1' / 'STORE 2' = that store
@@ -20585,31 +20638,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     // Pre-load Requirement No. so it's visible immediately on the
     // Personnel Item Requirement Form, not just after a save/clear.
     nextNo('REQ').then(no=>{const e=byId('p_reqNoField');if(e)e.value=no;}).catch(()=>{});
-    // Pre-load item catalog for auto-fill across all panels — fetchAllRows
-    // pages past Supabase's ~1000-row default cap so large item catalogs
-    // aren't silently truncated in the Item Name / Make dropdowns.
-    fetchAllRows('items','*','name')
-      .then(data=>{if(data&&data.length)refreshItemDatalist(data);})
-      .catch(()=>{});
-    // Pre-load employee catalog for PR form Employee Code auto-fill
-    fetchAllRows('employees','*','emp_code')
-      .then(data=>{if(data&&data.length)refreshEmployeeDatalist(data);})
-      .catch(()=>{});
-    // Category -> Purchaser map, so the PR form can fill Purchaser Name as
-    // soon as an item's category is known. Failing silently is fine — the
-    // field just stays manual.
-    loadCategoryPurchasers().catch(()=>{});
-    // Pre-load supplier catalog for Supplier/Party/Vendor name auto-fill.
-    // Explicit columns, never '*': pin_hash is not readable by this key, and
-    // selecting it fails the whole query — which is what left the Inward /
-    // Outward supplier dropdowns empty until Supplier Master was refreshed.
-    fetchAllRows('suppliers',SARV_SUPPLIER_COLS,'supplier_name')
-      .then(data=>{if(data&&data.length)refreshSupplierDatalist(data);})
-      .catch(e=>console.warn('[SARV] Supplier list preload failed:',e.message||e));
-    // Pre-load machine catalog for Machine Name auto-fill (Inward/PR forms)
-    fetchAllRows('machines','*','machine_name')
-      .then(data=>{if(data&&data.length)refreshMachineDatalist(data);})
-      .catch(()=>{});
+    sarvLoadMasterLists_();
   }
   // Lot No. / Machine Name fields are ISSUE-only — hidden for every other
   // Entry Type (Inward's Entry Type never has an ISSUE option, so on the

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261207a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<head><script src="offline-sync.js?v=20261207a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Warehouse Stock</title>
@@ -474,7 +474,7 @@
       }
     }
   </style>
-<link rel="stylesheet" href="tw/wharehouse_stk.css?v=2a6ef340" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/wharehouse_stk.css?v=cf6307e1" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
 
@@ -1917,6 +1917,8 @@
         } catch (e) { return false; } finally { clearTimeout(t); }
       }
       // an admin write: call, then read everything again (other devices see it on their next read)
+      window.addEventListener('sarv-sync', e => e.detail.waitFor(reloadAll(false)));   // Sync button (sync-button.js)
+
       async function adminCall(fn, args, okMsg) {
         if (!canSave()) return null;
         if (srv.saving) return null;

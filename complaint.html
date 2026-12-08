@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261207a"></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
+<head><script src="offline-sync.js?v=20261207a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -4554,6 +4554,14 @@ function App(){
     }, (window.sarvSyncMs ? window.sarvSyncMs("complaint", 5000) : 5000));   // SYNC SPEED (Admin Panel › System Health), default 5 s
     return ()=> clearInterval(iv);
   },[profile, loadRows, loadMachines, loadProcesses]);   // eslint-disable-line
+
+  // Sync button (sync-button.js): the list and every picker list again, without reloading the page
+  useEffect(()=>{
+    if (!profile) return;
+    const on = e => e.detail.waitFor(Promise.all([loadRows(false), loadMachines(), loadProcesses(), loadFabricMasters(), loadHosts(), loadUnits()]));
+    window.addEventListener("sarv-sync", on);
+    return ()=> window.removeEventListener("sarv-sync", on);
+  },[profile, loadRows, loadMachines, loadProcesses, loadFabricMasters, loadHosts, loadUnits]);
 
   // Keep the open detail in sync with refreshed data
   useEffect(()=>{
