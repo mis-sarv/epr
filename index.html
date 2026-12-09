@@ -625,8 +625,8 @@
                     <div class="form-group" id="outLotNoFieldGroup" style="display:none;">
                         <label>LOT No. <small style="color:#94a3b8;font-weight:500;">(choose a saved lot; the item list fills automatically)</small></label>
                         <div id="outLotWidget" style="position:relative;display:flex;gap:6px;align-items:stretch;">
-                            <input type="text" class="form-control" id="outLotNo" placeholder="Lot / Batch No." list="dl-lotNo" autocomplete="off" style="flex:1;min-width:0;">
-                            <button type="button" class="form-control" id="outLotBtn" title="List of Lot Nos. saved in Trims Manager"
+                            <input type="text" class="form-control" id="outLotNo" placeholder="Lot / Batch No." list="dl-outLotNo" autocomplete="off" style="flex:1;min-width:0;">
+                            <button type="button" class="form-control" id="outLotBtn" title="Saved Trims Manager lots that still have a qty pending for issue"
                                     style="flex:0 0 auto;width:auto;padding:0 10px;cursor:pointer;white-space:nowrap;font-weight:700;">Saved Lot</button>
                             <div id="outLotPanel" style="display:none;position:absolute;z-index:40;top:calc(100% + 4px);left:0;right:0;min-width:320px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.15);max-height:260px;overflow-y:auto;padding:6px;"></div>
                         </div>
@@ -657,16 +657,17 @@
                         <thead>
                             <tr>
                                 <th style="width: 4%; text-align: center;">Sr.</th>
-                                <th style="width: 13%;">Item Name <span style="color:#dc2626;">★</span><br><button type="button" class="th-new-item-btn" onclick="openNewItemMasterModal('outward')" title="Add a new item to the Item Master. It appears in this list immediately.">+ Add New Item</button></th>
-                                <th style="width: 17%;">Item Description</th>
-                                <th style="width: 9%;">MAKE</th>
-                                <th style="width: 9%;">Category</th>
-                                <th style="width: 11%;">Machine Name</th>
-                                <th style="width: 8%;">Machine No.</th>
+                                <th style="width: 12%;">Item Name <span style="color:#dc2626;">★</span><br><button type="button" class="th-new-item-btn" onclick="openNewItemMasterModal('outward')" title="Add a new item to the Item Master. It appears in this list immediately.">+ Add New Item</button></th>
+                                <th style="width: 15%;">Item Description</th>
+                                <th style="width: 8%;">MAKE</th>
+                                <th style="width: 8%;">Category</th>
+                                <th style="width: 10%;">Machine Name</th>
+                                <th style="width: 7%;">Machine No.</th>
                                 <th style="width: 7%;">Qty</th>
                                 <th style="width: 6%;">UOM</th>
-                                <th class="col-weight" style="width: 6%;">Weight</th>
-                                <th class="col-wunit" style="width: 6%;">W.Unit</th>
+                                <th style="width: 9%;" title="Balance Stock of this item in the store this entry leaves from (inward - outward of this store), live. Red = this entry takes more than the stock.">Bal Stock</th>
+                                <th class="col-weight" style="width: 5%;">Weight</th>
+                                <th class="col-wunit" style="width: 5%;">W.Unit</th>
                                 <th style="width: 4%;"></th>
                             </tr>
                         </thead>
@@ -1546,8 +1547,10 @@
 
                 <!-- ═══ MACHINE MASTER SUB-TAB ═══ -->
                 <div id="machineMasterSub" style="display:none;">
+                    <!-- Machine List: the Admin adds / edits / deletes; everyone else REQUESTS a new machine (see sarvMachineAdmin_, MACHINE ADD APPROVAL) -->
+                    <div id="machineViewOnly" style="display:none;"></div>
                     <!-- Add Machine Form -->
-                    <div data-md-top style="background:#fff7ed; border:1px solid #fdba74; border-radius:8px; padding:12px; margin-bottom:12px;">
+                    <div id="machineAddBox" data-md-top style="background:#fff7ed; border:1px solid #fdba74; border-radius:8px; padding:12px; margin-bottom:12px;">
                         <div style="font-size:11px; font-weight:700; color:#9a3412; text-transform:uppercase; margin-bottom:8px;">Add New Machine</div>
                         <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:8px;">
                             <div class="form-group" style="margin:0;">
@@ -1563,8 +1566,13 @@
                                 <input type="text" class="form-control" id="mm_machineNo" placeholder="e.g. M-12">
                             </div>
                             <div class="form-group" style="margin:0; display:flex; align-items:flex-end;">
-                                <button class="btn btn-primary" onclick="addMasterMachine()" style="width:100%; height:32px; font-size:11px; background:linear-gradient(135deg,#c2410c,#9a3412);">Add Machine</button>
+                                <button class="btn btn-primary" id="mm_addBtn" onclick="addMasterMachine()" style="width:100%; height:32px; font-size:11px; background:linear-gradient(135deg,#c2410c,#9a3412);">Add Machine</button>
                             </div>
+                        </div>
+                        <!-- Not the Admin: the box sends a REQUEST to an approver (sarvMachReqSend_); the Admin adds directly -->
+                        <div style="display:flex; align-items:center; gap:10px; margin-top:8px;">
+                            <div id="mm_reqHint" style="display:none; font-size:10px; color:#9a3412; flex:1;">A new machine is added to the Machine List after an approver approves it (launcher › Machine Requests).</div>
+                            <button class="btn" id="mm_myReqBtn" type="button" onclick="sarvMachReqMine_()" style="display:none; height:26px; font-size:10px;">My Requests</button>
                         </div>
                     </div>
                     <!-- Machine List -->
@@ -3032,6 +3040,7 @@
     <datalist id="dl-gatePassNo"></datalist>
     <datalist id="dl-inw-machine-name"></datalist>
     <datalist id="dl-lotNo"></datalist>
+    <datalist id="dl-outLotNo"></datalist>
 
     <!-- ═══ v8: PREVIEW MODAL ═══ -->
     <div class="secure-modal-overlay" id="previewModal" style="display:none; z-index:3000;">
@@ -4299,7 +4308,7 @@
      </section>
 
 
-<script src="store-core.js?v=20261208j"></script>
+<script src="store-core.js?v=20261209g"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase

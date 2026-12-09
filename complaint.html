@@ -3680,6 +3680,144 @@ function PreventiveModal({machine, machines, toast, onClose, onSaved}){
 
 // the server's own refusals (machines_guard_) in plain words
 const machineErr_ = e => /NOT_ALLOWED|MACHINE_EXISTS/.test((e && e.message) || "") ? e.message.replace(/^.*?(NOT_ALLOWED|MACHINE_EXISTS):\s*/, "").replace(/^./, c => c.toUpperCase()) : friendlyError(e);
+/* ── MACHINE ADD APPROVAL (sql/MACHINE_ADD_APPROVAL_MIGRATION.sql, launcher-machreq.js, 2026-12-09) ─────────
+   Maintenance (not the Admin) cannot insert into `machines` any more; "Request new machine" sends a request to ONE approver of
+   Dropdown Master › "Machine Master › New Machine › Approvers" (empty list = the Admin). The approver decides on the launcher
+   (tile Machine Requests) and the SERVER adds the machine. The calls are token-checked RPCs (the ERP session token), so they
+   work with the page's Auth client too. Only the Machines tab offers it (not the New Complaint form). */
+const ssoToken_ = () => { try { return localStorage.getItem(SARV_SSO_KEY) || ""; } catch (e) { return ""; } };
+const MACHREQ_ERR_ = {
+  ALREADY_IN_MASTER: "is already in the machine list.", ALREADY_REQUESTED: "already has a request waiting for approval.",
+  NAME_REQUIRED: "Machine name required.", NO_REQUIRED: "Machine no. required.", UNIT_REQUIRED: "Choose the unit of this machine.",
+  TOO_LONG: "The machine name / no. is too long.", NOT_APPROVER: "was not sent: that person is no longer an approver. Choose again.",
+  NO_SESSION: "Your session ended. Log in again."
+};
+const machReqMissing_ = e => !!e && (e.code === "PGRST202" || e.code === "42883" || /mach_req_\w+/.test(e.message || "") && /schema cache|does not exist|could not find/i.test(e.message || ""));
+function MachineRequestModal({allList, profile, defaultUnit, onClose, onSent, toast}){
+  const units = React.useContext(UnitsCtx);
+  const anyUnit = seesAllUnits(profile);
+  const [f, setF] = useState({ machine_name: "", machine_no: "", unit: anyUnit ? (defaultUnit || "") : (profile?.unit || defaultUnit || "") });
+  const [errs, setErrs] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [appr, setAppr] = useState(null);     // null = loading, [] = none (goes to the Admin), [{emp,name}]
+  const [who, setWho] = useState("");
+  const [showScan, setShowScan] = useState(false);
+  const set = (k, v) => setF(s => ({ ...s, [k]: v }));
+  useEffect(() => {
+    let alive = true;
+    sb.rpc("mach_req_approvers", { p_token: ssoToken_() }).then(({ data, error }) => {
+      if (!alive) return;
+      if (error) { setAppr(machReqMissing_(error) ? [] : "ERR"); return; }
+      setAppr((data && data.approvers) || []);
+    });
+    return () => { alive = false; };
+  }, []);
+  const unitChoices = anyUnit ? units : units.filter(u => !profile?.unit || u.code === profile.unit);
+  const send = async () => {
+    const name = f.machine_name.trim().replace(/\s+/g, " ").toUpperCase();
+    const no = f.machine_no.trim().replace(/\s+/g, " ").toUpperCase();
+    const e = {};
+    if (!name) e.machine_name = "Please enter the machine name.";
+    if (!no) e.machine_no = "Please enter the machine number.";
+    if (!f.unit) e.unit = "Choose the unit of this machine.";
+    if (Array.isArray(appr) && appr.length && who === "") e.who = "Choose who should approve it.";
+    if (name && no && (allList || []).some(m => normKey_(m.machine_name) === normKey_(name) && normKey_(m.machine_no) === normKey_(no) && (!m.unit || !f.unit || m.unit === f.unit)))
+      e.machine_no = `${name} (${no}) is already in the machine list${f.unit ? " of " + f.unit : ""}.`;
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    if (appr === "ERR") return toast("The approver list could not be read. Check the internet and try again.", true);
+    setBusy(true);
+    const args = { p_token: ssoToken_(), p_machine: { unit: f.unit, machine_name: name, machine_no: no }, p_note: null };
+    if (Array.isArray(appr) && appr.length) args.p_approver = appr[Number(who)].emp;
+    const { data, error } = await sb.rpc("mach_req_create", args);
+    setBusy(false);
+    if (error) return toast(machReqMissing_(error) ? "Machine requests are not set up on the server yet (the Admin must run sql/MACHINE_ADD_APPROVAL_MIGRATION.sql)." : friendlyError(error), true);
+    if (!data || data.success === false) return toast(`${name} (${no}) ` + (MACHREQ_ERR_[data && data.error] || (data && data.error) || "was not sent."), true);
+    toast(`${name} (${no}) was sent for approval${data.approvers ? " to " + data.approvers : " (to the Admin: no approver is set)"}. It is added to the list when an approver approves it on the launcher (Machine Requests).`);
+    onSent && onSent();
+    onClose();
+  };
+  return (
+    <Modal title="Request new machine" subtitle="नई मशीन का अनुरोध" onClose={onClose}
+      footer={<>
+        <Btn variant="outline" onClick={onClose} disabled={busy}>Cancel</Btn>
+        <Btn variant="primary" onClick={send} disabled={busy || appr === null}>{busy ? <Spinner/> : null}{busy ? "Sending…" : "Send for approval"}</Btn>
+      </>}>
+      <Field label="Unit" hindi="यूनिट" required error={errs.unit}
+             hint={anyUnit ? "Each unit has its own entry; the same name and number may be in both units." : "You ask for machines of your own unit."}>
+        <select className={inputCls(errs.unit)} value={f.unit} disabled={!anyUnit && !!profile?.unit} onChange={e=>set("unit", e.target.value)}>
+          <option value="">— Choose the unit —</option>
+          {unitChoices.map(u => <option key={u.code} value={u.code}>{u.name || u.code}</option>)}
+        </select>
+      </Field>
+      <Field label="Machine name" hindi="मशीन का नाम" required error={errs.machine_name}>
+        <input className={inputCls(errs.machine_name)+" uppercase"} value={f.machine_name} onChange={e=>set("machine_name", e.target.value)} placeholder="CIRCULAR KNITTING MACHINE" />
+      </Field>
+      <Field label="Machine no" hindi="मशीन नंबर · स्कैन / टाइप" required error={errs.machine_no}>
+        <div className="flex gap-2">
+          <input className={inputCls(errs.machine_no)+" flex-1 uppercase"} value={f.machine_no} onChange={e=>set("machine_no", e.target.value)} placeholder="KM-05" />
+          <button type="button" onClick={()=>setShowScan(true)} className="shrink-0 w-10 h-10 rounded-lg bg-teal-500/10 text-teal-600 hover:bg-teal-500/20 transition grid place-items-center" title="Scan a barcode">
+            <Ico d={I.scan} className="w-5 h-5" />
+          </button>
+        </div>
+      </Field>
+      {showScan && <BarcodeScannerModal onResult={(code)=>{ setShowScan(false); set("machine_no", code.trim()); }} onClose={()=>setShowScan(false)} />}
+      {Array.isArray(appr) && appr.length > 0 ? (
+        <Field label="Approver" hindi="कौन approve करेगा" required error={errs.who}>
+          <select className={inputCls(errs.who)} value={who} onChange={e=>setWho(e.target.value)}>
+            <option value="">— Choose approver —</option>
+            {appr.map((a, i) => <option key={a.emp} value={i}>{a.name} ({a.emp})</option>)}
+          </select>
+        </Field>
+      ) : (
+        <p className="text-[11.5px] text-slate-500" data-machreq-note="1">{appr === null ? "Loading approvers…" : appr === "ERR" ? "The approver list could not be read." : "No approver is set in the ERP Dropdown Master, so this goes to the Admin."}</p>
+      )}
+      <p className="text-[11.5px] text-slate-500">The machine is added to the list (and the New Complaint form) only after the approver approves it. The machine photo is taken afterwards from the list (Photo).</p>
+    </Modal>
+  );
+}
+function MachineMyRequestsModal({onClose, toast}){
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(async () => {
+    const { data, error } = await sb.rpc("mach_req_inbox", { p_token: ssoToken_() });
+    if (error || !data || data.success === false) { setErr(error ? (machReqMissing_(error) ? "The server needs sql/MACHINE_ADD_APPROVAL_MIGRATION.sql (Admin)." : friendlyError(error)) : ((data && data.error) || "FAILED")); setRows([]); return; }
+    setErr(""); setRows(data.mine || []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const withdraw = async (id) => {
+    const { data, error } = await sb.rpc("mach_req_cancel", { p_token: ssoToken_(), p_id: id });
+    if (error || (data && data.success === false)) toast(error ? friendlyError(error) : (data.error === "ALREADY_DONE" ? "It was already decided." : data.error), true);
+    else toast("Request withdrawn.");
+    load();
+  };
+  const lab = { PENDING: "Waiting for approval", APPROVED: "Approved", REJECTED: "Rejected", CANCELLED: "Withdrawn" };
+  const col = { PENDING: "text-amber-700", APPROVED: "text-emerald-700", REJECTED: "text-red-700", CANCELLED: "text-slate-500" };
+  const when = iso => { try { return new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } };
+  return (
+    <Modal title="My machine requests" subtitle="Last 30 days" onClose={onClose} footer={<Btn variant="outline" onClick={onClose}>Close</Btn>}>
+      {rows === null ? <p className="text-[13px] text-slate-500">Loading…</p>
+        : err ? <p className="text-[13px] text-red-700">{err}</p>
+        : !rows.length ? <p className="text-[13px] text-slate-500">You have not asked for a new machine in the last 30 days.</p>
+        : <div className="divide-y divide-slate-200">{rows.map(x => {
+            const m = x.finalMachine || x.machine || {};
+            return (
+              <div key={x.id} className="py-2.5 flex items-start gap-3" data-machreq-row="1">
+                <div className="grow min-w-0">
+                  <div className="font-semibold text-[13.5px]">{m.machine_name} · {m.machine_no}</div>
+                  <div className="text-[11.5px] text-slate-500">{m.unit} · {when(x.requestedAt)}</div>
+                  <div className={"text-[12px] font-semibold " + (col[x.status] || "")}>{lab[x.status] || x.status}
+                    {x.status === "PENDING" && x.approver ? <span className="font-normal text-slate-500"> · sent to {x.approver}</span> : null}</div>
+                  {x.status === "REJECTED" && x.remarks ? <div className="text-[11.5px] text-slate-600">Reason: {x.remarks}</div> : null}
+                  {x.status === "APPROVED" ? <div className="text-[11.5px] text-slate-600">Added to the list{x.edited ? " (the approver corrected it)" : ""}.</div> : null}
+                </div>
+                {x.status === "PENDING" && <Btn size="sm" variant="outline" onClick={() => withdraw(x.id)}>Withdraw</Btn>}
+              </div>
+            );
+          })}</div>}
+    </Modal>
+  );
+}
 function AdminMachines({profile, toast, onMachinesChanged}){
   const isAdmin = profile?.role === "Admin";
   const units = React.useContext(UnitsCtx);
@@ -3696,6 +3834,10 @@ function AdminMachines({profile, toast, onMachinesChanged}){
   const [delBusy, setDelBusy] = useState(false);
   const [qrBusy, setQrBusy] = useState(null);   // id of the machine whose sticker is being made
   const [pmFor, setPmFor] = useState(null);     // the machine whose Preventive Tasks are open
+  const [photoFor, setPhotoFor] = useState(null);   // Maintenance: the machine whose photo is being taken (the Admin does it inside Edit)
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [reqOpen, setReqOpen] = useState(false);       // Maintenance: the "Request new machine" popup
+  const [myReqOpen, setMyReqOpen] = useState(false);   // Maintenance: "My requests"
   const [extra, setExtra] = useState({ photos: null, pm: {} });   // photos: Set of machine ids (null = not set up)
 
   const downloadQr = async (m) => {
@@ -3744,7 +3886,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
   const shownNone = unitWise ? shown.filter(m => !m.unit) : [];
   const pickedIds = shownNone.filter(m => picked[m.id]).map(m => m.id);
   const setUnitOf = async (code) => {
-    if (!pickedIds.length || setBusyU) return;
+    if (!isAdmin || !pickedIds.length || setBusyU) return;
     if (!window.confirm(`Set ${pickedIds.length} machine(s) to ${code}?`)) return;
     setSetBusyU(true);
     let done = 0, err = "";
@@ -3760,6 +3902,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
   const saved = () => { load(); onMachinesChanged && onMachinesChanged(); };
 
   const setActive = async (m, on) => {
+    if (!isAdmin) return;
     const { error } = await sb.from("machines").update({ is_active: on }).eq("id", m.id);
     if (error) return toast(machineErr_(error), true);
     toast(on ? `${m.machine_name} is active again (back in the New Complaint list).`
@@ -3767,7 +3910,18 @@ function AdminMachines({profile, toast, onMachinesChanged}){
     saved();
   };
 
+  // Maintenance takes / retakes the machine photo without touching the machine record (cmp_machine_photo_save allows Admin + Maintenance)
+  const savePhoto = async (m, src) => {
+    setPhotoFor(null); setPhotoBusy(true);
+    const { data: pr, error: pe } = await sendPhotos_([src], "cmp_machine_photos", l => sb.rpc("cmp_machine_photo_save", { p_machine_id: m.id, p_image: l[0] }));
+    setPhotoBusy(false);
+    if (pe || !pr || !pr.success) return toast("The photo was NOT saved: " + friendlyError(pe || (pr && pr.error) || "unknown") + ". Try again.", true);
+    toast(`Photo of ${m.machine_no || m.machine_name} saved.`);
+    load();
+  };
+
   const doDelete = async (m) => {
+    if (!isAdmin) return;
     setDelBusy(true);
     const { error } = await sb.from("machines").delete().eq("id", m.id);
     setDelBusy(false);
@@ -3785,8 +3939,20 @@ function AdminMachines({profile, toast, onMachinesChanged}){
           <p className="text-[11px] sm:text-[12.5px] text-slate-500">मशीन सूची &mdash; Admin / Maintenance Incharge</p>
           <p className="text-[11px] sm:text-[12px] text-slate-500 mt-0.5">The New Complaint form's Machine list is this list (ERP › Master Data › Machine Master), unit by unit. {activeCount} active{unitWise && !anyUnit ? " · " + profile.unit : ""}.</p>
         </div>
-        <Btn variant="primary" size="sm" icon={I.plus} className="ml-auto" onClick={()=>setEditing(null)}>Add machine</Btn>
+        {isAdmin && <Btn variant="primary" size="sm" icon={I.plus} className="ml-auto" onClick={()=>setEditing(null)}>Add machine</Btn>}
+        {!isAdmin && (
+          <div className="ml-auto flex gap-2">
+            <Btn variant="outline" size="sm" onClick={()=>setMyReqOpen(true)} data-machreq-mine="1">My requests</Btn>
+            <Btn variant="primary" size="sm" icon={I.plus} onClick={()=>setReqOpen(true)} data-machreq-new="1">Request new machine</Btn>
+          </div>
+        )}
       </div>
+      {/* Only the Admin changes a machine record (2026-12-09, MACHINE_ADMIN_ONLY_MIGRATION.sql). Maintenance keeps the list, PM and QR. */}
+      {!isAdmin && (
+        <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[12.5px] text-slate-600" data-machine-viewonly="1">
+          Only the Admin changes a machine (name, no., unit, On / Off). A NEW machine goes to an approver: use Request new machine. The machine photo, Preventive Tasks (PM) and the QR sticker are still yours.
+        </div>
+      )}
 
       <div className="flex gap-2 mb-3 flex-wrap">
         <div className="relative grow min-w-0 w-full sm:w-auto sm:min-w-[180px]">
@@ -3810,7 +3976,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
         </div>
       </div>
 
-      {unitWise && notSet > 0 && (
+      {isAdmin && unitWise && notSet > 0 && (
         <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12.5px] text-amber-900 flex flex-wrap items-center gap-2">
           <span className="grow min-w-[200px]"><b>{notSet}</b> machine(s) have no unit yet: they show in both units until you set it. Tick them and choose the unit.</span>
           {unitF !== "none" && <Btn size="sm" variant="outline" onClick={()=>{ setUnitF("none"); setPicked({}); }}>Show them</Btn>}
@@ -3835,7 +4001,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
              Short labels; the full meaning is in each button's tooltip. */
           <div key={m.id} className={`mc-row px-4 py-3 ${m.is_active ? "" : "opacity-60"}`}>
             <div className="flex items-center gap-3 flex-1 min-w-0">
-              {unitWise && !m.unit && <input type="checkbox" className="w-5 h-5 shrink-0" checked={!!picked[m.id]} onChange={e=>setPicked(p => ({ ...p, [m.id]: e.target.checked }))} aria-label={"Tick " + m.machine_name} />}
+              {isAdmin && unitWise && !m.unit && <input type="checkbox" className="w-5 h-5 shrink-0" checked={!!picked[m.id]} onChange={e=>setPicked(p => ({ ...p, [m.id]: e.target.checked }))} aria-label={"Tick " + m.machine_name} />}
               <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-700 grid place-items-center font-bold text-[11px] shrink-0">
                 {String(m.machine_no || m.machine_name || "").slice(0,2).toUpperCase()}
               </div>
@@ -3849,7 +4015,7 @@ function AdminMachines({profile, toast, onMachinesChanged}){
               {unitWise ? <Badge tone={m.unit ? "slate" : "rose"}>{m.unit || "Unit not set"}</Badge> : <span/>}
               <Badge tone={m.is_active ? "emerald" : "slate"}>{m.is_active ? "Active" : "Inactive"}</Badge>
               {!extra.photos ? <span/> : extra.photos.has(m.id) ? <Badge tone="emerald">Photo</Badge>
-                : <Badge tone="rose" title="Open Edit and take the machine photo">No photo</Badge>}
+                : <Badge tone="rose" title={isAdmin ? "Open Edit and take the machine photo" : "Tap Photo and take the machine photo"}>No photo</Badge>}
             </div>
             <div className="mc-acts">
               <Btn size="sm" variant="outline" icon={I.calendar} onClick={()=>setPmFor(m)}
@@ -3861,11 +4027,19 @@ function AdminMachines({profile, toast, onMachinesChanged}){
                    disabled={qrBusy === m.id} title="Download the 4 × 4 inch QR sticker (PDF) for this machine">
                 {qrBusy === m.id ? <Spinner/> : null}QR
               </Btn>
-              <Btn size="sm" variant="outline" icon={I.pen} onClick={()=>setEditing(m)} title="Edit the machine name, no. and photo">Edit</Btn>
+              {isAdmin && <Btn size="sm" variant="outline" icon={I.pen} onClick={()=>setEditing(m)} title="Edit the machine name, no. and photo">Edit</Btn>}
+              {!isAdmin && (
+              <Btn size="sm" variant="outline" icon={I.camera} onClick={()=>setPhotoFor(m)} disabled={photoBusy || extra.photos === null}
+                   title={extra.photos === null ? "Machine photos are not set up yet (CMP_PREVENTIVE_MIGRATION.sql)" : "Take the machine photo with the camera (the machine no. and time are printed on it)"}>
+                {extra.photos && extra.photos.has(m.id) ? "Retake" : "Photo"}
+              </Btn>
+              )}
+              {isAdmin && (
               <Btn size="sm" variant="outline" onClick={()=>setActive(m, !m.is_active)}
                    title={m.is_active ? "Deactivate: hide from the New Complaint list (kept on record)" : "Activate: show in the New Complaint list again"}>
                 {m.is_active ? "Off" : "On"}
               </Btn>
+              )}
               {isAdmin ? <Btn size="sm" variant="ghost" icon={I.x} onClick={()=>setConfirm(m)} title="Delete (Admin)" aria-label={"Delete " + m.machine_name} /> : <span/>}
             </div>
             </div>
@@ -3882,6 +4056,10 @@ function AdminMachines({profile, toast, onMachinesChanged}){
         <MachineFormModal editing={editing} allList={list} profile={profile} hasUnitCol={hasUnitCol || !list.length} defaultUnit={unitF && unitF !== "none" ? unitF : ""}
           onClose={()=>setEditing(undefined)} onSaved={saved} toast={toast} />
       )}
+      {reqOpen && <MachineRequestModal allList={list} profile={profile} defaultUnit={unitF && unitF !== "none" ? unitF : ""} onClose={()=>setReqOpen(false)} toast={toast} />}
+      {myReqOpen && <MachineMyRequestsModal onClose={()=>setMyReqOpen(false)} toast={toast} />}
+      {photoFor && <LivePhotoModal stampText={(photoFor.machine_no || photoFor.machine_name || "MACHINE").toUpperCase()}
+                onShot={src => savePhoto(photoFor, src)} onClose={()=>setPhotoFor(null)} />}
       {pmFor && <PreventiveModal machine={pmFor} machines={list} toast={toast} onClose={()=>setPmFor(null)} onSaved={load} />}
       {confirm && (
         <Modal title="Delete machine?" subtitle={confirm.machine_no || confirm.machine_name} onClose={()=>setConfirm(null)}

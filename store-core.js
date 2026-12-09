@@ -3390,6 +3390,7 @@ async function loadTrimsLotCatalog(){
   // appears on two sheets reads from the one most recently worked on.
   out.forEach(l=>{ if(!sarvTrimsLotByNorm[l.norm])sarvTrimsLotByNorm[l.norm]=l; });
   refreshLotNoDatalist_();
+  refreshOutLotDatalist_().catch(()=>{});
 }
 // The LOT No. box's own datalist, on both panels (#dl-lotNo is shared). It was
 // markup-only until now, so Lot No had no list at all.
@@ -3460,6 +3461,64 @@ async function issuedForLot_(lotNo, excludeId){
   return out;
 }
 
+/* ── PENDING FOR ISSUE (2026-12-09) ────────────────────────────────────────────────────────────────
+   The Issue form's Lot No. list (the Saved Lot picker and the box's own suggestions) offers ONLY lots that still have a qty
+   pending for issue: some item of the lot has Required (the sheet's Final PO Qty) greater than what has been issued to it
+   (the same figures loadTrimsLotIntoOutward fills the rows from). A lot that is fully issued is left out. Kept in the list
+   anyway: the lot already on the form, and the lot of the Issue being edited (its own lines are not counted as issued, as
+   in issuedForLot_). A lot TYPED by hand still loads: only the list is narrowed. All lots' issued qty come from ONE read of
+   the ISSUE entries + their lines (ERP list cache, read again when those tables change), not one read per lot. */
+let sarvLotIssuedC_=null;
+async function sarvLoadLotIssued_(){
+  let excl='';try{excl=sarvEditingOutwardId||'';}catch(x){}
+  const ver=lcVerOf_(['outward_entries','outward_lines']),c0=sarvLotIssuedC_;
+  if(c0&&c0.excl===excl&&c0.ver===ver&&Date.now()-c0.at<60000)return c0.byLot;
+  const perLine=await probeOutLotLine_();
+  const [issues,outl]=await Promise.all([
+    fetchAllRows('outward_entries','id,lot_no','id',q=>q.eq('entry_type','ISSUE')),
+    fetchAllRows('outward_lines','outward_id,item_id,qty'+(perLine?',lot_no':''),'id')
+  ]);
+  const headLot={};issues.forEach(e=>{headLot[e.id]=e.lot_no;});
+  const byLot={};
+  outl.forEach(l=>{
+    if(!l.item_id||!(l.outward_id in headLot))return;
+    if(excl&&String(l.outward_id)===excl)return;
+    const lot=trimsNormLot_((perLine&&String(l.lot_no||'').trim())||headLot[l.outward_id]);   // the line's own lot wins, the header is what a line without one means
+    if(!lot)return;
+    const m=byLot[lot]=byLot[lot]||{};m[String(l.item_id)]=(m[String(l.item_id)]||0)+pNum(l.qty);
+  });
+  sarvLotIssuedC_={at:Date.now(),ver,excl,byLot};
+  return byLot;
+}
+// {items: how many items still have something pending, of: how many items the lot asks for}
+function sarvLotPending_(lot,byLot){
+  const m=(byLot&&byLot[lot.norm])||{};let items=0;
+  lot.lines.forEach(l=>{if(l.required-pNum(m[l.itemId])>1e-9)items++;});
+  return {items,of:lot.lines.length};
+}
+// → [{lot, pend}] in the catalog's order (newest sheet first); null when the issued figures could not be read (then every lot is offered, as before)
+async function sarvOutLotOptions_(){
+  if(!sarvTrimsLotCatalog.length){try{await loadTrimsLotCatalog();}catch(e){}}
+  let byLot=null;
+  try{byLot=await sarvLoadLotIssued_();}catch(e){console.warn('[SARV] Pending-for-issue lots unavailable, every lot is offered:',e.message||e);}
+  const keep=new Set();
+  if(sarvActiveTrimsLot)keep.add(sarvActiveTrimsLot.norm);
+  try{
+    if(sarvEditingOutwardId){const el=trimsNormLot_(pVal('outLotNo'));if(el)keep.add(el);}
+  }catch(x){}
+  const out=[];
+  sarvTrimsLotCatalog.forEach(l=>{
+    const pend=byLot?sarvLotPending_(l,byLot):{items:l.lines.length,of:l.lines.length};
+    if(pend.items>0||keep.has(l.norm))out.push({lot:l,pend});
+  });
+  return {rows:out,known:!!byLot,total:sarvTrimsLotCatalog.length};
+}
+async function refreshOutLotDatalist_(){
+  const dl=byId('dl-outLotNo');if(!dl)return;
+  const r=await sarvOutLotOptions_();
+  dl.innerHTML=r.rows.map(x=>'<option value="'+escText(x.lot.lotNo)+'" label="'+escText(x.lot.orderNo+(x.lot.brand?' · '+x.lot.brand:'')+' · '+x.pend.items+' item(s) pending')+'"></option>').join('');
+}
+document.addEventListener('focusin',e=>{if(e.target&&e.target.id==='outLotNo')refreshOutLotDatalist_().catch(()=>{});});
 // ── Saved Lot picker (single pick — one Issue entry carries one lot) ──────
 function updateOutLotBtnText(){
   const b=byId('outLotBtn');if(!b)return;
@@ -3467,19 +3526,27 @@ function updateOutLotBtnText(){
   b.style.background=sarvActiveTrimsLot?'#ede9fe':'';
   b.style.color=sarvActiveTrimsLot?'#4c1d95':'';
 }
-function renderOutLotPanel(){
+async function renderOutLotPanel(){
   const panel=byId('outLotPanel');if(!panel)return;
-  const opts=sarvTrimsLotCatalog;
-  if(!opts.length){
+  panel.innerHTML='<div style="padding:10px;color:#94a3b8;font-size:11px;">Checking which lots have a qty pending for issue…</div>';
+  const r=await sarvOutLotOptions_();
+  const opts=r.rows;
+  if(!r.total){
     panel.innerHTML='<div style="padding:10px;color:#94a3b8;font-size:11px;">No saved Trims Lot found.<br>'
       +'Save the Order + Lot sheet in Manufacturing › <b>Trims Manager</b>, and it will appear in this list.</div>';
     return;
   }
+  if(!opts.length){
+    panel.innerHTML='<div style="padding:10px;color:#64748b;font-size:11px;">No lot has a qty pending for issue.<br>'
+      +'All '+r.total+' saved lot(s) are fully issued. A lot number can still be typed in the box.</div>';
+    return;
+  }
   const cur=sarvActiveTrimsLot?sarvActiveTrimsLot.norm:trimsNormLot_(pVal('outLotNo'));
-  panel.innerHTML=opts.map(l=>
+  panel.innerHTML=(r.known?'<div style="padding:2px 6px 6px;color:#64748b;font-size:10px;font-weight:600;">Only lots with a qty pending for issue ('+opts.length+' of '+r.total+')</div>':'')
+   +opts.map(({lot:l,pend})=>
     '<label style="display:flex;align-items:flex-start;gap:8px;padding:5px 6px;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600;">'
     +'<input type="radio" name="sarvOutLotOpt" class="sarv-outlot-opt" value="'+escText(l.lotNo)+'"'+(l.norm===cur?' checked':'')+' style="margin-top:2px;">'
-    +'<span>LOT <b>'+escText(l.lotNo)+'</b> <span style="color:#64748b;font-weight:500;">— '+escText(l.lines.length)+' item</span>'
+    +'<span>LOT <b>'+escText(l.lotNo)+'</b> <span style="color:#64748b;font-weight:500;">— '+(r.known?'<b style="color:#b45309;">'+pend.items+' of '+l.lines.length+' item(s) pending</b>':escText(l.lines.length)+' item')+'</span>'
     +'<br><span style="color:#64748b;font-weight:500;">Order '+escText(l.orderNo||'-')
     +(l.party?' · '+escText(l.party):'')+(l.brand?' · '+escText(l.brand):'')
     +(l.designs.length?' · Design '+escText(l.designs.join(', ')):'')
@@ -5709,9 +5776,15 @@ function inwardDocOverrides(rows){
       out.push(r.name+' — '+p.kind+' '+p.no+': received weight '+nWt_(r.weight)
         +' KGS, only '+nWt_(pendWt)+' KGS pending  (excess '+nWt_(p.excWt)+' KGS)');
     }
+    /* CHALLAN (bill pending): a row worth 0 on an entry answered "Challan" in the FOC / Challan popup has no rate YET: the rates are
+       typed when the actual invoice comes (Gate Entry No. › Challan · Bill pending › Add Original Invoice), so 0 is not a rate that
+       differs from the PO and is no reason to ask the MD (2026-12-09). Qty / weight excess and an extra item still are; so is a
+       row that DOES carry a rate, and the bill stage judges the rates typed then against the PO as for any receipt. */
+    let challanZero=false;
+    try{challanZero=sarvInwZeroChoice==='CHALLAN'&&inwFocZero_(r);}catch(e){}
     // Both sides NET of discount: the row's List Price − Disc% against the PO
     // line's unit price − its Disc% (poUnitPrice, see loadPoIntoInward).
-    if(!keptRate&&r.poLineId&&r.poUnitPrice!=null&&r.poUnitPrice!==''&&Math.abs(pNum(r.rate)-pNum(r.poUnitPrice))>0.001)
+    if(!keptRate&&!challanZero&&r.poLineId&&r.poUnitPrice!=null&&r.poUnitPrice!==''&&Math.abs(pNum(r.rate)-pNum(r.poUnitPrice))>0.001)
       out.push(r.name+': rate (after disc) '+nNum_(r.rate)+' ≠ PO rate (after disc) '+nNum_(r.poUnitPrice));
     /* An ITEM THAT IS NOT ON THE PO. Rows loaded from the PO carry its line's
        id; a row typed in with + Add Row carries nothing. Receiving something
@@ -6512,7 +6585,7 @@ function addOutwardItemRow(afterTr){
  <td class="out-sr-no">—</td><td><input class="table-input out-item-name" placeholder="Type item name..." list="dl-out-item-name"></td>
  <td><input class="table-input out-item-desc" placeholder="Auto from Master" disabled></td><td><input class="table-input out-item-make" placeholder="Brand / OEM"></td>
  <td><input class="table-input out-item-cat" placeholder="Auto from Master" disabled></td><td><input class="table-input out-machine-name" placeholder="Select machine..." title="Select from the Machine Master list; the Machine No. fills in automatically"></td><td><input class="table-input out-machine-no" placeholder="No." title="Select from the Machine Master list"></td>
- <td><input type="number" class="table-input out-qty" value="0" min="0" step=".01"></td><td><input class="table-input out-qty-uom" value="" readonly style="background:#f1f5f9;cursor:not-allowed;" title="UOM is locked from the Item Master"></td><td><input type="number" class="table-input out-weight" value="0" min="0" step=".001"></td><td><select class="table-input out-wunit"><option>KGS</option><option>GMS</option><option>LBS</option></select></td><td class="row-actions"><button type="button" class="add-row-btn" title="Add a new row below this one">+</button><button type="button" class="delete-btn" title="Remove this row">✕</button></td>`;
+ <td><input type="number" class="table-input out-qty" value="0" min="0" step=".01"></td><td><input class="table-input out-qty-uom" value="" readonly style="background:#f1f5f9;cursor:not-allowed;" title="UOM is locked from the Item Master"></td><td class="out-stock" style="padding:3px 6px;vertical-align:middle;"></td><td><input type="number" class="table-input out-weight" value="0" min="0" step=".001"></td><td><select class="table-input out-wunit"><option>KGS</option><option>GMS</option><option>LBS</option></select></td><td class="row-actions"><button type="button" class="add-row-btn" title="Add a new row below this one">+</button><button type="button" class="delete-btn" title="Remove this row">✕</button></td>`;
  let anchor=(afterTr&&afterTr.parentNode===tb)?afterTr:null;
  if(anchor){const nx=anchor.nextElementSibling;if(nx&&nx.classList.contains('po-info-row'))anchor=nx;}
  if(anchor)anchor.insertAdjacentElement('afterend',tr);else tb.appendChild(tr);
@@ -6664,7 +6737,8 @@ function updateOutTotals(){const rows=[...document.querySelectorAll('#outwardIte
      on updateStoreTotals on the Inward panel. */
   if(typeof refreshOutLotInfoRows==='function')refreshOutLotInfoRows();
  // Any edit to the item rows invalidates the last stock-shortfall warning.
- showOutStockWarning(null);}
+ showOutStockWarning(null);
+ try{outStockRefresh_();}catch(e){}}
 // Wording for the Outward Mode stat box at the top of the Outward panel.
 // Anything not listed here falls back to the raw dropdown value.
 const OUTWARD_MODE_LABELS={
@@ -6978,6 +7052,77 @@ function prPipeLineHtml_(it){
 function prStockRepaint_(){
   document.querySelectorAll('#p_itemTableBody tr').forEach(tr=>{const c=tr.querySelector('.col-stock');if(c)c.innerHTML=prStockCellHtml_(prRowItem_(tr));});
 }
+/* ── ISSUE / OUTWARD form: live "Bal Stock" per item row (2026-12-09) ──────────────────────────────
+   Same idea as the PR form's Balance Stock cell, but for the store this entry LEAVES from: stock = inward qty - outward qty of
+   that store (sarvStoreQ, the same figure the Submit stock check uses; an Outward open for EDIT leaves its own lines out).
+   Bal = what is in stock now; "After this entry" = Bal minus the Qty of EVERY row of the same item on the form, so two rows
+   of one item are counted together. Red when the entry takes more than the stock. Redrawn on every keystroke / item pick
+   (updateOutTotals), the lists come from the ERP list cache (Realtime marks them old after any Inward / Outward) and are read
+   again when they change, when the store or the edited entry changes, and every OUT_STOCK_POLL_MS while the panel is on screen.
+   The Submit check (outwardStockShortfalls) still reads the server itself. */
+const OUT_STOCK_MAX_AGE=60000,OUT_STOCK_POLL_MS=20000;
+let sarvOutStock_=null,sarvOutStockP_=null;
+function outStockKey_(){let e='';try{e=sarvEditingOutwardId||'';}catch(x){}return sarvStore+'|'+e;}   // sarvEditingOutwardId is declared much further down (TDZ while the file loads)
+async function sarvLoadOutStock_(force){
+  if(!SB_READY)return null;
+  const key=outStockKey_(),ver=lcVerOf_(['inward_lines','outward_lines']),c=sarvOutStock_;
+  if(!force&&c&&c.key===key&&c.ver===ver&&Date.now()-c.at<OUT_STOCK_MAX_AGE)return c;
+  if(sarvOutStockP_&&sarvOutStockP_.key===key)return sarvOutStockP_.p;
+  const p=(async()=>{
+    try{
+      await sarvCheckStoreCol_();
+      let excl='';try{excl=sarvEditingOutwardId||'';}catch(x){}
+      const [inl,outl]=await Promise.all([
+        fetchAllRows('inward_lines','item_id,qty','id',sarvStoreQ),
+        fetchAllRows('outward_lines','outward_id,item_id,qty','id',sarvStoreQ)
+      ]);
+      const map={};
+      inl.forEach(r=>{if(r.item_id)map[r.item_id]=(map[r.item_id]||0)+pNum(r.qty);});
+      outl.forEach(r=>{if(!r.item_id)return;if(excl&&String(r.outward_id)===String(excl))return;map[r.item_id]=(map[r.item_id]||0)-pNum(r.qty);});
+      sarvOutStock_={key,ver,at:Date.now(),map};
+      return sarvOutStock_;
+    }catch(e){console.warn('[SARV] Issue / Outward stock unavailable:',e.message||e);return null;}
+    finally{sarvOutStockP_=null;}
+  })();
+  sarvOutStockP_={key,p};
+  return p;
+}
+function outRowItem_(tr){
+  const id=tr.dataset.itemId;
+  if(id){const c=(sarvItemCatalog||[]).find(it=>String(it.id)===String(id));if(c)return c;}
+  return lookupItem(tr.querySelector('.out-item-name')?.value)||null;
+}
+function outStockCellHtml_(it,want){
+  if(!it)return '<span style="color:#94a3b8;">—</span>';
+  const s=sarvOutStock_;
+  if(!s||s.key!==outStockKey_())return '<div style="font-size:10px;color:#94a3b8;" title="Stock is loading or could not be read">Stock …</div>';
+  const f=v=>nNum_(Math.round(v*1000)/1000),bal=pNum(s.map[it.id]),w=pNum(want[it.id]),after=bal-w,uom=it.uom||'';
+  const bad=w>bal||bal<=0;
+  const tip='Stock of '+it.name+' in '+sarvStore+': '+f(bal)+' '+uom
+    +(w>0?'\nThis entry takes (all rows of this item): '+f(w)+' '+uom+'\n= '+f(after)+' '+uom+' left'+(after<0?'  → NOT ENOUGH STOCK':''):'');
+  return '<div title="'+escText(tip)+'" style="line-height:1.25;cursor:help;">'
+    +'<div style="font-weight:800;font-size:12px;color:'+(bad?'#dc2626':'#15803d')+';white-space:nowrap;">Bal '+f(bal)+(uom?' <span style="font-weight:600;font-size:10px;">'+escText(uom)+'</span>':'')+'</div>'
+    +(w>0?'<div style="font-size:9.5px;white-space:nowrap;color:'+(after<0?'#dc2626':'#64748b')+';">After this entry '+f(after)+'</div>':'')
+    +'</div>';
+}
+function outStockRepaint_(){
+  const tb=byId('outwardItemTableBody');if(!tb)return;
+  const rows=[...tb.querySelectorAll('tr:not(.po-info-row)')],want={};
+  const items=rows.map(tr=>{const it=outRowItem_(tr);if(it)want[it.id]=(want[it.id]||0)+pNum(tr.querySelector('.out-qty')?.value);return it;});
+  rows.forEach((tr,i)=>{const c=tr.querySelector('.out-stock');if(c)c.innerHTML=outStockCellHtml_(items[i],want);});
+}
+function outStockRefresh_(){
+  const tb=byId('outwardItemTableBody');if(!tb||!tb.children.length)return;
+  outStockRepaint_();   // first paint from the copy in memory
+  const s=sarvOutStock_;
+  if(!s||s.key!==outStockKey_()||s.ver!==lcVerOf_(['inward_lines','outward_lines'])||Date.now()-s.at>=OUT_STOCK_MAX_AGE)
+    sarvLoadOutStock_().then(r=>{if(r)outStockRepaint_();});
+}
+setInterval(()=>{
+  const p=byId('outwardPanel'),tb=byId('outwardItemTableBody');
+  if(!p||!tb||!tb.children.length||!p.offsetParent||document.hidden||navigator.onLine===false)return;
+  sarvLoadOutStock_().then(r=>{if(r)outStockRepaint_();});
+},OUT_STOCK_POLL_MS);
 function prStockRefresh_(){
   const rows=[...document.querySelectorAll('#p_itemTableBody tr')];
   if(!rows.length)return;
@@ -7608,6 +7753,7 @@ async function sarvRefreshSsoSession_(){
          a moment, only as a curtain, so old data isn't left visible during
          the navigation. */
       const gate=byId('sarvLoginGate');if(gate)gate.style.display='flex';
+      sarvLeaveOk_();
       location.replace('launcher.html?why='
         +(d.error==='USER_INACTIVE'?'USER_INACTIVE':d.error));
       return;
@@ -7691,8 +7837,28 @@ function sarvResetAppFrames_(){
     }else fr.removeAttribute('src');
   });
 }
+/* ── LEAVE CONFIRMATION (2026-12-09) ─────────────────────────────────────────────────────────────────
+   Closing the ERP tab / window (the browser's own X, Ctrl+W, Alt+F4) or reloading it first asks "Leave site?  Leave / Cancel".
+   The browser draws that box itself: its wording cannot be changed and it appears only after the user has clicked or typed on
+   the page once. The ERP's OWN ways out do not ask: Logout, the Apps pill, a link that opens another page in this tab, the
+   session-expired redirect (they call sarvLeaveOk_() / are caught below). Nothing is asked inside the Android app (a WebView has no
+   tab to close). The PDF-upload guard further down uses the same event and keeps its own message. */
+let sarvLeaveFlag_=false,sarvLeaveTimer_=0;
+function sarvLeaveOk_(){sarvLeaveFlag_=true;clearTimeout(sarvLeaveTimer_);sarvLeaveTimer_=setTimeout(()=>{sarvLeaveFlag_=false;},5000);}   // expires, so a cancelled navigation does not switch the guard off for good
+window.sarvLeaveOk_=sarvLeaveOk_;
+document.addEventListener('click',e=>{
+  const t=e.target&&e.target.closest?e.target.closest('#sarvAppBack,a[href]'):null;
+  if(!t)return;
+  if(t.id==='sarvAppBack'||(t.tagName==='A'&&!t.target&&!/^(#|javascript:|mailto:|tel:)/i.test(t.getAttribute('href')||'')&&!t.hasAttribute('download')))sarvLeaveOk_();
+},true);
+window.addEventListener('beforeunload',e=>{
+  if(sarvLeaveFlag_||window.__SARV_NO_LEAVE_ASK)return;
+  try{if(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform())return;}catch(x){}
+  e.preventDefault();e.returnValue='';return '';
+});
 function sarvLogout(){
   if(!confirm('Log out?\n\nYou will need to enter your PIN again to continue.'))return;
+  sarvLeaveOk_();
   try{
     const tok=localStorage.getItem(SARV_SALES_TOKEN_KEY);
     if(tok&&SB_READY)SB.rpc('sales_logout',{p_token:tok}).then(()=>{},()=>{});
@@ -8775,17 +8941,22 @@ const SARV_TABS=[
   {key:'M_FOLLOWUP',label:'PO Follow-up',hint:'Revised delivery date + remarks from the vendor on POs already sent',def:'ALL'},
   {group:'Approval App (mobile) › Sub Tabs'},
   {key:'M_VI_pending',label:'Vendor Info › Pending',def:'ALL'},
+  {key:'M_VI_hold',label:'Vendor Info › Hold',def:'ALL'},
   {key:'M_VI_done',label:'Vendor Info › Done',def:'ALL'},
   {key:'M_POGEN_pending',label:'PO Generate › Pending',def:'ALL'},
+  {key:'M_POGEN_hold',label:'PO Generate › Hold',def:'ALL'},
   {key:'M_POGEN_done',label:'PO Generate › Done',def:'ALL'},
   /* PRs whose PO the MD rejected come here; the Purchaser reads the remark,
      cancels the approval, corrects it and signs again. On by default for all
      roles: the Purchaser has work to do, and the others see it read-only. */
   {key:'M_POGEN_rejectedpo',label:'PO Generate › Rejected PO',hint:'POs the MD rejected: their PRs, with the MD\'s remark',def:'ALL'},
   {key:'M_MD_pending',label:'MD Approval › Pending',def:'ALL'},
+  {key:'M_MD_hold',label:'MD Approval › Hold',def:'ALL'},
   {key:'M_MD_done',label:'MD Approval › Done',def:'ALL'},
   {key:'M_SENT_pending',label:'PO Sent › Pending',def:'ALL'},
+  {key:'M_SENT_hold',label:'PO Sent › Hold',def:'ALL'},
   {key:'M_SENT_done',label:'PO Sent › Done',def:'ALL'},
+  {key:'M_OPENPO_hold',label:'OPEN PO › Hold',def:'ALL'},
   {key:'M_STORE_pending',label:'Store Check › Pending',def:'ALL'},
   {key:'M_STORE_done',label:'Store Check › Complete',def:'ALL'},
   {key:'M_STORE_T_ALL',label:'Store Check › All',def:'ALL'},
@@ -8800,6 +8971,7 @@ const SARV_TABS=[
      POs (sent to the vendor, material not fully received). The only split is
      whether a call is needed today. Hence the names "Due" and "Awaited". */
   {key:'M_FOLLOWUP_pending',label:'PO Follow-up › Follow-up Due',hint:'POs with no follow-up yet, or whose revised date has passed',def:'ALL'},
+  {key:'M_FOLLOWUP_hold',label:'PO Follow-up › Hold',hint:'POs parked with a remark',def:'ALL'},
   {key:'M_FOLLOWUP_done',label:'PO Follow-up › Date Awaited',hint:'Followed up, and the date the vendor gave is still ahead',def:'ALL'},
 ];
 const SARV_MASTER_SUB_KEY={itemMasterSub:'MD_ITEM',supplierMasterSub:'MD_SUPPLIER',employeeMasterSub:'MD_EMPLOYEE',contractorMasterSub:'MD_CONTRACTOR',machineMasterSub:'MD_MACHINE',fabricMasterSub:'MD_FABRIC',brandMasterSub:'MD_BRAND',buyerMasterSub:'MD_BUYER',trimRateMasterSub:'MD_TRIM_RATE',dropdownMasterSub:'MD_DROPDOWN',settingsSub:'MD_SETTINGS'};
@@ -13033,6 +13205,8 @@ async function sarvItemReqPick_(name){
 /* → {mode:'sent', approvers} | {mode:'cancel'} | {mode:'direct'} (the migration is not run: add it directly, as before)
    | {mode:'error', msg} */
 async function sarvItemReqSend_(payload){
+  // The Admin adds a new item at once (2026-12-09, the user's decision): the same direct path as a server without the migration.
+  if(isAdmin())return {mode:'direct'};
   try{
     const who=await sarvItemReqPick_(payload.name);
     if(!who)return {mode:'cancel'};
@@ -13102,6 +13276,109 @@ window.sarvItemReqWithdraw_=async function(id){
   if(r.error||(r.data&&r.data.success===false)){showToast(r.error?r.error.message:(r.data.error==='ALREADY_DONE'?'It was already decided.':r.data.error),'warn');}
   else showToast('Request withdrawn');
   sarvItemReqMine_();
+};
+/* ── MACHINE ADD APPROVAL (sql/MACHINE_ADD_APPROVAL_MIGRATION.sql, launcher-machreq.js, 2026-12-09) ─────────
+   Same flow as the Item one above. Masters › Machine List › Request Machine sends the request to ONE approver chosen from
+   Dropdown Master › "Machine Master › New Machine › Approvers" (empty = the Admin, no popup); they decide it on the launcher
+   (tile Machine Requests) and the SERVER adds the machine. The Admin adds directly. A server without the migration
+   (function missing) = {mode:'nomig'}: a non-Admin cannot add a machine at all there (Machine List is Admin-only). */
+const SARV_MACHREQ_ERR={
+  ALREADY_IN_MASTER:'is already in the Machine List.',ALREADY_REQUESTED:'already has a request waiting for approval.',
+  NAME_REQUIRED:'Machine Name required.',NO_REQUIRED:'Machine No. required.',UNIT_REQUIRED:'Choose the Unit of this machine.',
+  TOO_LONG:'The Machine Name / No. is too long.',
+  NOT_APPROVER:'was not sent: that person is no longer in the approver list. Press the button again and choose.',
+  NO_SESSION:'Your session ended. Log in again.'
+};
+async function sarvMachReqPick_(label){
+  const r=await SB.rpc('mach_req_approvers',{p_token:srsToken_()});
+  if(r.error){
+    if(sarvRpcMissing_(r.error,'mach_req_approvers'))return {};
+    throw new Error('The approver list could not be read: '+(r.error.message||r.error)+'. Nothing was sent.');
+  }
+  const d=r.data||{};
+  if(d.success===false)throw new Error(SARV_MACHREQ_ERR[d.error]||d.error);
+  const list=d.approvers||[];
+  if(!list.length)return {};
+  return new Promise(resolve=>{
+    const ov=document.createElement('div');
+    ov.id='sarvMachApprPick';ov.className='sarv-ov';ov.style.zIndex='40100';
+    ov.innerHTML='<div class="card" style="max-width:420px;"><div class="hd">Send for approval</div><div class="bd">'
+      +'<div style="font-size:12px;color:#334155;line-height:1.55;margin-bottom:10px;"><b>'+escText(String(label||'').toUpperCase())+'</b> is added to the Machine List only after the approver approves it.</div>'
+      +'<div class="fg"><label>Approver <span class="req">*</span></label><select data-f="who" data-iosdd-search><option value="">Choose approver</option>'
+      +list.map((a,i)=>'<option value="'+i+'">'+escText(a.name+' ('+a.emp+')')+'</option>').join('')+'</select></div>'
+      +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b ok" data-f="ok" disabled>Send for Approval</button></div></div>';
+    document.body.appendChild(ov);
+    const f=k=>ov.querySelector('[data-f="'+k+'"]'),who=f('who'),ok=f('ok');
+    const done=v=>{ov.remove();resolve(v);};
+    who.addEventListener('change',()=>{const a=list[Number(who.value)];ok.disabled=who.value==='';ok.textContent=who.value===''?'Send for Approval':'Send to '+a.name;});
+    f('cancel').addEventListener('click',()=>done(null));
+    ok.addEventListener('click',()=>{if(who.value!=='')done(list[Number(who.value)]);});
+    setTimeout(()=>who.focus(),30);
+  });
+}
+/* payload = {unit, machine_name, machine_no} → {mode:'sent', approvers} | {mode:'cancel'} | {mode:'nomig'} | {mode:'error', msg} */
+async function sarvMachReqSend_(payload){
+  try{
+    const who=await sarvMachReqPick_(payload.machine_name+' ('+payload.machine_no+')');
+    if(!who)return {mode:'cancel'};
+    const args={p_token:srsToken_(),p_machine:payload,p_note:null};
+    if(who.emp)args.p_approver=who.emp;
+    const r=await SB.rpc('mach_req_create',args);
+    if(r.error){
+      if(sarvRpcMissing_(r.error,'mach_req_create'))return {mode:'nomig'};
+      return {mode:'error',msg:r.error.message||String(r.error)};
+    }
+    const d=r.data||{};
+    if(d.success===false)return {mode:'error',code:d.error,msg:'"'+payload.machine_name+'" + "'+payload.machine_no+'" '+(SARV_MACHREQ_ERR[d.error]||d.error)};
+    return {mode:'sent',approvers:d.approvers||''};
+  }catch(e){return {mode:'error',msg:e.message||String(e)};}
+}
+/* "My Machine Requests": own requests of the last 30 days; a waiting one can be withdrawn */
+async function sarvMachReqMine_(){
+  let ov=byId('sarvMachReqModal');
+  if(!ov){
+    ov=document.createElement('div');
+    ov.id='sarvMachReqModal';ov.className='sarv-ov';ov.style.display='none';
+    ov.innerHTML='<div class="card" style="max-width:680px;"><div class="hd">My Machine Requests</div><div class="bd">'
+      +'<p style="margin:0 0 10px;font-size:11px;color:#64748b;">New machines you asked for, last 30 days. An approver adds a machine to the Machine List from the launcher (Machine Requests).</p>'
+      +'<div id="mreq_body" style="font-size:12px;color:#0f172a;overflow-x:auto;">Loading…</div></div>'
+      +'<div class="ft"><button type="button" id="mreq_close" class="b no">Close</button></div></div>';
+    document.body.appendChild(ov);
+    byId('mreq_close').onclick=()=>{ov.style.display='none';};
+    ov.addEventListener('click',e=>{if(e.target===ov)ov.style.display='none';});
+  }
+  ov.style.display='flex';
+  const body=byId('mreq_body');body.textContent='Loading…';
+  const r=await SB.rpc('mach_req_inbox',{p_token:srsToken_()});
+  if(r.error||!r.data||r.data.success===false){
+    body.innerHTML='<span style="color:#b91c1c;">'+escText(r.error?(/mach_req_inbox/i.test(r.error.message||'')?'The server needs sql/MACHINE_ADD_APPROVAL_MIGRATION.sql (Admin).':r.error.message):(r.data&&r.data.error)||'FAILED')+'</span>';
+    return;
+  }
+  const rows=r.data.mine||[];
+  if(!rows.length){body.innerHTML='<span style="color:#64748b;">You have not asked for a new machine in the last 30 days.</span>';return;}
+  const col={PENDING:'#b45309',APPROVED:'#15803d',REJECTED:'#b91c1c',CANCELLED:'#64748b'},lab={PENDING:'Waiting for approval',APPROVED:'Approved',REJECTED:'Rejected',CANCELLED:'Withdrawn'};
+  const when=iso=>{try{return new Date(iso).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}};
+  body.innerHTML='<table style="width:100%;border-collapse:collapse;"><thead><tr style="text-align:left;color:#475569;font-size:10px;text-transform:uppercase;">'
+    +'<th style="padding:4px 6px;">Machine</th><th style="padding:4px 6px;">Asked</th><th style="padding:4px 6px;">Status</th><th style="padding:4px 6px;"></th></tr></thead><tbody>'
+    +rows.map(x=>{
+      const m=x.finalMachine||x.machine||{};
+      const more=x.status==='REJECTED'?(x.remarks?'Reason: '+x.remarks:''):x.status==='APPROVED'?('Added'+(x.edited?' (the approver corrected it)':'')):'';
+      return '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:6px;"><b>'+escText(m.machine_name||'')+'</b> · '+escText(m.machine_no||'')+'<div style="color:#64748b;font-size:10px;">'+escText(m.unit||'')+'</div></td>'
+        +'<td style="padding:6px;white-space:nowrap;">'+escText(when(x.requestedAt))+'</td>'
+        +'<td style="padding:6px;"><b style="color:'+(col[x.status]||'#334155')+';">'+escText(lab[x.status]||x.status)+'</b>'
+          +(x.status==='PENDING'&&x.approver?'<div style="color:#64748b;font-size:10px;">sent to '+escText(x.approver)+'</div>':'')
+          +(x.decidedBy&&x.status!=='CANCELLED'?'<div style="color:#64748b;font-size:10px;">by '+escText(x.decidedBy)+' · '+escText(when(x.decidedAt))+'</div>':'')
+          +(more?'<div style="color:#475569;font-size:10px;">'+escText(more)+'</div>':'')+'</td>'
+        +'<td style="padding:6px;">'+(x.status==='PENDING'?'<button type="button" class="b no sm" onclick="sarvMachReqWithdraw_(\''+escText(x.id)+'\')">Withdraw</button>':'')+'</td></tr>';
+    }).join('')+'</tbody></table>';
+}
+window.sarvMachReqMine_=sarvMachReqMine_;
+window.sarvMachReqWithdraw_=async function(id){
+  if(!confirm('Withdraw this machine request?'))return;
+  const r=await SB.rpc('mach_req_cancel',{p_token:srsToken_(),p_id:id});
+  if(r.error||(r.data&&r.data.success===false)){showToast(r.error?r.error.message:(r.data.error==='ALREADY_DONE'?'It was already decided.':r.data.error),'warn');}
+  else showToast('Request withdrawn');
+  sarvMachReqMine_();
 };
 /* ── "Add New Item" popup (Item Configurations) ───────────────────
    The Item Name column only offers what the Item Master already holds, so a
@@ -15955,9 +16232,23 @@ window.loadMachineMaster=async function(){
     }else{dbError(e);tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:16px;color:#ef4444;">Error loading machines</td></tr>';}
   }
 };
+/* Machine List (Masters): ONLY the Admin adds, changes the unit of or deletes a machine (2026-12-09). Everyone else sees the list read
+   only. The Complaint app's Maintenance login still manages its own machines there (same table, its own rule in machines_guard_). */
+function sarvMachineAdmin_(){return isAdmin();}
+function sarvMachineLockUi_(){
+  /* Everyone sees the add box; the Admin adds directly, everyone else sends a REQUEST to an approver (2026-12-09,
+     MACHINE ADD APPROVAL above). The view-only note is gone with that. */
+  const adm=sarvMachineAdmin_(),box=byId('machineAddBox'),note=byId('machineViewOnly');
+  if(box)box.style.display='';
+  if(note)note.style.display='none';
+  const b=byId('mm_addBtn');if(b)b.textContent=adm?'Add Machine':'Request Machine';
+  const mine=byId('mm_myReqBtn');if(mine)mine.style.display=adm?'none':'';
+  const h=byId('mm_reqHint');if(h)h.style.display=adm?'none':'';
+}
 window.renderMachineMasterTable=function(){
   const tb=byId('machineMasterBody'),cnt=byId('machineMasterCount');
   if(!tb)return;
+  sarvMachineLockUi_();
   const q=(byId('machineMasterSearch')?.value||'').toLowerCase().trim();
   // unit-wise once the column exists
   const hasUnit=sarvMachineMasterRows.some(m=>Object.prototype.hasOwnProperty.call(m,'unit'));
@@ -15969,7 +16260,7 @@ window.renderMachineMasterTable=function(){
     if(hasUnit&&isAdmin())return `<button onclick="setMachineUnit('${m.id}')" title="Change the unit (Admin)" style="background:${m.unit?'#eff6ff':'#fef3c7'};border:1px solid ${m.unit?'#bfdbfe':'#fcd34d'};color:${m.unit?'#1d4ed8':'#92400e'};border-radius:6px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;">${escText(t)}</button>`;
     return escText(t);
   };
-  if(!sarvMachineMasterRows.length){tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">No machines yet — Add above</td></tr>';return;}
+  if(!sarvMachineMasterRows.length){tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">'+(sarvMachineAdmin_()?'No machines yet — Add above':'No machines yet')+'</td></tr>';return;}
   if(!rows.length){tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">No machine matches this search.</td></tr>';return;}
   tb.innerHTML=rows.map((m,i)=>`<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;">
       <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
@@ -15980,7 +16271,7 @@ window.renderMachineMasterTable=function(){
         <span style="background:${m.is_active?'#dcfce7':'#fee2e2'};color:${m.is_active?'#166534':'#dc2626'};border-radius:99px;padding:2px 8px;font-size:10px;font-weight:700;">${m.is_active?'Active':'Inactive'}</span>
       </td>
       <td style="padding:5px 6px;text-align:center;">
-        ${sarvCan('DELETE')?`<button onclick="deleteMachine('${m.id}')" style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;" title="Delete">✕</button>`:'<span style="color:#cbd5e1;">—</span>'}
+        ${sarvMachineAdmin_()?`<button onclick="editMachine('${m.id}')" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:4px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;margin-right:4px;" title="Edit this machine (Admin)">✎ Edit</button><button onclick="deleteMachine('${m.id}')" style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;" title="Delete">✕</button>`:'<span style="color:#cbd5e1;">—</span>'}
       </td>
     </tr>`).join('');
 };
@@ -15994,9 +16285,23 @@ window.addMasterMachine=async function(){
   if(!no){showToast('Machine No. required!','error');byId('mm_machineNo')?.focus();return;}
   if(hasUnit&&byId('mm_unit')&&!unit){showToast('Choose the Unit of this machine','error');byId('mm_unit').focus();return;}
   if(!SB_READY){showToast('Please configure Supabase','warn');return;}
-  const btn=document.querySelector('#machineMasterSub .btn-primary');
-  if(btn){btn.disabled=true;btn.textContent='Saving...';}
+  const btn=byId('mm_addBtn')||document.querySelector('#machineMasterSub .btn-primary');
+  const isAdm=sarvMachineAdmin_();
+  if(btn){btn.disabled=true;btn.textContent=isAdm?'Saving...':'Sending...';}
   try{
+    if(!isAdm){
+      // Not the Admin: a REQUEST to an approver (the server also refuses a machine already in the list / already asked for)
+      const dup=sarvMachineMasterRows.some(m=>String(m.machine_name||'').toUpperCase()===name&&String(m.machine_no||'').toUpperCase()===no&&(!m.unit||!unit||m.unit===unit));
+      if(dup){showToast(`"${name}" + "${no}" is already in the Machine List${unit?' of '+unit:''}`,'warn');return;}
+      const req=await sarvMachReqSend_({unit,machine_name:name,machine_no:no});
+      if(req.mode==='cancel')return;
+      if(req.mode==='nomig'){showToast('Machine requests are not set up on the server yet (Admin: run sql/MACHINE_ADD_APPROVAL_MIGRATION.sql).','warn');return;}
+      if(req.mode==='error'){showToast(req.msg,'error');return;}
+      showToast('"'+escText(name)+'" ('+escText(no)+') was sent for approval'+(req.approvers?' to <b>'+escText(req.approvers)+'</b>':' (to the Admin: no approver is set in Dropdown Master)')
+        +'.<br>It is added to the Machine List as soon as an approver approves it on the launcher (Machine Requests).','success');
+      ['mm_machineName','mm_machineNo'].forEach(id=>{const e=byId(id);if(e)e.value='';});
+      return;
+    }
     // A Machine No. may repeat across different machines — only the PAIR
     // (Machine Name + Machine No.) has to be unique. Checking machine_no on
     // its own used to reject perfectly valid second entries.
@@ -16019,11 +16324,59 @@ window.addMasterMachine=async function(){
     ['mm_machineName','mm_machineNo'].forEach(id=>{const e=byId(id);if(e)e.value='';});
     await loadMachineMaster();
   }catch(e){dbError(e);}
-  finally{if(btn){btn.disabled=false;btn.innerHTML='Add Machine';}}
+  finally{if(btn){btn.disabled=false;btn.innerHTML=sarvMachineAdmin_()?'Add Machine':'Request Machine';}}
 };
 
+/* ✎ Edit (Admin): Unit, Machine Name, Machine No. and Active. Same rule as Add: the PAIR name + no. is unique within a unit (a not-set
+   entry counts for both units). Old complaints keep the name / no. they were raised with; the QR sticker is printed again after a change. */
+window.editMachine=function(id){
+  if(!sarvMachineAdmin_()){showToast('Only the Admin can edit a machine','warn');return;}
+  const m=sarvMachineMasterRows.find(x=>String(x.id)===String(id));
+  if(!m){showToast('This machine is not in the list any more. Refresh.','warn');return;}
+  const hasUnit=sarvMachineMasterRows.some(x=>Object.prototype.hasOwnProperty.call(x,'unit'));
+  const fg=(lbl,f,val,extra)=>'<div class="fg"><label>'+lbl+'</label><input data-f="'+f+'" value="'+escText(val||'')+'"'+(extra||'')+'></div>';
+  const ov=document.createElement('div');ov.className='sarv-ov';ov.id='mmEditOv';
+  ov.innerHTML='<div class="card"><div class="hd">Edit Machine — '+escText(m.machine_name)+' ('+escText(m.machine_no||'—')+')</div><div class="bd">'
+    +'<div class="err" data-f="err"></div><div class="g2">'
+    +(hasUnit?'<div class="fg"><label>Unit</label><select data-f="unit"><option value="">-- Not set --</option>'
+      +['Unit-1','Unit-2'].map(u=>'<option value="'+u+'"'+(m.unit===u?' selected':'')+'>'+u+'</option>').join('')+'</select></div>':'')
+    +fg('Machine Name <span class="req">*</span>','name',m.machine_name,' style="text-transform:uppercase;"')
+    +fg('Machine No. <span class="req">*</span>','no',m.machine_no,' style="text-transform:uppercase;"')
+    +'</div><label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:#0f172a;cursor:pointer;">'
+    +'<input type="checkbox" data-f="active"'+(m.is_active?' checked':'')+' style="width:auto;"> Active</label>'
+    +'<div style="font-size:11px;color:#64748b;margin-top:8px;">Old complaints keep the name / no. they were raised with. Print the QR sticker of the machine again after a change.</div>'
+    +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b ok" data-f="save">Save</button></div></div>';
+  document.body.appendChild(ov);
+  const f=k=>ov.querySelector('[data-f="'+k+'"]'), err=t=>{const e=f('err');e.textContent=t;e.style.display=t?'block':'none';};
+  const close=()=>{document.removeEventListener('keydown',key,true);ov.remove();};
+  const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}};
+  document.addEventListener('keydown',key,true);
+  f('cancel').onclick=close;
+  ov.addEventListener('click',e=>{if(e.target===ov)close();});
+  f('save').onclick=async()=>{
+    const name=(f('name').value||'').trim().replace(/\s+/g,' ').toUpperCase(), no=(f('no').value||'').trim().replace(/\s+/g,' ').toUpperCase();
+    const unit=hasUnit?(f('unit').value||''):'';
+    if(!name)return err('Machine Name required');
+    if(!no)return err('Machine No. required');
+    if(sarvMachineMasterRows.some(x=>String(x.id)!==String(m.id)&&String(x.machine_name||'').trim().toUpperCase()===name&&String(x.machine_no||'').trim().toUpperCase()===no
+        &&(!x.unit||!unit||x.unit===unit)))return err('"'+name+'" + "'+no+'" is already in the Machine List'+(unit?' of '+unit:''));
+    const row={machine_name:name,machine_no:no,is_active:f('active').checked};
+    if(hasUnit)row.unit=unit||null;
+    const b=f('save');b.disabled=true;b.textContent='Saving...';
+    try{
+      const{error}=await SB.from('machines').update(row).eq('id',m.id);
+      if(error)throw error;
+      close();showToast('Machine "'+escText(name)+'" ('+escText(no)+') updated');
+      await loadMachineMaster();
+    }catch(e){
+      err(e&&e.code==='23505'?'"'+name+'" + "'+no+'" is already in the Machine List':String((e&&e.message)||e).replace(/^.*?(NOT_ALLOWED|MACHINE_EXISTS):\s*/,''));
+      b.disabled=false;b.textContent='Save';
+    }
+  };
+  setTimeout(()=>f('name')?.focus(),30);
+};
 window.setMachineUnit=async function(id){
-  if(!isAdmin())return;
+  if(!sarvMachineAdmin_())return;
   const m=sarvMachineMasterRows.find(x=>String(x.id)===String(id));if(!m||!window.IosDialog)return;
   const u=await IosDialog.choose('Unit of '+m.machine_name+' ('+(m.machine_no||'-')+')',[{label:'Unit-1',value:'Unit-1'},{label:'Unit-2',value:'Unit-2'},{label:'Cancel',value:'',cancel:true}]);
   if(!u||u===m.unit)return;
@@ -16033,7 +16386,7 @@ window.setMachineUnit=async function(id){
   await loadMachineMaster();
 };
 window.deleteMachine=async function(id){
-  if(!sarvCan('DELETE'))return sarvDeny('DELETE');
+  if(!sarvMachineAdmin_()){showToast('Only the Admin can delete a machine','warn');return;}
   if(!confirm('Delete this machine?'))return;
   if(!SB_READY)return;
   const{error}=await SB.from('machines').delete().eq('id',id);
@@ -16451,6 +16804,13 @@ const SARV_DROPDOWNS=[
   {key:'erp_itemAddApprover',label:'Item Master › New Item › Approvers',empPick:true,
    hint:'Item Master › Add Item and every "+ Add New Item" popup (Inward / Outward / PR) send a REQUEST to the people in this list instead of adding the item. Add them from the Employee Master below; each one sees the request on the launcher (Item Requests), may correct any field, and approves with their own PIN (the item is then added to the Item Master by itself) or rejects it with a reason. They need an ERP login with the same Emp Code. While this list is empty only the Admin can approve.',
    where:'ERP › Master Data › Item Master, launcher › Item Requests',
+   def:[]},
+  /* MACHINE ADD APPROVAL (sql/MACHINE_ADD_APPROVAL_MIGRATION.sql, launcher-machreq.js, 2026-12-09): same idea for a NEW machine
+     (ERP Masters › Machine List and the Complaint app's Machines tab). Empty = only the Admin approves; the Admin adds directly. */
+  {group:'Machine Master (Master Data)'},
+  {key:'erp_machineAddApprover',label:'Machine Master › New Machine › Approvers',empPick:true,
+   hint:'Masters › Machine List › Request Machine (and the Complaint app\'s Machines tab) send a REQUEST to the people in this list instead of adding the machine. Add them from the Employee Master below; each one sees the request on the launcher (Machine Requests), may correct the Unit / Machine No. / Machine Name, and approves with their own PIN (the machine is then added to the Machine List by itself) or rejects it with a reason. They need an ERP login with the same Emp Code. While this list is empty only the Admin can approve. The Admin adds a machine directly.',
+   where:'ERP › Masters › Machine List, Complaint › Machines, launcher › Machine Requests',
    def:[]},
 
   {group:'Sales › Order Form (order-form.html)'},

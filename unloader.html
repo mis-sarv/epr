@@ -237,7 +237,20 @@
           </div>
           <div class="ul-photos" id="gItemGrid"></div>
         </div>
-        <div class="ul-hint">At least 1 photo of the Original Invoice and 1 of the unloaded items (up to 15 in all). The Store sees them on the ERP Inward form when it picks this Gate Entry No.; each one becomes a page of the Original Invoice PDF, invoice pages first.</div>
+        <!-- DHARAM KANTA SLIP: required when the gate made a Dharam Kanta slip for this Inward (Inward Material Entry's Dharam Kanta
+             toggle, row.dkSlip from sql/GATE_INWARD_UL_DKSLIP_MIGRATION.sql), optional otherwise -->
+        <div class="ul-part" id="gDkPart">
+          <div class="ul-part-h">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20h14M12 4v16M6 8l6-4 6 4"/><path d="M4 12l2-4 2 4a2.5 2 0 0 1-4 0zM16 12l2-4 2 4a2.5 2 0 0 1-4 0z"/></svg>
+            <span id="gDkTitle">Dharam Kanta Slip</span><span class="cnt" id="gDkCount">Optional</span>
+          </div>
+          <div class="ul-pick">
+            <label>Take Photo<input type="file" data-up="ul-gate-dkslip" accept="image/*" capture="environment" onchange="addGatePhotos(this,'DK')"></label>
+            <label>Choose Photos<input type="file" data-up="ul-gate-dkslip" accept="image/*" multiple onchange="addGatePhotos(this,'DK')"></label>
+          </div>
+          <div class="ul-photos" id="gDkGrid"></div>
+        </div>
+        <div class="ul-hint">At least 1 photo of the Original Invoice and 1 of the unloaded items (up to 15 in all); a photo of the Dharam Kanta Slip too when the gate made one for this Inward (it says so above). The Store sees them on the ERP Inward form when it picks this Gate Entry No.; each one becomes a page of the Original Invoice PDF: invoice pages first, then the items, then the Dharam Kanta Slip.</div>
         <!-- UNLOADING CHARGE (sql/GATE_INWARD_UL_SUPPLIER_MIGRATION.sql): FOC / Payable, and for Payable the Supplier the
              Store books the unloading bill against (ERP › Inward NB). Hidden when the server has no gate_ul_suppliers. -->
         <div class="ul-part" id="gChgPart" style="margin-top:12px;display:none;">
@@ -621,6 +634,7 @@ async function openGate(uid){
     + esc(gateName(r.gate)) + ' · ' + esc(gateRef(r)) + '<br>'
     + (r.vehicle && r.vehicle !== 'N/A' ? 'Vehicle: <b>' + esc(r.vehicle) + '</b><br>' : '')
     + (r.storeRef ? 'Store Ref: <b>' + esc(r.storeRef) + '</b><br>' : '')
+    + (r.dkSlip ? 'Dharam Kanta Slip: <b>' + esc(r.dkSlip) + '</b><br>' : '')
     + 'At the gate: ' + esc(stamp(r.inTime)) + (r.guard ? ' · ' + esc(r.guard) : '') + '<br>'
     + '<span style="font-size:0.75rem;color:#64748b;">Approved by ' + esc(r.approvedBy || '-') + ' · ' + esc(stamp(r.approvedAt))
     + ' · assigned by ' + esc(r.by || '-') + '</span>';
@@ -745,21 +759,25 @@ function closeGate(force){
   if (!force && GPHOTOS.length && !confirm('Discard the ' + GPHOTOS.length + ' photo(s) taken for this gate entry?')) return;
   $('gModal').style.display = 'none'; GOPEN = null; GDET = null; GPHOTOS = []; GEDIT = false;
 }
-/* GPHOTOS = [{kind: 'INV' | 'ITEM', src}]: Original Invoice and Items Photos, at least one of each to upload.
+/* GPHOTOS = [{kind: 'INV' | 'ITEM' | 'DK', src}]: Original Invoice, Items Photos and the Dharam Kanta Slip. At least one
+   Invoice and one Item photo to upload, and one Dharam Kanta Slip photo too when the gate made a Dharam Kanta slip for
+   this Inward (gDkReq: row.dkSlip); otherwise the slip photo is optional.
    gate_ul_upload takes ONE list (max GATE_PHOTO_MAX) with no label per photo, so the kinds are kept apart only
-   here and sent invoice first (gPhOrdered): that is their page order in the Original Invoice PDF. */
-const GPH_KIND = { INV: 'Invoice', ITEM: 'Item' };
+   here and sent invoice first, then items, then the slip (gPhOrdered): that is their page order in the Original Invoice PDF. */
+const GPH_KIND = { INV: 'Invoice', ITEM: 'Item', DK: 'DK Slip' };
+const GPH_PART = { INV: 'Original Invoice', ITEM: 'Items Photo', DK: 'Dharam Kanta Slip' };
 const gPhOf = k => GPHOTOS.filter(p => p.kind === k);
-const gPhOrdered = () => gPhOf('INV').concat(gPhOf('ITEM'));
+const gDkReq = () => !!(GOPEN && GOPEN.dkSlip);
+const gPhOrdered = () => gPhOf('INV').concat(gPhOf('ITEM'), gPhOf('DK'));
 async function addGatePhotos(inp, kind){
-  kind = kind === 'INV' ? 'INV' : 'ITEM';
+  kind = kind === 'INV' ? 'INV' : (kind === 'DK' ? 'DK' : 'ITEM');
   const files = [...(inp.files || [])].filter(f => /^image\//.test(f.type));
   inp.value = '';
   if (!files.length) return;
-  // one place stays free for the other kind while it has none, so both can always be added
-  const other = kind === 'INV' ? 'ITEM' : 'INV';
-  const room = GATE_PHOTO_MAX - GPHOTOS.length - (gPhOf(other).length ? 0 : 1);
-  if (room <= 0) return flash(GPHOTOS.length >= GATE_PHOTO_MAX ? 'At most ' + GATE_PHOTO_MAX + ' photos.' : 'Keep one place for the ' + (other === 'INV' ? 'Original Invoice' : 'Items Photo') + ': at most ' + GATE_PHOTO_MAX + ' photos in all.');
+  // one place stays free for every OTHER required kind that has none yet, so all of them can always be added
+  const need = ['INV', 'ITEM'].concat(gDkReq() ? ['DK'] : []).filter(k => k !== kind && !gPhOf(k).length);
+  const room = GATE_PHOTO_MAX - GPHOTOS.length - need.length;
+  if (room <= 0) return flash(GPHOTOS.length >= GATE_PHOTO_MAX ? 'At most ' + GATE_PHOTO_MAX + ' photos.' : 'Keep one place for the ' + need.map(k => GPH_PART[k]).join(' and the ') + ': at most ' + GATE_PHOTO_MAX + ' photos in all.');
   busy(true, 'Processing photo(s)…');
   try {
     for (const f of files.slice(0, room)) { const d = await compress(f); if (d) GPHOTOS.push({ kind, src: d }); }
@@ -770,12 +788,15 @@ async function addGatePhotos(inp, kind){
 function removeGatePhoto(i){ GPHOTOS.splice(i, 1); renderGatePhotos(); }
 function renderGatePhotos(){
   // each part its own photos; the ✕ removes by the photo's place in GPHOTOS
-  [['INV', 'gInvGrid', 'gInvPart', 'gInvCount'], ['ITEM', 'gItemGrid', 'gItemPart', 'gItemCount']].forEach(([k, g, part, cnt]) => {
+  // the slip part says whether it is required for THIS gate entry (the gate made a Dharam Kanta slip) or optional
+  { const req = gDkReq(), t = $('gDkTitle');
+    if (t) t.innerHTML = 'Dharam Kanta Slip' + (GOPEN && GOPEN.dkSlip ? ' <b>' + esc(GOPEN.dkSlip) + '</b>' : '') + (req ? ' <span style="color:#dc3545;">*</span>' : ' <span style="font-weight:500;color:#64748b;">(optional)</span>'); }
+  [['INV', 'gInvGrid', 'gInvPart', 'gInvCount'], ['ITEM', 'gItemGrid', 'gItemPart', 'gItemCount'], ['DK', 'gDkGrid', 'gDkPart', 'gDkCount']].forEach(([k, g, part, cnt]) => {
     const list = gPhOf(k);
     $(g).innerHTML = list.map((p, n) => '<div class="ul-photo"><img src="' + p.src + '" alt="' + GPH_KIND[k] + ' photo ' + (n + 1) + '"><span class="cap">' + GPH_KIND[k] + ' ' + (n + 1) + '</span>'
       + '<button onclick="removeGatePhoto(' + GPHOTOS.indexOf(p) + ')" title="Remove">✕</button></div>').join('');
     $(part).classList.toggle('ok', list.length > 0);
-    $(cnt).textContent = list.length ? '✓ ' + list.length + ' added' : 'Required';
+    $(cnt).textContent = list.length ? '✓ ' + list.length + ' added' : (k === 'DK' && !gDkReq() ? 'Optional' : 'Required');
   });
   $('gPhCount').textContent = GPHOTOS.length ? GPHOTOS.length + ' / ' + GATE_PHOTO_MAX : '';
 }
@@ -795,6 +816,7 @@ function askGatePin(){
   if (!ME.emp_code || !ME.contact_no) return alert(ERR_TEXT.PROFILE_INCOMPLETE);
   if (!gPhOf('INV').length) return alert('Add at least one photo of the Original Invoice before uploading.');
   if (!gPhOf('ITEM').length) return alert('Add at least one Items Photo (the unloaded material) before uploading.');
+  if (gDkReq() && !gPhOf('DK').length) { $('gDkPart').scrollIntoView({ behavior: 'smooth', block: 'center' }); return alert('Add a photo of the Dharam Kanta Slip ' + GOPEN.dkSlip + ' (the gate made a Dharam Kanta slip for this Inward) before uploading.'); }
   { const p = gChgProblem(); if (p) { $('gChgPart').scrollIntoView({ behavior: 'smooth', block: 'center' }); return alert(p); } }
   ACTION = 'GATE_UPLOAD';
   $('pinTitle').textContent = 'Upload · ' + (GOPEN.entryId || '');

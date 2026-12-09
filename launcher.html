@@ -1871,6 +1871,8 @@ function renderHome(user){
   if (window.visApprovalTile && !(appOff('HOME_GATE1') && appOff('HOME_GATE2'))) visApprovalTile();
   // Item Requests (launcher-itemreq.js): new Item Master items waiting for this user (an approver of the Dropdown Master list) or this user's own requests
   if (window.itemReqTile) itemReqTile();
+  // Machine Requests (launcher-machreq.js): new machines asked for the Machine List, decided here by the chosen approver (or the Admin)
+  if (window.machReqTile) machReqTile();
   // Brand Requests (launcher-qualreq.js): new brands / qualities asked from Packing (the Admin approves), or this user's own
   if (window.qualReqTile) qualReqTile();
   // Edit / Cancel Requests (launcher-changereq.js): a user's request to edit / cancel a saved Store bill, decided here by the MD
@@ -2318,6 +2320,8 @@ async function fillEmpDatalist(){
 <script src="web-push.js?v=20261202a"></script>
 <!-- Item Requests (launcher-itemreq.js, sql/ITEM_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new Item Master item -->
 <script src="launcher-itemreq.js?v=20261204a"></script>
+<!-- Machine Requests (launcher-machreq.js, sql/MACHINE_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new machine -->
+<script src="launcher-machreq.js?v=20261209a"></script>
 <!-- Brand Requests (launcher-qualreq.js, sql/QUALITY_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new quality -->
 <script src="quality-fields.js?v=20261208b"></script>
 <script src="launcher-qualreq.js?v=20261208b"></script>
