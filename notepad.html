@@ -239,6 +239,27 @@ table.grid{border-collapse:separate;border-spacing:0;background:var(--card)}
 .trow input{flex:1;min-width:0;border:0;outline:0;background:none;font-size:16px;padding:8px 0}
 .trow.done input{color:var(--label3);text-decoration:line-through}
 .trow .rm{width:32px;height:32px;color:var(--label3);display:flex;align-items:center;justify-content:center}
+.trow{align-items:flex-start;padding-top:8px;padding-bottom:6px}.trow .tck{margin-top:8px}.trow .rm{margin-top:4px}
+.tmain{flex:1;min-width:0}.tmain input{width:100%;padding:8px 0 2px}
+.tmeta{font-size:11.5px;color:var(--label3);padding-bottom:4px;line-height:1.4}.tmeta .dn{color:var(--green);font-weight:600}
+.tun{flex:none;margin-top:6px;height:28px;padding:0 11px;border-radius:14px;background:var(--fill);color:var(--orange);font-weight:600;font-size:13px}
+.score{display:flex;align-items:center;gap:14px;background:var(--card);border-radius:14px;padding:12px 16px;margin-bottom:10px}
+.score .sn{font-size:34px;font-weight:800;color:var(--orange);font-variant-numeric:tabular-nums;min-width:88px;line-height:1}
+.score.full .sn{color:var(--green)}.score .st b{display:block;font-size:15px}.score .st span{font-size:13px;color:var(--label2)}
+.stars{display:flex;gap:0;margin:0 0 4px -4px}.stars button{width:30px;height:28px;font-size:19px;line-height:1;color:var(--fill2);background:none}.stars button.on{color:var(--orange)}
+.trow.done .stars button.on{color:var(--label3)}
+.tsearch{margin:0 0 12px}.tsearch input{width:100%;height:40px;border-radius:12px;border:0;outline:0;background:var(--card);padding:0 14px;font-size:16px;color:var(--label)}
+.tplan{display:flex;gap:8px;margin:-4px 0 12px;flex-wrap:wrap}.tplan label{flex:1 1 92px;font-size:11px;font-weight:600;color:var(--label2);display:block}
+.tplan input,.alert .pf input{display:block;width:100%;height:36px;margin-top:3px;border-radius:9px;border:0;outline:0;background:var(--card);padding:0 8px;font-size:15px;color:var(--label);color-scheme:light dark}
+.alert .pf{display:block;text-align:left;font-size:12px;font-weight:600;margin-top:10px}.alert .pf input{background:#fff;color:#000;border:.5px solid rgba(60,60,67,.3);color-scheme:light}.alert .pe{color:#ff3b30;font-size:12px;margin-top:6px}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:8px}.tplanb{flex:none;height:26px;padding:0 10px;border-radius:13px;background:var(--fill);color:var(--blue);font-size:12.5px;font-weight:600}
+.tmeta.plan{color:var(--label2);padding-bottom:0}.tmeta .od{color:#ff3b30;font-weight:700}
+.days{background:var(--card);border-radius:12px;margin:0 0 10px;padding:6px 12px;max-height:190px;overflow:auto}.days h4{margin:4px 0;font-size:12px;color:var(--label2);text-transform:uppercase;letter-spacing:.04em}
+.dr{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13.5px}.dr+.dr{border-top:.5px solid var(--sep)}.dr .dd{flex:1;min-width:0}.dr .dh{color:var(--label2);font-size:12.5px}.dr .dp{min-width:46px;text-align:right;font-weight:700;color:var(--orange)}.dr .dp.full{color:var(--green)}
+.tsub{font-size:12.5px;color:var(--label2);margin:0 0 12px}
+.stars{margin:0 0 4px -4px}
+.tnone{padding:18px;text-align:center;color:var(--label2);font-size:14px}
+.toast .ta{margin-left:6px;background:rgba(255,255,255,.2);color:#fff;border-radius:14px;padding:4px 12px;font-weight:700;font-size:14px}
 .prog{height:6px;border-radius:3px;background:var(--fill2);overflow:hidden;margin:6px 0 14px}.prog i{display:block;height:100%;background:var(--orange);transition:width .4s var(--spring)}
 
 /* timer / punch / calc */
@@ -557,7 +578,7 @@ function iosAlert(o){
     const sc = document.createElement('div'); sc.className = 'al-scrim';
     const btns = o.buttons || [{ t:'OK', s:'b' }];
     sc.innerHTML = '<div class="alert" role="alertdialog"><div class="tx"><b>' + esc(o.title || '') + '</b>' + (o.message ? '<p>' + esc(o.message) + '</p>' : '')
-      + (o.input != null ? '<input data-in="1" placeholder="' + esc(o.input) + '" value="' + esc(o.value || '') + '" maxlength="' + (o.max || 200) + '"' + (o.type ? ' type="' + esc(o.type) + '"' : '') + '>' : '') + '</div><div class="bt">'
+      + (o.input != null ? '<input data-in="1" placeholder="' + esc(o.input) + '" value="' + esc(o.value || '') + '" maxlength="' + (o.max || 200) + '"' + (o.type ? ' type="' + esc(o.type) + '"' : '') + (o.mode ? ' inputmode="' + esc(o.mode) + '" autocomplete="new-password"' : '') + '>' : '') + '</div><div class="bt">'
       + btns.map((b, i) => '<button data-i="' + i + '" class="' + (b.s || '') + '">' + esc(b.t) + '</button>').join('') + '</div></div>';
     document.body.appendChild(sc); requestAnimationFrame(() => sc.classList.add('in'));
     const inp = sc.querySelector('[data-in]'); if (inp) setTimeout(() => { inp.focus(); inp.select(); }, 260);
@@ -583,6 +604,28 @@ let toastT = 0;
 function toast(msg, err){
   const t = $('toast'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = msg;
   requestAnimationFrame(() => t.classList.add('in')); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('in'), err ? 4200 : 2200); buzz(err ? [12, 40, 12] : 8);
+}
+function toastAct(msg, label, fn){
+  const t = $('toast'); t.className = 'toast';
+  t.innerHTML = '<span></span><button type="button" class="ta"></button>'; t.firstChild.textContent = msg; t.querySelector('.ta').textContent = label;
+  t.querySelector('.ta').onclick = () => { t.classList.remove('in'); clearTimeout(toastT); fn(); };
+  requestAnimationFrame(() => t.classList.add('in')); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('in'), 6500); buzz(8);
+}
+/* The user's OWN PIN, checked by the server (erp_lock_check: same PIN as the Lock screen). 5 wrong tries in a row = a 1 minute pause. */
+async function confirmPin(title, message, okText){
+  const f = LS.get('np_pinfail', null) || {};
+  if (f.until && f.until > Date.now()) { await iosAlert({ title:'Too many wrong PINs', message:'Try again in ' + Math.ceil((f.until - Date.now()) / 60000) + ' minute.' }); return false; }
+  const r = await iosAlert({ title, message, input:'Your PIN', type:'password', mode:'numeric', max:12, buttons:[{ t:'Cancel' }, { t:okText || 'Delete', s:'d b' }] });
+  if (r.i !== 1) return false;
+  if (!r.value) { toast('Enter your PIN', true); return false; }
+  try { await rpc('erp_lock_check', { p_pin:r.value }); LS.set('np_pinfail', null); return true; }
+  catch (e) {
+    if (e.code === 'WRONG_PIN') { const n = (f.n || 0) + 1; LS.set('np_pinfail', n >= 5 ? { n:0, until:Date.now() + 60000 } : { n }); toast(n >= 5 ? 'Wrong PIN: wait 1 minute' : 'Wrong PIN', true); }
+    else if (e.net) toast('No internet: the PIN is checked on the server, so a task can be deleted only online.', true);
+    else if (e.missing) toast('PIN check is not set up on the server (sql/LAUNCHER_LOCK_MIGRATION.sql).', true);
+    else toast(e.message || 'Could not check the PIN', true);
+    return false;
+  }
 }
 function download(name, data, type){
   const blob = data instanceof Blob ? data : new Blob([data], { type:type || 'text/plain;charset=utf-8' });
@@ -1300,36 +1343,154 @@ function tableEditor(it, ED){
 }
 
 /* ══ TO-DO ═════════════════════════════════════════════════════════════ */
+/* A deleted task is NOT removed: it stays in the saved list with delAt and is only hidden (every screen reads live() below). */
+const tdLive = l => (l || []).filter(x => !x.delAt);
+const tdStamp = d => { const t = new Date(d); return isNaN(t) ? '' : t.toLocaleString('en-IN', { day:'2-digit', month:'2-digit', year:'numeric', hour:'numeric', minute:'2-digit', hour12:true }); };
+const tdStars = x => Math.max(0, Math.min(5, parseInt(x.star, 10) || 0));
+/* most stars first; the same stars keep the order they were added in (newest first) */
+const tdSort = l => l.slice().sort((a, b) => tdStars(b) - tdStars(a));
+const tdStarTxt = x => '★'.repeat(tdStars(x));
+/* PLAN: planDate (YYYY-MM-DD) + planTime (HH:MM, optional, else the day starts at 00:00) + hours (required time, weight 1 when empty).
+   A task whose plan start is not over yet is UPCOMING and is not in the score; one with no plan date is "no plan" and is not in the score either. */
+const tdHours = x => { const h = parseFloat(x.hours); return h > 0 ? Math.min(999, h) : 0; };
+const tdW = x => tdHours(x) || 1;
+const tdStart = x => x.planDate ? new Date(x.planDate + 'T' + (/^\d\d:\d\d$/.test(x.planTime || '') ? x.planTime : '00:00') + ':00') : null;
+const tdEnd = x => { const s = tdStart(x); if (!s) return null; return x.planTime ? new Date(s.getTime() + tdW(x) * 3600000) : new Date(s.getTime() + 86400000 - 1); };
+const tdKind = (x, now) => !x.planDate ? 'none' : (tdStart(x) > now ? 'up' : 'due');
+const tdFmtH = n => (Math.round(n * 100) / 100) + ' h';
+const tdDate = d => { const p = String(d || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; };
+const tdTime12 = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); if (!m) return ''; const h = +m[1]; return ((h % 12) || 12) + ':' + m[2] + ' ' + (h < 12 ? 'am' : 'pm'); };
+const tdPlanTxt = x => x.planDate ? tdDate(x.planDate) + (x.planTime ? ', ' + tdTime12(x.planTime) : '') + (tdHours(x) ? ' · ' + tdFmtH(tdHours(x)) : '') : (tdHours(x) ? tdFmtH(tdHours(x)) + ' required' : '');
+function tdScore(list, now){
+  const all = tdLive(list), due = all.filter(x => tdKind(x, now) === 'due');
+  const w = l => l.reduce((t, x) => t + tdW(x), 0), pct = l => { const t = w(l); return t ? Math.round(w(l.filter(x => x.done)) * 100 / t) : null; };
+  const sum = l => ({ pct:pct(l), n:l.length, done:l.filter(x => x.done).length, wTot:w(l), wDone:w(l.filter(x => x.done)) });
+  const by = {}; due.forEach(x => (by[x.planDate] = by[x.planDate] || []).push(x));
+  const none = all.filter(x => tdKind(x, now) === 'none');
+  return Object.assign(sum(due), { days:Object.keys(by).sort().reverse().map(d => Object.assign({ d }, sum(by[d]))), up:all.filter(x => tdKind(x, now) === 'up').length, none:none.length, noneDone:none.filter(x => x.done).length });
+}
+/* a small form: plan date, start time, hours required */
+function planSheet(x){
+  return new Promise(res => {
+    const sc = document.createElement('div'); sc.className = 'al-scrim';
+    sc.innerHTML = '<div class="alert" role="dialog"><div class="tx"><b>Plan this task</b><p>' + esc(x.t) + '</p>'
+      + '<label class="pf">Plan date<input type="date" data-pd value="' + esc(x.planDate || '') + '"></label>'
+      + '<label class="pf">Start time (optional)<input type="time" data-pt value="' + esc(x.planTime || '') + '"></label>'
+      + '<label class="pf">Hours required<input type="number" data-ph min="0.25" max="999" step="0.25" inputmode="decimal" value="' + (tdHours(x) || '') + '"></label><p class="pe" data-pe></p></div>'
+      + '<div class="bt"><button data-i="0">Cancel</button><button data-i="1">Clear plan</button><button data-i="2" class="b">Save</button></div></div>';
+    document.body.appendChild(sc); requestAnimationFrame(() => sc.classList.add('in'));
+    const q = k => sc.querySelector('[data-' + k + ']');
+    const done = v => { sc.classList.remove('in'); setTimeout(() => sc.remove(), 260); res(v); };
+    sc.addEventListener('click', e => {
+      const b = e.target.closest('[data-i]'); if (!b) return;
+      if (b.dataset.i === '0') return done(null);
+      if (b.dataset.i === '1') return done({ planDate:'', planTime:'', hours:0 });
+      const d = q('pd').value, t = q('pt').value, h = q('ph').value.trim(), n = parseFloat(h);
+      if (t && !d) { q('pe').textContent = 'Choose the plan date for this time.'; return; }
+      if (h && !(n > 0 && n <= 999)) { q('pe').textContent = 'Hours must be more than 0 and at most 999.'; return; }
+      done({ planDate:d, planTime:d ? t : '', hours:h ? n : 0 });
+    });
+  });
+}
+let TD_VIEW = null;      // the open to-do: its score and lists are redrawn every minute, because "up to now" moves
+setInterval(() => {
+  const v = TD_VIEW; if (!v || !v.ED.body.contains(v.sc)) return;
+  const ae = document.activeElement; if (ae && v.ED.body.querySelector('[data-tl]').contains(ae)) return;   // not while a task is being typed
+  v.build();
+}, 60000);
 TOOLS.push({
   id:'todo', label:'To-do', icon:IC.todo, c:'#ff9500', saved:true, focusTitle:true, newLabel:'To-do list', hint:'Tick off your own small jobs',
-  blank:() => ({ items:[] }), text:b => (b.items || []).map(x => x.t).join(' '), empty:b => !(b.items || []).length,
-  preview:it => { const l = it.body.items || [], d = l.filter(x => x.done).length;
-    return '<div class="bar"><i style="width:' + (l.length ? Math.round(d * 100 / l.length) : 0) + '%"></i></div><div class="pv">' + esc(d + ' of ' + l.length + ' done') + '\n' + esc(l.filter(x => !x.done).slice(0, 3).map(x => '○ ' + x.t).join('\n')) + '</div>'; },
-  exports:it => [{ t:'Download as text (.txt)', f:() => download(safeName(it.title || 'todo') + '.txt', (it.body.items || []).map(x => (x.done ? '[x] ' : '[ ] ') + x.t).join('\n')) }],
+  blank:() => ({ items:[] }), text:b => tdLive(b.items).map(x => x.t).join(' '), empty:b => !(b.items || []).length,
+  preview:it => { const l = tdLive(it.body.items), d = l.filter(x => x.done).length, sc = tdScore(it.body.items, new Date());
+    return '<div class="bar"><i style="width:' + (sc.pct == null ? (l.length ? Math.round(d * 100 / l.length) : 0) : sc.pct) + '%"></i></div><div class="pv">' + esc((sc.pct == null ? (l.length ? 'No planned task yet' : 'No tasks') : sc.pct + '% of planned') + ' · ' + d + ' of ' + l.length + ' done') + '\n' + esc(tdSort(l.filter(x => !x.done && tdKind(x, new Date()) !== 'up')).slice(0, 3).map(x => (tdStars(x) ? tdStarTxt(x) + ' ' : '○ ') + x.t).join('\n')) + '</div>'; },
+  exports:it => [{ t:'Download as text (.txt)', f:() => download(safeName(it.title || 'todo') + '.txt', tdSort(tdLive(it.body.items)).map(x => (x.done ? '[x] ' : '[ ] ') + (tdStars(x) ? tdStarTxt(x) + ' ' : '') + x.t + (tdPlanTxt(x) ? '  [plan ' + tdPlanTxt(x) + ']' : '') + '  (added ' + tdStamp(x.at) + (x.done ? ', done ' + tdStamp(x.doneAt) : '') + ')').join('\n')) }],
   edit(it, ED){
     const b = it.body; b.items = b.items || [];
+    let q = '';
     edTools(ED, '<button class="tb" data-xa="clear">Clear completed</button><button class="tb" data-xa="all">Tick all</button>');
     ED.body.classList.add('pad');
-    const rowH = x => '<div class="trow' + (x.done ? ' done' : '') + '" data-x="' + x.id + '"><button class="tck" data-xt="1">' + (x.done ? IC.check : '') + '</button><input value="' + esc(x.t) + '" maxlength="300"><button class="rm" data-xd="1">' + IC.x + '</button></div>';
+    const words = () => q.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = () => tdLive(b.items).filter(x => { const t = String(x.t || '').toLowerCase(); return words().every(w => t.indexOf(w) >= 0); });
+    const meta = x => (x.at ? 'Added ' + esc(tdStamp(x.at)) : '') + (x.done ? (x.at ? ' · ' : '') + '<span class="dn">Done ' + esc(x.doneAt ? tdStamp(x.doneAt) : '') + '</span>' : '');
+    const planMeta = x => { const p = tdPlanTxt(x); if (!p) return ''; const e = tdEnd(x), od = !x.done && e && e < new Date();
+      return '<div class="tmeta plan">Plan ' + esc(p) + (od ? ' · <span class="od">Overdue</span>' : '') + '</div>'; };
+    const starsH = x => '<div class="srow"><div class="stars" role="group" aria-label="Priority">' + [1, 2, 3, 4, 5].map(n => '<button type="button" data-xs="' + n + '" class="' + (tdStars(x) >= n ? 'on' : '') + '" aria-label="' + n + (n === 1 ? ' star' : ' stars') + '">★</button>').join('') + '</div>'
+      + '<button type="button" class="tplanb" data-xp="1">' + (tdPlanTxt(x) ? 'Edit plan' : 'Plan') + '</button></div>';
+    const rowH = x => '<div class="trow' + (x.done ? ' done' : '') + '" data-x="' + x.id + '"><button class="tck" data-xt="1" aria-label="' + (x.done ? 'Mark not done' : 'Mark done') + '">' + (x.done ? IC.check : '') + '</button>'
+      + '<div class="tmain"><input value="' + esc(x.t) + '" maxlength="300"><div class="tmeta">' + meta(x) + '</div>' + planMeta(x) + starsH(x) + '</div>'
+      + (x.done ? '<button class="tun" data-xu="1">Undo</button>' : '') + '<button class="rm" data-xd="1" aria-label="Delete task">' + IC.x + '</button></div>';
+    // the score, add, plan and search boxes are drawn once; only the score and the lists are redrawn
+    ED.body.innerHTML = '<div class="todo"><div data-sc></div>'
+      + '<div class="tadd"><input data-xn="1" placeholder="Add a task and press Enter" maxlength="300"><button class="btn" data-xa="add">' + IC.plus + 'Add</button></div>'
+      + '<div class="tplan"><label>Plan date<input type="date" data-xpd></label><label>Time<input type="time" data-xpt></label><label>Hours<input type="number" data-xph min="0.25" max="999" step="0.25" inputmode="decimal" placeholder="e.g. 2"></label></div>'
+      + '<div class="tsearch"><input data-xq="1" type="search" placeholder="Search tasks" aria-label="Search tasks" autocomplete="off"></div><div data-tl></div></div>';
+    const scBox = ED.body.querySelector('[data-sc]');
     const build = () => {
-      const open = b.items.filter(x => !x.done), done = b.items.filter(x => x.done);
-      ED.body.innerHTML = '<div class="todo"><div class="tadd"><input data-xn="1" placeholder="Add a task and press Enter" maxlength="300"><button class="btn" data-xa="add">' + IC.plus + 'Add</button></div>'
-        + '<div class="prog"><i style="width:' + (b.items.length ? Math.round(done.length * 100 / b.items.length) : 0) + '%"></i></div>'
-        + (open.length ? '<div class="tlist">' + open.map(rowH).join('') + '</div>' : (b.items.length ? '<div class="empty" style="padding:24px"><b>All done</b>Nice work.</div>' : ''))
-        + (done.length ? '<div class="sec"><h3>Completed<span class="n">' + done.length + '</span></h3><div class="tlist">' + done.map(rowH).join('') + '</div></div>' : '') + '</div>';
+      const now = new Date(), sc = tdScore(b.items, now), sh = shown();
+      const pend = tdSort(sh.filter(x => !x.done && tdKind(x, now) !== 'up')), done = sh.filter(x => x.done && tdKind(x, now) !== 'up');
+      const up = sh.filter(x => tdKind(x, now) === 'up').sort((m, n) => tdStart(m) - tdStart(n));
+      scBox.innerHTML = '<div class="score' + (sc.pct === 100 ? ' full' : '') + '" data-score="1"><div class="sn">' + (sc.pct == null ? '—' : sc.pct + '%') + '</div><div class="st"><b>Combined completion score</b><span title="Tasks with no hours count as 1 h">'
+          + (sc.n ? tdFmtH(sc.wDone) + ' of ' + tdFmtH(sc.wTot) + ' done · ' + sc.done + ' of ' + sc.n + ' tasks planned up to now' : 'Plan a task (date + hours) to see the score') + '</span></div></div>'
+        + '<div class="prog"><i style="width:' + (sc.pct || 0) + '%"></i></div>'
+        + (sc.days.length ? '<div class="days" data-days="1"><h4>Day-wise</h4>' + sc.days.map(d => '<div class="dr"><span class="dd">' + esc(new Date(d.d + 'T00:00:00').toLocaleDateString('en-IN', { weekday:'short', day:'2-digit', month:'2-digit', year:'numeric' })) + '</span><span class="dh">' + esc(tdFmtH(d.wDone) + ' / ' + tdFmtH(d.wTot) + ' · ' + d.done + ' of ' + d.n) + '</span><span class="dp' + (d.pct === 100 ? ' full' : '') + '">' + d.pct + '%</span></div>').join('') + '</div>' : '')
+        + ((sc.up || sc.none) ? '<p class="tsub">' + (sc.up ? 'Upcoming ' + sc.up : '') + (sc.up && sc.none ? ' · ' : '') + (sc.none ? 'No plan ' + sc.none + ' (' + sc.noneDone + ' done, not in the score)' : '') + '</p>' : '');
+      ED.body.querySelector('[data-tl]').innerHTML = (pend.length ? '<div class="tlist">' + pend.map(rowH).join('') + '</div>' : (words().length || up.length ? '' : (tdLive(b.items).length ? '<div class="empty" style="padding:24px"><b>All done</b>Nice work.</div>' : '')))
+        + (done.length ? '<div class="sec"><h3>Completed<span class="n">' + done.length + '</span></h3><div class="tlist">' + done.map(rowH).join('') + '</div></div>' : '')
+        + (up.length ? '<div class="sec"><h3>Upcoming<span class="n">' + up.length + '</span></h3><div class="tlist">' + up.map(rowH).join('') + '</div></div>' : '')
+        + (words().length && !sh.length ? '<div class="tnone">No task matches "' + esc(q.trim()) + '"</div>' : '');
     };
-    const add = () => { const n = ED.body.querySelector('[data-xn]'); const v = n.value.trim(); if (!v) return; b.items.unshift({ id:uuid().slice(0, 8), t:v, done:false, at:nowIso() }); build(); queueSave(it); ED.body.querySelector('[data-xn]').focus(); };
+    const add = () => {
+      const n = ED.body.querySelector('[data-xn]'), v = n.value.trim(); if (!v) return;
+      const d = ED.body.querySelector('[data-xpd]'), t = ED.body.querySelector('[data-xpt]'), h = ED.body.querySelector('[data-xph]'), hn = parseFloat(h.value);
+      if (t.value && !d.value) { toast('Choose the plan date for this time', true); return; }
+      if (h.value.trim() && !(hn > 0 && hn <= 999)) { toast('Hours must be more than 0 and at most 999', true); return; }
+      const x = { id:uuid().slice(0, 8), t:v, done:false, at:nowIso() };
+      if (d.value) { x.planDate = d.value; if (t.value) x.planTime = t.value; }
+      if (h.value.trim()) x.hours = hn;
+      b.items.unshift(x); n.value = ''; d.value = ''; t.value = ''; h.value = ''; q = ''; ED.body.querySelector('[data-xq]').value = ''; build(); queueSave(it); n.focus();
+    };
     const find = e => { const r = e.target.closest('[data-x]'); return r ? b.items.find(x => x.id === r.dataset.x) : null; };
-    const clickX = e => {
+    // marking complete can always be taken back: the toast has Undo, every completed row has Undo, and so has its circle
+    const setDone = (list, on) => { const at = nowIso(); list.forEach(x => { x.done = on; x.doneAt = on ? at : null; }); build(); queueSave(it); };
+    const clickX = async e => {
       const a = e.target.closest('[data-xa]');
-      if (a) { if (a.dataset.xa === 'add') add(); if (a.dataset.xa === 'clear') b.items = b.items.filter(x => !x.done); if (a.dataset.xa === 'all') b.items.forEach(x => { x.done = true; }); if (a.dataset.xa !== 'add') { build(); queueSave(it); } return; }
+      if (a) {
+        const k = a.dataset.xa, now = new Date();
+        if (k === 'add') return add();
+        if (k === 'all') { const l = shown().filter(x => !x.done && tdKind(x, now) !== 'up'); if (!l.length) return; setDone(l, true); toastAct(l.length + (l.length === 1 ? ' task' : ' tasks') + ' completed', 'Undo', () => setDone(l, false)); return; }
+        if (k === 'clear') {
+          const l = shown().filter(x => x.done && tdKind(x, now) !== 'up'); if (!l.length) { toast('No completed task to clear'); return; }
+          if (!(await confirmPin('Clear ' + l.length + ' completed ' + (l.length === 1 ? 'task' : 'tasks') + '?', 'They are hidden from this list (kept in your saved data). Enter your PIN.', 'Clear'))) return;
+          const at = nowIso(); l.forEach(x => { x.delAt = at; }); build(); queueSave(it); toast('Cleared'); return;
+        }
+        return;
+      }
       const x = find(e); if (!x) return;
-      if (e.target.closest('[data-xt]')) { x.done = !x.done; x.doneAt = x.done ? nowIso() : null; buzz(6); build(); queueSave(it); }
-      if (e.target.closest('[data-xd]')) { b.items = b.items.filter(y => y !== x); build(); queueSave(it); }
+      const st = e.target.closest('[data-xs]');
+      if (st) { const n = +st.dataset.xs; x.star = tdStars(x) === n ? 0 : n; build(); queueSave(it); buzz(5); return; }   // the same star again = no star
+      if (e.target.closest('[data-xp]')) {
+        const r = await planSheet(x); if (!r) return;
+        if (r.planDate) { x.planDate = r.planDate; if (r.planTime) x.planTime = r.planTime; else delete x.planTime; } else { delete x.planDate; delete x.planTime; }
+        if (r.hours) x.hours = r.hours; else delete x.hours;
+        build(); queueSave(it); return;
+      }
+      if (e.target.closest('[data-xt]') || e.target.closest('[data-xu]')) {
+        const on = !x.done; setDone([x], on);
+        if (on) toastAct('Task completed', 'Undo', () => setDone([x], false)); else toast('Back to pending');
+        buzz(6); return;
+      }
+      if (e.target.closest('[data-xd]')) {
+        if (!(await confirmPin('Delete this task?', '"' + (x.t || 'Task') + '" is hidden from the list but stays in your saved data. Enter your PIN.', 'Delete'))) return;
+        x.delAt = nowIso(); build(); queueSave(it); toast('Task deleted');
+      }
     };
     ED.body.addEventListener('click', clickX); ED.tb.addEventListener('click', clickX);
-    ED.body.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.xn != null) { e.preventDefault(); add(); } });
-    ED.body.addEventListener('input', e => { const x = find(e); if (x && e.target.tagName === 'INPUT') { x.t = e.target.value; queueSave(it); } });
+    ED.body.addEventListener('keydown', e => { const d = e.target.dataset; if (e.key === 'Enter' && (d.xn != null || d.xpd != null || d.xpt != null || d.xph != null)) { e.preventDefault(); add(); } });   // Enter in the plan boxes adds the task too
+    ED.body.addEventListener('input', e => {
+      if (e.target.dataset.xq != null) { q = e.target.value; build(); return; }
+      const x = find(e); if (x && e.target.tagName === 'INPUT') { x.t = e.target.value; queueSave(it); }
+    });
+    TD_VIEW = { ED, sc:scBox, build };
     build();
   }
 });
