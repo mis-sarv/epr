@@ -163,7 +163,7 @@
 <script src="ios-dialog.js?v=20261126a"></script>
 <!-- QR scanner (Scan QR at the bottom of the menu): reads the slips / store copies / gate passes, see sarv-qr.js -->
 <script src="sarv-qr.js?v=20261123a"></script>
-<link rel="stylesheet" href="tw/gate_2.css?v=8020ad07" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/gate_2.css?v=adb2d326" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-gray-900 antialiased select-none">
 
@@ -204,6 +204,10 @@
                 <!-- Master Data Manager (Parties & Store Passes) -->
                 <button onclick="openMasterModal()" class="gate-admin-only hidden ios-btn w-9 h-9 rounded-full bg-purple-500/10 text-purple-600 flex items-center justify-center text-sm" title="Manage Parties & Passes">
                     <i class="fa-solid fa-database"></i>
+                </button>
+                <!-- Recently Deleted: the Admin undoes a delete (gate_deleted_list / gate_entry_restore) -->
+                <button onclick="gxDeletedOpen()" class="gate-admin-only hidden ios-btn w-9 h-9 rounded-full bg-emerald-500/10 text-emerald-700 flex items-center justify-center text-sm" title="Recently Deleted (Admin undo)">
+                    <i class="fa-solid fa-rotate-left"></i>
                 </button>
                 <!-- Settings, Storage & JSON Backup -->
                 <button onclick="openSettingsModal()" class="gate-admin-only hidden ios-btn w-9 h-9 rounded-full bg-gray-200/70 text-gray-700 flex items-center justify-center text-sm" title="Settings & Backup">
@@ -1240,7 +1244,7 @@
                         </div>
                         <div>
                             <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle No *</label>
-                            <input type="text" id="dkVehicleNo" list="gateVehicleList" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" pattern="[A-Z0-9]+" title="Letters and numbers only, no space or special character" required oninput="dkVehClean(this); dkVehicleCheck(); dkTareCheck(); dkVehPhotoAuto()" onchange="dkVehClean(this); dkTareCheck(); dkVehPhotoAuto(true)" placeholder="HR20AB1234" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-white">
+                            <input type="text" id="dkVehicleNo" list="gateDkVehicleList" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" pattern="[A-Z0-9]+" title="Letters and numbers only, no space or special character" required oninput="dkVehClean(this); dkVehicleCheck(); dkTareCheck(); dkVehPhotoAuto()" onchange="dkVehClean(this); dkTareCheck(); dkVehPhotoAuto(true)" placeholder="HR20AB1234" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:bg-white">
                         </div>
                     </div>
 
@@ -2193,6 +2197,17 @@
                     <button onclick="saveGuardSettings()" class="ios-btn w-full py-2 bg-emerald-600 text-white font-bold text-xs rounded-xl">Update Duty Guard</button>
                 </div>
 
+                <!-- 2B. Dharam Kanta slip expiry (Admin only; sql/GATE_DK_EXIT_EXPIRY_MIGRATION.sql) -->
+                <div id="dkExpiryBox" class="hidden bg-cyan-50/70 p-3.5 rounded-2xl border border-cyan-200/80 space-y-2">
+                    <span class="block text-xs font-bold text-cyan-900"><i class="fa-solid fa-hourglass-half text-cyan-600 mr-1.5"></i>Dharam Kanta Slip Expiry (Hours)</span>
+                    <p class="text-[11px] text-cyan-800/80 leading-snug">A Dharam Kanta slip with no Packing Slip / Waste Bill loaded on it expires after this many hours: the vehicle then needs a NEW Dharam Kanta slip. 0 = never expires. A slip that already has something loaded never expires.</p>
+                    <div class="flex gap-2">
+                        <input type="number" id="settingDkExpiry" min="0" max="720" step="1" inputmode="numeric" placeholder="Hours (0 = off)" class="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs font-mono font-bold focus:outline-none">
+                        <button onclick="dkExpirySave()" class="ios-btn px-4 py-2 bg-cyan-700 text-white font-bold text-xs rounded-xl">Save</button>
+                    </div>
+                    <p id="settingDkExpiryNote" class="text-[10px] font-semibold text-cyan-900/80"></p>
+                </div>
+
                 <!-- 3. Admin 4-Digit Delete PIN -->
                 <div class="bg-gray-50 p-3.5 rounded-2xl border border-gray-200/80 space-y-2">
                     <div class="flex items-center justify-between">
@@ -2225,6 +2240,7 @@
 
     <!-- Lists from the ERP (gate_masters): filled by refreshMasterDropdowns -->
     <datalist id="gateVehicleList"></datalist>
+    <datalist id="gateDkVehicleList"></datalist>
     <datalist id="gateHostList"></datalist>
     <datalist id="gateRefList"></datalist>
     <datalist id="gatePartyList"></datalist>
@@ -2494,7 +2510,11 @@
         const normKey = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toUpperCase();
         const vehKey = s => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-        async function gateRpc(fn, args) {
+        /* opts.soft (2026-12-09): a side read (RTO codes, Dharam Kanta expiry) must never log the user out: a NO_SESSION answer
+           of such a call is returned as an error instead of sending the page to the launcher (a function wrongly marked
+           STABLE once did exactly that: PostgREST runs it read only, the session check failed, the Dharam Kanta form
+           bounced back to the launcher). The page's own session check (gateBoot) still decides who is logged out. */
+        async function gateRpc(fn, args, opts) {
             if (!gateSb) {
                 try { gateSb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } }); }
                 catch (e) { return { ok: false, error: 'NET' }; }
@@ -2511,7 +2531,7 @@
             }
             const d = r.data || {};
             if (d.success === false) {
-                if (GATE_SESSION_ERRORS[d.error]) { location.replace('launcher.html?why=' + encodeURIComponent(d.error)); return new Promise(() => {}); }
+                if (GATE_SESSION_ERRORS[d.error] && !(opts && opts.soft)) { location.replace('launcher.html?why=' + encodeURIComponent(d.error)); return new Promise(() => {}); }
                 return { ok: false, error: d.error || 'UNKNOWN', data: d };
             }
             return { ok: true, data: d };
@@ -2684,6 +2704,20 @@
             gateEntries.forEach(e => {
                 const v = String(e.vehicle || '').trim(), k = vehKey(v);
                 if (k && v !== 'N/A' && v !== 'HYDRA-CRANE' && !seen.has(k) && !VEH_OFF.has(k)) { seen.add(k); out.push({ no: v.toUpperCase(), note: 'seen at the gate' }); }
+            });
+            return out.sort((a, b) => a.no.localeCompare(b.no));
+        }
+
+        /* DHARAM KANTA › Vehicle No. list (2026-12-09): ONLY the Packing › Vehicles list (packing.vehicle_list, src 'LIST' in
+           gate_masters.vehicles), without the freight-sheet vehicles, the tempo numbers of recent packing slips and the numbers
+           seen at the gate. Deactivated vehicles stay out. The box is still free text: a new number can be typed (4-15 letters /
+           numbers, checked again at Save). A server answer without `src` (older gate_masters) = every vehicle, as before. */
+        function dkVehicleOptions() {
+            const all = GATE_MASTERS.vehicles || [], hasSrc = all.some(v => v && v.src), seen = new Set(), out = [];
+            all.forEach(v => {
+                if (hasSrc && v.src !== 'LIST') return;
+                const k = vehKey(v.no);
+                if (k && !seen.has(k) && !VEH_OFF.has(k)) { seen.add(k); out.push({ no: String(v.no).trim(), note: [v.driver, v.type].filter(Boolean).join(' · ') }); }
             });
             return out.sort((a, b) => a.no.localeCompare(b.no));
         }
@@ -3749,6 +3783,7 @@
             if (viewId === 'dharamKantaForm') {
                 if (!pinLockAuth('dkGrossWeight')) pinLock('dkGrossWeight');   // locked again unless this form was unlocked and not saved yet
                 dkTareCheck(); dkTareLoad(false).then(() => dkTareCheck());   // the vehicles' Standard Tare (DK STANDARD TARE)
+                rtoLoad(false); dkRtoPaint();                                  // India RTO codes for the Vehicle No. check (kept on the phone)
                 gateFillNo('DK', 'dkSlipNo', 'dkSlipNoHint');
                 renderDkPending();
                 dkVehicleCheck();
@@ -6079,7 +6114,57 @@
            no Dispatch Packing entry submitted yet. A slip is done when a Dispatch Packing entry was made from it
            ("DK: <slip>" in its host), or when the same vehicle got a Dispatch Packing entry at or after the slip's
            time (made from a newer slip of that vehicle). Only submitting it counts; its Out does not matter here. */
-        function dkAwaitingDispatch() {
+        /* EXIT + EXPIRY (2026-12-09, sql/GATE_DK_EXIT_EXPIRY_MIGRATION.sql). A slip with NOTHING loaded on it (no ERP packing
+           slip, no Waste Sale bill) can be EXITED (dkExitApply: the vehicle left empty, entry.dkExitAt, status OUT), and the
+           Admin's "Dharam Kanta slip expiry (hours)" (System Settings, DK_CFG.hours, 0 = never) EXPIRES such a slip once it
+           is older: the vehicle then needs a NEW Dharam Kanta slip. An exited slip is never in a pending list; an expired one
+           is left out of everything that offers a slip (Dispatch form, scans, the one-slip-per-vehicle block) and is shown
+           only in the Saved slips list, marked Expired, where it can be Exited. "Expired" needs the loaded state of the
+           slip (DK_LOADED, read from the server): not read yet / not readable = NOT expired (a slip is never lost by a
+           network problem). A slip that has a packing slip / waste bill never expires. The server applies the same rule
+           (gate_dk_off_) to Packing's Tempo No. list and Waste Sale's Vehicle list. */
+        var DK_CFG;   // var: renderDkPending can run from the first register paint, before this line is reached
+        DK_CFG = DK_CFG || readLS('gate2_dk_cfg_v1', null) || { hours: 0, at: 0 };
+        // function declarations (hoisted), not const: they are called from the first register paint
+        function dkExpiryHours() { return Math.max(0, Number(DK_CFG && DK_CFG.hours) || 0); }
+        function dkExited(d) { return !!d && !!d.dkExitAt; }
+        function dkExpired(d, now) {
+            const h = dkExpiryHours();
+            if (!h || !d || dkExited(d)) return false;
+            const ld = DK_LOADED && DK_LOADED[d.id];
+            if (!ld || !ld.ok || ld.n > 0) return false;                  // loaded, or not known: stays valid
+            const t = Date.parse(d.inTime) || 0;
+            return !!t && (now || Date.now()) - t > h * 3600 * 1000;
+        }
+        // minutes left before an unloaded slip expires (null = no expiry / already expired / loaded)
+        function dkExpiryLeftMin(d, now) {
+            const h = dkExpiryHours(); if (!h || !d || dkExited(d)) return null;
+            const ld = DK_LOADED && DK_LOADED[d.id]; if (!ld || !ld.ok || ld.n > 0) return null;
+            const t = Date.parse(d.inTime) || 0; if (!t) return null;
+            const left = Math.ceil((t + h * 3600 * 1000 - (now || Date.now())) / 60000);
+            return left > 0 ? left : null;
+        }
+        function dkLeftTxt(m) { return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' m' : '') : m + ' m'; }
+        async function dkCfgLoad(force) {
+            if (!force && DK_CFG && (DK_CFG.server || DK_CFG.nomig) && Date.now() - (DK_CFG.at || 0) < 5 * 60000) return DK_CFG;
+            if (!force && Date.now() - (dkCfgLoad.lastTry || 0) < 60000) return DK_CFG;   // a failed read is not repeated on every redraw
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) return DK_CFG;
+            if (dkCfgLoad.busy) return dkCfgLoad.busy;
+            dkCfgLoad.lastTry = Date.now();
+            dkCfgLoad.busy = gateRpc('gate_dk_cfg_get', null, { soft: true }).then(r => {
+                dkCfgLoad.busy = null;
+                if (r.ok) {
+                    const was = dkExpiryHours();
+                    DK_CFG = { hours: Math.max(0, Number(r.data.expiryHours) || 0), updatedAt: r.data.updatedAt || null, updatedBy: r.data.updatedBy || '', at: Date.now(), server: true };
+                    writeLS('gate2_dk_cfg_v1', DK_CFG);
+                    if (was !== DK_CFG.hours) { try { renderDkPending(); dkVehicleCheck(); } catch (e) { } }
+                } else if (r.error === 'NO_MIGRATION') DK_CFG = Object.assign({}, DK_CFG, { at: Date.now(), nomig: true });
+                return DK_CFG;
+            });
+            return dkCfgLoad.busy;
+        }
+        // withExpired: the Saved slips list also shows the expired ones (to Exit them); every other caller leaves them out
+        function dkAwaitingDispatch(withExpired) {
             const bySlip = new Set(), lastByVeh = {};
             gateEntries.forEach(e => {
                 if (e.category !== 'DISPATCH PACKING' || e.deleted_at) return;
@@ -6087,8 +6172,10 @@
                 const k = dkVehKey(e.vehicle), t = Date.parse(e.inTime) || 0;
                 if (k && t > (lastByVeh[k] || 0)) lastByVeh[k] = t;
             });
+            const now = Date.now();
             return getAllDharamKantaSlips().filter(d => {
-                if (d.deleted_at || bySlip.has(d.id)) return false;
+                if (d.deleted_at || bySlip.has(d.id) || dkExited(d)) return false;
+                if (!withExpired && dkExpired(d, now)) return false;
                 const k = dkVehKey(d.vehicle);
                 return !(k && lastByVeh[k] && lastByVeh[k] >= (Date.parse(d.inTime) || 0));
             });   // newest first, like gateEntries
@@ -6111,7 +6198,8 @@
             });
             const out = [];
             gateEntries.forEach(d => {
-                if (d.category !== 'DHARAM KANTA' || d.deleted_at || d.status === 'OUT' || !dkVehKey(d.vehicle)) return;
+                if (d.category !== 'DHARAM KANTA' || d.deleted_at || d.status === 'OUT' || dkExited(d) || !dkVehKey(d.vehicle)) return;
+                if (dkExpired(d)) return;                           // expired with nothing loaded: the vehicle needs a NEW Dharam Kanta slip
                 const ps = disp[d.id] || [], k = dkVehKey(d.vehicle), t = Date.parse(d.inTime) || 0;
                 if (ps.some(dkDispGone)) return;                    // dispatched and allowed to go: the vehicle is free again
                 if (goneByVeh[k] && goneByVeh[k] >= t) return;      // the vehicle went out through another Dispatch Packing entry since
@@ -6187,7 +6275,89 @@
             if (photo) { dkVehPhotoSet(photo, key); dkVehPhotoNote('Vehicle Photo taken from Packing › Vehicles. Take a new one only if the vehicle looks different.', 'text-emerald-700'); }
             else dkVehPhotoNote('No Vehicle Photo saved in Packing › Vehicles for ' + key + ': take it now.', 'text-amber-700');
         }
+        /* RTO CODE CHECK (2026-12-09, sql/GATE_RTO_CODES_MIGRATION.sql): the Dharam Kanta Vehicle No. is accepted only when it
+           starts with a real Regional Transport Office code of India: state letters + 2 digits (HR58), or Delhi's 1-digit
+           codes (DL1 followed by a series letter: DL1C…; DL01C is read as DL1C). As soon as the code is typed the box shows its
+           State · District (RTO office); anything else shows "Wrong Vehicle No." and Save is refused (the value stays in the
+           box so a typing slip can be corrected). The list = server table public.india_rto_codes (gate_rto_list), kept in
+           localStorage gate2_rto_v1: read once, then asked again at most once a week with the version the phone holds (an
+           unchanged table answers {same:true}), so the server is not asked on every number typed. No list yet (first run
+           offline / migration not run) = the number is NOT checked (the gate is never stuck). The Packing › Vehicles list and
+           any number typed still go through this check. Not accepted: Bharat (BH) series, army / diplomatic numbers. */
+        var RTO;   // var: also reached from the first paint
+        function rtoInit() {
+            if (RTO) return RTO;
+            const c = readLS('gate2_rto_v1', null);
+            RTO = { ver: (c && c.ver) || '', at: (c && c.at) || 0, rows: c && Array.isArray(c.rows) ? c.rows : [], map: new Map(), states: new Map(), busy: null, lastTry: 0, nomig: false };
+            rtoBuild(); return RTO;
+        }
+        function rtoBuild() {
+            RTO.map = new Map(); RTO.states = new Map();
+            RTO.rows.forEach(r => { if (!r || !r[0]) return; RTO.map.set(String(r[0]), r); if (!RTO.states.has(r[1]) || !r[5]) RTO.states.set(r[1], r[2]); });
+        }
+        function rtoSave() { try { writeLS('gate2_rto_v1', { ver: RTO.ver, at: RTO.at, rows: RTO.rows }); } catch (e) { } }
+        async function rtoLoad(force) {
+            const R = rtoInit();
+            if (!force && R.map.size && Date.now() - R.at < 7 * 864e5) return R;
+            if (!force && Date.now() - R.lastTry < 60000) return R;
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) return R;
+            if (R.busy) return R.busy;
+            R.lastTry = Date.now();
+            R.busy = gateRpc('gate_rto_list', { p_ver: R.map.size ? R.ver : null }, { soft: true }).then(r => {
+                R.busy = null;
+                if (r.ok) {
+                    R.nomig = false;
+                    if (r.data.same) { R.at = Date.now(); rtoSave(); }
+                    else if (Array.isArray(r.data.rows) && r.data.rows.length) { R.rows = r.data.rows; R.ver = r.data.ver || ''; R.at = Date.now(); rtoBuild(); rtoSave(); }
+                } else if (r.error === 'NO_MIGRATION') R.nomig = true;
+                try { dkRtoPaint(); } catch (e) { }
+                return R;
+            });
+            return R.busy;
+        }
+        // → {empty} | {nolist} | {partial, state} | {ok, row} | {bad, code, why}
+        function rtoCheck(raw) {
+            const R = rtoInit();
+            let key = String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (!key) return { empty: true };
+            if (!R.map.size) return { nolist: true };
+            key = key.replace(/^DL0(\d)/, 'DL$1');                                  // DL01C… = DL1C…
+            if (!/^[A-Z]/.test(key)) return { bad: true, code: key.slice(0, 4), why: 'a vehicle number starts with the 2 letters of its State' };
+            if (key.length === 1) return [...R.states.keys()].some(s => s[0] === key) ? { partial: true } : { bad: true, code: key, why: 'no State of India starts with ' + key };
+            if (!/^[A-Z]{2}/.test(key) || !R.states.has(key.slice(0, 2))) return { bad: true, code: key.slice(0, 2), why: key.slice(0, 2) + ' is not a State code of India' };
+            const m4 = key.slice(0, 4), m3 = key.slice(0, 3);
+            if (key.length >= 4 && R.map.has(m4)) return { ok: true, row: R.map.get(m4) };
+            if (R.map.has(m3) && !/\d/.test(key[3] || '')) return { ok: true, row: R.map.get(m3) };   // Delhi: DL1, DL1C…
+            if (key.length < 4) {
+                return [...R.map.keys()].some(c => c.startsWith(key)) ? { partial: true, state: R.states.get(key.slice(0, 2)) }
+                    : { bad: true, code: key, why: key + ' is not an RTO code of ' + R.states.get(key.slice(0, 2)) };
+            }
+            return { bad: true, code: m4, why: m4 + ' is not an RTO code of ' + R.states.get(key.slice(0, 2)) };
+        }
+        // '' = fine (or not checkable), else the refusal text
+        function dkRtoBlock(raw) {
+            const c = rtoCheck(raw);
+            return c.bad ? 'Wrong Vehicle No. (' + c.why + ')' : '';
+        }
+        // "HR58 · Haryana · Ballabgarh (Faridabad)"
+        function rtoInfoText(row) {
+            const off = String(row[3] || '').trim(), dis = String(row[4] || '').trim();
+            return row[0] + ' · ' + row[2] + (dis ? ' · ' + dis : '') + (off && off !== dis && !dis.includes(off) ? ' (RTO ' + off + ')' : '') + (row[5] ? ' · older code' : '');
+        }
+        function dkRtoPaint() {
+            const inp = document.getElementById('dkVehicleNo'); if (!inp) return;
+            let p = document.getElementById('dkVehRto');
+            if (!p) { p = document.createElement('p'); p.id = 'dkVehRto'; inp.insertAdjacentElement('afterend', p); }
+            const c = rtoCheck(inp.value); let txt = '', cls = 'text-gray-500';
+            if (c.ok) { txt = rtoInfoText(c.row); cls = 'text-emerald-700 font-bold'; }
+            else if (c.bad) { txt = 'Wrong Vehicle No. · ' + c.why; cls = 'text-red-600 font-extrabold'; }
+            else if (c.partial && c.state) { txt = c.state + ' …'; }
+            else if (c.nolist && dkVehKey(inp.value).length >= 4) { txt = RTO && RTO.nomig ? 'RTO code list: the server needs GATE_RTO_CODES_MIGRATION.sql, the number is not checked' : 'RTO code list not loaded yet: the number is not checked'; cls = 'text-amber-700'; rtoLoad(false); }
+            p.className = 'text-[11px] leading-snug mt-1 ' + cls + (txt ? '' : ' hidden');
+            p.textContent = txt;
+        }
         function dkVehicleCheck() {
+            dkRtoPaint();
             const w = document.getElementById('dkVehicleWarn'), inp = document.getElementById('dkVehicleNo');
             if (!inp) return;
             if (!w) {
@@ -6235,6 +6405,7 @@
            DK_LOADED). Not loaded = grey and off; not checked yet = off while it is read; cannot be checked (offline /
            server not set up / read failed) = on, so a gate without internet is never stuck. dkGoDispatch checks again. */
         function dkDispState(d) {
+            if (dkExpired(d)) return { on: false, expired: true, why: 'Expired: this slip is older than ' + dkExpiryHours() + ' h with nothing loaded. Make a new Dharam Kanta slip for the vehicle.', label: 'Expired' };
             const ld = DK_LOADED && DK_LOADED[d.id];
             if (ld && ld.ok) return ld.n > 0 ? { on: true } : { on: false, why: 'No packing slip on this vehicle yet', label: 'No packing slip yet', notLoaded: true };
             if (ld && !ld.ok) return { on: true, why: 'Could not check the packing slips (server not reachable / not set up)' };
@@ -6247,26 +6418,32 @@
             const admin = gateIsAdmin();   // Delete is shown to the Admin only
             if (!DK_LOADED) DK_LOADED = {};
             const loadedOf = d => (DK_LOADED[d.id] && DK_LOADED[d.id].n) || 0;
-            // loaded ones first (newest first among them), then the rest in their own order
-            const rows = dkAwaitingDispatch().map((d, i) => ({ d, i })).sort((a, b) => (loadedOf(b.d) > 0) - (loadedOf(a.d) > 0) || a.i - b.i).map(x => x.d);
+            const now = Date.now(), exp = d => dkExpired(d, now);
+            // loaded ones first (newest first among them), then the rest in their own order, expired ones last
+            const rows = dkAwaitingDispatch(true).map((d, i) => ({ d, i })).sort((a, b) => exp(a.d) - exp(b.d) || (loadedOf(b.d) > 0) - (loadedOf(a.d) > 0) || a.i - b.i).map(x => x.d);
             dkLoadedRefresh(rows);
+            dkCfgLoad(false);   // the Admin's expiry hours (every 5 min at most)
             box.classList.toggle('hidden', !rows.length);
             document.getElementById('dkPendingCount').textContent = rows.length;
             const mList = document.getElementById('dispMenuDkList'), mCnt = document.getElementById('dispMenuDkCount');
             const fmt = iso => { try { return new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
             list.innerHTML = rows.map(d => {
-                const gross = Number(d.grossWeight) || 0, ld = DK_LOADED[d.id], n = loadedOf(d);
-                return `<div class="flex flex-wrap items-center gap-2 ${n ? 'bg-emerald-50 border-2 border-emerald-400' : 'bg-amber-50/70 border border-amber-200'} rounded-2xl px-3 py-2.5">
+                const gross = Number(d.grossWeight) || 0, ld = DK_LOADED[d.id], n = loadedOf(d), isExp = exp(d), left = dkExpiryLeftMin(d, now);
+                return `<div class="flex flex-wrap items-center gap-2 ${isExp ? 'bg-gray-100 border border-gray-300' : n ? 'bg-emerald-50 border-2 border-emerald-400' : 'bg-amber-50/70 border border-amber-200'} rounded-2xl px-3 py-2.5">
                     <button type="button" onclick="openPassModal('${esc(d.id)}')" class="ios-btn flex-1 text-left" style="min-width:140px">
                         <span class="block font-mono text-[13px] font-extrabold ${n ? 'text-emerald-900' : 'text-gray-900'} truncate">${esc(d.vehicle || '-')}</span>
                         <span class="block text-[10.5px] font-semibold text-gray-500 truncate">${esc(d.id)} · Tare ${esc(parseTareFromDkEntry(d))} Kg${gross ? ' · Gross ' + esc(gross) + ' Kg' : ''} · ${esc(fmt(d.inTime))}</span>
                         ${d.allotFor === 'PACKING' || d.allotFor === 'WASTE' ? `<span class="mt-1 mr-1 inline-flex items-center text-[10px] font-extrabold px-2 py-0.5 rounded-full ${d.allotFor === 'WASTE' ? 'bg-orange-100 text-orange-800' : 'bg-cyan-100 text-cyan-800'}">For ${d.allotFor === 'WASTE' ? 'Waste Others' : 'Packing'}</span>` : ''}
                         ${n ? `<span class="mt-1 inline-flex items-center gap-1 text-[10px] font-extrabold text-white bg-emerald-600 px-2 py-0.5 rounded-full"><i class="fa-solid fa-box"></i> ${dkLoadedTxt(ld)} loaded · ${esc((Math.round((ld.weight || 0) * 100) / 100).toLocaleString('en-IN'))} Kg</span>` : ''}
+                        ${isExp ? `<span class="mt-1 inline-flex items-center gap-1 text-[10px] font-extrabold text-white bg-gray-600 px-2 py-0.5 rounded-full"><i class="fa-solid fa-hourglass-end"></i> Expired · new Dharam Kanta needed</span>`
+                            : left != null ? `<span class="mt-1 inline-flex items-center gap-1 text-[10px] font-extrabold ${left <= 60 ? 'text-red-700 bg-red-100' : 'text-gray-600 bg-gray-100'} px-2 py-0.5 rounded-full"><i class="fa-regular fa-hourglass-half"></i> Expires in ${dkLeftTxt(left)}</span>` : ''}
                     </button>
                     ${(() => { const s = dkDispState(d); return s.on
                         ? `<button type="button" onclick="dkGoDispatch('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white flex items-center gap-1" title="${esc(s.why || 'Open the Dispatch Packing Slip form with this slip')}"><i class="fa-solid fa-truck-fast"></i> Dispatch Slip</button>`
                         : `<button type="button" disabled aria-disabled="true" class="shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-gray-200 text-gray-400 flex items-center gap-1 cursor-not-allowed" title="${esc(s.why)}"><i class="fa-solid fa-truck-fast"></i> ${esc(s.label)}</button>`
-                          + (s.notLoaded ? `<button type="button" onclick="dkChangeAllot('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-white border border-cyan-300 text-cyan-800 flex items-center gap-1" title="Change: Vehicle allot for Packing or Waste Sale (nothing is loaded on it yet)"><i class="fa-solid fa-right-left"></i> Change</button>` : ''); })()}
+                          + (s.notLoaded || s.expired ? `<button type="button" onclick="dkExitOpen('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-white border border-red-300 text-red-700 flex items-center gap-1" title="Exit: the vehicle left without loading anything"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>` : '')
+                          + (s.notLoaded ? `<button type="button" onclick="dkChangeAllot('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-white border border-cyan-300 text-cyan-800 flex items-center gap-1" title="Change: Vehicle allot for Packing or Waste Sale (nothing is loaded on it yet)"><i class="fa-solid fa-right-left"></i> Change</button>`
+                            + `<button type="button" onclick="dkEditOpen('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-white border border-indigo-300 text-indigo-700 flex items-center gap-1" title="Edit this Dharam Kanta slip (nothing is loaded on it yet)"><i class="fa-solid fa-pen"></i> Edit</button>` : ''); })()}
                     ${admin ? `<button type="button" onclick="confirmDeleteEntry('${esc(d.id)}')" class="ios-btn w-7 h-7 bg-red-50 text-red-500 rounded-lg text-[11px] flex items-center justify-center shrink-0" title="Delete this slip (PIN)"><i class="fa-solid fa-trash"></i></button>` : ''}
                 </div>`;
             }).join('');
@@ -6312,6 +6489,331 @@
             renderDkPending();
             showIosBanner(slipId + ' is now For ' + DK_ALLOT[pick] + ': ' + (pick === 'WASTE' ? 'the Waste Sale app' : 'the Packing app') + ' gets this vehicle', 'success');
         }
+        /* EXIT A DHARAM KANTA SLIP (2026-12-09, EXIT + EXPIRY above dkAwaitingDispatch): a pending slip with NOTHING loaded on it
+           (the ⇄ Change / ✎ Edit rule: dkDispState notLoaded, or Expired) is Exited from the Saved slips list when the
+           vehicle left without loading. A reason (5+ letters) and the user's own ERP PIN are compulsory; the state is read
+           again at the moment of Exit (loaded meanwhile = refused; needs the internet, like Edit). The entry gets
+           dkExitAt + dkExit {at, by, empCode, via, remark, wasExpired}, status OUT, outTime / outRemarks / outGuard, so it
+           leaves every pending list on every phone and the server (gate_dk_off_) stops offering the vehicle to Packing /
+           Waste Sale; the vehicle can get a new Dharam Kanta slip at once. The slip stays in the register (Reports show
+           "exited without loading"); only the Admin deletes. */
+        async function dkExitOpen(slipId) {
+            const e = gateEntries.find(x => x.id === slipId && x.category === 'DHARAM KANTA' && !x.deleted_at);
+            if (!e) { showIosBanner('Slip ' + slipId + ' is not on this phone any more', 'error'); return; }
+            if (DK_LOADED && DK_LOADED[e.id]) DK_LOADED[e.id].at = 0;
+            await dkLoadedRefresh([e]);
+            const s = dkDispState(e);
+            if (!(s.notLoaded || s.expired)) {
+                const known = DK_LOADED && DK_LOADED[e.id] && DK_LOADED[e.id].ok;
+                showIosBanner(known ? slipId + ': a packing slip / waste bill is loaded on this vehicle, so it cannot be Exited. Make its Dispatch Packing Slip.'
+                    : slipId + ': the packing slips could not be checked just now (internet needed). Try again in a moment.', 'error');
+                renderDkPending(); return;
+            }
+            gxOv('dkExitOv', `
+                <div class="flex items-start justify-between gap-3 mb-3">
+                    <div><h3 class="text-[17px] font-extrabold text-gray-900">Exit Dharam Kanta Slip</h3>
+                        <p class="text-[11px] font-semibold text-gray-500">${esc(e.id)} · ${esc(e.vehicle || '-')} · Tare ${esc(parseTareFromDkEntry(e))} Kg · ${esc(gxFmt(e.inTime))}</p></div>
+                    <button type="button" onclick="gxOvClose('dkExitOv')" class="ios-btn w-8 h-8 rounded-full bg-gray-100 text-gray-600 shrink-0"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <p class="text-[12px] font-bold text-red-800 bg-red-50 border border-red-200 rounded-2xl px-3 py-2.5 leading-snug mb-3">${s.expired ? 'This slip has expired. ' : ''}Nothing is loaded on this vehicle. Exit = the vehicle left the premises without loading. The slip leaves the pending list and the vehicle needs a new Dharam Kanta slip to come in again.</p>
+                <label class="block text-[11px] font-bold text-gray-600 mb-1">Why is the vehicle exiting? <span class="text-red-600">*</span></label>
+                <textarea id="dkExitWhy" rows="2" placeholder="Reason (compulsory)" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200 rounded-xl text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-400 focus:bg-white"></textarea>
+                <div class="flex gap-2 pt-3">
+                    <button type="button" onclick="gxOvClose('dkExitOv')" class="ios-btn flex-1 py-3 rounded-xl bg-gray-100 text-gray-700 text-sm font-bold">Cancel</button>
+                    <button type="button" onclick="dkExitGo('${esc(e.uid)}')" class="ios-btn flex-1 py-3 rounded-xl bg-red-600 text-white text-sm font-extrabold">Exit vehicle</button>
+                </div>`);
+        }
+        function dkExitGo(uid) {
+            const e = gateEntries.find(x => x.uid === uid && !x.deleted_at);
+            if (!e) { showIosBanner('This slip is not on the phone any more', 'error'); gxOvClose('dkExitOv'); return; }
+            const w = document.getElementById('dkExitWhy'), why = (w && w.value || '').trim();
+            if (why.length < 5) { if (w) w.focus(); showIosBanner('Write why the vehicle is exiting (at least 5 letters)', 'error'); return; }
+            gatePinAsk('Exit Slip · PIN Required', 'Exit Dharam Kanta slip ' + e.id, auth => dkExitApply(uid, why, auth));
+        }
+        async function dkExitApply(uid, why, auth) {
+            const e = gateEntries.find(x => x.uid === uid && !x.deleted_at);
+            if (!e) { showIosBanner('This slip is not on the phone any more', 'error'); return; }
+            // read again: a packing slip / waste bill may have been loaded while the sheet was open
+            if (DK_LOADED && DK_LOADED[e.id]) DK_LOADED[e.id].at = 0;
+            await dkLoadedRefresh([e]);
+            const s = dkDispState(e);
+            if (!(s.notLoaded || s.expired)) {
+                showIosBanner(e.id + ': a packing slip / waste bill was loaded on this vehicle meanwhile, so it cannot be Exited', 'error');
+                gxOvClose('dkExitOv'); renderDkPending(); return;
+            }
+            const nowIso = new Date().toISOString();
+            e.dkExitAt = nowIso;
+            e.dkExit = { at: nowIso, by: auth.by, empCode: auth.empCode, via: auth.via, remark: why, wasExpired: !!s.expired };
+            e.status = 'OUT'; e.outTime = nowIso; e.outRemarks = 'Exited without loading: ' + why;
+            e.outGuard = `${appSettings.guardName} (${appSettings.shiftName})`;
+            e.purpose = String(e.purpose || '') + ' • Exited without loading';
+            touchEntry(e, false);   // saved on the phone + sent to the server (Packing / Waste Sale stop offering the vehicle)
+            if (DK_LOADED) delete DK_LOADED[e.id];
+            gxOvClose('dkExitOv');
+            renderDkPending(); dkVehicleCheck();
+            showIosBanner(`Slip ${e.id} exited: ${e.vehicle || 'the vehicle'} needs a new Dharam Kanta slip to come in again`, 'success');
+        }
+        /* ── SHEET HELPER (2026-12-09) for the two screens below: one overlay per id, closed by its backdrop / X. */
+        function gxOv(id, html) {
+            let o = document.getElementById(id);
+            if (!o) { o = document.createElement('div'); o.id = id; o.className = 'fixed inset-0 z-40 flex items-end sm:items-center justify-center'; document.body.appendChild(o); }
+            o.innerHTML = '<div class="absolute inset-0 bg-black/40" onclick="gxOvClose(\'' + id + '\')"></div>'
+                + '<div class="relative bg-white w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] p-5 shadow-2xl">' + html + '</div>';
+            return o;
+        }
+        function gxOvClose(id) { const o = document.getElementById(id); if (o) o.remove(); }
+        const gxFmt = iso => { try { return new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+
+        /* EDIT A DHARAM KANTA SLIP (2026-12-09): any pending slip whose vehicle has NOTHING loaded yet (no ERP packing slip,
+           no Waste Sale bill: dkDispState notLoaded, the same rule as ⇄ Change) can be corrected from the Saved slips list
+           (✎ Edit): Vehicle No., Tare Wt, Allot for Packing / Waste, the Vehicle Photo, and, when the Tare is DK_TARE_TOL kg or
+           more off the vehicle's Standard Tare, the Item Description / Remarks / Item Photos, exactly as the form asks. The
+           Slip No. never changes. A written reason and the user's own ERP PIN are compulsory; the entry keeps editLog (who /
+           when / reason / before / after). The loaded check is read again at Save. Needs the internet (the check is online:
+           offline the button says nothing can be checked and the edit is refused). A packing slip saved on the tempo AFTER the
+           check is not stopped by the server (this page is the only guard, like ⇄ Change). */
+        let DKE = null;
+        async function dkEditOpen(slipId) {
+            const e = gateEntries.find(x => x.id === slipId && x.category === 'DHARAM KANTA' && !x.deleted_at);
+            if (!e) { showIosBanner('Slip ' + slipId + ' is not on this phone any more', 'error'); return; }
+            if (DK_LOADED && DK_LOADED[e.id]) DK_LOADED[e.id].at = 0;
+            await dkLoadedRefresh([e]);
+            const s = dkDispState(e);
+            if (!s.notLoaded) {
+                showIosBanner(s.on ? slipId + ': a packing slip / waste bill is already loaded on this vehicle, so the slip cannot be edited'
+                    : slipId + ': the packing slips could not be checked just now. Try again in a moment.', 'error');
+                renderDkPending(); return;
+            }
+            await dkTareLoad();
+            DKE = { uid: e.uid, photos: [], vehPhoto: null, seeded: false };
+            dkePaint(e);
+        }
+        function dkePaint(e) {
+            const gross = Number(e.grossWeight) || 0, vph = DKE.vehPhoto || photoOf(e, 'vehiclePhoto'), cur = e.allotFor || '';
+            const inCls = 'w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200 rounded-xl text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white';
+            gxOv('dkEditOv', `
+                <div class="flex items-start justify-between gap-3 mb-3">
+                    <div><h3 class="text-[17px] font-extrabold text-gray-900">Edit Dharam Kanta Slip</h3>
+                        <p class="text-[11px] font-semibold text-gray-500">${esc(e.id)} · nothing is loaded on this vehicle yet</p></div>
+                    <button type="button" onclick="gxOvClose('dkEditOv'); DKE = null" class="ios-btn w-8 h-8 rounded-full bg-gray-100 text-gray-600 shrink-0"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="space-y-3">
+                    <div><label class="block text-[11px] font-bold text-gray-600 mb-1">Vehicle No.</label>
+                        <input id="dkeVeh" type="text" value="${esc(e.vehicle || '')}" maxlength="15" autocapitalize="characters" oninput="this.value = dkVehOnly(this.value); dkeUi()" class="${inCls} font-mono uppercase">
+                        <p id="dkeVehWarn" class="hidden text-[10.5px] font-bold text-red-600 mt-1 leading-snug"></p></div>
+                    <div><label class="block text-[11px] font-bold text-gray-600 mb-1">Tare Weight (Kg)</label>
+                        <input id="dkeTare" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(parseTareFromDkEntry(e))}" oninput="dkeUi()" class="${inCls}">
+                        ${gross > 0 ? `<p class="text-[10.5px] font-semibold text-gray-500 mt-1">Gross ${esc(gross)} Kg (weighed at Out, not editable here)</p>` : ''}
+                        <p id="dkeStd" class="hidden text-[10.5px] mt-1 leading-snug"></p></div>
+                    <div><label class="block text-[11px] font-bold text-gray-600 mb-1">Vehicle allot for</label>
+                        <select id="dkeAllot" class="${inCls}"><option value="PACKING"${cur === 'PACKING' ? ' selected' : ''}>Packing</option><option value="WASTE"${cur === 'WASTE' ? ' selected' : ''}>Waste Others</option></select></div>
+                    <div><label class="block text-[11px] font-bold text-gray-600 mb-1">Vehicle Photo</label>
+                        <div class="flex items-center gap-3">
+                            <div class="w-20 h-20 rounded-xl overflow-hidden border border-gray-200 bg-gray-50 flex items-center justify-center shrink-0">${vph ? `<img id="dkePhotoImg" src="${vph}" class="w-full h-full object-cover" alt="Vehicle photo">` : '<span id="dkePhotoImg" class="text-[10px] text-gray-400 text-center px-1">No photo</span>'}</div>
+                            <label class="ios-btn text-[11px] font-extrabold px-3 py-2 rounded-xl bg-white border border-indigo-300 text-indigo-700 cursor-pointer"><i class="fa-solid fa-camera"></i> Take new photo
+                                <input type="file" data-up="dk-edit-vehicle" accept="image/*" capture="environment" class="hidden" onchange="dkeVehPhoto(this)"></label>
+                        </div>
+                        <p id="dkePhotoNote" class="hidden text-[10.5px] font-semibold text-amber-700 mt-1 leading-snug"></p></div>
+                    <div id="dkeExtra" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-3 space-y-2">
+                        <p id="dkeExtraWhy" class="text-[10.5px] font-bold text-amber-800 leading-snug"></p>
+                        <input id="dkeDesc" type="text" placeholder="Item Description" class="${inCls}">
+                        <input id="dkeRem" type="text" placeholder="Remarks" class="${inCls}">
+                        <div class="flex items-center gap-2"><label class="ios-btn text-[11px] font-extrabold px-3 py-2 rounded-xl bg-white border border-amber-300 text-amber-800 cursor-pointer"><i class="fa-solid fa-camera"></i> Add item photo
+                            <input type="file" data-up="dk-edit-item" accept="image/*" multiple class="hidden" onchange="dkeItemAdd(this)"></label>
+                            <span id="dkeItemNote" class="text-[10.5px] font-semibold text-gray-500"></span></div>
+                        <div id="dkeGrid" class="grid grid-cols-4 gap-2"></div>
+                    </div>
+                    <div><label class="block text-[11px] font-bold text-gray-600 mb-1">Why is this slip edited? <span class="text-red-600">*</span></label>
+                        <textarea id="dkeWhy" rows="2" placeholder="Reason (compulsory)" class="${inCls} font-semibold"></textarea></div>
+                    <div class="flex gap-2 pt-1">
+                        <button type="button" onclick="gxOvClose('dkEditOv'); DKE = null" class="ios-btn flex-1 py-3 rounded-xl bg-gray-100 text-gray-700 text-sm font-bold">Cancel</button>
+                        <button type="button" id="dkeSaveBtn" onclick="dkeSave()" class="ios-btn flex-1 py-3 rounded-xl bg-indigo-600 text-white text-sm font-extrabold">Save changes</button>
+                    </div>
+                </div>`);
+            dkeUi();
+        }
+        // live: this vehicle's other slip, inactive vehicle, Standard Tare check, vehicle photo note
+        function dkeUi() {
+            const e = DKE && gateEntries.find(x => x.uid === DKE.uid); if (!e) return;
+            const $ = id => document.getElementById(id);
+            const veh = dkVehOnly($('dkeVeh').value), key = dkVehKey(veh), tare = parseFloat($('dkeTare').value);
+            const clash = key.length >= 4 ? dkPendingSlips().find(x => x.key === key && x.slip.id !== e.id) : null;
+            const w = $('dkeVehWarn');
+            const rtoBad = key !== dkVehKey(e.vehicle) && key.length >= 1 ? dkRtoBlock(veh) : '';   // only a CHANGED number is checked: old slips keep theirs
+            const rtoOk = key.length >= 4 && key !== dkVehKey(e.vehicle) ? rtoCheck(veh) : null;
+            w.textContent = clash ? dkBlockText(clash) : rtoBad || (key.length >= 4 && isVehInactive(veh) ? 'Vehicle ' + veh + ' is deactivated in Packing › Vehicles.' : (rtoOk && rtoOk.ok ? rtoInfoText(rtoOk.row) : ''));
+            w.classList.toggle('hidden', !w.textContent);
+            const good = !clash && !rtoBad && !!(rtoOk && rtoOk.ok) && !(key.length >= 4 && isVehInactive(veh));   // the State · District line is information, not a warning
+            w.classList.toggle('text-red-600', !good); w.classList.toggle('text-emerald-700', good);
+            const std = key ? dkStdTareOf(veh) : null, diff = std != null && isFinite(tare) && tare > 0 ? +(tare - std).toFixed(2) : null, need = diff != null && Math.abs(diff) >= DK_TARE_TOL;
+            const si = $('dkeStd');
+            if (std == null || DK_TARE_NOMIG) si.classList.add('hidden');
+            else {
+                si.classList.remove('hidden');
+                si.className = 'text-[10.5px] mt-1 leading-snug ' + (need ? 'font-extrabold text-amber-700' : 'font-semibold text-emerald-700');
+                si.textContent = 'Standard Tare: ' + std + ' Kg' + (diff == null ? '' : diff === 0 ? ' · same' : ' · ' + (diff > 0 ? '+' : '') + diff + ' Kg') + (need ? ' (' + DK_TARE_TOL + ' Kg or more off)' : '');
+            }
+            $('dkeExtra').classList.toggle('hidden', !need);
+            if (need) {
+                $('dkeExtraWhy').textContent = 'Tare ' + tare + ' Kg is ' + Math.abs(diff) + ' Kg ' + (diff > 0 ? 'MORE' : 'LESS') + " than this vehicle's Standard Tare (" + std + ' Kg): Item Description, Remarks and at least one Item Photo are compulsory.';
+                if (!DKE.seeded) { DKE.seeded = true; if (e.tareCheck) { $('dkeDesc').value = e.tareCheck.desc || ''; $('dkeRem').value = e.tareCheck.remarks || ''; } }
+                $('dkeItemNote').textContent = DKE.photos.length ? DKE.photos.length + ' new photo(s)' : (photoOf(e, 'itemPhoto') ? 'saved photo is kept' : 'no photo yet');
+            }
+            const pn = $('dkePhotoNote'), moved = key !== dkVehKey(e.vehicle);
+            pn.textContent = moved && !DKE.vehPhoto ? 'Vehicle changed: the saved photo from Packing › Vehicles is used for the new vehicle; if there is none, take a new photo.' : '';
+            pn.classList.toggle('hidden', !pn.textContent);
+        }
+        async function dkeVehPhoto(inp) {
+            const f = [...(inp.files || [])].find(x => /^image\//.test(x.type)); inp.value = '';
+            if (!f || !DKE) return;
+            try { DKE.vehPhoto = await compressImageFile(f); } catch (x) { showIosBanner('Could not process image', 'error'); return; }
+            const el = document.getElementById('dkePhotoImg');
+            if (el) { const im = document.createElement('img'); im.id = 'dkePhotoImg'; im.src = DKE.vehPhoto; im.className = 'w-full h-full object-cover'; el.replaceWith(im); }
+            dkeUi();
+        }
+        async function dkeItemAdd(inp) {
+            const files = [...(inp.files || [])].filter(f => /^image\//.test(f.type)); inp.value = '';
+            if (!files.length || !DKE) return;
+            const room = DK_ITEM_MAX - DKE.photos.length;
+            if (room <= 0) { showIosBanner('At most ' + DK_ITEM_MAX + ' item photos', 'error'); return; }
+            for (const f of files.slice(0, room)) { try { DKE.photos.push(await compressImageFile(f)); } catch (x) { showIosBanner('Could not process image', 'error'); } }
+            dkeGrid(); dkeUi();
+        }
+        function dkeItemDel(i) { DKE.photos.splice(i, 1); dkeGrid(); dkeUi(); }
+        function dkeGrid() {
+            const g = document.getElementById('dkeGrid'); if (!g || !DKE) return;
+            g.innerHTML = DKE.photos.map((src, i) => '<div class="relative aspect-square rounded-lg overflow-hidden border border-amber-200 bg-white"><img src="' + src + '" class="w-full h-full object-cover" alt="Item photo ' + (i + 1) + '">'
+                + '<button type="button" onclick="dkeItemDel(' + i + ')" class="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/60 text-white text-[10px]">✕</button></div>').join('');
+        }
+        async function dkeSave() {
+            const e = DKE && gateEntries.find(x => x.uid === DKE.uid && !x.deleted_at);
+            if (!e) { showIosBanner('This slip is not on the phone any more', 'error'); gxOvClose('dkEditOv'); DKE = null; return; }
+            const $ = id => document.getElementById(id), fail = m => { showIosBanner(m, 'error'); };
+            const veh = dkVehOnly($('dkeVeh').value), key = dkVehKey(veh), tare = parseFloat($('dkeTare').value), allot = $('dkeAllot').value, why = $('dkeWhy').value.trim();
+            const gross = Number(e.grossWeight) || 0;
+            if (!/^[A-Z0-9]{4,15}$/.test(veh)) return fail('Vehicle No. must be 4 to 15 letters / numbers only, with no space or special character (e.g. HR20AB1234)');
+            if (key !== dkVehKey(e.vehicle)) { const rb = dkRtoBlock(veh); if (rb) return fail(rb); }   // RTO CODE CHECK (a changed number only)
+            if (isVehInactive(veh)) return fail('Vehicle ' + veh + ' is deactivated in Packing › Vehicles: it cannot get a Dharam Kanta slip.');
+            const clash = dkPendingSlips().find(x => x.key === key && x.slip.id !== e.id);
+            if (clash) return fail(dkBlockText(clash));
+            if (!isFinite(tare) || tare <= 0) return fail('Enter the Tare Weight');
+            if (gross > 0 && tare > gross) return fail('Tare Weight cannot be greater than Gross Weight!');
+            if (!DK_ALLOT[allot]) return fail('Choose Packing or Waste Others');
+            if (why.length < 5) { $('dkeWhy').focus(); return fail('Write why this slip is edited (at least 5 letters)'); }
+            const std = dkStdTareOf(veh), diff = std != null ? +(tare - std).toFixed(2) : null, need = diff != null && Math.abs(diff) >= DK_TARE_TOL;
+            let tareCheck = null, itemPhoto = null, itemNew = false;
+            if (need) {
+                const desc = $('dkeDesc').value.trim(), rem = $('dkeRem').value.trim();
+                if (!desc) { $('dkeDesc').focus(); return fail('Write the Item Description (Tare is ' + Math.abs(diff) + ' Kg off the Standard Tare)'); }
+                if (!rem) { $('dkeRem').focus(); return fail('Write the Remarks (Tare is ' + Math.abs(diff) + ' Kg off the Standard Tare)'); }
+                if (DKE.photos.length) { itemPhoto = await dkItemCollage(DKE.photos.slice()); itemNew = true; } else itemPhoto = photoOf(e, 'itemPhoto');
+                if (!itemPhoto) return fail('Add at least one Item Photo (Tare is ' + Math.abs(diff) + ' Kg off the Standard Tare)');
+                tareCheck = { desc, remarks: rem, photos: DKE.photos.length || (e.tareCheck && e.tareCheck.photos) || 1 };
+            }
+            // the Vehicle Photo: a new one taken here, else (vehicle changed) the one saved in Packing › Vehicles, else the old one stays
+            let vphoto = DKE.vehPhoto || null, vsrc = vphoto ? 'GATE' : (e.vehiclePhotoSrc || 'GATE');
+            if (!vphoto && key !== dkVehKey(e.vehicle)) {
+                let p = DK_VPH.cache[key];
+                if (p === undefined && GATE_USER && !GATE_OFFLINE && navigator.onLine !== false) {
+                    const r = await gateRpc('gate_vehicle_photo', { p_vehicle: key });
+                    if (r.ok) p = DK_VPH.cache[key] = (r.data && r.data.photo) || '';
+                }
+                if (!p) return fail('The vehicle changed: take a new Vehicle Photo (none is saved in Packing › Vehicles for ' + veh + ')');
+                vphoto = p; vsrc = 'PACKING';
+            }
+            const vals = { veh, tare, allot, why, std, diff, tareCheck, itemPhoto, itemNew, vphoto, vsrc };
+            gatePinAsk('Edit Slip · PIN Required', 'edit Dharam Kanta slip ' + e.id, auth => dkeApply(e.uid, vals, auth));
+        }
+        async function dkeApply(uid, v, auth) {
+            const e = gateEntries.find(x => x.uid === uid && !x.deleted_at);
+            if (!e) { showIosBanner('This slip is not on the phone any more', 'error'); return; }
+            // read again: a packing slip / waste bill may have been loaded while the form was open
+            if (DK_LOADED && DK_LOADED[e.id]) DK_LOADED[e.id].at = 0;
+            await dkLoadedRefresh([e]);
+            if (!dkDispState(e).notLoaded) {
+                showIosBanner(e.id + ': a packing slip / waste bill was loaded on this vehicle meanwhile, so it cannot be edited now', 'error');
+                gxOvClose('dkEditOv'); DKE = null; renderDkPending(); return;
+            }
+            const gross = Number(e.grossWeight) || 0, from = { vehicle: e.vehicle, tare: parseTareFromDkEntry(e), allotFor: e.allotFor || '' };
+            const vehChanged = dkVehKey(e.vehicle) !== dkVehKey(v.veh), photoChanged = !!v.vphoto && v.vphoto !== photoOf(e, 'vehiclePhoto');
+            e.vehicle = v.veh; e.name = v.veh;
+            e.tareWeight = v.tare; e.netWeight = gross > 0 ? +Math.max(0, gross - v.tare).toFixed(2) : 0;
+            e.host = gross > 0 ? `Gross: ${gross.toFixed(2)} Kg | Tare: ${v.tare.toFixed(2)} Kg` : `Tare: ${v.tare.toFixed(2)} Kg`;
+            if (v.allot !== from.allotFor) e.allotLog = (Array.isArray(e.allotLog) ? e.allotLog : []).concat({ from: from.allotFor || null, to: v.allot, at: new Date().toISOString(), by: auth.by });
+            e.allotFor = v.allot;
+            e.purpose = `For ${DK_ALLOT[v.allot]} • ` + (gross > 0 ? `Net Weight: ${e.netWeight.toFixed(2)} Kg • Vehicle Photo ✓` : `Tare Weight noted • Vehicle Photo ✓`)
+                + (v.tareCheck ? ` • Tare ${v.diff > 0 ? '+' : ''}${v.diff} Kg vs Standard ${v.std} Kg: ${v.tareCheck.desc}` : '');
+            e.stdTare = v.std; e.tareDiff = v.diff; e.tareCheck = v.tareCheck;
+            if (v.tareCheck) { if (v.itemNew) e.itemPhoto = v.itemPhoto; } else e.itemPhoto = null;
+            if (v.vphoto) { e.vehiclePhoto = v.vphoto; e.vehiclePhotoSrc = v.vsrc; }
+            e.editLog = (Array.isArray(e.editLog) ? e.editLog : []).concat({
+                at: new Date().toISOString(), by: auth.by, empCode: auth.empCode, via: auth.via, remark: v.why,
+                from, to: { vehicle: v.veh, tare: v.tare, allotFor: v.allot }, vehicleChanged: vehChanged
+            });
+            e.editNo = (Number(e.editNo) || 0) + 1;
+            touchEntry(e, photoChanged || v.itemNew || !v.tareCheck);
+            if (DK_LOADED) delete DK_LOADED[e.id];
+            gxOvClose('dkEditOv'); DKE = null;
+            renderDkPending(); dkVehicleCheck();
+            showIosBanner(`Slip ${e.id} updated${vehChanged ? ' (vehicle ' + from.vehicle + ' → ' + v.veh + ')' : ''}`, 'success');
+        }
+
+        /* RECENTLY DELETED (2026-12-09, Admin only, sql/GATE_DELETED_UNDO_MIGRATION.sql): the header button lists this gate's
+           entries deleted in the last 2 / 7 / 30 days (gate_deleted_list); Restore (the Admin's own ERP PIN, gate_entry_restore)
+           clears the delete AND moves updated_at, so every phone gets the entry back with its next 5-second sync. Needs the
+           internet; nothing is shown to other roles (the server refuses them too). */
+        let GXD = { days: 7 };
+        async function gxDeletedOpen() {
+            if (!gateIsAdmin()) return;
+            gxDeletedLoad();
+        }
+        function gxDeletedShell(body) {
+            const chip = d => `<button type="button" onclick="GXD.days = ${d}; gxDeletedLoad()" class="ios-btn text-[11px] font-extrabold px-3 py-1.5 rounded-full ${GXD.days === d ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600'}">${d} days</button>`;
+            gxOv('gxDelOv', `
+                <div class="flex items-start justify-between gap-3 mb-3">
+                    <div><h3 class="text-[17px] font-extrabold text-gray-900">Recently Deleted</h3>
+                        <p class="text-[11px] font-semibold text-gray-500">Admin only · Restore brings the entry back on every phone</p></div>
+                    <button type="button" onclick="gxOvClose('gxDelOv')" class="ios-btn w-8 h-8 rounded-full bg-gray-100 text-gray-600 shrink-0"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="flex gap-2 mb-3">${chip(2)}${chip(7)}${chip(30)}</div>
+                <div class="space-y-2">${body}</div>`);
+        }
+        async function gxDeletedLoad() {
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) { gxDeletedShell('<p class="text-[12px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-2xl px-3 py-3">No internet: the deleted entries are on the server. Try again when online.</p>'); return; }
+            gxDeletedShell('<p class="text-[12px] font-semibold text-gray-400 text-center py-6">Loading…</p>');
+            const r = await gateRpc('gate_deleted_list', gateArgs({ p_days: GXD.days }));
+            if (!r.ok) {
+                const m = r.error === 'NO_MIGRATION' ? 'The server needs GATE_DELETED_UNDO_MIGRATION.sql (run it in the Supabase SQL Editor).'
+                    : r.error === 'NOT_ALLOWED' ? 'Only the Admin role can see deleted entries.' : 'Could not read the deleted entries (' + esc(r.error) + ').';
+                gxDeletedShell(`<p class="text-[12px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3 py-3">${m}</p>`); return;
+            }
+            const rows = r.data.rows || [];
+            gxDeletedShell(rows.length ? rows.map(x => `
+                <div class="bg-gray-50 border border-gray-200 rounded-2xl px-3 py-2.5 flex items-center gap-2">
+                    <div class="flex-1 min-w-0">
+                        <p class="font-mono text-[13px] font-extrabold text-gray-900 truncate">${esc(x.id)} <span class="font-sans text-[10px] font-bold text-gray-500">${esc(x.category || '')}</span></p>
+                        <p class="text-[11px] font-semibold text-gray-700 truncate">${esc(x.vehicle || x.name || '-')}${x.summary ? ' · ' + esc(x.summary) : ''}</p>
+                        <p class="text-[10.5px] font-semibold text-red-600">Deleted ${esc(gxFmt(x.deletedAt))}${x.deletedBy ? ' by ' + esc(x.deletedBy) : ''}${x.deleteVia ? ' (' + esc(x.deleteVia) + ')' : ''}</p>
+                    </div>
+                    ${x.idTaken ? '<span class="shrink-0 text-[10px] font-bold text-gray-400 text-right leading-tight">number used<br>again</span>'
+                        : `<button type="button" onclick="gxDeletedRestore('${esc(x.uid)}', '${esc(x.id)}')" class="ios-btn shrink-0 text-[11px] font-extrabold px-3 py-2 rounded-xl bg-emerald-600 text-white"><i class="fa-solid fa-rotate-left"></i> Restore</button>`}
+                </div>`).join('') : `<p class="text-[12px] font-semibold text-gray-400 text-center py-6">Nothing was deleted in the last ${GXD.days} days.</p>`);
+        }
+        function gxDeletedRestore(uid, id) {
+            gatePinAsk('Restore · PIN Required', 'restore ' + id, async (auth, pin) => {
+                if (!pin) { showIosBanner('Restore needs the internet and your ERP PIN', 'error'); return; }
+                const r = await gateRpc('gate_entry_restore', gateArgs({ p_uid: uid, p_pin: pin }));
+                if (!r.ok) {
+                    showIosBanner(r.error === 'WRONG_PIN' ? 'Incorrect PIN!' : r.error === 'ID_TAKEN' ? id + ': a live entry has this number now, it cannot be restored'
+                        : r.error === 'NO_MIGRATION' ? 'The server needs GATE_DELETED_UNDO_MIGRATION.sql' : r.error === 'NOT_ALLOWED' ? 'Only the Admin can restore' : 'Could not restore ' + id + ' (' + r.error + ')', 'error');
+                    return;
+                }
+                showIosBanner(id + ' restored: it comes back on every phone in a few seconds', 'success');
+                gateSyncSoon();
+                gxDeletedLoad();
+            });
+        }
+
         function dkAllotHint() {
             const v = (document.getElementById('dkAllot') || {}).value || '', h = document.getElementById('dkAllotHint');
             if (!h) return;
@@ -6345,6 +6847,7 @@
                 vbox.focus();
                 return;
             }
+            { const rb = dkRtoBlock(vehicleNo); if (rb) { showIosBanner(rb, 'error'); dkRtoPaint(); vbox.focus(); return; } }   // RTO CODE CHECK
             if (isVehInactive(vehicleNo)) {
                 showIosBanner('Vehicle ' + vehicleNo + ' is deactivated in Packing › Vehicles: it cannot get a Dharam Kanta slip. Ask the Packing Incharge / Admin to activate it.', 'error');
                 document.getElementById('dkVehicleNo').focus();
@@ -7808,6 +8311,8 @@
             // Type-ahead lists behind the vehicle / meet / PO boxes: free typing stays possible for anything new
             const veh = document.getElementById('gateVehicleList');
             if (veh) veh.innerHTML = allVehicles().map(v => `<option value="${esc(v.no)}">${esc(v.note)}</option>`).join('');
+            const dkv = document.getElementById('gateDkVehicleList');
+            if (dkv) dkv.innerHTML = dkVehicleOptions().map(v => `<option value="${esc(v.no)}">${esc(v.note)}</option>`).join('');
             const host = document.getElementById('gateHostList');
             if (host) host.innerHTML = (GATE_MASTERS.hosts || []).map(h => `<option value="${esc(h.name)}">${esc([h.desig, h.dept].filter(Boolean).join(' · '))}</option>`).join('');
             const pl = document.getElementById('gatePartyList');
@@ -8554,6 +9059,33 @@
             document.getElementById('settingShiftName').value = appSettings.shiftName;
             document.getElementById('settingAdminPin').value = '';
             document.getElementById('settingsModal').classList.remove('hidden');
+            dkExpiryPaint();
+            if (gateIsAdmin()) dkCfgLoad(true).then(dkExpiryPaint);
+        }
+        // Dharam Kanta slip expiry (Admin only): the box shows the value kept on the server; Save asks the Admin's own PIN
+        function dkExpiryPaint() {
+            const box = document.getElementById('dkExpiryBox'); if (!box) return;
+            const on = gateIsAdmin(); box.classList.toggle('hidden', !on); if (!on) return;
+            const inp = document.getElementById('settingDkExpiry'), note = document.getElementById('settingDkExpiryNote'), h = dkExpiryHours();
+            if (inp && document.activeElement !== inp) inp.value = String(h);
+            if (note) note.textContent = DK_CFG && DK_CFG.nomig ? 'The server needs GATE_DK_EXIT_EXPIRY_MIGRATION.sql (run it in the Supabase SQL Editor).'
+                : (h ? 'Now: expires after ' + h + ' h.' : 'Now: slips never expire.') + (DK_CFG && DK_CFG.updatedBy ? ' Last saved by ' + DK_CFG.updatedBy + (DK_CFG.updatedAt ? ' · ' + formatDateTimeShort(DK_CFG.updatedAt) : '') + '.' : '');
+        }
+        function dkExpirySave() {
+            const raw = (document.getElementById('settingDkExpiry') || {}).value, v = Math.round(Number(raw));
+            if (raw === '' || !isFinite(v) || v < 0 || v > 720) { showIosBanner('Enter whole hours from 0 to 720 (0 = never expires)', 'error'); return; }
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) { showIosBanner('No internet: the expiry is saved on the server only', 'error'); return; }
+            gatePinAsk('Slip Expiry · PIN Required', 'save the Dharam Kanta slip expiry', async (auth, pin) => {
+                const r = await gateRpc('gate_dk_cfg_save', { p_hours: v, p_pin: pin });
+                if (!r.ok) {
+                    showIosBanner(r.error === 'NO_MIGRATION' ? 'The server needs GATE_DK_EXIT_EXPIRY_MIGRATION.sql (Admin)'
+                        : r.error === 'NOT_ALLOWED' ? 'Only an Admin login can save the expiry' : r.error === 'WRONG_PIN' ? 'Incorrect PIN!'
+                        : r.error === 'BAD_HOURS' ? 'Hours must be 0 to 720' : 'Not saved: ' + (r.detail || r.error), 'error');
+                    return;
+                }
+                await dkCfgLoad(true); dkExpiryPaint(); renderDkPending();
+                showIosBanner(v ? 'Dharam Kanta slips with nothing loaded now expire after ' + v + ' h' : 'Dharam Kanta slip expiry is off', 'success');
+            });
         }
 
         function closeSettingsModal() {
@@ -8821,7 +9353,7 @@
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
     <script src="gate-link.js?v=20261202a"></script>
-    <script src="gate-reports.js?v=20261202a"></script>
+    <script src="gate-reports.js?v=20261209a"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>

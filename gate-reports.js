@@ -266,6 +266,8 @@
     if (!CTX) CTX = buildCtx();
     var st = String(e.status || '').toUpperCase(), cat = e.category, apr = '';
     try { apr = String(visAprStatus(e) || '').toUpperCase(); } catch (x) { }
+    // a Dharam Kanta slip Exited from the Saved slips list (the vehicle left without loading, entry.dkExitAt)
+    if (e.dkExitAt) return { out: fmt(e.dkExitAt) + ' · exited without loading', status: 'OUT' };
     if (e.outTime) return { out: fmt(e.outTime), status: st === 'CLOSED' ? 'CLOSED' : 'OUT' };
     if (st === 'CLOSED') { var ct = e.closedAt || e.smpDoneAt || e.inDoneAt || e.visDoneAt || e.dispDoneAt || ''; return { out: 'Closed' + (ct ? ' · ' + fmt(ct) : ''), status: 'CLOSED' }; }
     if (st === 'OUT') return { out: 'Out (time not kept)', status: 'OUT' };

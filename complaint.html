@@ -2279,11 +2279,10 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
   const saveMaintInfo = async () => {
     setErr("");
     if (!miAction) return setErr("Choose the Action Type.");
-    /* Item and quantity are compulsory except for Repair, where nothing may
-       have been consumed. If either is given for a Repair, both are (an item
-       without a quantity, or a quantity without an item, says nothing). */
-    const qty = miQty === "" ? null : Number(miQty);
-    const optional = miAction === "Repair" && !miItem && qty == null;
+    /* Item and quantity are compulsory except for Repair: its three boxes are hidden (nothing is consumed) and
+       the entry is saved with no item and no quantity. */
+    const optional = miAction === "Repair";
+    const qty = optional || miQty === "" ? null : Number(miQty);
     if (!optional){
       if (!miItem) return setErr("Choose the item from Item Master.");
       if (qty == null || !isFinite(qty) || qty <= 0) return setErr("Enter the quantity consumed (more than 0).");
@@ -2633,23 +2632,26 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
             Maintenance Info / मेंटेनेंस जानकारी
           </p>
           <Field label="Action Type" hindi="काम का प्रकार" required>
-            <select className={inputCls(false)} value={miAction} onChange={e=>setMiAction(e.target.value)}>
+            <select className={inputCls(false)} value={miAction} onChange={e=>{ const v = e.target.value; setMiAction(v); if (v === "Repair"){ setMiItem(null); setMiQty(""); } }}>
               <option value="">— Choose —</option>
               {MI_ACTIONS.map(a => <option key={a} value={a}>{a}</option>)}
             </select>
           </Field>
-          <Field label="Item Name" hindi="आइटम" required={miAction !== "Repair"} hint={miAction === "Repair" ? "Optional for Repair. From Item Master; if you choose one, enter the quantity too." : "From Item Master. Type a few letters of the name or code."}>
-            <ItemPicker items={miItems} value={miItem ? miItem.id : ""} onPick={setMiItem} />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Item UOM" hindi="यूनिट">
-              <input className={inputCls(false)+" bg-slate-100"} value={miItem ? (miItem.uom || "—") : ""} readOnly placeholder="From the item" />
+          {/* Repair consumes nothing: Item Name, Item UOM and Quantity Consumed are hidden and sent empty (2026-12-09) */}
+          {miAction !== "Repair" && (<>
+            <Field label="Item Name" hindi="आइटम" required hint="From Item Master. Type a few letters of the name or code.">
+              <ItemPicker items={miItems} value={miItem ? miItem.id : ""} onPick={setMiItem} />
             </Field>
-            <Field label="Quantity Consumed" hindi="कितना लगा" required={miAction !== "Repair"}>
-              <input type="number" inputMode="decimal" min="0" step="any" className={inputCls(false)} value={miQty}
-                     onChange={e=>setMiQty(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0" />
-            </Field>
-          </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Item UOM" hindi="यूनिट">
+                <input className={inputCls(false)+" bg-slate-100"} value={miItem ? (miItem.uom || "—") : ""} readOnly placeholder="From the item" />
+              </Field>
+              <Field label="Quantity Consumed" hindi="कितना लगा" required>
+                <input type="number" inputMode="decimal" min="0" step="any" className={inputCls(false)} value={miQty}
+                       onChange={e=>setMiQty(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0" />
+              </Field>
+            </div>
+          </>)}
           <Field label="Live Photo" hindi="लाइव फोटो" required hint="Taken now with the camera; a gallery photo is not accepted.">
             <div className="flex items-center gap-3">
               {miPhoto

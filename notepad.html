@@ -281,6 +281,13 @@ table.grid{border-collapse:separate;border-spacing:0;background:var(--card)}
 .li{display:flex;align-items:center;gap:10px;padding:11px 16px;position:relative;font-size:15px;font-variant-numeric:tabular-nums}
 .li+.li::before{content:"";position:absolute;top:0;left:16px;right:0;height:.5px;background:var(--sep)}
 .li .k{color:var(--label2);min-width:74px}.li .v{margin-left:auto;font-weight:600}
+.dnr{width:100%;text-align:left;align-items:flex-start}
+.dnck{flex:none;width:22px;height:22px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.dnck svg{stroke:#fff}
+.dnm{flex:1;min-width:0}.dnm b{display:block;font-weight:500;font-size:15px;overflow-wrap:anywhere}.dnm small{display:block;color:var(--label2);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.dnt{font-size:12px;color:var(--label2);font-weight:500;white-space:nowrap;margin-top:2px}
+.dnlist{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;max-width:560px;margin:0 auto 12px;padding:10px 12px;background:var(--card);border-radius:12px;font-size:14px}
+.dnlist b{font-weight:600}.dnbtns{display:flex;gap:6px}
 .presets{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0 4px}
 .hms{display:flex;gap:6px;justify-content:center;align-items:center;margin:10px 0}
 .hms input{width:70px;height:52px;border-radius:12px;border:0;background:var(--card);text-align:center;font-size:24px;outline:0}
@@ -1407,7 +1414,7 @@ TOOLS.push({
   edit(it, ED){
     const b = it.body; b.items = b.items || [];
     let q = '';
-    edTools(ED, '<button class="tb" data-xa="clear">Clear completed</button><button class="tb" data-xa="all">Tick all</button>');
+    edTools(ED, '<button class="tb" data-xa="showdone">Show Completed</button><button class="tb" data-xa="all">Tick all</button>');   // Show Completed (2026-12-09) took the place of the old clear button: dnShowFor
     ED.body.classList.add('pad');
     const words = () => q.toLowerCase().split(/\s+/).filter(Boolean);
     const shown = () => tdLive(b.items).filter(x => { const t = String(x.t || '').toLowerCase(); return words().every(w => t.indexOf(w) >= 0); });
@@ -1458,11 +1465,7 @@ TOOLS.push({
         const k = a.dataset.xa, now = new Date();
         if (k === 'add') return add();
         if (k === 'all') { const l = shown().filter(x => !x.done && tdKind(x, now) !== 'up'); if (!l.length) return; setDone(l, true); toastAct(l.length + (l.length === 1 ? ' task' : ' tasks') + ' completed', 'Undo', () => setDone(l, false)); return; }
-        if (k === 'clear') {
-          const l = shown().filter(x => x.done && tdKind(x, now) !== 'up'); if (!l.length) { toast('No completed task to clear'); return; }
-          if (!(await confirmPin('Clear ' + l.length + ' completed ' + (l.length === 1 ? 'task' : 'tasks') + '?', 'They are hidden from this list (kept in your saved data). Enter your PIN.', 'Clear'))) return;
-          const at = nowIso(); l.forEach(x => { x.delAt = at; }); build(); queueSave(it); toast('Cleared'); return;
-        }
+        if (k === 'showdone') return dnShowFor(it);   // the day-wise Completed Tasks view, for this list
         return;
       }
       const x = find(e); if (!x) return;
@@ -1494,6 +1497,75 @@ TOOLS.push({
     build();
   }
 });
+
+/* ══ COMPLETED TASKS, DAY-WISE (2026-12-09) ══════════════════════════════
+   A utility view (its own sidebar entry, right after To-do): every completed task of every To-do list, grouped by the DAY it
+   was completed (doneAt, device date), newest day first. Range chips (7 / 30 days, this month, all), a search box (every word
+   over the task and its list's title), a CSV, and a tap on a task opens the list it belongs to. Read only: undoing a completion
+   stays in the To-do list itself. A task deleted (✕) is hidden here like everywhere else (tdLive rule). A task
+   completed before the time was kept (no doneAt) is listed under "Date not recorded", only in the All range. */
+IC.done = sv('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>');
+const DN = { range:'30', list:'' };   // range: '7' | '30' | 'month' | 'all'; list: one To-do list's id ('' = every list)
+/* The To-do editor's Show Completed button: close the list and open this view for THAT list, every day (range All). */
+function dnShowFor(it){
+  DN.list = it.id; DN.range = 'all';
+  const go = () => { if (ED) closeEditor(true); setView('done'); };
+  const onp = () => {};
+  window.addEventListener('popstate', onp, { once:true });
+  try { history.back(); } catch (e) { window.removeEventListener('popstate', onp); go(); return; }
+  setTimeout(() => { window.removeEventListener('popstate', onp); go(); }, 120);   // popstate has closed the editor by then; else closed here
+}
+const DN_RANGES = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['month', 'This month'], ['all', 'All']];
+const dnPad = n => String(n).padStart(2, '0');
+const dnDay = iso => { const t = new Date(iso); return isNaN(t) ? '' : t.getFullYear() + '-' + dnPad(t.getMonth() + 1) + '-' + dnPad(t.getDate()); };
+const dnFrom = () => { const t = new Date(); t.setHours(0, 0, 0, 0);
+  if (DN.range === '7') t.setDate(t.getDate() - 6); else if (DN.range === '30') t.setDate(t.getDate() - 29); else if (DN.range === 'month') t.setDate(1); else return '';
+  return dnDay(t); };
+function dnRows(){
+  const words = S.q.toLowerCase().split(/\s+/).filter(Boolean), from = dnFrom(), out = [];
+  live().filter(it => it.kind === 'todo' && (!DN.list || it.id === DN.list)).forEach(it => ((it.body && it.body.items) || []).forEach(x => {
+    if (x.delAt || !x.done) return;
+    const day = x.doneAt ? dnDay(x.doneAt) : '';
+    if (from && (!day || day < from)) return;
+    const hay = (String(x.t || '') + ' ' + String(it.title || '')).toLowerCase();
+    if (words.length && !words.every(w => hay.indexOf(w) >= 0)) return;
+    out.push({ x, it, day });
+  }));
+  return out;
+}
+function dnGroups(rows){
+  const by = {}; rows.forEach(r => (by[r.day] = by[r.day] || []).push(r));
+  return Object.keys(by).sort().reverse().map(d => ({ d, rows:by[d].sort((a, b) => String(b.x.doneAt || '').localeCompare(String(a.x.doneAt || ''))) }))
+    .sort((a, b) => (a.d === '') - (b.d === ''));   // "no date" last
+}
+const dnTime = iso => { const t = new Date(iso); return isNaN(t) ? '' : t.toLocaleTimeString('en-IN', { hour:'numeric', minute:'2-digit', hour12:true }); };
+function viewDone(){
+  const rows = dnRows(), groups = dnGroups(rows), hrs = rows.reduce((t, r) => t + tdHours(r.x), 0);
+  const chips = DN_RANGES.map(r => '<button class="btn ' + (DN.range === r[0] ? '' : 'gray ') + 'sm" data-dnr="' + r[0] + '">' + r[1] + '</button>').join('');
+  let h = '<div class="hrow"><div class="large">Completed Tasks</div><button class="btn gray sm" data-dncsv="1">CSV</button></div>'
+    + '<p class="sub">Every task you ticked off in your To-do lists, day by day. Tap a task to open its list.</p>'
+    + (DN.list ? '<div class="dnlist"><span>Only <b>' + esc((DB.items[DN.list] && DB.items[DN.list].title) || 'this To-do list') + '</b></span><span class="dnbtns"><button class="btn gray sm" data-dnopen="' + esc(DN.list) + '">Open list</button><button class="btn gray sm" data-dnall="1">All lists</button></span></div>' : '')
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;max-width:560px;margin:0 auto 12px">' + chips + '</div>'
+    + searchHtml('Search completed tasks');
+  if (!rows.length) return h + emptyHtml(IC.done, S.q ? 'Nothing found' : 'No completed task here', S.q ? 'No completed task has all of those words.' : (DN.list ? 'Nothing is completed in this list yet. Try the All range.' : 'Tick a task in a To-do list and it shows up here, under the day you completed it.'));
+  h += '<p class="tsub" style="max-width:560px;margin:0 auto 8px;text-align:center">' + rows.length + (rows.length === 1 ? ' task' : ' tasks') + ' · ' + groups.filter(g => g.d).length + (groups.filter(g => g.d).length === 1 ? ' day' : ' days') + (hrs ? ' · ' + esc(tdFmtH(hrs)) + ' planned work' : '') + '</p>';
+  groups.forEach(g => {
+    const dh = g.rows.reduce((t, r) => t + tdHours(r.x), 0);
+    const title = g.d ? new Date(g.d + 'T00:00:00').toLocaleDateString('en-IN', { weekday:'long', day:'2-digit', month:'short', year:'numeric' }) : 'Date not recorded';
+    h += '<div class="sec" style="max-width:560px;margin-left:auto;margin-right:auto"><h3>' + esc(title) + '<span class="n">' + g.rows.length + (g.rows.length === 1 ? ' task' : ' tasks') + (dh ? ' · ' + esc(tdFmtH(dh)) : '') + '</span></h3><div class="grpl">'
+      + g.rows.map(r => '<button class="li dnr" data-open="' + esc(r.it.id) + '"><span class="dnck">' + IC.done.replace(/width="18" height="18"/, 'width="16" height="16"') + '</span><span class="dnm"><b>' + esc(r.x.t || '') + '</b><small>'
+        + esc([r.it.title || 'To-do list', tdStars(r.x) ? tdStarTxt(r.x) : '', tdPlanTxt(r.x) ? 'Plan ' + tdPlanTxt(r.x) : ''].filter(Boolean).join(' · ')) + '</small></span><span class="v dnt">' + esc(r.x.doneAt ? dnTime(r.x.doneAt) : '') + '</span></button>').join('')
+      + '</div></div>';
+  });
+  return h;
+}
+function dnCsv(){
+  const rows = dnRows(), out = ['Completed date,Completed time,Task,List,Stars,Plan date,Plan time,Hours,Added'];
+  dnGroups(rows).forEach(g => g.rows.forEach(r => out.push([g.d ? tdDate(g.d) : '', r.x.doneAt ? dnTime(r.x.doneAt) : '', r.x.t || '', r.it.title || '', tdStars(r.x) || '', r.x.planDate ? tdDate(r.x.planDate) : '', r.x.planTime || '', tdHours(r.x) || '', r.x.at ? tdStamp(r.x.at) : ''].map(v => csvCell(String(v))).join(','))));
+  if (out.length === 1) return toast('No completed task to export', true);
+  download('completed-tasks-' + (DN.range === 'all' ? 'all' : DN.range === 'month' ? 'this-month' : 'last-' + DN.range + '-days') + '.csv', '﻿' + out.join('\r\n'), 'text/csv;charset=utf-8');
+}
+TOOLS.push({ id:'done', label:'Completed Tasks', icon:IC.done, c:'#34c759', view:viewDone });
 
 /* ══ TIMER (device only; runs on even while another tool is open) ══════ */
 const TM = { s:null };
@@ -1753,7 +1825,7 @@ async function createAndOpen(kind){
   }
   openEditor(it);
 }
-$('tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) { buzz(5); setView(b.dataset.tool); } });
+$('tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b) { buzz(5); if (b.dataset.tool === 'done') DN.list = ''; setView(b.dataset.tool); } });   // the sidebar entry shows every list
 $('main').addEventListener('click', async e => {
   const t = e.target;
   const cm = t.closest('[data-cm]'); if (cm) { e.stopPropagation(); const it = DB.items[cm.dataset.cm]; if (!it) return; if (it.deletedAt) return trashMenu(it); return itemMenu(it); }
@@ -1776,6 +1848,10 @@ $('main').addEventListener('click', async e => {
   const pu = t.closest('[data-punch]'); if (pu) return doPunch(pu.dataset.punch);
   const pm = t.closest('[data-pm]'); if (pm) { const [y, m] = PU.month.split('-').map(Number), d = new Date(y, m - 1 + (+pm.dataset.pm), 1); PU.rows = []; loadPunch(d.getFullYear() + '-' + two(d.getMonth() + 1)); return render(); }
   if (t.closest('[data-pcsv]')) { const out = ['Date,Kind,Time,Note'].concat(PU.rows.map(p => [p.day, p.kind, istTime(p.at), csvCell(p.note || '')].join(','))); return download('office-in-out-' + PU.month + '.csv', '﻿' + out.join('\r\n'), 'text/csv;charset=utf-8'); }
+  const dnr = t.closest('[data-dnr]'); if (dnr) { DN.range = dnr.dataset.dnr; return render(); }
+  if (t.closest('[data-dnall]')) { DN.list = ''; return render(); }
+  const dno = t.closest('[data-dnopen]'); if (dno) { const it = DB.items[dno.dataset.dnopen]; if (it) openEditor(it); return; }
+  if (t.closest('[data-dncsv]')) return dnCsv();
   const k = t.closest('[data-k]'); if (k) return calcKey(k.dataset.k);
   const kh = t.closest('[data-kh]'); if (kh) { if (kh.dataset.kh === 'clear') { CA.hist = []; LS.set('np_calc_hist', []); return render(); } const x = CA.hist[+kh.dataset.kh]; if (x) { CA.expr = x.e; render(); } }
 });

@@ -1182,26 +1182,34 @@
        Declared here beside INWAPP_VIEW for the same reason: renderViewSeg and
        tabRows both read it before the script has finished evaluating. */
     const REJPO_VIEW = 'rejectedpo';
+    /* HOLD (2026-12-09): every action tab gets a middle section, Pending / Hold / Done. A PR or PO the acting role cannot deal
+       with yet is put on Hold WITH a remark; it leaves Pending and Done, is listed under Hold, and comes back to Pending when
+       the hold is removed (a remark is asked for that too). A PR keeps the status 'Hold' the Vendor Info Hold always used
+       (so the ERP's own lists leave it alone as well) and notes the tab in pdf_snapshot.hold.tab; a PO's status is never
+       touched: its hold is approvals.holds[<tab>] (no migration), because a PO can be in several tabs at once. Every hold /
+       release is appended to pdf_snapshot.holdLog / approvals.holdLog. */
+    const HOLD_VIEW = 'hold';
+    const HOLD_TABS = {VI:1, POGEN:1, OPENPO:1, MD:1, SENT:1, FOLLOWUP:1};
     const VIEWS_FOR_TAB = {
         RECV:  [{v:'pending', l:'Pending'}, {v:'partial', l:'Partially Received'}, {v:'received', l:'Received'}],
         /* MD Approval carries a third section that is NOT a PO stage: Inward Approval, where the MD clears a store
            receipt that went past its PO (excess qty, a changed rate, an item the PO never ordered). It sat in PO
            Receipts until 2026-12-04; it is the MD's decision, so it lives in the MD's own tab now. Its visibility key
            stays M_RECV_inwapproval, so the Tab Visibility already set for it keeps working. See INWAPP_VIEW. */
-        MD:    [{v:'pending', l:'Pending'}, {v:'done', l:'Done'}, {v:INWAPP_VIEW, l:'Inward Approval'}],
+        MD:    [{v:'pending', l:'Pending'}, {v:HOLD_VIEW, l:'Hold'}, {v:'done', l:'Done'}, {v:INWAPP_VIEW, l:'Inward Approval'}],
         STORE: [{v:'pending', l:'Pending'}, {v:'done', l:'Complete'}],
         /* Rejected PO comes after Done because that is the order the work runs
            in: the PR is signed (Done), its PO goes to MD, and only then can it
            come back. See REJPO_VIEW. */
-        POGEN: [{v:'pending', l:'Pending'}, {v:'done', l:'Done'}, {v:REJPO_VIEW, l:'Rejected PO'}],
-        OPENPO: [{v:'pending', l:'Rate Pending'}, {v:'done', l:'Rate Filled'}],
+        POGEN: [{v:'pending', l:'Pending'}, {v:HOLD_VIEW, l:'Hold'}, {v:'done', l:'Done'}, {v:REJPO_VIEW, l:'Rejected PO'}],
+        OPENPO: [{v:'pending', l:'Rate Pending'}, {v:HOLD_VIEW, l:'Hold'}, {v:'done', l:'Rate Filled'}],
         /* Not pending-vs-done in the usual sense — a follow-up is never
            "finished" while the material is outstanding. The split is "needs a
            call today" against "already chased, date still ahead", so the two
            sections are named for that rather than for a stage. See
            poFollowupNeedsCall_. */
-        FOLLOWUP: [{v:'pending', l:'Follow-up Due'}, {v:'done', l:'Date Awaited'}],
-        _:     [{v:'pending', l:'Pending'}, {v:'done', l:'Done'}],
+        FOLLOWUP: [{v:'pending', l:'Follow-up Due'}, {v:HOLD_VIEW, l:'Hold'}, {v:'done', l:'Date Awaited'}],
+        _:     [{v:'pending', l:'Pending'}, {v:HOLD_VIEW, l:'Hold'}, {v:'done', l:'Done'}],
     };
     // Inward Approval is the MD's alone — no other login is even shown the sub-tab.
     /* Sub-tabs (Pending / Done / …) follow STORE.html → Admin Panel → Tab
@@ -1210,9 +1218,11 @@
         const v = VIEWS_FOR_TAB[tab] || VIEWS_FOR_TAB._;
         const out = v.filter(x => x.v === INWAPP_VIEW
             ? mTabVisible('M_RECV_' + INWAPP_VIEW, myRoleKey() === 'md')
-            : mTabVisible('M_' + tab + '_' + x.v));
+            : x.v === HOLD_VIEW
+                ? (!!HOLD_TABS[tab] && !isFieldBoy() && mTabVisible('M_' + tab + '_' + x.v))
+                : mTabVisible('M_' + tab + '_' + x.v));
         // Every section switched off would leave nothing to draw — keep the first ordinary one.
-        return out.length ? out : [v.find(x => x.v !== INWAPP_VIEW) || v[0]];
+        return out.length ? out : [v.find(x => x.v !== INWAPP_VIEW && x.v !== HOLD_VIEW) || v[0]];
     }
     /* Store Check's sub-tabs, one per document type. 'All' leads because the
        three types are three different books kept by the same store and a
@@ -1709,8 +1719,8 @@
         const rejPoRows = currentStageTab === 'POGEN' ? tabRows('POGEN', REJPO_VIEW).length : 0;
         const rejPoNew = currentStageTab === 'POGEN' ? newRejectedPoCount() : 0;
         seg.innerHTML = views.map(v => {
-            const counted = v.v === INWAPP_VIEW || v.v === REJPO_VIEW;
-            const n = v.v === INWAPP_VIEW ? pendingApprovals : (v.v === REJPO_VIEW ? rejPoRows : 0);
+            const counted = v.v === INWAPP_VIEW || v.v === REJPO_VIEW || v.v === HOLD_VIEW;
+            const n = v.v === INWAPP_VIEW ? pendingApprovals : (v.v === REJPO_VIEW ? rejPoRows : (v.v === HOLD_VIEW ? tabRows(currentStageTab, HOLD_VIEW).length : 0));
             const cls = !n ? ' zero' : (v.v === REJPO_VIEW && rejPoNew ? ' alert' : '');
             return `<button type="button" data-view="${v.v}"${v.v===currentView?' class="active"':''}>${escText(v.l)}`
                  + (counted ? `<span class="seg-n${cls}">${n > 99 ? '99+' : n}</span>` : '')
@@ -1860,6 +1870,7 @@
                     note.className = 'access-note view';
                 }
             }
+            else if(currentView === HOLD_VIEW){ note.textContent = canActIn(currentStageTab) ? 'On hold: tap Remove Hold (with a remark) to bring it back to Pending' : 'View only: on hold'; note.className = 'access-note ' + (canActIn(currentStageTab) ? 'act' : 'view'); }
             else if(canActIn(currentStageTab)){ note.textContent = '' + cfg.action; note.className = 'access-note act'; }
             else { note.textContent = 'View only — ' + ACTOR_LABEL[cfg.actor] + ' step'; note.className = 'access-note view'; }
         }
@@ -2653,7 +2664,26 @@
         return d === null || d > 0;
     }
 
+    /* ── HOLD ──────────────────────────────────────────────────────────── */
+    const isPoRow_ = r => !!r && r.po_no !== undefined && r.req_no === undefined;
+    const poHoldAt_ = (p, tab) => ((((p && p.approvals) || {}).holds) || {})[tab] || null;
+    const prHoldTab_ = r => String((prHoldInfo(r) || {}).tab || 'VI');   // a hold made before tabs existed was made in Vendor Info
+    const heldAt_ = (r, tab) => isPoRow_(r) ? !!poHoldAt_(r, tab) : (PR_HELD(r) && prHoldTab_(r) === tab);
+    const holdInfoAt_ = (r, tab) => isPoRow_(r) ? poHoldAt_(r, tab) : prHoldInfo(r);
+    function holdRows_(tab){
+        const {prs, pos} = dash;
+        if(!HOLD_TABS[tab]) return [];
+        if(STAGE_TABS[tab].module === 'PR') return (prs || []).filter(r => !PR_DEAD(r) && heldAt_(r, tab));
+        return (pos || []).filter(p => !PO_DEAD(p) && heldAt_(p, tab));
+    }
+    // The sections other than Hold never list what is on hold at that tab (a Field Boy has no Hold: his lists stay as they were)
     function tabRows(tab, view){
+        if(view === HOLD_VIEW) return holdRows_(tab);
+        const rows = tabRowsBase_(tab, view);
+        if(!HOLD_TABS[tab] || view === INWAPP_VIEW || view === REJPO_VIEW || isFieldBoy()) return rows;
+        return rows.filter(r => !heldAt_(r, tab));
+    }
+    function tabRowsBase_(tab, view){
         const {prs, pos, store} = dash;
         /* Inward Approval (MD Approval tab): a work queue of approval requests, not POs — the ones waiting first,
            then those already decided, so a decision can still be read back. */
@@ -2709,8 +2739,8 @@
                been reopened for correction but not saved again yet. Opening such
                a PR here reopens its quote sheet by itself — no Cancel My
                Approval step (see reopenPrForRework_). */
-                          return pending ? prs.filter(r => PR_HELD(r) || prInRework_(r) || (PR_OPEN(r) && !prVendorInfoFilled(r)))
-                                         : prs.filter(r => prVendorInfoFilled(r) && !PR_DEAD(r) && !PR_HELD(r) && !prInRework_(r));
+                          return pending ? prs.filter(r => (isFieldBoy() && PR_HELD(r)) || prInRework_(r) || (PR_OPEN(r) && !prVendorInfoFilled(r)))
+                                         : prs.filter(r => prVendorInfoFilled(r) && !PR_DEAD(r) && (!PR_HELD(r) || (!isFieldBoy() && prHoldTab_(r) !== 'VI')) && !prInRework_(r));
             case 'POGEN':
                 /* Rejected PO is its own question, not a stage of the other
                    two: the PR has been signed (so it is out of Pending) and a
@@ -3357,6 +3387,7 @@
     let poSendPinPo_ = null;
     const PO_SEND_PIN_BTN_LABEL = '✔ Verify & Send';
     function openPoSendPinGate(po){
+        if(heldAt_(po, 'SENT')){ alert('This PO is on hold. Remove the hold first.'); return; }
         poSendPinPo_ = po;
         document.getElementById('poSendPinSubtitle').textContent =
             (po.po_no || 'PO') + '  →  ' + (po.vendor_name || 'Vendor');
@@ -3815,6 +3846,7 @@
         liveLastSig = liveSignature_();
         const tab = currentStageTab, cfg = STAGE_TABS[tab], done = currentView === 'done';
         const canAct = canActIn(tab);
+        const holdV = currentView === HOLD_VIEW;
         currentModule = cfg.module;
         const all = listRows(tab, currentView);
         const rows = all.filter(matchesSearch);
@@ -3831,6 +3863,10 @@
             if(cfg.module === 'STORE' && storeTypeFilter !== 'ALL'){
                 const tl = (STORE_TYPE_TABS.find(t => t.v === storeTypeFilter) || {}).l || storeTypeFilter;
                 listDiv.innerHTML = `<p class="empty-msg">${escText(tl)}: no entries in this section. Check the other sub-tabs.</p>`;
+                return;
+            }
+            if(holdV){
+                listDiv.innerHTML = `<p class="empty-msg">Nothing is on hold in ${escText(cfg.title)}.<br><span style="font-size:0.78rem;">Use the <b>Hold</b> button on a card in Pending to park it with a remark.</span></p>`;
                 return;
             }
             if(currentView === INWAPP_VIEW){
@@ -3902,7 +3938,7 @@
             // Acting is only for the tab's own role, on a pending record; any
             // other tap opens the record read-only. The PO Sender's action is
             // the WhatsApp button itself, so their card opens read-only too.
-            const actHere = canAct && !done && !rejView && tab !== 'SENT';
+            const actHere = canAct && !done && !holdV && !rejView && tab !== 'SENT';
             /* A Rejected PO card is corrected in Vendor Info, not here, so the
                Purchaser's tap goes straight there (the quote sheet reopens by
                itself — reopenPrForRework_). Everyone else reads it. */
@@ -3942,6 +3978,7 @@
                 if(s.sent) tags.push(`<span class="tag po">${s.sent} waiting for approval</span>`);
                 if(s.back) tags.push(`<span class="tag rejected">${s.back} sent back</span>`);
             }
+            if(holdV) tags.unshift('<span class="tag rejected">ON HOLD</span>');
             if(tags.length) html += `<div class="card-tags">${tags.join('')}</div>`;
             if(item.pdf_url) html += `<a class="pdf-link" href="${escText(item.pdf_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">View PDF</a>`;
             /* The MD's own words, on the card — not behind a tap. This is the
@@ -3964,7 +4001,9 @@
             }).join('');
 
             // What happens next, in one line.
-            if(rejView){
+            if(holdV){
+                html += holdNoteHtml_(item, tab);
+            } else if(rejView){
                 html += `<div class="card-action ${canActIn('VI') ? 'act' : 'wait'}">`
                       + escText(canActIn('VI')
                           ? 'Tap to correct it in Vendor Info (vendor / qty / rate), save, then sign; a new PO will be raised'
@@ -4026,7 +4065,7 @@
             }
             card.innerHTML = html;
 
-            if(tab === 'SENT' && canAct){
+            if(tab === 'SENT' && canAct && !holdV){
                 const waBtn = document.createElement('button');
                 waBtn.className = 'btn';
                 waBtn.style.cssText = 'margin-top:8px;background:#25d366;';
@@ -4068,6 +4107,7 @@
                 note.textContent = 'PO generated: ' + item._poNos.join(', ');
                 card.appendChild(note);
             }
+            holdCardBtn_(card, item, tab);
             listDiv.appendChild(card);
         });
     }
@@ -4276,14 +4316,16 @@
             // ringing about it.
             html += pdfLinkRow_([{url: p.pdf_url, label: 'PO ' + (p.po_no||'')}], 'PO PDF not created yet');
 
+            const holdV = currentView === HOLD_VIEW;
             const actionText = canAct
                 ? (fus.length === 0
                     ? 'Ask the vendor for a delivery date; open it and record the revised date + remark'
                     : (late ? 'The promised date has passed; follow up again'
                             : 'Waiting for the date the vendor gave; you can add a new follow-up if needed'))
                 : (fus.length ? 'Open to read the follow-up history' : 'No follow-up records yet');
-            html += `<div class="card-action ${canAct ? (late || !fus.length ? 'act' : 'wait') : 'wait'}">${escText(actionText)}</div>`;
+            html += holdV ? holdNoteHtml_(p, 'FOLLOWUP') : `<div class="card-action ${canAct ? (late || !fus.length ? 'act' : 'wait') : 'wait'}">${escText(actionText)}</div>`;
             card.innerHTML = html;
+            holdCardBtn_(card, p, 'FOLLOWUP');
             listDiv.appendChild(card);
         });
     }
@@ -4467,7 +4509,8 @@
     }
     function openPoFollowupModal(po){
         pfuPo_ = po;
-        const canAct = canActIn('FOLLOWUP');
+        // a PO on hold here is read only until the hold is removed
+        const canAct = canActIn('FOLLOWUP') && !heldAt_(po, 'FOLLOWUP');
         const fus = poFollowupsOf_(po);
         document.getElementById('pfuTitle').textContent = 'Follow-up — ' + (po.po_no || 'PO');
 
@@ -4516,7 +4559,7 @@
         const note = document.getElementById('pfuModeNote');
         addBox.style.display = canAct ? 'block' : 'none';
         note.style.display = canAct ? 'none' : 'block';
-        if(!canAct) note.textContent = 'View only: follow-ups are recorded by ' + ACTOR_LABEL[STAGE_TABS.FOLLOWUP.actor];
+        if(!canAct) note.textContent = heldAt_(po, 'FOLLOWUP') ? 'This PO is on hold. Remove the hold (Hold section) to record a follow-up.' : 'View only: follow-ups are recorded by ' + ACTOR_LABEL[STAGE_TABS.FOLLOWUP.actor];
 
         if(canAct){
             const dateEl = document.getElementById('pfuRevisedDate');
@@ -4543,6 +4586,7 @@
         const po = pfuPo_;
         if(!po) return closePoFollowupModal();
         if(!canActIn('FOLLOWUP')){ pfuSay_('You are not allowed to record follow-ups in this tab'); return; }
+        if(heldAt_(po, 'FOLLOWUP')){ pfuSay_('This PO is on hold. Remove the hold first.'); return; }
         const dateEl = document.getElementById('pfuRevisedDate');
         const remEl  = document.getElementById('pfuRemarks');
         const revised = String(dateEl.value || '').trim();
@@ -7376,26 +7420,139 @@
        PDF is a record of what was requested and signed; parking the paperwork
        for a day is not an event on that document. */
     async function setPrHold(req, on, remarks){
-        const who = myPurchaserName || STAGE_LABEL[myStage] || 'Purchaser';
-        const snap = {...(req.pdf_snapshot || {})};
+        await holdPr_(req, 'VI', on, remarks);
+    }
+    /* ══ HOLD (Pending / Hold / Done) ═════════════════════════════════
+       holdPr_ / holdPo_ read the row again just before writing (it may have moved on another phone), refuse a record that
+       is no longer in the right state, and append to the log. Only the jsonb column is written: no approval is given or
+       taken and no PDF changes. */
+    const holdWho_ = () => myPurchaserName || STAGE_LABEL[myStage] || 'User';
+    async function holdPr_(req, tab, on, remarks){
+        const who = holdWho_();
+        const fr = await SB.from('purchase_requirements').select('id,status,pdf_snapshot').eq('id', req.id).single();
+        if(fr.error) throw fr.error;
+        const row = fr.data, held = PR_HELD(row);
+        if(on){
+            if(held) throw new Error('This PR is already on hold.');
+            if(row.status && row.status !== 'Pending') throw new Error('This PR is now ' + row.status + ', so it cannot be put on hold.');
+        } else if(!held) throw new Error('This PR is no longer on hold.');
+        const snap = {...(row.pdf_snapshot || {})};
+        const log = Array.isArray(snap.holdLog) ? snap.holdLog.slice() : [];
+        const at = pStamp();
         let newStatus;
         if(on){
             newStatus = 'Hold';
-            // prevStatus is what the release goes back to. Only Pending (or a
-            // blank status) can reach the Vendor Info tab, but it is recorded
-            // rather than assumed.
-            snap.hold = {by: who, at: pStamp(), remarks: remarks || '', prevStatus: req.status || 'Pending'};
+            // prevStatus is what the release goes back to; tab is the tab whose Hold section lists it
+            snap.hold = {by: who, at, remarks: remarks || '', prevStatus: row.status || 'Pending', tab};
+            log.push({ev: 'HOLD', tab, by: who, at, remarks: remarks || ''});
         } else {
-            const prev = (prHoldInfo(req) || {}).prevStatus;
-            newStatus = (prev && prev !== 'Hold') ? prev : 'Pending';
+            const old = prHoldInfo(row) || {};
+            newStatus = (old.prevStatus && old.prevStatus !== 'Hold') ? old.prevStatus : 'Pending';
             snap.hold = null;
-            snap.releasedHold = {by: who, at: pStamp(), remarks: remarks || ''};
+            snap.releasedHold = {by: who, at, remarks: remarks || ''};
+            log.push({ev: 'RELEASE', tab: old.tab || 'VI', by: who, at, remarks: remarks || ''});
         }
+        snap.holdLog = log;
         snap.status = newStatus;
-        const upd = await SB.from('purchase_requirements')
-            .update({status: newStatus, pdf_snapshot: snap}).eq('id', req.id);
+        const upd = await SB.from('purchase_requirements').update({status: newStatus, pdf_snapshot: snap}).eq('id', req.id);
         if(upd.error) throw upd.error;
     }
+    async function holdPo_(po, tab, on, remarks){
+        const who = holdWho_();
+        const fr = await SB.from('purchase_orders').select('id,status,approvals').eq('id', po.id).single();
+        if(fr.error) throw fr.error;
+        const row = fr.data;
+        if(PO_DEAD(row)) throw new Error('This PO is ' + row.status + '.');
+        const ap = {...(row.approvals || {})};
+        const holds = {...(ap.holds || {})};
+        const log = Array.isArray(ap.holdLog) ? ap.holdLog.slice() : [];
+        const at = pStamp();
+        if(on){
+            if(holds[tab]) throw new Error('This PO is already on hold here.');
+            holds[tab] = {by: who, at, remarks: remarks || ''};
+            log.push({ev: 'HOLD', tab, by: who, at, remarks: remarks || ''});
+        } else {
+            if(!holds[tab]) throw new Error('This PO is no longer on hold here.');
+            delete holds[tab];
+            log.push({ev: 'RELEASE', tab, by: who, at, remarks: remarks || ''});
+        }
+        ap.holds = holds;
+        ap.holdLog = log;
+        const upd = await SB.from('purchase_orders').update({approvals: ap}).eq('id', po.id);
+        if(upd.error) throw upd.error;
+    }
+    // The remark popup (#holdModal): resolves with the remark, or null when cancelled
+    let holdAsk_res = null;
+    function holdAsk_(o){
+        return new Promise(resolve => {
+            holdAsk_res = resolve;
+            document.getElementById('holdTitle').textContent = o.title;
+            document.getElementById('holdSub').textContent = o.sub || '';
+            document.getElementById('holdLabel').textContent = o.label;
+            const ta = document.getElementById('holdRemarks'); ta.value = '';
+            const ok = document.getElementById('holdOkBtn'); ok.textContent = o.btn; ok.style.background = o.color;
+            const er = document.getElementById('holdErr'); er.style.display = 'none'; er.textContent = '';
+            document.getElementById('holdModal').style.display = 'flex';
+            setTimeout(() => ta.focus(), 60);
+        });
+    }
+    function holdAskDone_(v){
+        const m = document.getElementById('holdModal'); if(m) m.style.display = 'none';
+        const r = holdAsk_res; holdAsk_res = null; if(r) r(v);
+    }
+    function holdAskOk_(){
+        const v = String(document.getElementById('holdRemarks').value || '').trim();
+        if(v.length < 3){
+            const er = document.getElementById('holdErr'); er.textContent = 'Please write the remarks (at least 3 letters).'; er.style.display = 'block';
+            return;
+        }
+        holdAskDone_(v);
+    }
+    async function holdToggleCard_(item, tab, on){
+        const isPr = !isPoRow_(item), no = isPr ? item.req_no : item.po_no;
+        const title = HOLD_TITLE_[tab] || tab;
+        const remarks = await holdAsk_(on
+            ? {title: 'Put on Hold', sub: (isPr ? 'PR ' : 'PO ') + no + ' · ' + title, label: 'Remarks for the hold *', btn: 'Put on Hold', color: '#d97706'}
+            : {title: 'Remove Hold', sub: (isPr ? 'PR ' : 'PO ') + no + ' · ' + title, label: 'Remarks for removing the hold *', btn: 'Remove Hold', color: '#16a34a'});
+        if(remarks === null) return;
+        setBusy(true, on ? 'Putting on hold...' : 'Removing the hold...');
+        try{
+            if(isPr) await holdPr_(item, tab, on, remarks); else await holdPo_(item, tab, on, remarks);
+            await renderList();
+            alert((isPr ? 'PR ' : 'PO ') + no + (on ? ' is on hold now. You find it under Hold.' : ': the hold has been removed. It is back in Pending.'));
+        }catch(e){
+            alert('Error: ' + (e.message || e));
+            renderList().catch(() => {});
+        }finally{
+            setBusy(false);
+        }
+    }
+    const HOLD_TITLE_ = {VI:'Vendor Info', POGEN:'PO Generate', OPENPO:'OPEN PO', MD:'MD Approval', SENT:'PO Sent to Vendor', FOLLOWUP:'PO Follow-up'};
+    // The Hold / Remove Hold button at the foot of a card (only the role that works that tab, never a Field Boy)
+    function holdCardBtn_(card, item, tab){
+        if(!HOLD_TABS[tab] || !myStage || !canActIn(tab) || isFieldBoy()) return;
+        if(isPoRow_(item) ? PO_DEAD(item) : PR_DEAD(item)) return;
+        let mode = null;
+        if(currentView === HOLD_VIEW) mode = 'release';
+        else if(currentView === 'pending' || (tab === 'FOLLOWUP' && currentView === 'done')) mode = 'hold';
+        if(!mode) return;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'clear-btn hold-card-btn';
+        b.style.cssText = 'margin-top:8px;display:block;width:100%;text-align:center;padding:8px;border-radius:6px;font-weight:700;'
+            + (mode === 'hold' ? 'border:1px solid #d97706;background:#fffbeb;color:#92400e;' : 'border:1px solid #16a34a;background:#f0fdf4;color:#166534;');
+        b.textContent = mode === 'hold' ? 'Hold' : 'Remove Hold';
+        b.onclick = e => { e.stopPropagation(); holdToggleCard_(item, tab, mode === 'hold'); };
+        card.appendChild(b);
+    }
+    function holdNoteHtml_(item, tab){
+        const hi = holdInfoAt_(item, tab) || {};
+        return '<div class="card-action wait">On hold' + (hi.by ? ' by ' + escText(hi.by) : '') + (hi.at ? ' · ' + escText(hi.at) : '') + '</div>'
+            + (hi.remarks ? '<div class="rej-note"><div class="rej-note-body"><b>Hold remarks:</b> ' + escText(hi.remarks) + '</div></div>' : '');
+    }
+    document.getElementById('holdOkBtn')?.addEventListener('click', holdAskOk_);
+    document.getElementById('holdCancelBtn')?.addEventListener('click', () => holdAskDone_(null));
+    document.getElementById('holdCloseX')?.addEventListener('click', () => holdAskDone_(null));
 
     /* After Vendor Info is saved: the lists are reloaded and, when the PR now
        sits in PO Generate ▸ Pending and this login works that tab, the Vendor
@@ -9051,9 +9208,11 @@
             if(p.linked_req_nos) html += `<div class="card-detail">PR: <b>${escText(p.linked_req_nos)}</b></div>`;
             html += `<div class="card-detail">PO Date: <b>${escText(p.po_date||'-')}</b>${p.delivery_date ? ' · Delivery: <b>' + escText(p.delivery_date) + '</b>' : ''}</div>`;
             html += `<div class="card-detail">Status: ${statusBadge(p.status)}</div>`;
-            html += `<div class="card-tags"><span class="tag po">OPEN PO</span>${need ? '<span class="tag rejected">' + need + ' item(s) need a rate</span>' : '<span class="tag sent">Rate filled</span>'}</div>`;
+            html += `<div class="card-tags">${currentView === HOLD_VIEW ? '<span class="tag rejected">ON HOLD</span>' : ''}<span class="tag po">OPEN PO</span>${need ? '<span class="tag rejected">' + need + ' item(s) need a rate</span>' : '<span class="tag sent">Rate filled</span>'}</div>`;
             if(p.pdf_url) html += `<a class="pdf-link" href="${escText(p.pdf_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">View PDF</a>`;
+            if(currentView === HOLD_VIEW) html += holdNoteHtml_(p, 'OPENPO');
             card.innerHTML = html;
+            holdCardBtn_(card, p, 'OPENPO');
             listDiv.appendChild(card);
         });
     }
@@ -9068,7 +9227,7 @@
             openPoCur = {po, lines: lq.data || []};
         }catch(e){ setBusy(false); alert('The PO lines could not be read: ' + (e.message || e)); return; }
         setBusy(false);
-        const canEdit = canActIn('OPENPO');
+        const canEdit = canActIn('OPENPO') && !heldAt_(po, 'OPENPO');   // on hold = read only
         document.getElementById('opoTitle').textContent = po.po_no + ' · OPEN PO';
         document.getElementById('opoMeta').innerHTML = 'Vendor: <b>' + escText(po.vendor_name||'-') + '</b><br>PR: <b>' + escText(po.linked_req_nos||'-') + '</b> · Status: <b>' + escText(po.status||'-') + '</b>';
         document.getElementById('opoBody').innerHTML = openPoCur.lines.map((l,i) => {
@@ -9111,6 +9270,7 @@
     }
     async function saveOpenPoRates_(){
         if(!openPoCur || !canActIn('OPENPO')) return;
+        if(heldAt_(openPoCur.po, 'OPENPO')){ alert('This PO is on hold. Remove the hold first.'); return; }
         const err = document.getElementById('opoError'), btn = document.getElementById('opoSaveBtn');
         const show = m => { err.textContent = m; err.style.display = 'block'; };
         err.style.display = 'none';
@@ -9945,6 +10105,7 @@
 
     async function approveEntry() {
         if(!currentEntry || !myStage || modalViewOnly || modalTab === 'VI') return;
+        if(modalTab && heldAt_(currentEntry, modalTab)){ alert('This record is on hold. Remove the hold first.'); return; }
         // PR / PO PREVIEW: every page of the document(s) looked at first
         if(!mpvAllSeen_()){
             alert(MPV.ready ? 'Check the Preview first: open it and look at every page of the ' + (currentModule === 'PO' ? 'PO (and its PR)' : 'PR') + ' before approving.' : 'The Preview is still loading. Look at every page, then approve.');
