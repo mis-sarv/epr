@@ -515,9 +515,10 @@
                     <textarea class="form-control" id="inwRemarks" rows="2" placeholder="Any note about this inward..." style="height: 50px; resize: vertical; padding: 6px 10px;"></textarea>
                 </div>
 
-                <!-- ── Original invoice / material photos: at least one is required ── -->
+                <!-- ── Original invoice / material photos: OPTIONAL (2026-12-09), with the "blur / not visible: upload again" notice ── -->
                 <div class="form-group" id="inwPhotoGroup" style="margin-top: 10px; border-radius:8px;">
-                    <label>Photos / Original Invoice <span style="color:#dc2626;">*</span> <small style="color:#94a3b8; font-weight:500;">— at least one photo required · each photo becomes a full page of the Original Invoice PDF</small></label>
+                    <label>Photos / Original Invoice <small style="color:#94a3b8; font-weight:500;">(optional) — each photo becomes a full page of the Original Invoice PDF</small></label>
+                    <div id="inwPhotoImportant" class="photo-important" style="margin:4px 0 8px; background:#fff7ed; border:1.5px solid #fb923c; border-radius:8px; padding:7px 11px; font-size:11.5px; font-weight:700; color:#9a3412; line-height:1.45;">IMPORTANT: Agar Unloader dwara upload ki gayi Invoice Photo blur ya dikhai na de rahi ho, to Photos dobara upload karo.</div>
                     <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                         <label for="inwPhotoCameraInput" id="inwCameraBtnLabel" style="display:inline-flex; align-items:center; gap:6px; background:#eff6ff; border:1.5px dashed #93c5fd; color:#1d4ed8; border-radius:8px; padding:8px 16px; font-size:12px; font-weight:700; cursor:pointer;">
                             Take Photo
@@ -718,7 +719,8 @@
                      OUTWARD. On a new ISSUE they are optional: the Issue Supervisor's
                      own photos are the proof (applyIssueFixedFields swaps the hint). ── -->
                 <div class="form-group" id="outPhotoGroup" style="margin-top: 10px; border-radius:8px;">
-                    <label>Photos / Original Document <span id="outPhotoReqStar" style="color:#dc2626;">*</span> <small id="outPhotoReqHint" style="color:#94a3b8; font-weight:500;">— at least one photo required · each photo becomes a full page of the Original Invoice PDF</small></label>
+                    <label>Photos / Original Document <span id="outPhotoReqStar" style="color:#dc2626;display:none;">*</span> <small id="outPhotoReqHint" style="color:#94a3b8; font-weight:500;">(optional) — each photo becomes a full page of the Original Invoice PDF</small></label>
+                    <div id="outPhotoImportant" class="photo-important" style="margin:4px 0 8px; background:#fff7ed; border:1.5px solid #fb923c; border-radius:8px; padding:7px 11px; font-size:11.5px; font-weight:700; color:#9a3412; line-height:1.45;">IMPORTANT: Agar Unloader dwara upload ki gayi Invoice Photo blur ya dikhai na de rahi ho, to Photos dobara upload karo.</div>
                     <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                         <label for="outPhotoCameraInput" id="outCameraBtnLabel" style="display:inline-flex; align-items:center; gap:6px; background:#eff6ff; border:1.5px dashed #93c5fd; color:#1d4ed8; border-radius:8px; padding:8px 16px; font-size:12px; font-weight:700; cursor:pointer;">
                             Take Photo
@@ -4308,7 +4310,7 @@
      </section>
 
 
-<script src="store-core.js?v=20261209g"></script>
+<script src="store-core.js?v=20261209h"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase

@@ -6800,11 +6800,12 @@ function applyIssueFixedFields(){
   if(isIssue&&trd)trd.value='';
   // Store photos are optional on an ISSUE: the Issue Supervisor's photos are
   // the proof (see the photo gate in saveOutwardWithPdf_).
+  // (2026-12-09) the photos are optional on every entry type now: the star stays hidden, only the hint differs
   const star=byId('outPhotoReqStar'),hint=byId('outPhotoReqHint');
-  if(star)star.style.display=isIssue?'none':'';
+  if(star)star.style.display='none';
   if(hint)hint.textContent=isIssue
     ?'(optional) — the Issue Supervisor\'s photos are the proof · any photo added here also goes into the Original Invoice PDF'
-    :'— at least one photo required · each photo becomes a full page of the Original Invoice PDF';
+    :'(optional) — each photo becomes a full page of the Original Invoice PDF';
 }
 function populateNatureOfDispatch(){
   const sel=byId('outNatureOfDispatch');if(!sel)return;
@@ -24746,8 +24747,9 @@ let PR_TEAL=[13,92,83];
    if(!S||S.no!==no||S.state!=='done'||!S.n)return false;
    return images.length===S.n&&images.every(f=>f&&f.saved&&f.savedNo===no);
  }
- /* Submit gate: an Inward / Outward / Issue needs at least one photo (the
-    original invoice / gate pass). Waits for photos still being processed first.
+ /* Submit gate: the photos (original invoice / gate pass) are OPTIONAL since 2026-12-09, so this only WAITS for photos
+    still being processed and for the saved pages of an edit, and then lets the Submit go on, with or without them.
+    (Before: an Inward / Outward / Issue needed at least one photo.)
     An Admin EDIT of an entry that already has its Original Invoice PDF may go
     without new photos — the stored one is kept as it is. */
  async function ensureStorePhotos_(key,editNo){
@@ -24764,13 +24766,9 @@ let PR_TEAL=[13,92,83];
      // from an edit, so the edit is not blocked on a lookup.
      if(url||url===null)return true;
    }
-   const grp=byId(key==='inward'?'inwPhotoGroup':'outPhotoGroup');
-   if(grp){
-     grp.style.outline='2px solid #dc2626';grp.style.outlineOffset='4px';grp.style.background='#fef2f2';
-     grp.scrollIntoView({behavior:'smooth',block:'center'});
-   }
-   showToast('Please attach at least one photo of the original invoice / document (Take Photo or Choose Files). The entry cannot be submitted without it.','warn');
-   return false;
+   /* OPTIONAL (2026-12-09): no photo is no longer a reason to stop the Submit: the entry is saved without an Original Invoice
+      PDF (generateStorePdfs makes it only when there are images). The Store may add the photos later with Edit. */
+   return true;
  }
  function downloadBlob(blob,name){
    // APK WebView can't save a blob download; a PDF goes to the native "Open with" via sarvSavePdf (2026-12-07).
