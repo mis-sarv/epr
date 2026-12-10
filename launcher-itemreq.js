@@ -12,6 +12,9 @@
        the approver left it (item_req_decide) -> or Reject with a reason (and PIN);
      - the first decision counts; the Admin can decide any request; everybody sees their own requests, and can
        withdraw a pending one.
+   - "Already in the Item Master?" (below the form): the approver can pick the EXISTING item from the Item Master list;
+     Approve is then held back and Reject carries the reference ("Already in the Item Master: NAME (CODE)") in the
+     reason, so the requester sees which item to use. It travels in the remarks text (no SQL).
    Everything is decided on the server (sql/ITEM_ADD_APPROVAL_MIGRATION.sql: item_req_inbox / item_req_decide /
    item_req_cancel): the approver test, the PIN, the duplicate-name check and the insert into `items` happen
    there. Without the migration there is no tile (and the ERP adds items directly, as before).
@@ -217,6 +220,50 @@
   }
   function backToList() { if (!SHEET) return; SHEET.kind = 'list'; DET = null; renderList(); refresh(); }
 
+  /* ── Item Master list for the "already exists" pick (read once, kept 5 min) ─────────────────── */
+  var ITEMS = { at: 0, list: null, busy: null };
+  function loadItems() {
+    if (ITEMS.list && Date.now() - ITEMS.at < 300000) return Promise.resolve(ITEMS.list);
+    if (ITEMS.busy) return ITEMS.busy;
+    ITEMS.busy = (async function () {
+      var sb = sbc(), out = [];
+      try {
+        for (var off = 0; ; off += 1000) {
+          var r = await sb.from('items').select('item_code,name,description,category,uom,make,item_size,rate,is_active').order('name').range(off, off + 999);
+          if (r.error) throw r.error;
+          out = out.concat(r.data || []);
+          if (!r.data || r.data.length < 1000) break;
+        }
+        ITEMS.list = out; ITEMS.at = Date.now(); ensureDatalists();
+      } catch (e) { ITEMS.list = null; }
+      ITEMS.busy = null;
+      return ITEMS.list;
+    })();
+    return ITEMS.busy;
+  }
+  /* The text boxes of the form suggest what the Item Master already holds (Item Name, Description, Make / Brand, Item Size,
+     Material Type), so a new item is written in the same format. A <datalist> per field, filled from ITEMS (the list read for
+     the existing-item pick); ios-dropdown.js turns the boxes' list into the search popup. Values are the saved ones, trimmed,
+     capitals, each once, A-Z. */
+  var DL_FIELDS = ['name', 'description', 'make', 'item_size', 'material_type'];
+  function ensureDatalists() {
+    if (!ITEMS.list) return;
+    DL_FIELDS.forEach(function (k) {
+      var seen = {}, vals = [];
+      ITEMS.list.forEach(function (i) {
+        var v = String(i[k] == null ? '' : i[k]).trim().toUpperCase();
+        if (v && !seen[v]) { seen[v] = 1; vals.push(v); }
+      });
+      vals.sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); });
+      var id = 'irdl-' + k, dl = $(id);
+      if (!dl) { dl = document.createElement('datalist'); dl.id = id; document.body.appendChild(dl); }
+      dl.innerHTML = vals.map(function (v) { return '<option value="' + esc(v) + '"></option>'; }).join('');
+    });
+  }
+  function exLabel(it) { return (it.name || '') + ' · ' + (it.item_code || '') + (it.category ? ' · ' + it.category : '') + (it.is_active === false ? ' · INACTIVE' : ''); }
+  function exRef(it) { return 'Already in the Item Master: ' + (it.name || '') + ' (' + (it.item_code || '') + ')'; }
+  function exFind(code) { return ((ITEMS.list || []).filter(function (i) { return i.item_code === code; })[0]) || null; }
+
   /* ── one request ────────────────────────────────────────────────────── */
   var DET = null;   // { id, row, edit }  edit = the form as the approver has it now
   function findRow(id) {
@@ -227,7 +274,8 @@
     var row = findRow(id); if (!row) return;
     if (!SHEET) openSheet('detail');
     SHEET.kind = 'detail';
-    DET = { id: id, row: row, edit: null };
+    DET = { id: id, row: row, edit: null, exist: '' };
+    if (INBOX && INBOX.isApprover && row.status === 'PENDING') loadItems();   // start reading the Item Master list for the existing-item pick   // exist = the Item Code of the existing item picked to reject against
     renderDetail();
   }
   function opt(list, cur, blank) {
@@ -241,7 +289,7 @@
     else if (f.t === 'u') ctl = '<select data-f="' + f.k + '">' + opt(d.uoms.length ? d.uoms : ['PCS'], String(val).toUpperCase() || 'PCS', false) + '</select>';
     else if (f.t === 'g') ctl = '<select data-f="' + f.k + '">' + opt(GST, String(Number(val)), false) + '</select>';
     else if (f.t === 'n') ctl = '<input data-f="' + f.k + '" type="number" min="0" step="any" inputmode="decimal" value="' + esc(val) + '">';
-    else ctl = '<input data-f="' + f.k + '" type="text" maxlength="200" autocomplete="off" style="text-transform:uppercase" value="' + esc(val) + '">';
+    else ctl = '<input data-f="' + f.k + '" type="text" maxlength="200" autocomplete="off" style="text-transform:uppercase"' + (DL_FIELDS.indexOf(f.k) >= 0 ? ' list="irdl-' + f.k + '"' : '') + ' value="' + esc(val) + '">';
     return '<div class="ir-f' + (f.full ? ' full' : '') + '"><label>' + esc(f.l) + '</label>' + ctl + '</div>';
   }
   function readForm() {
@@ -265,6 +313,10 @@
       var cur = DET.edit || it;
       h += '<div class="lv-sec">Item details · you can edit anything</div><div class="ir-form">' + FIELDS.map(function (f) { return fieldHtml(f, cur[f.k]); }).join('') + '</div>';
       if (r.note) h += '<p class="ls-sub" style="text-align:left;margin:8px 2px 0">Note: ' + esc(r.note) + '</p>';
+      // already in the Item Master? pick it: Approve is held, Reject sends the reference to the requester
+      h += '<div class="lv-sec">Already in the Item Master?</div><div class="ir-form"><div class="ir-f full"><label>Existing item (pick it to reject this request with the reference)</label>'
+        + '<select class="ir-ex" data-iosdd-search="1"><option value="">' + (ITEMS.list ? '— none: it is a new item —' : 'Loading the Item Master...') + '</option></select></div>'
+        + '<div class="ir-f full ir-exinfo" style="display:none"></div></div>';
       h += '<div class="ir-chg" aria-live="polite"></div><div class="lv-err" aria-live="polite"></div>'
         + '<div class="lv-acts"><button class="ls-btn red lv-rej">Reject</button><button class="ls-btn green lv-apr">Approve</button></div>';
     } else {
@@ -304,7 +356,35 @@
         DET.edit = f; askPin('APPROVE');
       });
       q('.lv-rej').addEventListener('click', function () { DET.edit = readForm(); askPin('REJECT'); });
+      wireExisting();
     }
+  }
+  // the "Existing item" dropdown: filled once the Item Master list is read; picking one holds Approve and shows the item
+  function wireExisting() {
+    var sel = SHEET.body.querySelector('.ir-ex'), info = SHEET.body.querySelector('.ir-exinfo'), apr = SHEET.body.querySelector('.lv-apr'), rej = SHEET.body.querySelector('.lv-rej');
+    if (!sel) return;
+    var id = DET.id;
+    var paint = function () {
+      var it = DET.exist ? exFind(DET.exist) : null;
+      if (apr) { apr.disabled = !!it; apr.title = it ? 'Clear the existing item to approve this request' : ''; apr.style.opacity = it ? '.45' : ''; }
+      if (rej) rej.textContent = it ? 'Reject: already exists' : 'Reject';
+      if (!info) return;
+      if (!it) { info.style.display = 'none'; info.innerHTML = ''; return; }
+      info.style.display = '';
+      info.innerHTML = '<div class="lv-group" style="margin:0">'
+        + [['Item', it.name], ['Item Code', it.item_code], ['Description', it.description], ['Category', it.category], ['UOM', it.uom], ['Make', it.make], ['Size', it.item_size], ['Rate', it.rate ? '₹' + it.rate : ''], ['Status', it.is_active === false ? 'Inactive' : '']]
+          .filter(function (p) { return p[1]; }).map(function (p) { return '<div class="lv-kv"><span>' + esc(p[0]) + '</span><b>' + esc(p[1]) + '</b></div>'; }).join('')
+        + '</div><p class="ls-sub" style="text-align:left;margin:6px 2px 0">Reject sends this item to ' + esc(DET.row.requestedBy || 'the requester') + ' as the one to use. Approve is held back while it is picked.</p>';
+    };
+    var fill = function (list) {
+      if (!SHEET || !DET || DET.id !== id) return;
+      if (!list) { sel.innerHTML = '<option value="">The Item Master list could not be read</option>'; return; }
+      sel.innerHTML = '<option value="">— none: it is a new item —</option>' + list.map(function (i) {
+        return '<option value="' + esc(i.item_code) + '"' + (i.item_code === DET.exist ? ' selected' : '') + '>' + esc(exLabel(i)) + '</option>'; }).join('');
+      paint();
+    };
+    sel.addEventListener('change', function () { DET.exist = sel.value || ''; paint(); });
+    if (ITEMS.list) fill(ITEMS.list); else loadItems().then(fill);
   }
 
   async function withdraw() {
@@ -325,12 +405,17 @@
       + '<div class="ls-title">' + (rej ? 'Reject the item' : 'Approve the item') + '</div>'
       + '<p class="ls-sub">' + (rej ? 'Write why <b>' + esc(f.name || r.item.name) + '</b> is not added to the Item Master, then your PIN. ' + esc(r.requestedBy || 'The requester') + ' sees the reason.'
         : 'Enter your PIN to add <b>' + esc(f.name) + '</b> to the Item Master' + (ch.length ? ' with your ' + ch.length + ' correction' + (ch.length > 1 ? 's' : '') : '') + '.') + '</p>'
-      + (rej ? '<textarea class="lv-reason" placeholder="Reason (the requester sees it)" maxlength="300"></textarea>' : '')
+      + (rej ? '<textarea class="lv-reason" placeholder="Reason (the requester sees it)" maxlength="400"></textarea>' : '')
       + '<div class="lv-pinbox"><input class="lv-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="Your PIN" name="ir-approve-pin"></div>'
       + '<div class="lv-err" aria-live="polite"></div>'
       + '<div class="lv-acts"><button class="ls-btn gray lv-cancel">Cancel</button><button class="ls-btn ' + (rej ? 'red' : 'green') + ' lv-go">' + (rej ? 'Reject' : 'Approve') + '</button></div>';
     var q = function (s) { return SHEET.body.querySelector(s); };
     var pin = q('.lv-pin'), reason = q('.lv-reason');
+    var ex = rej && DET.exist ? exFind(DET.exist) : null;
+    if (reason && ex) {   // the pick is the reason's start; the approver may add to it
+      reason.value = exRef(ex) + '. Please use this item.';
+      var sub = q('.ls-sub'); if (sub) sub.innerHTML += ' <b>' + esc(ex.name) + ' (' + esc(ex.item_code) + ')</b> is sent as the existing item.';
+    }
     var back = function () { clearTimeout(autoT); renderDetail(); };   // the edits are kept in DET.edit
     q('.lv-back').addEventListener('click', back); q('.lv-cancel').addEventListener('click', back);
     q('.lv-go').addEventListener('click', function () { submit(act); });
@@ -352,7 +437,10 @@
     if (pin.value.length < 4) { err.textContent = 'Enter your PIN'; pin.focus(); return; }
     sending = true; go.disabled = true; go.textContent = act === 'REJECT' ? 'Rejecting...' : 'Adding...';
     var id = DET.id, name = (DET.edit && DET.edit.name) || (DET.row.item || {}).name || 'Item';
-    var r = await rpc('item_req_decide', { p_id: id, p_action: act, p_pin: pin.value, p_edit: act === 'APPROVE' ? DET.edit : null, p_remarks: reason ? reason.value.trim() : null });
+    var remarks = reason ? reason.value.trim() : null;
+    var exIt = act === 'REJECT' && DET.exist ? exFind(DET.exist) : null;
+    if (exIt && remarks && remarks.indexOf(exIt.item_code) < 0) remarks = exRef(exIt) + '. ' + remarks;   // the reference is never lost if the text was rewritten
+    var r = await rpc('item_req_decide', { p_id: id, p_action: act, p_pin: pin.value, p_edit: act === 'APPROVE' ? DET.edit : null, p_remarks: remarks });
     sending = false;
     if (!SHEET || !DET || DET.id !== id) return;
     if (!r.ok) {
@@ -369,7 +457,7 @@
       return;
     }
     buzz(20);
-    toast(act === 'REJECT' ? name + ' rejected. The requester sees the reason.' : name + ' added to the Item Master' + ((r.data || {}).itemCode ? ' (' + r.data.itemCode + ')' : '') + '.');
+    toast(act === 'REJECT' ? name + ' rejected' + (exIt ? ' (existing item ' + exIt.item_code + ' sent)' : '') + '. The requester sees the reason.' : name + ' added to the Item Master' + ((r.data || {}).itemCode ? ' (' + r.data.itemCode + ')' : '') + '.');
     backToList();
   }
 
