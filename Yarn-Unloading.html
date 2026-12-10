@@ -673,13 +673,21 @@
        them and tries again on a "column" error, so nothing stops before the
        migration is run.
        =================================================================== */
-    const YU_SERIES = 'Y-UL-';
+    /* NUMBER SERIES FROM THE ADMIN (2026-12-10, Admin Panel > Number Series, key YUL, sql/NUMBER_SERIES_PHASE3_MIGRATION.sql): the prefix, the digits and
+       the first number are the Admin's setting. yu_next_no answers them with every number (prefix / pad / start) and the phone keeps the last answer
+       (yarn_ul_cfg_v1). The phone sends the prefix its own minimum was counted under (p_prefix): after a change the server ignores that minimum once,
+       so the new series starts at its First number. Before the first answer: Y-UL- and 3 digits, as always. */
+    let YU_CFG = (() => { try { const c = JSON.parse(localStorage.getItem('yarn_ul_cfg_v1')); if (c && c.prefix) return c; } catch (e) {} return { prefix: 'Y-UL-', pad: 3, start: 1 }; })();
     let yuSeriesOn = null;          // false = the server has no yu_next_no yet
-    const yuSerialFmt = n => YU_SERIES + String(n).padStart(3, '0');
-    const yuSerialNum = v => { const m = /^Y-UL-(\d{1,15})$/.exec(String(v || '')); return m ? +m[1] : 0; };
+    const yuSerialFmt = n => YU_CFG.prefix + String(Math.max(+n || 0, YU_CFG.start || 1)).padStart(YU_CFG.pad || 3, '0');
+    const yuRxEsc = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const yuSerialNum = v => { const m = new RegExp('^' + yuRxEsc(YU_CFG.prefix) + '(\\d{1,15})$').exec(String(v || '')); return m ? +m[1] : 0; };
+    // the phone's own last figure belongs to ONE prefix: after a prefix change it counts from zero
+    const yuLastGet = () => (localStorage.getItem('yarn_ul_last_pfx') || 'Y-UL-') === YU_CFG.prefix ? (parseInt(localStorage.getItem('yarn_ul_last') || '0', 10) || 0) : 0;
+    const yuLastSet = n => { localStorage.setItem('yarn_ul_last', String(n)); localStorage.setItem('yarn_ul_last_pfx', YU_CFG.prefix); };
     const yuUnitLabel = v => v === 'UNIT-1' ? 'Unit-1' : v === 'UNIT-2' ? 'Unit-2' : (v || '-');
     function yuLocalMax() {
-        let mx = parseInt(localStorage.getItem('yarn_ul_last') || '0', 10) || 0;
+        let mx = yuLastGet();
         try { (JSON.parse(localStorage.getItem('yarn_reports')) || []).forEach(r => { mx = Math.max(mx, yuSerialNum(r.serialNo)); }); } catch (e) {}
         return mx;
     }
@@ -687,9 +695,18 @@
         const localNext = yuLocalMax() + 1;
         if (sb && navigator.onLine !== false && yuSeriesOn !== false && yuToken()) {
             try {
-                const r = await sb.rpc('yu_next_no', { p_token: yuToken(), p_reserve: !!reserve, p_min: localNext });
-                if (!r.error && r.data && r.data.success && r.data.no) { yuSeriesOn = true; return { no: r.data.no, server: true }; }
-                if (r.error && (r.error.code === 'PGRST202' || r.error.code === '42883')) yuSeriesOn = false;
+                const r = await sb.rpc('yu_next_no', { p_token: yuToken(), p_reserve: !!reserve, p_min: localNext, p_prefix: YU_CFG.prefix });
+                if (!r.error && r.data && r.data.success && r.data.no) {
+                    yuSeriesOn = true;
+                    if (r.data.prefix) { YU_CFG = { prefix: r.data.prefix, pad: +r.data.pad || 3, start: +r.data.start || 1 }; try { localStorage.setItem('yarn_ul_cfg_v1', JSON.stringify(YU_CFG)); } catch (e) {} }
+                    return { no: r.data.no, server: true };
+                }
+                if (r.error && (r.error.code === 'PGRST202' || r.error.code === '42883')) {
+                    // the 4-argument yu_next_no is not there yet (Phase 3 SQL not run): the older 3-argument one still numbers it
+                    const r3 = await sb.rpc('yu_next_no', { p_token: yuToken(), p_reserve: !!reserve, p_min: localNext });
+                    if (!r3.error && r3.data && r3.data.success && r3.data.no) { yuSeriesOn = true; return { no: r3.data.no, server: true }; }
+                    if (r3.error && (r3.error.code === 'PGRST202' || r3.error.code === '42883')) yuSeriesOn = false;
+                }
             } catch (e) { /* no net: the phone's own number */ }
         }
         return { no: yuSerialFmt(localNext), server: false };
@@ -704,7 +721,7 @@
     }
     async function yuTakeSerial() {
         const r = await yuNextSerial(true);
-        try { localStorage.setItem('yarn_ul_last', String(Math.max(yuLocalMax(), yuSerialNum(r.no)))); } catch (e) {}
+        try { yuLastSet(Math.max(yuLocalMax(), yuSerialNum(r.no))); } catch (e) {}
         return r.no;
     }
     const YU_NEW_COLS = ['serial_no', 'company_unit'];
@@ -727,7 +744,7 @@
             const reports = JSON.parse(localStorage.getItem('yarn_reports')) || [];
             const x = reports.find(z => z.cloudId === rep.cloudId);
             if (x) { x.serialNo = r.no; x.pdfUrl = null; localStorage.setItem('yarn_reports', JSON.stringify(reports)); }
-            localStorage.setItem('yarn_ul_last', String(Math.max(yuLocalMax(), yuSerialNum(r.no))));
+            yuLastSet(Math.max(yuLocalMax(), yuSerialNum(r.no)));
         } catch (e) {}
         alert('Serial No. ' + old + ' was already used by another phone (saved offline).\n\nThis report is now ' + r.no + '. Please download its PDF again from DOWNLOAD REPORT.');
         return true;

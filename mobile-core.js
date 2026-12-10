@@ -1280,13 +1280,14 @@
     }
     async function loadRolePerms(){
         try{
-            const q = await SB.from('app_settings').select('key,value').in('key', ['role_permissions','tab_visibility','pdf_layout']);
+            const q = await SB.from('app_settings').select('key,value').in('key', ['role_permissions','tab_visibility','pdf_layout','number_series']);
             if(q.error) throw q.error;
             rolePerms = null; tabVis = null;
             (q.data || []).forEach(r => {
                 if(r.key === 'role_permissions') rolePerms = r.value || null;
                 if(r.key === 'tab_visibility') tabVis = r.value || null;
                 if(r.key === 'pdf_layout') MOB_PDF_CFG = r.value || {};
+                if(r.key === 'number_series' && window.SarvSeries) SarvSeries.set(r.value);   // Admin Panel > Number Series
             });
         }catch(e){ rolePerms = null; tabVis = null; console.warn('[MOBILE] access settings not loaded:', e.message||e); }
         if(!myStage) return;
@@ -3732,10 +3733,10 @@
                 // tick stays on the right item even if lines are added later.
                 lineId: l.id,
                 name: l.item_name || l.items?.name || '',
-                desc: l.specification || l.items?.description || '',
+                desc: l.specification || mobLineField_(l, 'description'),   // OLD values: what the line was saved with
                 make: l.items?.make || '',
-                category: l.items?.category || '',
-                qty: l.requested_qty, uom: l.uom || l.items?.uom || '',
+                category: mobLineField_(l, 'category'),
+                qty: l.requested_qty, uom: l.uom || mobLineField_(l, 'uom'),
                 weight: (l.gross_weight!=null && l.gross_weight!=='') ? l.gross_weight : ((snapItems[i]||{}).grossWeight || 0),
             }));
         }
@@ -4794,9 +4795,9 @@
             if(q.error) throw q.error;
             return (q.data||[]).map(l => ({
                 name: l.item_name || l.items?.name || '',
-                desc: l.item_description || l.items?.description || '',
+                desc: l.item_description || mobLineField_(l, 'description'),
                 make: l.make || l.items?.make || '',
-                qty: l.qty, uom: l.uom || l.items?.uom || '', weight: l.weight || 0,
+                qty: l.qty, uom: l.uom || mobLineField_(l, 'uom'), weight: l.weight || 0,
             }));
         }catch(err){
             console.warn('[MOBILE] Store lines load failed:', err.message||err);
@@ -7975,9 +7976,9 @@
                                         ...prRejectedPos(currentEntry).map(p => p.po_no).filter(Boolean)])].slice(-100),
                 items: viLines.map((line,i)=>({
                     name: line.item_name || (line.items && line.items.name) || '',
-                    desc: line.specification || (line.items && line.items.description) || '',
+                    desc: line.specification || mobLineField_(line, 'description'),
                     make: (line.items && line.items.make) || '',
-                    category: (line.items && line.items.category) || '',
+                    category: mobLineField_(line, 'category'),
                     machine: line.machine || '',
                     qty: line.requested_qty,
                     uom: line.uom || (line.items && line.items.uom) || '',
@@ -8964,7 +8965,9 @@
     }
     const SARV_DEFAULT_GST = 18;               // same fallback as STORE.html's itemGst_()
     const SARV_PO_PAYMENT_TERMS = 'Payment terms 90 days after receipt of bill'; // STORE.html's fixed Payment Terms
-    const SARV_PO_PREFIX = 'PO/U-2/';          // STORE.html's SARV_DOC_NO_CFG.PO
+    const SARV_PO_OLD_PREFIX = 'PO/U-2/';      // STORE.html's SARV_DOC_NO_CFG.PO (the built-in text)
+    // the PO prefix = the Admin's Number Series setting (series-cfg.js), else the old text
+    function poPrefix_(){ try{ return (window.SarvSeries && SarvSeries.prefix('PO')) || SARV_PO_OLD_PREFIX; }catch(e){ return SARV_PO_OLD_PREFIX; } }
     // Ported from STORE.html: retry a save without whichever column this
     // database doesn't have, never dropping a `required` one.
     function sbMissingColumn_(err){
@@ -8996,7 +8999,7 @@
        freight, other, chargesGst — PO charges and the GST % they carry. */
     // po_save_batch with the same key on a lost reply, so nothing is made twice. Returns [{id, no, row}].
     async function poSaveBatch_(pos){
-        const args = {p_key: prmUuid_(), p_prefix: SARV_PO_PREFIX, p_pos: pos};
+        const args = {p_key: prmUuid_(), p_prefix: poPrefix_(), p_pos: pos};
         let r;
         for(let i = 0; i < 3; i++){
             try{ r = await SB.rpc('po_save_batch', args); }catch(x){ r = {error: x}; }
@@ -10706,8 +10709,19 @@
     // the financial year starting in April.
     function prmPrPrefix_(){
         const d = new Date(), y = d.getFullYear();
+        try{ const p = window.SarvSeries && SarvSeries.prefix('REQ'); if(p) return p; }catch(e){}   // Admin Panel > Number Series
         const s = d.getMonth() >= 3 ? y : y - 1;
         return 'PR/' + String(s).slice(-2) + '-' + String(s + 1).slice(-2) + '/';
+    }
+    /* The value a SAVED line shows for the item's name / description / category / uom: the one it was saved with (the server
+       stamps the OLD value on the item's lines when it changes, sql/ITEM_LINE_SNAPSHOT_MIGRATION.sql), else the item's current
+       one. '' is a real old value; only null / undefined falls through. Same as itemLineField_ in store-core.js. */
+    function mobLineField_(l, k){
+        const c = {name:'item_name', description:'item_desc', category:'item_cat', uom:'item_uom'}[k];
+        const v = l && c ? l[c] : null;
+        if(v != null) return String(v);
+        const it = l && l.items;
+        return String(it && it[k] != null ? it[k] : '');
     }
     let prmItemMaster = [], prmMachineList = [], prmEmployeeList = [], prmCatPurchaser = {};
     // UNIT-WISE machines (machines.unit): the New PR offers the user's own unit, "+ Add Item" the PR's unit
@@ -10857,12 +10871,12 @@
     async function prmLoadMasters(force){
         if(prmMastersLoaded && !force) return;
         const [iq, mq, eq, cq] = await Promise.all([
-            SB.from('items').select('id,name,description,make,category,uom').order('name'),
+            SB.from('items').select('*').order('name'),   // '*': is_active rides along (an Inactive item is not offered on a new PR)
             SB.from('machines').select('*').order('machine_name'),     // "*": unit rides along
             SB.from('employees').select('emp_code,person_name,designation,department,contact_no').order('emp_code'),
             SB.from('category_purchasers').select('category,purchaser_name')
         ]);
-        if(!iq.error) prmItemMaster = iq.data || [];
+        if(!iq.error) prmItemMaster = (iq.data || []).filter(i => i && i.is_active !== false);
         else console.warn('[MOBILE PR] Item Master load failed:', iq.error.message);
         if(!mq.error){
             prmMachineAll = (mq.data || []).filter(m => m && m.is_active !== false && String(m.machine_name || '').trim());

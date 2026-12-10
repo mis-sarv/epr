@@ -416,14 +416,20 @@ if(window.matchMedia){
 }
 // The store's own series; `s` given = that store (Store Transfer numbers both sides), else the store in use.
 const sarvStorePre_=s=>(SARV_STORES[s]||sarvStoreCfg_());
+/* NUMBER SERIES MASTER (2026-12-10, series-cfg.js = window.SarvSeries, Admin Panel > Number Series): the prefix of each series comes from the
+   Admin's saved format (SarvSeries.prefix); the old text below is used when nothing is saved or the file is missing, so nothing changes until
+   the Admin edits a series. The store is passed as the record's own store (Store Transfer numbers both sides). */
+const sarvSeriesPre_=(kind,s,old)=>{try{const p=window.SarvSeries&&SarvSeries.prefix(kind,s||sarvStore);if(p)return p;}catch(e){}return old();};
 const SARV_DOC_NO_CFG={
-  INWARD:{table:'inward_entries',col:'document_no',prefix:s=>sarvStorePre_(s).inPre+sarvFinancialYear()+'/'},
-  NB:{table:'inward_entries',col:'document_no',prefix:s=>sarvStorePre_(s).nbPre+sarvFinancialYear()+'/'},
-  OUTWARD:{table:'outward_entries',col:'document_no',prefix:s=>sarvStorePre_(s).outPre+sarvFinancialYear()+'/'},
-  ISSUE:{table:'outward_entries',col:'document_no',prefix:s=>sarvStorePre_(s).issuePre+sarvFinancialYear()+'/'},
-  REQ:{table:'purchase_requirements',col:'req_no',prefix:()=>'PR/'+sarvFinancialYear(true)+'/'},
-  PO:{table:'purchase_orders',col:'po_no',prefix:()=>'PO/U-2/'},
+  INWARD:{table:'inward_entries',col:'document_no',prefix:s=>sarvSeriesPre_('INWARD',s,()=>sarvStorePre_(s).inPre+sarvFinancialYear()+'/')},
+  NB:{table:'inward_entries',col:'document_no',prefix:s=>sarvSeriesPre_('NB',s,()=>sarvStorePre_(s).nbPre+sarvFinancialYear()+'/')},
+  OUTWARD:{table:'outward_entries',col:'document_no',prefix:s=>sarvSeriesPre_('OUTWARD',s,()=>sarvStorePre_(s).outPre+sarvFinancialYear()+'/')},
+  ISSUE:{table:'outward_entries',col:'document_no',prefix:s=>sarvSeriesPre_('ISSUE',s,()=>sarvStorePre_(s).issuePre+sarvFinancialYear()+'/')},
+  REQ:{table:'purchase_requirements',col:'req_no',prefix:()=>sarvSeriesPre_('REQ',null,()=>'PR/'+sarvFinancialYear(true)+'/')},
+  PO:{table:'purchase_orders',col:'po_no',prefix:()=>sarvSeriesPre_('PO',null,()=>'PO/U-2/')},
 };
+// digits + first number of a series (page-side fallback numbering; the server does the same from the same setting)
+const sarvSeriesFmtNo_=(kind,store,n)=>{try{if(window.SarvSeries)return SarvSeries.fmt(kind,store||sarvStore,n);}catch(e){}return String(n).padStart(3,'0');};
 // Document numbers follow a fixed prefix (financial year baked in for most
 // kinds) + a per-FY running sequence, computed client-side by scanning
 // existing numbers under that same prefix — so each FY's sequence starts
@@ -465,13 +471,13 @@ async function nextNo(kind,store){
         if(m){const n=parseInt(m[1],10);if(n>maxSeq)maxSeq=n;}
       });
     }
-    return prefix+String(maxSeq+1).padStart(3,'0');
+    return prefix+sarvSeriesFmtNo_(kind,store,maxSeq+1);
   }catch(e){
     if(kind==='INWARD'||kind==='NB'){
       throw new Error('The next Inward number could not be verified. Nothing was saved: '+(e.message||e));
     }
-    console.warn('[SARV] nextNo lookup failed, falling back to 001:',e.message||e);
-    return prefix+'001';
+    console.warn('[SARV] nextNo lookup failed, falling back to the first number:',e.message||e);
+    return prefix+sarvSeriesFmtNo_(kind,store,1);
   }
 }
 /* ══ ALL-OR-NOTHING SAVE  (sql/ATOMIC_SAVE_MIGRATION.sql, 2026-12-02) ═════════════════════════════════
@@ -8865,6 +8871,10 @@ const SARV_TABS=[
   /* WasteEntry.html's buttons. Server-checked: ws_perm_ in sql/WASTE_SALE_MIGRATION.sql reads this same
      matrix (tab_visibility) and Users › Apps, and its defaults (ws_perm_default_) MUST match these. A user also
      needs the app itself (HOME_WASTE_SALE). */
+  /* fms-tracking.html's buttons. Server-checked: fmt_perm_ in sql/FMS_TRACKING_SHUTDOWN_MIGRATION.sql reads this same matrix (tab_visibility) and
+     Users › Apps; its default (fmt_perm_default_) MUST match. A user also needs the app itself (HOME_FMS_TRACKING). */
+  {group:'FMS Tracking › Buttons (fms-tracking.html)'},
+  {key:'FMT_SD_START',label:'Start Shutdown (Shutdown FMS)',hint:'The Start Shutdown button of the Shutdown FMS: date, unit, shift, reason. Everybody with the app has it until the Admin switches it OFF',def:'ALL',lock:['ADMIN_PIN']},
   {group:'Waste Sale › Buttons (WasteEntry.html)'},
   {key:'WS_ENTRY',label:'Data Entry (make / submit bills)',hint:'The Data Entry tab: new waste sale bill, vehicle from the Dharam Kanta, Gate Pass photo, Submit. Without it the app opens on Reports',def:'ALL',lock:['ADMIN_PIN']},
   {key:'WS_MASTER',label:'Add New Party / Item',hint:'The Add New Party and Add New Item buttons (the lists are common to every phone)',def:'ALL',lock:['ADMIN_PIN']},
@@ -9233,12 +9243,14 @@ async function sarvLoadSettings_(){
   if(!SB_READY)return;
   try{
     // pdf_layout = Admin Panel › PDF Settings (SARV_PDF_CFG); missing = every PDF on its built-in layout.
-    const q=await SB.from('app_settings').select('key,value').in('key',['role_permissions','tab_visibility','pdf_layout','erp_shortcuts']);
+    const q=await SB.from('app_settings').select('key,value').in('key',['role_permissions','tab_visibility','pdf_layout','erp_shortcuts','number_series']);
     if(q.error)throw q.error;
     sarvSettings={role_permissions:null,tab_visibility:null};
     // erp_shortcuts → window.SARV_SHORTCUTS, read live by erp-shell's keyboard-shortcut engine.
     window.SARV_SHORTCUTS={};
-    (q.data||[]).forEach(r=>{if(r.key==='pdf_layout')SARV_PDF_CFG=r.value||{};else if(r.key==='erp_shortcuts')window.SARV_SHORTCUTS=(r.value&&typeof r.value==='object')?r.value:{};else sarvSettings[r.key]=r.value||null;});
+    // number_series = Admin Panel › Number Series (series-cfg.js): the prefix / digits / first number of every series
+    if(window.SarvSeries)SarvSeries.set(null);
+    (q.data||[]).forEach(r=>{if(r.key==='number_series'){if(window.SarvSeries)SarvSeries.set(r.value);}else if(r.key==='pdf_layout')SARV_PDF_CFG=r.value||{};else if(r.key==='erp_shortcuts')window.SARV_SHORTCUTS=(r.value&&typeof r.value==='object')?r.value:{};else sarvSettings[r.key]=r.value||null;});
     sarvSettingsMissing=false;
   }catch(e){
     sarvSettingsMissing=true;
@@ -9383,6 +9395,7 @@ function sarvShowApPane_(p){
   if(p==='uploads')sarvUpLoad_();          // Uploads: the list is read fresh on every opening
   if(p==='health')sarvHlLoad_();           // System Health: fresh on every opening, then every minute while open
   if(p==='apps')sarvAsLoad_();             // App Switch: fresh on every opening
+  if(p==='series'&&window.SarvSeriesAdmin)window.SarvSeriesAdmin.load();   // Number Series (series-admin.js): fresh on every opening
   if(p==='recovery')sarvRcLoad_();         // Data Recovery: fresh on every opening
   if(p==='shortcuts')sarvScLoad_();        // Keyboard Shortcuts: fresh on every opening
 }
@@ -9640,6 +9653,7 @@ const SARV_APP_INNER_GROUPS=[
   {title:'HR & Payroll rights',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('HR_')===0).map(t=>t.key)},
   {title:'Yarn Unloading buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('YU_')===0).map(t=>t.key)},
   {title:'Waste Sale buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('WS_')===0).map(t=>t.key)},
+  {title:'FMS Tracking buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('FMT_')===0).map(t=>t.key)},
   {title:'Packing & Dispatch tabs',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('PK_TAB_')===0).map(t=>t.key)},
   {title:'FMS rights',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('FMS_')===0).map(t=>t.key)},
   {title:'Task Tracker rights',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('TT_')===0).map(t=>t.key)},
@@ -9906,7 +9920,7 @@ function sarvAccKeyLabel_(k){
   return SARV_APP_LABEL[k]||(SARV_TABS.find(t=>t.key===k)||{}).label||k;
 }
 // Inner buttons / rights shown under their app (by key prefix).
-const SARV_ACCESS_PARENT={PK_TAB_:'HOME_PACKING',TM_:'HOME_TASK_MANAGER',HR_:'HOME_HR_PAYROLL',YU_:'HOME_YARN_UNLOADING',WS_:'HOME_WASTE_SALE',FMS_:'HOME_FMS_VIEW',TT_:'HOME_TASK_TRACKER',RPT_:'HOME_REPORTS'};
+const SARV_ACCESS_PARENT={PK_TAB_:'HOME_PACKING',TM_:'HOME_TASK_MANAGER',HR_:'HOME_HR_PAYROLL',YU_:'HOME_YARN_UNLOADING',WS_:'HOME_WASTE_SALE',FMT_:'HOME_FMS_TRACKING',FMS_:'HOME_FMS_VIEW',TT_:'HOME_TASK_TRACKER',RPT_:'HOME_REPORTS'};
 const sarvAccParentOf_=k=>{const p=Object.keys(SARV_ACCESS_PARENT).find(x=>k.indexOf(x)===0);return p?SARV_ACCESS_PARENT[p]:'';};
 function sarvAccCss_(){
   if(byId('acpCss'))return;
@@ -23050,7 +23064,7 @@ window.addEventListener('DOMContentLoaded',()=>{
    const sfsMax=Math.max(...sigLabels.map(l=>FS(sigRole(l),7.5*K))), prFs=FS('printed',6.5);
    const lblOff=Math.max(3.4*K,mmPt(sfsMax)*0.8+0.6);
    const prOff=lblOff+mmPt(sfsMax)*0.3+mmPt(prFs)*0.95;
-   const SIG_BELOW=Math.max(O('sigBelow'),(showSec.printed?prOff+mmPt(prFs)*0.25:lblOff+mmPt(sfsMax)*0.3)+0.6)+(d.__remarksBox?24:0);   // + the CHECK REMARKS box of the Accountant Copy base
+   const SIG_BELOW=Math.max(O('sigBelow'),(showSec.printed?prOff+mmPt(prFs)*0.25:lblOff+mmPt(sfsMax)*0.3)+0.6)+(d.__remarksBox?30:0);   // + the CHECK REMARKS box of the Accountant (30 mm: the Bill Check app writes the remarks as large as the box allows) Copy base
    const hasChecklist=showSec.checklist&&sarvStoreChecklistsFor_(kind,d,items).length>0;
    const tailH=!O('keepTail')?0:(()=>{
      let h=hasChecklist?0:SIG_ABOVE+SIG_BELOW;   // exactly what the footer below needs (yy + SIG_ABOVE ≤ bottom − SIG_BELOW)
@@ -23197,8 +23211,8 @@ window.addEventListener('DOMContentLoaded',()=>{
      const ry=sigY+(showSec.printed?prOff:lblOff)+2.5, rh=bottomY-ry-0.5;
      if(rh>6){
        doc.setDrawColor(148,163,184);doc.setLineWidth(0.25);doc.rect(x+1,ry,w-2,rh);
-       doc.setFontSize(6);doc.setFont(undefined,'bold');doc.setTextColor(71,85,105);
-       doc.text('CHECK REMARKS',x+3,ry+2.9);
+       doc.setFontSize(7);doc.setFont(undefined,'bold');doc.setTextColor(71,85,105);
+       doc.text('CHECK REMARKS',x+3,ry+3.1);
        doc.setFont(undefined,'normal');doc.setTextColor(0,0,0);
        if(doc.__sigSlots)doc.__sigSlots.push({p:doc.internal.getCurrentPageInfo().pageNumber,st:'remarks',x:x+1,y:ry,w:w-2,h:rh});
      }
@@ -36860,7 +36874,7 @@ function inwGateRender_(){
   const grp=inpHtml||ulHtml||chlHtml;
   sel.innerHTML='<option value="">-- Select the gate\'s Inward entry / Store Inward No. --</option>'+inpHtml+chlHtml+ulHtml+(grp?'<optgroup label="Gate Inward entries">':'')+opts.map(r=>
     // ready for the Store entry = GREEN in the list (data-iosdd-cls for the ios-dropdown list, style for a native one)
-    '<option value="'+escText(r.no)+'"'+(inwGateReady_(r)?' data-iosdd-cls="ok" style="background:#dcfce7;color:#166534;font-weight:700;"':'')+'>'+escText(r.no)+(r.kind==='VISITOR'?' · Working visitor '+escText(r.visitor||'-')+' of':'')
+    '<option value="'+escText(r.no)+'"'+(inwGateReady_(r)?' data-iosdd-cls="ok" style="background:#dcfce7;color:#166534;font-weight:700;"':'')+'>'+escText(r.no)+(r.kind==='VISITOR'?' · '+escText(inwVisLabel_(r))+' visitor '+escText(r.visitor||'-')+' of':'')
       +(inwGateIsSmp_(r)?' · Sample / Other ('+escText(r.returnType==='RETURNABLE'?'Returnable':'Non-Returnable')+')'+(r.item?' '+escText(r.item):'')+' from':'')+' · '+escText(r.party||'-')+(r.refNo?' · '+escText((r.refType||'Ref')+' '+r.refNo):'')
       +(r.vehicle&&r.vehicle!=='N/A'?' · '+escText(r.vehicle):'')+' · '+escText(inwGateDmyT_(r.inTime))+' · '+escText(inwGateStepTxt_(r))+'</option>').join('')+(grp?'</optgroup>':'');
   if(cur&&(opts.some(r=>r.no===cur)||ulOpts.some(r=>INW_UL_PFX+r.no===cur)||inp.some(p=>INP_PFX+p.id===cur)||chl.some(r=>CHL_PFX+r.id===cur)))sel.value=cur;
@@ -36965,6 +36979,8 @@ function inwGateInfo_(){
    pipeline's own rule: Unloader done / no Unloader step); one still waiting is shown with its pipeline and fills the
    form by itself once it turns ready (inwGateRefresh_). Never on an edit or with an MD-approved draft on the form. */
 var sarvInwGateFill=null;
+/* A visitor's Visitor Type for the Gate Entry list: the type's own name (Admin's list in the gates' System Settings, sql/GATE_VISITOR_TYPES_MIGRATION.sql) + FOC when it is a free-of-cost type; an older row = Working */
+function inwVisLabel_(r){const t=String((r&&r.visTypeLabel)||(r&&r.visitorType&&r.visitorType!=='WORKING'?String(r.visitorType).replace(/_/g,' ').toLowerCase().replace(/w/g,c=>c.toUpperCase()):'')||'Working');return t+((r&&String(r.visFoc)==='true')?' (FOC)':'');}
 function inwGateReady_(r){ return !!r&&/ready for store entry/i.test(inwGateStepTxt_(r)); }
 async function inwGateClearFill_(newNo){
   const F=sarvInwGateFill;
@@ -37471,7 +37487,7 @@ function inwGatePipeHtml_(row){
   if(row.kind==='VISITOR'){
     steps.push(step('done','Gate In · Visitor',inwGateDmyT_(row.inTime),[
       'Visitor: <b>'+escText(row.visitor||'-')+'</b>'+(row.mobile?' · '+escText(row.mobile):''),
-      'Working for <b>'+escText(row.party||'-')+'</b>',
+      escText(inwVisLabel_(row))+' for <b>'+escText(row.party||'-')+'</b>',
       row.vehicle&&row.vehicle!=='N/A'?'Vehicle: <b>'+escText(row.vehicle)+'</b>':'',
       row.guard?'Guard: '+escText(row.guard):'',
       row.outTime?'Gate Out: '+escText(inwGateDmyT_(row.outTime)):'Still inside'
@@ -38420,7 +38436,7 @@ function gbItems_(){
   (S.list||[]).filter(r=>!r.usedBy&&!held.has(r.no)).forEach(r=>{
     const nb=inwGateIsNbEntry_(r), ret=inwGateIsRetEntry_(r), ready=inwGateReady_(r);
     const lines=[];
-    if(r.kind==='VISITOR')lines.push('Working visitor '+(r.visitor||'-'));
+    if(r.kind==='VISITOR')lines.push(inwVisLabel_(r)+' visitor '+(r.visitor||'-'));
     if(inwGateIsSmp_(r))lines.push('Sample / Other ('+(r.returnType==='RETURNABLE'?'Returnable':'Non-Returnable')+')'+(r.item?' · '+r.item:''));
     if(r.refNo)lines.push((ret?'Repair Outward':(r.refType||'Ref'))+' '+r.refNo);
     if(r.vehicle&&r.vehicle!=='N/A')lines.push('Vehicle '+r.vehicle);

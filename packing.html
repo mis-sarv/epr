@@ -3282,7 +3282,7 @@ async function dispatchPost(payload) {
                     slipRow.created_at          // original save time, not now
                 );
                 var base64 = await blobToBase64(pdfBlob);
-                return { success: true, pdfBase64: base64, pdfFileName: slipRow.slip_no + '_Original.pdf' };
+                return { success: true, pdfBase64: base64, pdfFileName: buildSlipFileName(slipRow.slip_no, header, dispatch) };
             } catch (err) {
                 return { success: false, error: err.message };
             }
@@ -4683,7 +4683,8 @@ function buildSlipFileName(slipNo, header, dispatch) {
     var d = String(header.date || '').trim();
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
     var dateTxt = m ? (m[3] + '-' + m[2] + '-' + m[1]) : d;   // DD-MM-YYYY
-    var parts = ['PS', slipNo, header.partyName, header.subPartyName, dispatch.tempoNo, dateTxt]
+    // a slip number that already starts with its letters (PS-3334, NB-45, or the Admin's own prefix) is not given a second PS-
+    var parts = [/^[A-Z]{1,8}-/i.test(String(slipNo || '').trim()) ? '' : 'PS', slipNo, header.partyName, header.subPartyName, dispatch.tempoNo, dateTxt]
         .map(function(p) {
             return String(p == null ? '' : p).replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim();
         })
@@ -4720,6 +4721,75 @@ async function uploadPdfToStorage(blob, path) {
     if (error) throw error;
     var { data: urlData } = supabaseClient.storage.from('packing-slips').getPublicUrl(path);
     return urlData.publicUrl;
+}
+
+/* ── SLIP PDF FILE NAME (2026-12-10) ─────────────────────────────────────────────────────────────────────────────
+   Every Packing Slip PDF, opened or saved from ANY tab, carries the same default file name:
+       PS-3334-VEEKAY TEXTILE-GODOWN-HR46F8808-05-12-2026.pdf        (= buildSlipFileName)
+   A PDF opened from a link takes its name from the LAST part of the link, so the copies are now stored under that
+   name: Original + Duplicate = <type>/<name>.pdf, Triplicate = <type>/Triplicate/<name>.pdf (two folders because both
+   copies have the same name). A slip made before this keeps its old link until it is opened once: the 2P / TRI / PDF
+   links go through pkOpenSlipPdf_, which copies the old file to the named path, saves the new link on the slip and
+   opens it. A copy that cannot be renamed (offline, slip locked) opens from the old link as before. */
+function pkSafeKeyName_(s) { return String(s || '').replace(/[^A-Za-z0-9 _.()&\-]/g, '_'); }   // what a storage key may hold
+function pkSlipPdfPath_(packingType, kind, fileName) {
+    return (packingType || 'Billed') + (kind === 'tri' ? '/Triplicate/' : '/') + pkSafeKeyName_(fileName);
+}
+function pkSlipRowFileName_(row) {
+    return buildSlipFileName(row.slip_no, { date: row.slip_date, partyName: row.party_name, subPartyName: row.ship_to }, { tempoNo: row.tempo_no });
+}
+function pkLinkFileName_(u) {
+    var p = String(u || '').split('#')[0].split('?')[0].split('/').pop() || '';
+    try { return decodeURIComponent(p); } catch (e) { return p; }
+}
+var PK_PDF_OK_ = {};   // 'slip id|kind|link' -> true once that link already carries the slip's file name
+async function pkNamedSlipPdf_(slipId, kind) {
+    var q = await supabaseClient.from('packing_slips')
+        .select('id, slip_no, packing_type, slip_date, party_name, ship_to, tempo_no, pdf_link, full_pdf_link, triplicate_pdf_link')
+        .eq('id', slipId).maybeSingle();
+    var row = q && q.data;
+    if (!row) throw new Error('slip not found');
+    var cur = kind === 'tri' ? row.triplicate_pdf_link : (row.full_pdf_link || row.pdf_link);
+    if (!cur) throw new Error('no PDF link on the slip');
+    var want = pkSafeKeyName_(pkSlipRowFileName_(row));
+    if (pkLinkFileName_(cur) === want) { PK_PDF_OK_[slipId + '|' + kind + '|' + cur] = true; return cur; }
+    var resp = await fetch(cur);
+    if (!resp.ok) throw new Error('old PDF not readable (' + resp.status + ')');
+    var blob = new Blob([await resp.blob()], { type: 'application/pdf' });
+    var url = await uploadPdfToStorage(blob, pkSlipPdfPath_(row.packing_type, kind, want));
+    // the Triplicate's ?v= is its BUILD time (pkTriKantaRefresh_ compares it), so a renamed copy keeps the old one
+    var oldV = kind === 'tri' ? /[?&]v=(\d{10,})/.exec(cur) : null;
+    if (kind !== 'tri' || oldV) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'v=' + (oldV ? oldV[1] : Date.now());
+    try {   // remember the new link on the slip; a locked / cancelled slip just keeps the old one (the named copy still opens now)
+        if (kind === 'tri') {
+            var r1 = await supabaseClient.rpc('set_slip_triplicate_link', { p_slip_id: row.id, p_link: url });
+            if (r1.error || !r1.data || !r1.data.success) await supabaseClient.from('packing_slips').update({ triplicate_pdf_link: url }).eq('id', row.id);
+        } else {
+            await supabaseClient.from('packing_slips').update({ pdf_link: url, full_pdf_link: url }).eq('id', row.id);
+        }
+    } catch (e) { console.warn('[slip pdf name] link not saved:', e.message || e); }
+    try { pkPatchVerifySlipLinks_(row.id, kind === 'tri' ? { tri: url } : { pdf: url, full: url }); } catch (e) {}
+    PK_PDF_OK_[slipId + '|' + kind + '|' + url] = true;
+    return url;
+}
+// onclick of every slip PDF link (2P / TRI / PDF): returns true (the link opens as it is) when it already has the
+// slip's name, else opens the named copy (made once, see above).
+function pkOpenSlipPdf_(ev, slipId, kind) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    var a = ev && ev.currentTarget;
+    var href0 = a ? (a.getAttribute('data-sarv-href') || a.getAttribute('href') || '') : '';
+    if (!slipId || PK_PDF_OK_[slipId + '|' + kind + '|' + href0]) return true;
+    if (ev && ev.preventDefault) ev.preventDefault();
+    var isApk = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
+    var w = isApk ? null : window.open('', '_blank');   // opened NOW (a click is needed for a pop-up), pointed at the PDF when it is ready
+    if (w) { try { w.document.title = 'Opening PDF...'; w.document.body.innerHTML = '<p style="font:15px sans-serif;padding:24px;color:#475569">Opening the PDF...</p>'; } catch (e) {} }
+    var go = function (u) {
+        if (!u) { if (w && !w.closed) w.close(); return; }
+        if (w && !w.closed) { w.location.href = u; return; }
+        if (!window.open(u, '_blank')) location.href = u;
+    };
+    pkNamedSlipPdf_(slipId, kind).then(go, function (e) { console.warn('[slip pdf name]', e && e.message || e); go(href0); });
+    return false;
 }
 
 /* `handleLogin()` has been removed. This app's own username + password
@@ -7837,7 +7907,7 @@ async function apsApprove(force) {
         }
         if (fullBlob) {
             try {
-                var fullUrl = await uploadPdfToStorage(fullBlob, (F.packingType || 'Billed') + '/' + slipNo + '_Full.pdf');
+                var fullUrl = await uploadPdfToStorage(fullBlob, pkSlipPdfPath_(F.packingType, 'full', buildSlipFileName(slipNo, F.header, disp)));
                 var { error: upErr } = await supabaseClient.from('packing_slips').update({ pdf_link: fullUrl, full_pdf_link: fullUrl })
                     .eq('slip_no', slipNo).eq('packing_type', F.packingType || 'Billed');
                 if (upErr) console.error('packing_slips PDF link update failed:', upErr.message);
@@ -8276,7 +8346,7 @@ async function handleFinish() {
     // missing / RLS policy), the PDF the user already downloaded above is unaffected.
     if (fullBlob) {
         try {
-            var fullUrl = await uploadPdfToStorage(fullBlob, savedPayload.packingType + '/' + result.slipNo + '_Full.pdf');
+            var fullUrl = await uploadPdfToStorage(fullBlob, pkSlipPdfPath_(savedPayload.packingType, 'full', buildSlipFileName(result.slipNo, savedPayload.header, savedPayload.dispatch)));
             console.log('Uploaded to Storage:', fullUrl);
 
             // Update packing_slips directly (slip_summary is gone)
@@ -9387,13 +9457,14 @@ function goVerifyPage() { /* removed — using Load More now */ }
 function pkVerifyLinksHtml_(s, hasAllRates) {
     var html = '';
     var two = s.fullPdfLink || s.pdfLink;
+    var sid = escapeHtmlJs(String(s.id));
     if (two) {
         html += hasAllRates
-            ? '<a href="' + escapeHtmlJs(two) + '" target="_blank" onclick="event.stopPropagation();" style="font-size:9px;color:#2563eb;font-weight:700;text-decoration:none;margin-left:3px;" title="Original + Duplicate Copy (2 pages)">2P</a>'
+            ? '<a href="' + escapeHtmlJs(two) + '" target="_blank" onclick="return pkOpenSlipPdf_(event,\'' + sid + '\',\'full\');" style="font-size:9px;color:#2563eb;font-weight:700;text-decoration:none;margin-left:3px;" title="Original + Duplicate Copy (2 pages)">2P</a>'
             : '<span style="font-size:9px;color:#cbd5e1;margin-left:3px;cursor:not-allowed;" title="Save the rate first" onclick="event.stopPropagation();">2P</span>';
     }
     html += s.triplicatePdfLink
-        ? '<a href="' + escapeHtmlJs(s.triplicatePdfLink) + '" target="_blank" onclick="event.stopPropagation();" style="font-size:9px;color:#ea580c;font-weight:700;text-decoration:none;margin-left:2px;" title="Triplicate Copy (1 page, with Total Amount + Invoice No)">TRI</a>'
+        ? '<a href="' + escapeHtmlJs(s.triplicatePdfLink) + '" target="_blank" onclick="return pkOpenSlipPdf_(event,\'' + sid + '\',\'tri\');" style="font-size:9px;color:#ea580c;font-weight:700;text-decoration:none;margin-left:2px;" title="Triplicate Copy (1 page, with Total Amount + Invoice No)">TRI</a>'
         : '<span style="font-size:9px;color:#cbd5e1;margin-left:2px;cursor:not-allowed;" title="Press Save Rates to build the Triplicate Copy" onclick="event.stopPropagation();">TRI</span>';
     return html;
 }
@@ -10273,7 +10344,7 @@ async function regenerateSlipPdf(packingType, slipNo, btnEl) {
         );
 
         // Same path as Finish (upsert); ?v= so nobody gets the cached old copy.
-        var fullUrl = await uploadPdfToStorage(fullBlob, (slipRow.packing_type || 'Billed') + '/' + slipRow.slip_no + '_Full.pdf');
+        var fullUrl = await uploadPdfToStorage(fullBlob, pkSlipPdfPath_(slipRow.packing_type, 'full', buildSlipFileName(slipRow.slip_no, src.header, src.dispatch)));
         fullUrl += (fullUrl.indexOf('?') >= 0 ? '&' : '?') + 'v=' + Date.now();
 
         // Both link columns = this file (pdf_link is still read by older code).
@@ -10303,7 +10374,7 @@ async function regenerateSlipPdf(packingType, slipNo, btnEl) {
         pkPatchVerifySlipLinks_(slipRow.id, { pdf: fullUrl, full: fullUrl, tri: triUrl });
 
         // Also download for the admin
-        downloadPdfBlob(fullBlob, slipNo + '_REGENERATED.pdf');
+        downloadPdfBlob(fullBlob, buildSlipFileName(slipRow.slip_no, src.header, src.dispatch));
         alert('PDF regenerated + uploaded!\n\nOriginal + Duplicate (2 pages): ' + fullUrl + triNote);
     } catch (err) {
         alert('Regeneration failed: ' + err.message);
@@ -13501,13 +13572,13 @@ async function buildTriplicatePdfForSlip(slipId, billing) {
         row.created_at,             // original save time, not now
         billing
     );
-    var fileName = row.slip_no + '_Triplicate.pdf';
+    var fileName = buildSlipFileName(row.slip_no, src.header, src.dispatch);
 
     // Upload (deterministic path + upsert, like the other copies). The ?v= makes
     // the saved link change on every rebuild, so nobody gets a cached old copy.
     var url = '', warn = '';
     try {
-        url = await uploadPdfToStorage(blob, (row.packing_type || 'Billed') + '/' + row.slip_no + '_Triplicate.pdf');
+        url = await uploadPdfToStorage(blob, pkSlipPdfPath_(row.packing_type, 'tri', fileName));
         url += (url.indexOf('?') >= 0 ? '&' : '?') + 'v=' + Date.now();
     } catch (upErr) {
         console.error('Triplicate upload failed:', upErr);
@@ -14781,7 +14852,7 @@ async function cpSlipPdf_(id, cfg) {
     }
     if (!parts.length) return { blob: null, name: row.slip_no, note: note || 'nothing to print' };
     var tag = cfg.copies.map(function (c) { return c.charAt(0); }).join('');
-    return { blob: await cpMerge_(parts), name: row.slip_no + '_' + tag + '_CUSTOM.pdf', note: note };
+    return { blob: await cpMerge_(parts), name: buildSlipFileName(row.slip_no, src.header, src.dispatch), note: note };
 }
 async function cpRun(how) {
     if (CP.busy) return;
@@ -15038,7 +15109,7 @@ async function repairSlipPdf(slipRow) {
             SLIP_FULL_COPIES, row.prepared_by_name || '', sigImg,   // Original + Duplicate
             row.created_at                 // original save time, not now
         );
-        update.full_pdf_link = await uploadPdfToStorage(fullBlob, (row.packing_type || 'Billed') + '/' + row.slip_no + '_Full.pdf');
+        update.full_pdf_link = await uploadPdfToStorage(fullBlob, pkSlipPdfPath_(row.packing_type, 'full', buildSlipFileName(row.slip_no, src.header, src.dispatch)));
         if (needOrig) update.pdf_link = update.full_pdf_link;
     } else {
         update.pdf_link = slipRow.full_pdf_link;
@@ -19697,8 +19768,8 @@ function dfuDetailHtml_(g, w, now) {
             + g.slips.map(function(s, si) {
                 var pdf = s.full_pdf_link || s.pdf_link || '';
                 return '<tr><td><b>' + escapeHtmlJs(s.slip_no || s.id) + '</b><small>' + escapeHtmlJs(s.packing_type || '') + '</small>'
-                    + (pdf ? '<a href="' + escapeHtmlAttr(pdf) + '" target="_blank" rel="noopener">PDF</a> ' : '')
-                    + (s.triplicate_pdf_link ? '<a href="' + escapeHtmlAttr(s.triplicate_pdf_link) + '" target="_blank" rel="noopener">TRI</a>' : '') + '</td>'
+                    + (pdf ? '<a href="' + escapeHtmlAttr(pdf) + '" target="_blank" onclick="return pkOpenSlipPdf_(event,\'' + escapeHtmlAttr(String(s.id)) + '\',\'full\');">PDF</a> ' : '')
+                    + (s.triplicate_pdf_link ? '<a href="' + escapeHtmlAttr(s.triplicate_pdf_link) + '" target="_blank" onclick="return pkOpenSlipPdf_(event,\'' + escapeHtmlAttr(String(s.id)) + '\',\'tri\');">TRI</a>' : '') + '</td>'
                     + '<td>' + escapeHtmlJs(s.slip_date ? formatSlipDate(String(s.slip_date).slice(0, 10)) : '') + '</td>'
                     + '<td>' + escapeHtmlJs(s.tempo_no || '') + '</td>'
                     + '<td>' + escapeHtmlJs(s.actual_invoice_no || '—') + (s.chalan_no ? '<small>Chalan ' + escapeHtmlJs(s.chalan_no) + '</small>' : '') + '</td>'

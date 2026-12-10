@@ -1766,21 +1766,27 @@ async function openCopy(a){
 const MM = 72 / 25.4;
 // a sign cell made blank (before a new sign, or when a sign is taken off)
 const wipeSlot = (f, s) => { const page = f.pages[s.p - 1]; if (page) page.drawRectangle({ x:s.x * MM, y:page.getHeight() - (s.y - 0.3) * MM, width:s.w * MM, height:14 * MM, color:f.white }); };
-// CHECK REMARKS: one line per step that has checked, oldest step first, rewritten as a whole
+// CHECK REMARKS: one line per step that has checked, oldest step first, rewritten as a whole.
+// The text is as LARGE as the box allows (9 pt down to 5.5 pt, the biggest size at which every remark fits), so a short remark is easy to read and
+// a long one still shows completely.
+const REM_SIZES = [9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5];
 function drawRemarks(f, stamps){
   const rb = f.slots.find(s => s.st === 'remarks');
   if (!rb || !f.pages[rb.p - 1]) return;
-  const page = f.pages[rb.p - 1], H = page.getHeight(), size = 5.5, lh = size * 1.28, maxW = (rb.w - 4) * MM;
-  page.drawRectangle({ x:(rb.x + .4) * MM, y:H - (rb.y + rb.h - .4) * MM, width:(rb.w - .8) * MM, height:(rb.h - 3.6) * MM, color:f.white });
-  let y = rb.y + 3.6 + size * .3528 + .9; const maxY = rb.y + rb.h - .6;
-  S.flow.forEach(s => {
-    const x = stamps[s.code]; if (!x) return;
-    const txt = s.short + ': ' + (String(x.remarks || '').replace(/^\[DEBIT\]\s*/, 'DEBIT - ') || 'Checked') + '  (' + String(x.by || '').toUpperCase() + ', ' + stampText(x.at) + ')';
-    wrapText(winAnsi(txt), f.reg, size, maxW).forEach((ln, i) => {
-      if (y > maxY) return;
-      page.drawText(ln, { x:(rb.x + 2) * MM + (i ? 6 : 0), y:H - y * MM, size, font:f.reg, color:f.ink }); y += lh * .3528;
+  const page = f.pages[rb.p - 1], H = page.getHeight(), maxW = (rb.w - 4) * MM;
+  const linesAt = size => { const out = [];
+    S.flow.forEach(s => {
+      const x = stamps[s.code]; if (!x) return;
+      const txt = s.short + ': ' + (String(x.remarks || '').replace(/^[DEBIT]s*/, 'DEBIT - ') || 'Checked') + '  (' + String(x.by || '').toUpperCase() + ', ' + stampText(x.at) + ')';
+      wrapText(winAnsi(txt), f.reg, size, maxW).forEach((ln, i) => out.push({ ln, indent:i ? 6 : 0 }));
     });
-  });
+    return out; };
+  const top = rb.y + 3.6, avail = rb.h - 3.6 - 0.6;                // under the CHECK REMARKS label, above the box edge
+  let size = REM_SIZES[REM_SIZES.length - 1], L = linesAt(size);
+  for (const sz of REM_SIZES) { const l = linesAt(sz); if (l.length * sz * 1.2 * 0.3528 <= avail) { size = sz; L = l; break; } }
+  page.drawRectangle({ x:(rb.x + .4) * MM, y:H - (rb.y + rb.h - .4) * MM, width:(rb.w - .8) * MM, height:(rb.h - 3.6) * MM, color:f.white });
+  const lhMm = size * 1.2 * 0.3528; let y = top + size * 0.3528 * 0.92; const maxY = rb.y + rb.h - .5;
+  L.forEach(o => { if (y > maxY) return; page.drawText(o.ln, { x:(rb.x + 2) * MM + o.indent, y:H - y * MM, size, font:f.reg, color:f.ink }); y += lhMm; });
 }
 async function uploadCopy(a, pdf){
   const blob = new Blob([await pdf.save()], { type:'application/pdf' });

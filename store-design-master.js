@@ -533,8 +533,9 @@
   async function loadSattanItems(){
     try {
       const order = DM_SATTAN_DESCS.map(dmDescKey);
-      const rows = await fetchAllRows('items', 'name,description,category', 'name', x => x.ilike('category', 'trims'));
-      const hit = (rows || []).filter(r => r.name && order.includes(dmDescKey(r.description)));
+      const rows = await fetchAllRows('items', '*', 'name', x => x.ilike('category', 'trims'));   // '*': is_active rides along
+      // an Inactive item is not offered for a NEW matching; names already on a design stay pickable (dmUsedShades)
+      const hit = (rows || []).filter(r => r.name && r.is_active !== false && order.includes(dmDescKey(r.description)));
       hit.sort((a, b) => order.indexOf(dmDescKey(a.description)) - order.indexOf(dmDescKey(b.description)) ||
         String(a.name).localeCompare(String(b.name), 'en', { numeric: true }));
       const seen = new Set();

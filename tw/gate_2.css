@@ -658,6 +658,8 @@ video {
   margin-left: 0.125rem;
 }.ml-1\.5 {
   margin-left: 0.375rem;
+}.ml-auto {
+  margin-left: auto;
 }.mr-0\.5 {
   margin-right: 0.125rem;
 }.mr-1 {
@@ -790,6 +792,8 @@ video {
   width: 1rem;
 }.w-5 {
   width: 1.25rem;
+}.w-6 {
+  width: 1.5rem;
 }.w-7 {
   width: 1.75rem;
 }.w-8 {
@@ -907,6 +911,8 @@ video {
   gap: 0.75rem;
 }.gap-3\.5 {
   gap: 0.875rem;
+}.gap-4 {
+  gap: 1rem;
 }.gap-x-3 {
   -moz-column-gap: 0.75rem;
        column-gap: 0.75rem;
@@ -1288,6 +1294,9 @@ video {
 }.bg-emerald-600 {
   --tw-bg-opacity: 1;
   background-color: rgb(5 150 105 / var(--tw-bg-opacity, 1));
+}.bg-emerald-700 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(4 120 87 / var(--tw-bg-opacity, 1));
 }.bg-gray-100 {
   --tw-bg-opacity: 1;
   background-color: rgb(243 244 246 / var(--tw-bg-opacity, 1));

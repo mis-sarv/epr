@@ -163,7 +163,7 @@
 <script src="ios-dialog.js?v=20261126a"></script>
 <!-- QR scanner (Scan QR at the bottom of the menu): reads the slips / store copies / gate passes, see sarv-qr.js -->
 <script src="sarv-qr.js?v=20261123a"></script>
-<link rel="stylesheet" href="tw/gate_2.css?v=adb2d326" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/gate_2.css?v=6c9ef064" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-gray-900 antialiased select-none">
 
@@ -1238,7 +1238,7 @@
 
                 <form id="formDharamKanta" class="space-y-3.5">
                     <div class="grid grid-cols-2 gap-3">
-                        <div>
+                        <div class="col-span-2">
                             <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Slip No <span id="dkSlipNoHint" class="normal-case font-semibold text-cyan-600">· Auto</span></label>
                             <input type="text" id="dkSlipNo" readonly tabindex="-1" placeholder="Getting next no..." class="w-full px-3.5 py-3 bg-gray-100 border border-gray-200 rounded-xl text-sm font-mono font-bold uppercase text-gray-900 cursor-not-allowed select-none focus:outline-none">
                         </div>
@@ -2208,6 +2208,22 @@
                     <p id="settingDkExpiryNote" class="text-[10px] font-semibold text-cyan-900/80"></p>
                 </div>
 
+                <!-- 2C. Visitor Types (Admin only; sql/GATE_VISITOR_TYPES_MIGRATION.sql) -->
+                <div id="visTypesBox" class="hidden bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-200/80 space-y-2">
+                    <span class="block text-xs font-bold text-emerald-900"><i class="fa-solid fa-user-tag text-emerald-600 mr-1.5"></i>Visitor Types (New Visitor Pass)</span>
+                    <p id="visTypesNote" class="text-[11px] text-emerald-800/80 leading-snug"></p>
+                    <div id="visTypesRows" class="space-y-1.5"></div>
+                    <div class="bg-white border border-emerald-200 rounded-xl p-2.5 space-y-2">
+                        <input type="text" id="visTypeNew" maxlength="30" autocomplete="off" placeholder="New Visitor Type (e.g. Vendor, Contractor, Auditor)" class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <div class="flex items-center gap-4">
+                            <label class="flex items-center gap-1.5 text-[11px] font-bold text-orange-700"><input type="checkbox" id="visTypeNewFoc"> FOC</label>
+                            <label class="flex items-center gap-1.5 text-[11px] font-bold text-indigo-700"><input type="checkbox" id="visTypeNewStore"> Store entry required</label>
+                            <button type="button" onclick="visTypesAdd()" class="ios-btn ml-auto px-3 py-1.5 bg-emerald-600 text-white font-bold text-xs rounded-xl">Add</button>
+                        </div>
+                    </div>
+                    <button type="button" onclick="visTypesSave()" class="ios-btn w-full py-2 bg-emerald-700 text-white font-bold text-xs rounded-xl">Save Visitor Types (PIN)</button>
+                </div>
+
                 <!-- 3. Admin 4-Digit Delete PIN -->
                 <div class="bg-gray-50 p-3.5 rounded-2xl border border-gray-200/80 space-y-2">
                     <div class="flex items-center justify-between">
@@ -2413,31 +2429,72 @@
         const gateSeriesName = s => (GATE_ID === 'G1' ? 'G1' : '') + s;
         let gateSeriesOn = null;   // false = the server has no gate_next_no yet
         const gateSeriesBad = {};  // series the server does not know yet (BAD_SERIES: its migration not run): numbered on the phone
-        const gateSeriesFmt = (s, n) => GATE_SERIES[s] + String(n).padStart(4, '0');
+        /* NUMBER SERIES FROM THE ADMIN (2026-12-10, Admin Panel > Number Series, sql/NUMBER_SERIES_PHASE2_MIGRATION.sql): the prefix, the digits and the
+           first number of each series are the Admin's saved setting. gate_series_cfg_get gives them for this gate; the last answer is kept on the phone
+           (gate2_series_cfg_v1) so an offline phone numbers the same way. Until the first answer the built-in text above / 4 digits are used (the old numbers).
+           A number is asked ONLY after the setting is known (gateSeriesCfgEnsure): a phone must not send its minimum figure counted under an old prefix. */
+        const GATE_PAD = { IN: 4, INNB: 4, OUT: 4, PKG: 4, DK: 4, VIS: 4 }, GATE_START = { IN: 1, INNB: 1, OUT: 1, PKG: 1, DK: 1, VIS: 1 };
+        function gateSeriesCfgApply(m) {
+            if (!m) return;
+            Object.keys(GATE_SERIES).forEach(k => {
+                const c = m[gateSeriesName(k)]; if (!c || !c.prefix) return;
+                GATE_SERIES[k] = c.prefix; GATE_PAD[k] = Math.max(1, Math.min(10, +c.pad || 4)); GATE_START[k] = Math.max(1, +c.start || 1);
+            });
+        }
+        gateSeriesCfgApply(readLS('gate2_series_cfg_v1', null));
+        let GATE_SCFG_AT = 0;
+        async function gateSeriesCfgEnsure(force) {
+            if (!force && Date.now() - GATE_SCFG_AT < 5 * 60000) return;
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) return;
+            const r = await gateRpc('gate_series_cfg_get', { p_gate: GATE_ID }, { soft: true });
+            if (r.ok && r.data && r.data.series) { GATE_SCFG_AT = Date.now(); writeLS('gate2_series_cfg_v1', r.data.series); gateSeriesCfgApply(r.data.series); }
+            else if (r.error === 'NO_MIGRATION') GATE_SCFG_AT = Date.now();   // an older server: the built-in numbers
+        }
+        const gateSeriesFmt = (s, n) => GATE_SERIES[s] + String(Math.max(+n || 0, GATE_START[s] || 1)).padStart(GATE_PAD[s] || 4, '0');
+        const gateRxEsc = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         function gateSeriesLocalMax(s) {
-            const re = new RegExp('^' + GATE_SERIES[s] + '(\\d{1,15})$'); let mx = 0;
+            const re = new RegExp('^' + gateRxEsc(GATE_SERIES[s]) + '(\\d{1,15})$'); let mx = 0;
             gateEntries.forEach(e => [e.id, s === 'OUT' ? e.outwardNo : null, s === 'DK' ? gateDkSlipOf(e) : null].forEach(v => { const m = re.exec(String(v || '')); if (m) mx = Math.max(mx, +m[1]); }));
             return mx;
         }
         async function gateNextNo(s, reserve) {
+            await gateSeriesCfgEnsure();
             const localNext = gateSeriesLocalMax(s) + 1;
             const online = GATE_USER && !GATE_OFFLINE && navigator.onLine !== false;
             if (online && gateSeriesOn !== false) {
                 const r = await gateRpc('gate_next_no', { p_series: gateSeriesName(s), p_reserve: !!reserve, p_min: localNext });
                 if (r.ok && r.data && r.data.no) {
                     gateSeriesOn = true;
-                    if (!gateIdTaken(r.data.no)) return { no: r.data.no, server: true };
+                    /* The server answers the figure (`n`) AND the text (`no`). An old gate_next_no wrote the text with
+                       lpad(n, 4), which CUTS a figure past 9999 (DK-10001 came back as DK-1000: sql/FIX_GATE_SERIES_DIGITS.sql).
+                       The page builds the text from the figure itself, so a number is never short, whatever the server runs. */
+                    if (r.data.prefix) { GATE_SERIES[s] = r.data.prefix; if (r.data.pad) GATE_PAD[s] = +r.data.pad; }   // what the server used for THIS number
+                    let sno = r.data.no;
+                    if (r.data.n != null && /^\d+$/.test(String(r.data.n))) { const whole = gateSeriesFmt(s, r.data.n); if (whole !== sno) sno = whole; }
+                    if (!gateIdTaken(sno)) return { no: sno, server: true };
                 } else if (r.error === 'NO_MIGRATION') gateSeriesOn = false;
                 else if (r.error === 'BAD_SERIES') gateSeriesBad[s] = true;
             }
             let n = localNext; while (gateIdTaken(gateSeriesFmt(s, n))) n++;
             return { no: gateSeriesFmt(s, n), server: false };
         }
+        /* A series number is always shown WHOLE: the read-only number boxes (Slip No, Inward No, Outward No ...) shrink their
+           text until every character fits in the box (2026-12-10: a Dharam Kanta Slip No such as G1-DK-0260 was cut at the
+           end in the half-width box). Boxes still hidden (width 0) are fitted again a moment later and on every resize. */
+        function gateFitNo(box, tries) {
+            if (!box) return;
+            box.setAttribute('data-fitno', '1');
+            box.style.fontSize = '';
+            if (!box.clientWidth) { if ((tries || 0) < 6) setTimeout(() => gateFitNo(box, (tries || 0) + 1), 250); return; }
+            let fs = parseFloat(getComputedStyle(box).fontSize) || 14, guard = 0;
+            while (box.scrollWidth > box.clientWidth && fs > 8 && guard++ < 30) { fs -= 0.5; box.style.fontSize = fs + 'px'; }
+        }
+        window.addEventListener('resize', () => document.querySelectorAll('[data-fitno]').forEach(b => gateFitNo(b)));
         // A form opened: show its next number in the read-only box (and the small hint next to it).
         async function gateFillNo(s, boxId, hintId, after) {
             const box = document.getElementById(boxId); if (!box) return;
             box.value = ''; const r = await gateNextNo(s, false);
-            box.value = r.no;
+            box.value = r.no; gateFitNo(box);
             const h = document.getElementById(hintId);
             if (h) h.textContent = r.server ? 'Auto · next serial' : (gateSeriesOn === false || gateSeriesBad[s] ? 'Auto · this phone (server series not set up)' : 'Auto · offline, from this phone');
             if (after) after(r.no);
@@ -2445,7 +2502,7 @@
         // Save pressed: TAKE the number. Returns it, or '' when none could be made.
         async function gateTakeNo(s, boxId) {
             const r = await gateNextNo(s, true);
-            const box = boxId && document.getElementById(boxId); if (box) box.value = r.no;
+            const box = boxId && document.getElementById(boxId); if (box) { box.value = r.no; gateFitNo(box); }
             return r.no;
         }
         // One save at a time per form (taking a number waits for the server).
@@ -4686,7 +4743,7 @@
                 return;
             }
 
-            const normalizedId = rawVal.startsWith('DK-') ? rawVal : 'DK-' + rawVal;
+            const normalizedId = rawVal.startsWith(GATE_SERIES.DK) ? rawVal : GATE_SERIES.DK + rawVal;
             const dkSlips = getAllDharamKantaSlips();
             const found = dkSlips.find(s => s.id.toUpperCase() === rawVal || s.id.toUpperCase() === normalizedId);
 
@@ -5349,7 +5406,7 @@
             form.reset();
             tempPhotos.visPerson = null;
             tempPhotos.visVehicle = null;
-            gateFillNo('VIS', 'visSeqNo', 'visSeqNoHint');
+            gateFillNo('VIS', 'visSeqNo', 'visSeqNoHint'); visTypesLoad(false);
 
             const badge = document.getElementById('visLookupBadge');
             badge.textContent = 'Auto-fill on 10 digits';
@@ -5472,9 +5529,10 @@
             const host = hostOpt.value;
             const purpose = document.getElementById('purpose').value.trim();
             const visitorType = document.getElementById('visType').value;
-            if (!VIS_TYPES[visitorType]) { showIosBanner('Choose the Visitor Type (Meeting / Interview / Working)', 'error'); document.getElementById('visType').focus(); return; }
+            if (!VIS_TYPES[visitorType]) { showIosBanner('Choose the Visitor Type', 'error'); document.getElementById('visType').focus(); return; }
             let firm = '';
-            if (visitorType === 'WORKING') {
+            const vtDef = visTypeOf(visitorType) || {};
+            if (visTypeNeedsStore(visitorType)) {
                 const fo = GATE_COMBOS.visFirm ? GATE_COMBOS.visFirm.match(document.getElementById('visFirm').value) : null;
                 if (!fo) { showIosBanner('Choose the Firm Name from the party list', 'error'); document.getElementById('visFirm').focus(); return; }
                 firm = fo.value;
@@ -5501,7 +5559,8 @@
                 mobile,
                 vehicle,
                 host,
-                visitorType, firm,   // VISITOR TYPE: a WORKING visitor's firm is booked in the ERP Inward by this entry's number
+                visitorType, firm,   // VISITOR TYPE: a store-entry visitor's firm is booked in the ERP Inward by this entry's number
+                visitorTypeLabel: VIS_TYPES[visitorType], storeEntry: visTypeNeedsStore(visitorType), foc: !!vtDef.foc,   // the entry's own copy of the type's two flags
                 purpose: photoTags.length ? `${purposeText} • ${photoTags.join(' | ')}` : purposeText,
                 visitorPhoto: tempPhotos.visPerson,
                 vehiclePhoto: tempPhotos.visVehicle,
@@ -5537,13 +5596,90 @@
            parties as the Hydra supplier). Once his host approves him, the ERP lists his Gate Entry No. in the Store Inward
            form, with the Firm Name as the party (sql/GATE_VISITOR_WORKING_MIGRATION.sql). When he goes out
            (openVisitorOut) the Store bill booked against his entry is shown (VISITOR OUT STORE BILL). */
-        const VIS_TYPES = { MEETING: 'Meeting', INTERVIEW: 'Interview', WORKING: 'Working' };
+        /* VISITOR TYPES FROM THE ADMIN (2026-12-10, sql/GATE_VISITOR_TYPES_MIGRATION.sql): the list is [{code, label, foc, store}], kept on the
+           server (gate_vtypes_get, the Admin edits it in System Settings, gate_vtypes_save) and on this phone (gate2_vtypes_v1, so it works offline).
+           store = "Store entry required": Firm Name is compulsory and the approved visitor is offered in the ERP Gate Entry No. list (what only
+           Working did before); foc = free of cost (shown on the pass / lists / ERP). The entry keeps its own copy of both flags (storeEntry, foc,
+           visitorTypeLabel), so changing a type later never changes a visitor already made. Meeting / Interview / Working are always there. */
+        const VIS_TYPES_DEFAULT = [{ code: 'MEETING', label: 'Meeting', foc: false, store: false }, { code: 'INTERVIEW', label: 'Interview', foc: false, store: false }, { code: 'WORKING', label: 'Working', foc: false, store: true }];
+        let VIS_TYPE_LIST = (() => { const l = readLS('gate2_vtypes_v1', null); return Array.isArray(l) && l.length ? l : VIS_TYPES_DEFAULT; })();
+        let VIS_TYPES = {};
+        const visTypeOf = code => VIS_TYPE_LIST.find(t => t.code === code) || null;
+        const visTypeNeedsStore = code => { const t = visTypeOf(code); return !!(t && t.store) || code === 'WORKING'; };
+        function visTypesApply(list) {
+            VIS_TYPE_LIST = (Array.isArray(list) && list.length ? list : VIS_TYPES_DEFAULT).map(t => ({ code: String(t.code), label: String(t.label || t.code), foc: !!t.foc, store: !!t.store || t.code === 'WORKING' }));
+            VIS_TYPES = {}; VIS_TYPE_LIST.forEach(t => { VIS_TYPES[t.code] = t.label; });
+            const sel = document.getElementById('visType');
+            if (sel) {
+                const cur = sel.value;
+                sel.innerHTML = '<option value="">Choose…</option>' + VIS_TYPE_LIST.map(t => '<option value="' + esc(t.code) + '">' + esc(t.label) + (t.foc ? ' (FOC)' : '') + '</option>').join('');
+                if (VIS_TYPES[cur]) sel.value = cur;
+            }
+        }
+        visTypesApply(VIS_TYPE_LIST);
+        let VIS_TYPES_AT = 0;
+        async function visTypesLoad(force) {
+            if (!force && Date.now() - VIS_TYPES_AT < 5 * 60000) return;
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) return;
+            VIS_TYPES_AT = Date.now();
+            const r = await gateRpc('gate_vtypes_get', null, { soft: true });
+            if (r.ok && Array.isArray(r.data.types)) { writeLS('gate2_vtypes_v1', r.data.types); visTypesApply(r.data.types); visTypesPaintAdmin(); }
+        }
         function visTypeChanged() {
-            const w = document.getElementById('visType').value === 'WORKING';
+            const w = visTypeNeedsStore(document.getElementById('visType').value);
             document.getElementById('visFirmRow').classList.toggle('hidden', !w);
             if (!w && GATE_COMBOS.visFirm) GATE_COMBOS.visFirm.set('', true);
         }
-        const visTypeLine = e => e && e.visitorType ? (VIS_TYPES[e.visitorType] || e.visitorType) + (e.firm ? ' · ' + e.firm : '') + ' · ' : '';
+        const visTypeLine = e => e && e.visitorType ? (e.visitorTypeLabel || VIS_TYPES[e.visitorType] || e.visitorType) + (e.foc ? ' · FOC' : '') + (e.firm ? ' · ' + e.firm : '') + ' · ' : '';
+
+        /* System Settings › Visitor Types (Admin): add a type with its two check boxes, change the boxes, remove a type you added.
+           Save asks the Admin's own PIN. */
+        let VT_DRAFT = null;
+        function visTypesPaintAdmin() {
+            const box = document.getElementById('visTypesBox'); if (!box) return;
+            const on = gateIsAdmin(); box.classList.toggle('hidden', !on); if (!on) return;
+            if (!VT_DRAFT) VT_DRAFT = VIS_TYPE_LIST.map(t => Object.assign({}, t));
+            const builtin = c => c === 'MEETING' || c === 'INTERVIEW' || c === 'WORKING';
+            document.getElementById('visTypesRows').innerHTML = VT_DRAFT.map((t, i) =>
+                '<div class="flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-2.5 py-2">'
+                + '<span class="flex-1 min-w-0 text-xs font-extrabold text-gray-900 truncate">' + esc(t.label) + (builtin(t.code) ? ' <span class="text-[9px] font-bold text-gray-400">built-in</span>' : '') + '</span>'
+                + '<label class="flex items-center gap-1 text-[10.5px] font-bold text-orange-700"><input type="checkbox" ' + (t.foc ? 'checked' : '') + ' onchange="visTypesEdit(' + i + ',\'foc\',this.checked)"> FOC</label>'
+                + '<label class="flex items-center gap-1 text-[10.5px] font-bold text-indigo-700"><input type="checkbox" ' + (t.store ? 'checked' : '') + (t.code === 'WORKING' ? ' disabled' : '') + ' onchange="visTypesEdit(' + i + ',\'store\',this.checked)"> Store entry required</label>'
+                + (builtin(t.code) ? '' : '<button type="button" onclick="visTypesRemove(' + i + ')" class="ios-btn w-6 h-6 bg-red-50 text-red-500 rounded-lg text-[11px]" title="Remove this type"><i class="fa-solid fa-xmark"></i></button>')
+                + '</div>').join('');
+            const note = document.getElementById('visTypesNote');
+            if (note) note.textContent = 'Store entry required = Firm Name is compulsory and the approved visitor is offered in the ERP Gate Entry No. list. FOC = free of cost, shown on the pass and in the ERP.';
+        }
+        function visTypesEdit(i, k, v) { if (VT_DRAFT && VT_DRAFT[i]) VT_DRAFT[i][k] = !!v; }
+        function visTypesRemove(i) { if (VT_DRAFT) { VT_DRAFT.splice(i, 1); visTypesPaintAdmin(); } }
+        function visTypesAdd() {
+            const inp = document.getElementById('visTypeNew'), label = (inp.value || '').trim().replace(/\s+/g, ' ');
+            if (!label) { showIosBanner('Type the new Visitor Type name', 'error'); return; }
+            if (label.length > 30) { showIosBanner('The name is too long (30 letters at most)', 'error'); return; }
+            let code = label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20);
+            if (!code) { showIosBanner('Use letters or digits in the name', 'error'); return; }
+            if (!VT_DRAFT) VT_DRAFT = VIS_TYPE_LIST.map(t => Object.assign({}, t));
+            if (VT_DRAFT.some(t => t.code === code || t.label.toUpperCase() === label.toUpperCase())) { showIosBanner('This Visitor Type is already in the list', 'error'); return; }
+            VT_DRAFT.push({ code, label, foc: document.getElementById('visTypeNewFoc').checked, store: document.getElementById('visTypeNewStore').checked });
+            inp.value = ''; document.getElementById('visTypeNewFoc').checked = false; document.getElementById('visTypeNewStore').checked = false;
+            visTypesPaintAdmin();
+        }
+        function visTypesSave() {
+            if (!VT_DRAFT) return;
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) { showIosBanner('No internet: Visitor Types are saved on the server only', 'error'); return; }
+            const list = VT_DRAFT.map(t => ({ code: t.code, label: t.label, foc: !!t.foc, store: !!t.store || t.code === 'WORKING' }));
+            gatePinAsk('Visitor Types · PIN Required', 'save the Visitor Type list', async (auth, pin) => {
+                const r = await gateRpc('gate_vtypes_save', { p_types: list, p_pin: pin });
+                if (!r.ok) {
+                    showIosBanner(r.error === 'NO_MIGRATION' ? 'The server needs GATE_VISITOR_TYPES_MIGRATION.sql (Admin)'
+                        : r.error === 'NOT_ALLOWED' ? 'Only an Admin login can change the Visitor Types' : r.error === 'WRONG_PIN' ? 'Incorrect PIN!'
+                        : r.error === 'DUPLICATE' ? 'A Visitor Type is listed twice' : 'Not saved: ' + (r.detail || r.error), 'error');
+                    return;
+                }
+                writeLS('gate2_vtypes_v1', r.data.types); visTypesApply(r.data.types); VT_DRAFT = null; VIS_TYPES_AT = Date.now(); visTypesPaintAdmin();
+                showIosBanner('Visitor Types saved', 'success');
+            });
+        }
 
         /* ── VISITOR OUT STORE BILL ──
            Out of a visitor (or an inward vehicle): the Store Inward booked in the ERP against this gate entry
@@ -6423,6 +6559,7 @@
             const rows = dkAwaitingDispatch(true).map((d, i) => ({ d, i })).sort((a, b) => exp(a.d) - exp(b.d) || (loadedOf(b.d) > 0) - (loadedOf(a.d) > 0) || a.i - b.i).map(x => x.d);
             dkLoadedRefresh(rows);
             dkCfgLoad(false);   // the Admin's expiry hours (every 5 min at most)
+            visTypesLoad(false);   // the Visitor Type list (every 5 min at most)
             box.classList.toggle('hidden', !rows.length);
             document.getElementById('dkPendingCount').textContent = rows.length;
             const mList = document.getElementById('dispMenuDkList'), mCnt = document.getElementById('dispMenuDkCount');
@@ -9061,6 +9198,7 @@
             document.getElementById('settingsModal').classList.remove('hidden');
             dkExpiryPaint();
             if (gateIsAdmin()) dkCfgLoad(true).then(dkExpiryPaint);
+            VT_DRAFT = null; visTypesPaintAdmin(); if (gateIsAdmin()) visTypesLoad(true);
         }
         // Dharam Kanta slip expiry (Admin only): the box shows the value kept on the server; Save asks the Admin's own PIN
         function dkExpiryPaint() {

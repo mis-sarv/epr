@@ -417,8 +417,19 @@ function toLine(r){
     orderId: r.order_id || '', invoice: r.actual_invoice_no || '', chalan: r.chalan_no || '',
     vehicle: r.tempo_no || '', contractor: r.loading_contractor || '', preparedBy: r.prepared_by_name || '',
     marka: r.private_marka || '', shipTo: r.ship_to || '', dispatchTo: r.dispatch_to || '',
-    month: String(r.slip_date || '').slice(0, 7), _raw: r,
+    month: String(r.slip_date || '').slice(0, 7), _raw: rawWithBd(r),
   };
+}
+/* v_slip_breakdown_rows columns (2026-12-10, sql/PACKING_DISPATCH_REPORT_BD_COLUMNS.sql): the server sends the whole breakdown row of the line as
+   `bd_row`; its columns are laid out FLAT after the server's own keys (a key the line already has keeps the line's value), and bd_row itself is
+   dropped, so Export CSV and the X-wise fields see every column of the table. An older server (no bd_row) = the line as it was. */
+function rawWithBd(r){
+  const bd = r && r.bd_row;
+  if (!bd || typeof bd !== 'object') return r;
+  const o = {};
+  Object.keys(r).forEach(k => { if (k !== 'bd_row') o[k] = r[k]; });
+  Object.keys(bd).forEach(k => { if (!(k in o)) o[k] = bd[k]; });
+  return o;
 }
 async function fetchRange(from, to){
   // The ERP login token the gate checked; the function checks it again.
@@ -1020,8 +1031,18 @@ DR.exportCsv = function(){
   const q = v => { const s = v == null ? '' : String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const head = ['Date', 'Slip No', 'Bill', 'Party', 'Category', 'Item / Quality', 'Qty', 'Pieces', 'Weight (kg)', 'Rate', 'Rate Basis', 'Disc %', 'Net Amount', 'Vehicle', 'Invoice', 'Chalan', 'Order', 'Loading Contractor'];
   const lines = rows.map(r => [dmy(r.date), r.slipNo, r.bill, r.party, r.category, r.item, r.qty, r.pcs, round2(r.weight), r.rate == null ? '' : r.rate, r.basis, r.disc || '', r.amount == null ? '' : r.amount.toFixed(2), r.vehicle, r.invoice, r.chalan, r.orderId, r.contractor]);
+  /* ALL COLUMNS (2026-12-10): after the 18 columns above, EVERY other column the server row carries (r._raw): Prepared By, Private Marka, Ship To,
+     Dispatch To, Slip Id, the saved amount / basis ... and any column the report function gets later, in the order they first appear; a value that
+     is an object is written as JSON. The 16 server columns that are already one of the 18 are not repeated.
+     _raw also holds every column of packing.v_slip_breakdown_rows (rawWithBd: Delivery Address, Driver Name, Total Qty, First Qty, Kanta Weight ...),
+     so the file has all of that table's columns for exactly the filtered lines. */
+  const CSV_DONE = ['slip_date', 'slip_no', 'packing_type', 'party_name', 'item_type', 'quality', 'pack_count', 'bd_pcs', 'bd_weight', 'rate', 'discount', 'tempo_no', 'actual_invoice_no', 'chalan_no', 'order_id', 'loading_contractor'];
+  const extra = [], seenK = new Set(CSV_DONE);
+  rows.forEach(r => Object.keys(r._raw || {}).forEach(k => { if (!seenK.has(k)) { seenK.add(k); extra.push(k); } }));
+  head.push(...extra.map(k => k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())));
+  lines.forEach((l, i) => extra.forEach(k => { const v = (rows[i]._raw || {})[k]; l.push(v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : v); }));
   const t = totals(rows);
-  lines.push(['TOTAL', '', '', '', '', '', t.qty, t.pcs, round2(t.weight), '', '', '', round2(t.amount).toFixed(2), '', '', '', '', '']);
+  lines.push(['TOTAL', '', '', '', '', '', t.qty, t.pcs, round2(t.weight), '', '', '', round2(t.amount).toFixed(2), '', '', '', '', ''].concat(extra.map(() => '')));
   const csv = [head, ...lines].map(r => r.map(q).join(',')).join('\r\n');
   const range = S.from === S.to ? dmy(S.from).replace(/\//g, '.') : dmy(S.from).replace(/\//g, '.') + '_to_' + dmy(S.to).replace(/\//g, '.');
   const tags = [range, ...activeFilterText().map(fileTag)].filter(Boolean).join('+');
