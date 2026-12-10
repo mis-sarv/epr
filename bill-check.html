@@ -124,7 +124,9 @@ body.sheeted #app{transform:translateY(calc(var(--sat) + 8px)) scale(.925);borde
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .seg .thumb{background:#636366}}
 .seg button{position:relative;z-index:1;font-size:13px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:4px;border-radius:7px;white-space:nowrap}
 .seg button.on{font-weight:600}
-@media (max-width:400px){.seg button{font-size:12px;gap:3px;padding:0 1px}}   /* five tabs: To Check, Done, Hold, Debit, All */
+@media (max-width:400px){.seg button{font-size:11px;gap:2px;padding:0 1px}}   /* six tabs: To Check, Done, Hold, Debit, Bill-Pending, All */
+.seg button{min-width:0}
+.seg .bdg{flex:none}
 .seg .bdg{min-width:17px;height:17px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 5px}
 .seg .bdg.q{background:var(--label3)}
 /* MD-1 / MD-2 / Accounts only: a Hold or Debit bill waiting turns its tab yellow (black text) / red (white text) */
@@ -468,7 +470,7 @@ const FLOW0 = [{code:'GM',label:'GM Bill Check',short:'GM'},{code:'EA',label:'EA
 const ISS_FLOW0 = [{code:'SA',label:'Stock Auditor Check',short:'SA',sign:'gm'},{code:'AUTH',label:'Authority Sign',short:'AUTH',sign:'md'}];
 const S = {
   user:null, flow:ISSUE_MODE ? ISS_FLOW0 : FLOW0, can:null, missing:false, rows:[], loaded:false, loading:false,
-  seg:'TODO', type:'ALL', store:'ALL', q:'', days:60, show:{},
+  seg:'TODO', type:'ALL', store:'ALL', q:'', days:60, show:{}, sp:{ rows:[], missing:false }, pendStep:'',
   map:{},                 // 'inward:12' -> pipeline row from scs_get
   att:{},                 // key -> {state, slides, errs}
   seen:{},                // key -> Set of slide numbers looked at in the viewer
@@ -876,10 +878,16 @@ async function loadList(){
     S.rows = rows.slice(0, 2800);
     await loadPipelines();
     await loadPrinted();
+    await loadStorePending();
     S.loaded = true;
   } catch (e) { S.loadErr = e.message || String(e); S.loaded = true; }
   finally { S.loading = false; }
   paintAll();
+}
+/* BILL-PENDING (part 1): the Store's own pending list, bills that do NOT exist yet because Final Submit was not pressed (sql/BILL_CHECK_STORE_PENDING_MIGRATION.sql) */
+async function loadStorePending(){
+  try { const d = await rpc('bc_store_pending', { p_issue:ISSUE_MODE }); S.sp = { rows:d.rows || [], missing:false }; }
+  catch (e) { S.sp = { rows:[], missing:/bc_store_pending|PGRST202|42883/.test((e.code || '') + ' ' + (e.message || '')) || !!e.missing, err:e.message }; }
 }
 async function loadPipelines(){
   try {
@@ -1216,7 +1224,7 @@ function matchQ(r, q){
 }
 function baseRows(){ return S.rows.filter(r => (S.type === 'ALL' || r.type === S.type) && (S.store === 'ALL' || r.store === S.store) && matchQ(r, S.q)); }
 function segData(rows){
-  const todo = {}, done = {}, deb = { RAISED:[], VERIFIED:[] }, all = {}, view = {};
+  const todo = {}, done = {}, deb = { RAISED:[], VERIFIED:[] }, all = {}, view = {}, pend = [];
   rows.forEach(r => {
     const m = mineStep(r); if (m) (todo[m.step.code] = todo[m.step.code] || []).push({ r, hold:m.hold });
     /* Hold tab: EVERY bill on hold, at any step, is shown to the people of every step. One held at the user's own step
@@ -1228,24 +1236,63 @@ function segData(rows){
     const st = rowOf(r) && Object.keys(rowOf(r).steps || {}).length ? stageOf(r) : null;
     const k = !st ? 'NEW' : !st.step ? 'DONE' : st.hold ? 'HOLD' : st.step.code;
     (all[k] = all[k] || []).push({ r });
+    // BILL-PENDING: every bill the pipeline has not finished (not started, pending or on hold at a step), series order does not apply
+    if (!r.cancelled && k !== 'DONE') pend.push({ r, pend:true, at:st && st.step ? st.step.code : (S.flow[0] ? S.flow[0].code : 'NEW'), hold:!!(st && st.hold) });
   });
+  pend.sort((a, b) => String(a.r.created || a.r.date || '').localeCompare(String(b.r.created || b.r.date || '')));   // the oldest first
   Object.keys(todo).forEach(k => todo[k].sort((a, b) => (a.hold ? 1 : 0) - (b.hold ? 1 : 0) || seqCmp(a.r, b.r)));   // fresh ones first (series by series, oldest first), held ones after
   Object.keys(view).forEach(k => view[k].sort((a, b) => seqCmp(a.r, b.r)));
-  return { todo, done, deb, all, view };
+  return { todo, done, deb, all, view, pend };
+}
+/* how long a bill has been waiting (from the time it was saved) */
+function pendAge(r){
+  const t = new Date(r.created || r.date || ''), ms = isNaN(t) ? 0 : Date.now() - t.getTime(), h = Math.floor(ms / 3600000);
+  return !ms ? '' : h < 1 ? 'under 1 h' : h < 48 ? h + ' h' : Math.floor(h / 24) + ' days';
+}
+const SP_TXT = {
+  UL_WAIT:(x) => 'Waiting for the Unloader Supervisor' + (x.ul && x.ul.to ? ' (' + x.ul.to + ')' : ''),
+  UL_CANCELLED:() => 'Unloader request was cancelled: it is with nobody (send it again from By-Pass or the Store)',
+  UL_REJECTED:(x) => 'Rejected by the Unloader Supervisor' + (x.ul && x.ul.by ? ' (' + x.ul.by + ')' : '') + ': the Store must correct it',
+  UL_NOT_SENT:() => 'Unloader request not sent yet',
+  MD_WAIT:() => 'Waiting for the MD approval', MD_REJECTED:(x) => 'Rejected by the MD' + (x.md && x.md.by ? ' (' + x.md.by + ')' : '') + ': the Store must correct it', MD_NOT_SENT:() => 'MD approval not sent yet',
+  READY:() => 'Approved: only the Store Final Submit is left',
+  ISS_WAIT:(x) => 'Waiting for the Issue Supervisor' + (x.assignedTo ? ' (' + x.assignedTo + ')' : ''), ISS_REJECTED:() => 'Rejected by the Issue Supervisor: the Store must correct and send it again'
+};
+const spAge = x => pendAge({ created:x.at });
+const spLine = x => (SP_TXT[x.state] ? SP_TXT[x.state](x) : x.state) + (spAge(x) ? ' · ' + spAge(x) : '') + (x.party ? ' · ' + x.party : '');
+// the Store's pending bills that pass the type / store / search chips
+function spRows(){
+  if (!S.sp || !S.sp.rows) return [];
+  const q = (S.q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
+  return S.sp.rows.filter(x => (ISSUE_MODE || S.type === 'ALL' || x.type === S.type) && (S.store === 'ALL' || x.store === S.store)
+    && (!q.length || q.every(w => [x.no, x.party, x.invoice, x.by, x.gate, x.po, x.pr, x.type].join(' ').toLowerCase().includes(w))));
+}
+// the steps this user checks as now (Checking as: the chosen role, else every step of theirs); none = they only look
+function mySteps(){ return S.role ? [S.role] : S.flow.filter(s => canDo(s.code, 'STORE 1') || canDo(s.code, 'STORE 2')).map(s => s.code); }
+function spRowHtml(x, i){
+  const look = x.type === 'INWARD NB' ? ['NB', '#bf5af2'] : x.type === 'ISSUE' ? ['ISS', '#ff9f0a'] : ['IN', '#0a84ff'];
+  return '<button class="cell rec" style="--i:' + Math.min(i, 14) + '" data-spend="' + esc(x.key) + '"><span class="ico" style="background:' + look[1] + '">' + look[0] + '</span>'
+    + '<span class="mid"><div class="t">' + esc(x.no || '—') + '</div><div class="s">' + esc(spLine(x)) + '</div></span>'
+    + '<span class="end"><span class="d">' + esc(fmtDate(x.date || x.at)) + '</span><span class="pill hold">On hold</span></span><span class="chev">' + IC.chev + '</span></button>';
+}
+function pendLine(r){
+  const st = stageOf(r), has = rowOf(r) && Object.keys(rowOf(r).steps || {}).length, first = S.flow[0];
+  const where = !has ? 'Not started: waits for ' + (first ? first.label : 'the first check') : (st.hold ? 'On hold at ' : 'Pending at ') + st.step.label;
+  return where + (pendAge(r) ? ' · ' + pendAge(r) : '') + (r.party ? ' · ' + r.party : '');
 }
 function rowHtml(x, i){
   const r = x.r, look = TYPE_LOOK[r.type] || ['REC', '#8e8e93'], st = stageOf(r), has = rowOf(r) && Object.keys(rowOf(r).steps || {}).length;
   const dots = S.flow.map(s => { const y = stepOf(r, s.code); const c = y ? (y.status === 'OKAY' ? 'ok' : 'hold') : (st.step && st.step.code === s.code && has ? 'next' : ''); return '<i class="' + c + '" title="' + esc(s.label) + '"></i>'; }).join('');
   const db = debitOf(r);
-  const lk = x.print ? printLockOf(r) : lockOf(r), pr = x.print ? S.printed[r.key] : null;
+  const lk = x.print ? printLockOf(r) : x.pend ? null : lockOf(r), pr = x.print ? S.printed[r.key] : null;
   const hs = x.view ? stageOf(r) : null, hx = hs && hs.step ? stepOf(r, hs.step.code) : null;
   const tags = (SAVING[r.key] ? '<span class="pill blue">Saving…</span>' : '') + (lk ? '<span class="pill gray">Locked</span>' : '')
-    + (x.print && !lk && !pr ? '<span class="pnx"><span class="pskip" role="button" data-pskip="' + esc(r.key) + '">Skip</span><span class="pill blue">Print next</span></span>' : '') + (pr ? '<span class="pill ' + (pr.how === 'SKIP' && !printsOf(r) ? 'gray">Skipped' : 'ok">Printed' + (printsOf(r) > 1 ? ' ×' + printsOf(r) : '')) + '</span>' : '') + (x.hold || x.view ? '<span class="pill hold">On hold</span>' : '') + (x.view ? '<span class="pill gray">View only</span>' : '') + (r.cancelled ? '<span class="pill red">Cancelled</span>' : '')
+    + (x.print && !lk && !pr ? '<span class="pnx"><span class="pskip" role="button" data-pskip="' + esc(r.key) + '">Skip</span><span class="pill blue">Print next</span></span>' : '') + (pr ? '<span class="pill ' + (pr.how === 'SKIP' && !printsOf(r) ? 'gray">Skipped' : 'ok">Printed' + (printsOf(r) > 1 ? ' ×' + printsOf(r) : '')) + '</span>' : '') + (x.hold || x.view ? '<span class="pill hold">On hold</span>' : '') + (x.pend && !x.hold ? '<span class="pill blue">Pending</span>' : '') + (x.view ? '<span class="pill gray">View only</span>' : '') + (r.cancelled ? '<span class="pill red">Cancelled</span>' : '')
     + (db ? '<span class="pill red">' + (db.status === 'VERIFIED' ? 'Debit ✓' : 'Debit') + '</span>' : '') + (r.foc ? '<span class="pill red">FOC</span>' : '') + (r.vf ? '<span class="pill hold">Unusual value</span>' : '');
   const hl = db && db.status === 'RAISED' ? '<div class="dbn">Debit: ' + esc(db.reason || '') + (db.amount != null ? ' · ₹' + esc(String(db.amount)) : '') + '</div>' : '';
   return '<button class="cell rec' + (lk ? ' locked' : '') + '" style="--i:' + Math.min(i, 14) + '" data-open="' + esc(r.key) + '">'
     + '<span class="ico" style="background:' + look[1] + '">' + look[0] + '</span>'
-    + '<span class="mid"><div class="t">' + esc(r.no || '—') + '</div><div class="s">' + esc(lk ? (x.print ? 'Print ' : 'Check ') + lk.no + ' first' : pr ? (pr.how === 'SKIP' && !printsOf(r) ? 'Skipped ' + fmtStamp(pr.lastAt) + (pr.lastBy ? ' · ' + pr.lastBy : '') : 'Printed ' + printsOf(r) + '× · last ' + fmtStamp(pr.lastPrintAt || pr.lastAt) + ((pr.lastPrintBy || pr.lastBy) ? ' · ' + (pr.lastPrintBy || pr.lastBy) : '')) : hx ? 'Held at ' + hs.step.label + (hx.remarks ? ': “' + hx.remarks + '”' : '') : (r.party || r.items || '—')) + '</div><div class="pdots">' + dots + '</div>' + hl + '</span>'
+    + '<span class="mid"><div class="t">' + esc(r.no || '—') + '</div><div class="s">' + esc(lk ? (x.print ? 'Print ' : 'Check ') + lk.no + ' first' : pr ? (pr.how === 'SKIP' && !printsOf(r) ? 'Skipped ' + fmtStamp(pr.lastAt) + (pr.lastBy ? ' · ' + pr.lastBy : '') : 'Printed ' + printsOf(r) + '× · last ' + fmtStamp(pr.lastPrintAt || pr.lastAt) + ((pr.lastPrintBy || pr.lastBy) ? ' · ' + (pr.lastPrintBy || pr.lastBy) : '')) : hx ? 'Held at ' + hs.step.label + (hx.remarks ? ': “' + hx.remarks + '”' : '') : x.pend ? pendLine(r) : (r.party || r.items || '—')) + '</div><div class="pdots">' + dots + '</div>' + hl + '</span>'
     + '<span class="end"><span class="d">' + esc(fmtDate(r.date)) + '</span>' + (fmtAmt(r.amount) ? '<span class="a">' + esc(fmtAmt(r.amount)) + '</span>' : '') + tags + '</span>'
     + '<span class="chev">' + IC.chev + '</span></button>';
 }
@@ -1259,6 +1306,8 @@ function emptyHtml(icon, title, text){ return '<div class="empty"><div class="ri
 function skeleton(){ let h = '<div class="sec skel"><div class="grp">'; for (let i = 0; i < 6; i++) h += '<div class="cell"><div class="sk" style="width:38px;height:38px;border-radius:9px"></div><div class="mid"><div class="sk" style="height:14px;width:' + (50 + i * 6) + '%"></div><div class="sk" style="height:11px;width:70%;margin-top:8px"></div></div></div>'; return h + '</div></div>'; }
 
 function paintAll(){ paintHeader(); paintList(); }
+/* Bill-Pending part 2: the generated bills waiting at the steps this user checks as (every step when they have none) */
+function pendMine(d){ const m = mySteps(); return m.length ? d.pend.filter(x => m.includes(x.at)) : d.pend; }
 function paintHeader(){
   const mine = S.flow.filter(s => canDo(s.code, 'STORE 1') || canDo(s.code, 'STORE 2')).map(s => s.label), multi = myRoles().length > 1;
   const roleSt = S.role && S.flow.find(x => x.code === S.role);
@@ -1272,7 +1321,7 @@ function paintHeader(){
   // every bill in the Hold tab (held by them or view only) counts
   const alertUser = S.flow.some(s => canDo(s.code, 'STORE 1') || canDo(s.code, 'STORE 2'));
   const holdAny = heldMine + Object.keys(d.view).reduce((n, k) => n + d.view[k].length, 0), debitAny = d.deb.RAISED.length;
-  const defs = [['TODO', 'To Check', freshMine, 1, ''], ['DONE', 'Done', cnt(d.done), 0, ''], ['HOLD', 'Hold', holdAny, 1, alertUser && holdAny ? 't-hold' : ''], ['DEBIT', 'Debit', debitAny, 1, alertUser && debitAny ? 't-debit' : ''], ['ALL', 'All', 0, 0, '']]
+  const defs = [['TODO', 'To Check', freshMine, 1, ''], ['DONE', 'Done', cnt(d.done), 0, ''], ['HOLD', 'Hold', holdAny, 1, alertUser && holdAny ? 't-hold' : ''], ['DEBIT', 'Debit', debitAny, 1, alertUser && debitAny ? 't-debit' : ''], ['PEND', 'Bill-Pending', spRows().length + pendMine(d).length, 0, ''], ['ALL', 'All', 0, 0, '']]
     .filter(x => !(ISSUE_MODE && x[0] === 'DEBIT'));                 // an Issue has no Debit Note
   // Print Account Copy: the EA's own filter, a separate button under the tabs (not one more tab)
   const ea = anyEa(), pb = $('accPrint'), pd = $('accPrinted');
@@ -1342,6 +1391,24 @@ function paintList(){
     if (d.deb.RAISED.length) h += sectionHtml('dbR', 'Waiting for the Accountant', d.deb.RAISED, 'Debit Notes raised by MD-1 / MD-2, to be verified with proof');
     if (d.deb.VERIFIED.length) h += sectionHtml('dbV', 'Verified', d.deb.VERIFIED);
     if (!h) h = emptyHtml(IC.doc, 'No Debit Notes', 'MD-1 / MD-2 raise a Debit Note from a bill; the Accountant verifies it with proof. Every step sees them here.');
+  } else if (S.seg === 'PEND') {
+    /* BILL-PENDING (not grouped by series, no series lock): 1) the Store's bills that are NOT GENERATED yet (no Final Submit): status On hold, with what
+       each waits for; 2) the generated bills waiting at the step(s) this user checks as, oldest first. */
+    const mine = mySteps(), sp = spRows();
+    const stLbl = mine.length ? mine.map(labelOf).join(' · ') : 'the check steps';
+    if (S.sp.missing) h += '<div class="foot" style="margin:0 16px 12px;font-size:13px;color:var(--orange)">Admin: run sql/BILL_CHECK_STORE_PENDING_MIGRATION.sql to list the bills the Store has not finished yet.</div>';
+    else if (sp.length) h += '<div class="sec"><h3>Final Submit pending · not generated<span class="n">' + sp.length + '</span></h3><div class="grp">' + sp.slice(0, S.show.sp || 40).map(spRowHtml).join('') + '</div>'
+      + (sp.length > (S.show.sp || 40) ? '<button class="more" data-more="sp">Show ' + Math.min(40, sp.length - (S.show.sp || 40)) + ' more</button>' : '')
+      + '<div class="foot">The Store has not pressed Final Submit for these, so there is no bill to check yet (status: On hold). Each reaches ' + esc(stLbl) + ' as soon as the Store submits it.</div></div>';
+    const pool = pendMine(d), cnt = {}; pool.forEach(x => { cnt[x.at] = (cnt[x.at] || 0) + 1; });
+    const steps = [['', 'All', pool.length]].concat(S.flow.filter(s => cnt[s.code]).map(s => [s.code, s.label, cnt[s.code]]));
+    if (S.pendStep && !steps.some(x => x[0] === S.pendStep)) S.pendStep = '';
+    const list = S.pendStep ? pool.filter(x => x.at === S.pendStep) : pool;
+    if (pool.length) {
+      if (steps.length > 2) h += '<div class="chips" style="margin:2px 0 10px">' + steps.map(x => '<button class="chip' + ((S.pendStep || '') === x[0] ? ' on' : '') + '" data-pstep="' + esc(x[0]) + '">' + esc(x[1]) + ' <b>' + x[2] + '</b></button>').join('') + '</div>';
+      h += sectionHtml('pend' + (S.pendStep || ''), mine.length ? 'Waiting for your check · ' + stLbl : 'Pending at the check steps', list, 'Generated bills, oldest first, whatever their series. The series order still decides who can CHECK one.');
+    }
+    if (!h) h = emptyHtml(IC.done, 'Nothing pending', 'Every bill is generated and checked' + (S.q ? ' for this search' : '') + '.');
   } else {
     const order = ['NEW'].concat(S.flow.map(s => s.code), ['HOLD', 'DONE']);
     order.forEach(k => { if (d.all[k]) h += sectionHtml('a' + k, k === 'NEW' ? 'Not started' : k === 'HOLD' ? 'On hold' : k === 'DONE' ? 'All checks done' : 'At ' + labelOf(k), d.all[k]); });
@@ -2170,6 +2237,8 @@ document.addEventListener('click', async e => {
     }
     return openRecord(open.dataset.open);
   }
+  const spn = t.closest('[data-spend]'); if (spn) { const x = (S.sp.rows || []).find(y => y.key === spn.dataset.spend); if (x) iosAlert({ title:x.no, message:[(x.type || '').replace('INWARD', 'Inward'), x.party, x.invoice ? 'Bill ' + x.invoice : '', x.store, 'Made by ' + (x.by || '-') + ' · ' + fmtStamp(x.at), x.gate ? 'Gate entry ' + x.gate : '', x.po ? 'PO ' + x.po : '', x.pr ? 'PR ' + x.pr : '', spLine(x), 'Not generated yet: the bill appears in the checks after the Store presses Final Submit.'].filter(Boolean).join('\n'), buttons:[{ t:'Close', s:'b' }] }); return; }
+  const ps = t.closest('[data-pstep]'); if (ps) { S.pendStep = ps.dataset.pstep; paintList(); return buzz(6); }
   const sg = t.closest('[data-seg]'); if (sg) { S.seg = sg.dataset.seg; paintAll(); return buzz(6); }
   const ty = t.closest('[data-type]'); if (ty) { S.type = ty.dataset.type; return paintAll(); }
   const so = t.closest('[data-store]'); if (so) { S.store = so.dataset.store; return paintAll(); }

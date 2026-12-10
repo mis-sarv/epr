@@ -182,6 +182,7 @@ const ERR = {
   USER_NOT_FOUND: 'No active user has that Emp Code.',
   SKIP_NOT_POSSIBLE: 'This step is completed directly, so it cannot be skipped for everyone.',
   BAD_DATA: 'Something in the form is not valid.',
+  BAD_SUPERVISOR: 'The chosen person is not an active login with the Unloader Supervisor app. Choose someone from the list.',
   ALREADY_USED: 'This waiver was already used.', ALREADY_REVOKED: 'This waiver is already revoked.'
 };
 const SESSION_ERR = { NO_TOKEN: 1, NO_SESSION: 1, SESSION_REVOKED: 1, SESSION_EXPIRED: 1, USER_INACTIVE: 1 };
@@ -316,7 +317,7 @@ function paintSheet(){
   $('sheet').innerHTML = '<div class="sh-h"><div style="flex:1;min-width:0"><b>' + esc(r.title) + '</b><div class="csub">' + esc(r.sub || '') + '</div><div class="csub">' + esc(meta.join(' · ')) + '</div></div><button class="x" onclick="closeSheet()">✕</button></div>'
     + (r.steps || []).map((s, i) => {
       const mark = { done: '✓', wait: '…', hold: '!', rej: '✕', na: '–' }[s.state] || '';
-      const btn = s.canDo ? '<div style="margin-top:6px"><button class="btn acc" onclick="doStep(' + i + ')">' + (s.act === 'GRANT' ? 'Waive this step' : 'Complete this step') + '</button></div>' : '';
+      const btn = s.canDo ? '<div style="margin-top:6px"><button class="btn acc" onclick="doStep(' + i + ')">' + (s.code === 'IN_UL_REASSIGN' ? 'Choose the Supervisor' : s.act === 'GRANT' ? 'Waive this step' : 'Complete this step') + '</button></div>' : '';
       return '<div class="step"><div class="dot ' + esc(s.state) + '">' + mark + '</div><div class="sb"><b>' + esc(s.label) + '</b>' + (s.bypassed ? '<span class="bp">BYPASSED</span>' : '')
         + (s.by || s.at ? '<div class="m">' + esc([s.by, stamp(s.at)].filter(Boolean).join(' · ')) + '</div>' : '')
         + (s.note ? '<div class="m">' + esc(s.note) + '</div>' : '')
@@ -360,7 +361,8 @@ const HELP = {
   IN_EARLY_OUT: 'The vehicle may go out before the Store entry is booked.',
   OUT_ISS_APPROVAL: 'The Issue is posted now (stock is checked again) and its PDF is made by the ERP.',
   IN_FB_APPROVAL: 'The Store may receive EVERY item of this PR, approved by the requester or not.',
-  IN_PR_NO_PO: 'This PR is offered in the Store Inward PR list although its PO is not generated yet.'
+  IN_PR_NO_PO: 'This PR is offered in the Store Inward PR list although its PO is not generated yet.',
+  IN_UL_REASSIGN: 'The Unloader Supervisor request of this Store Inward No. goes to the person you choose: a cancelled request is opened again, a waiting one is moved. Only that person sees it in the Unloader Supervisor app.'
 };
 function refCandidates(r){
   const out = new Set(), rf = r.refs || {};
@@ -381,10 +383,23 @@ function refTypeOf(v, r){
   return 'ANY';
 }
 function stepRule(code){ return STEPS.find(s => s.code === code) || {}; }
-function doStep(i){
+async function doStep(i){
   const r = cardOf(OPENKEY); if (!r) return;
   const s = r.steps[i]; if (!s || !s.canDo) return;
   const rule = stepRule(s.code), min = rule.minReason || s.minReason || 5;
+  if (s.code === 'IN_UL_REASSIGN') {   // send a request that is with nobody / the wrong person to a chosen Unloader Supervisor
+    busy(true); let list = [];
+    try { list = (await rpc('bp_ul_supervisors')).rows || []; } catch (e) { busy(false); return toast(e.message, true); }
+    busy(false);
+    if (!list.length) return toast('No active login has the Unloader Supervisor app. The Admin switches it ON under Admin Panel › Users › Apps.', true);
+    const rf0 = r.refs || {};
+    askSheet({ title: s.label, sub: r.title, back: 'card', minReason: min, confirm: 'Send to this Supervisor', done: 'Request sent to the Supervisor',
+      intro: esc(HELP.IN_UL_REASSIGN) + (s.note ? '<br><b>' + esc(s.note) + '</b>' : ''),
+      extra: '<label class="fld"><span>Unloader Supervisor</span><select id="aTo"><option value="">— choose —</option>' + list.map(u => '<option value="' + esc(u.id) + '">' + esc(u.name + (u.emp ? ' (' + u.emp + ')' : '')) + '</option>').join('') + '</select></label>',
+      run: ({ reason, pin }) => { const to = $('aTo').value; if (!to) throw new Error('Choose the Supervisor first.');
+        return rpc('bp_step_apply', { p_pin: pin, p_step: 'IN_UL_REASSIGN', p_ref: { inpId: rf0.inpId }, p_reason: reason, p_extra: { toUid: to } }); } });
+    return;
+  }
   if (s.act === 'GRANT') {
     const refs = refCandidates(r);
     if (!refs.length) return toast('This entry has no number to attach a waiver to. Use the Waivers tab.', true);

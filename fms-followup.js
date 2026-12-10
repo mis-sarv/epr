@@ -1,0 +1,139 @@
+/* ════════════════════════════════════════════════════════════════════════════════════════════════
+   FMS TRACKING: FOLLOW-UP on any step of any FMS        (fms-tracking.html loads this BEFORE its own script)
+   ────────────────────────────────────────────────────────────────────────────────────────────────
+   Call / WhatsApp / Notify / Note to the person a step is stuck on, each logged (who, when, channel, remark, promised date).
+   Server: sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql (fmt_followups table, fmt_followup_save / fmt_notify_send /
+   fmt_followup_list / fmt_contact_list). Spec: docs/superpowers/specs/2026-12-10-fms-tracking-gate-flows-design.md.
+     - Whom: the record's own name first (step.who: chosen approver, assigned unloader ...), else the step's "To do" name from
+       Settings (step.doer). Several names (A, B) are offered one by one. The mobile comes from the Employee Master through
+       fmt_contact_list; it can always be typed. Notify needs the person's Emp Code (a login with the app).
+     - Call = tel: link, WhatsApp = wa.me link with the message; both are logged when pressed. Notify = push (2 min cooldown).
+     - A promised date moves that step's planned time (evalRow reads S.fu), and shows on the row.
+   The page's own helpers (S, FLOWS, rpc, esc, fmt, tim, dmy, toast, openSheet, closeSheet, showRow, paint, evalRow) are used
+   only when a function RUNS, never while this file loads.
+   ════════════════════════════════════════════════════════════════════════════════════════════════ */
+const FU = { cands: [], sel: 0, e: null, code: '', busy: false };
+
+const fuKey = r => String(r && r.key != null ? r.key : r && r.id != null ? r.id : '');
+/* S.fu[flow] = { byRow: { key: { STEP: {n, last, revised} } }, at } from fmt_followup_list (the latest follow-up and the count per step) */
+async function fuLoad(flow) {
+  try {
+    const d = await rpc('fmt_followup_list', { p_flow: flow, p_keys: null });
+    const by = {};
+    (d.list || []).forEach(x => { (by[x.key] = by[x.key] || {})[x.step] = { n: x.n, last: x.last, revised: x.revised }; });
+    S.fu = S.fu || {}; S.fu[flow] = { byRow: by, at: Date.now() };
+  } catch (e) { S.fu = S.fu || {}; if (!S.fu[flow]) S.fu[flow] = { byRow: {}, at: 0, off: true }; }   // not set up yet: the flow works without it
+}
+const fuGet = (flow, r, code) => { const m = S.fu && S.fu[flow] && S.fu[flow].byRow[fuKey(r)]; return (m && m[code]) || null; };
+// the newest promised date over every step of the row (yyyy-mm-dd) or null
+function fuLatest(flow, r) {
+  const m = S.fu && S.fu[flow] && S.fu[flow].byRow[fuKey(r)]; if (!m) return null;
+  let best = null, bestAt = 0;
+  Object.keys(m).forEach(k => { const x = m[k]; if (x.revised && x.last && new Date(x.last.at) >= bestAt) { best = String(x.revised).slice(0, 10); bestAt = new Date(x.last.at); } });
+  return best;
+}
+// Returnable's "Follow-up Revise Dates": information, not a step that waits (st 'info' never blocks or moves a plan)
+function fuReviseStep(flow, r) {
+  const m = S.fu && S.fu[flow] && S.fu[flow].byRow[fuKey(r)];
+  if (!m || !Object.keys(m).length) return { st: 'info', lines: ['No follow-up yet'] };
+  const F = FLOWS[flow], items = [], lab = {}; F.steps.forEach(s => { lab[s.code] = s.label; });
+  let n = 0;
+  Object.keys(m).forEach(k => { n += m[k].n; const l = m[k].last || {};
+    items.push({ at: tim(l.at), by: l.by, txt: (lab[k] || k) + ': ' + m[k].n + ' follow-up' + (m[k].n === 1 ? '' : 's') + ' · last by ' + (l.channel || '').toLowerCase() + (l.revised ? ' · promised ' + dmy(l.revised) : '') + (l.remarks ? ' · ' + l.remarks : '') }); });
+  items.sort((a, b) => (b.at || 0) - (a.at || 0));
+  const lp = fuLatest(flow, r);
+  return { st: 'info', lines: [n + ' follow-up' + (n === 1 ? '' : 's') + (lp ? ' · latest promise ' + dmy(lp) : '')], items };
+}
+// the planned time of a step follows the promised date (called by evalRow for a step that is not done)
+const fuPlan = promised => { const d = promised ? new Date(String(promised).slice(0, 10) + 'T23:59:00') : null; return d && !isNaN(d) ? d : null; };
+
+/* ── a mobile number: 10 digits (a leading 91 / 0 is dropped) or null ── */
+function fuMobile(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.length === 12 && d.indexOf('91') === 0) d = d.slice(2); else if (d.length === 11 && d[0] === '0') d = d.slice(1);
+  return /^\d{10}$/.test(d) ? d : null;
+}
+// names a step may be chased on: "A, B and C" -> [A, B, C]
+const fuNames = s => [...new Set([s && s.who, s && s.doer].filter(Boolean).join(',').split(/\s*(?:,|;|&|\/|\band\b)\s*/i).map(x => x.trim()).filter(Boolean))];
+const FU_ERR = { COOLDOWN: 'This person was notified less than 2 minutes ago', NO_APP: 'This person has no phone with the ERP app signed in, so a push cannot reach them. Use Call or WhatsApp.',
+  NO_SEND_KEY: 'Push is not set up on the server (the Admin runs the Task Manager notify setup)', SEND_FAILED: 'The push could not be sent just now', NO_EMP: 'This person has no Emp Code, so Notify is not possible',
+  REMARKS_REQUIRED: 'Write what happened in the Remarks box first', BAD_DATA: 'Something in the form is not valid' };
+
+/* ── the popup ── */
+async function fuOpen(e, code) {
+  const F = FLOWS[S.flow], s = e.steps.find(x => x.code === code); if (!s) return;
+  FU.e = e; FU.code = code; FU.sel = 0; FU.cands = [];
+  const names = fuNames(s);
+  let contacts = [];
+  if (names.length) { try { contacts = (await rpc('fmt_contact_list', { p_names: names, p_emps: [] })).list || []; } catch (x) { contacts = []; } }
+  names.forEach(nm => {
+    const c = contacts.find(x => x.q === nm);
+    if (c && c.ambiguous) (c.candidates || []).forEach(k => FU.cands.push({ name: k.name || nm, emp: k.emp || '', mobile: k.mobile || '' }));
+    else FU.cands.push({ name: (c && c.name) || nm, emp: (c && c.emp) || '', mobile: (c && c.mobile) || '' });
+  });
+  if (!FU.cands.length) FU.cands.push({ name: '', emp: '', mobile: '' });
+  fuRender();
+  fuHistory();
+}
+function fuRender() {
+  const e = FU.e, F = FLOWS[S.flow], r = e.r, s = e.steps.find(x => x.code === FU.code), c = FU.cands[FU.sel] || {};
+  const msg = F.label + ' ' + F.title(r) + (F.party(r) && F.party(r) !== '-' ? ' (' + F.party(r) + ')' : '') + ' is waiting at "' + s.label + '"' + (s.plan ? ', planned ' + fmt(s.plan) : '') + '. Please complete it.'
+    + (S.me && S.me.name ? ' - ' + S.me.name + ', Sarv India' : '');
+  const opts = FU.cands.map((k, i) => '<option value="' + i + '"' + (i === FU.sel ? ' selected' : '') + '>' + esc((k.name || 'Someone else') + (k.emp ? ' · ' + k.emp : '') + (k.mobile ? ' · ' + k.mobile : ' · no number')) + '</option>').join('');
+  const sh = openSheet('<div class="sh-h"><button class="icon-btn" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h3>Follow-up</h3><button class="icon-btn" data-x aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>'
+    + '<div class="card kv"><div class="r"><span>' + esc(F.label) + '</span><span>' + esc(F.title(r)) + '</span></div><div class="r"><span>Step</span><span>' + esc(s.label) + '</span></div>'
+    + (s.plan ? '<div class="r"><span>Planned</span><span>' + esc(fmt(s.plan)) + '</span></div>' : '') + '</div>'
+    + '<div class="sec">Send to (the person this step is stuck on)</div><div class="card kv"><div class="r"><select class="inp" id="fuTo" aria-label="Person">' + opts + '</select></div>'
+    + '<div class="r"><input class="inp" id="fuMob" inputmode="tel" autocomplete="off" placeholder="Mobile number (10 digits)" value="' + esc(c.mobile || '') + '" aria-label="Mobile number"></div>'
+    + (c.mobile ? '' : '<div style="font-size:12px;color:var(--orange);padding:0 0 8px">No number found. Type one, or set the person\'s name in Settings › To do.</div>') + '</div>'
+    + '<div class="sec">Message (WhatsApp / Notify)</div><textarea class="inp" id="fuMsg" rows="3" maxlength="400">' + esc(msg) + '</textarea>'
+    + '<div class="sec">Remarks: what was said / agreed</div><textarea class="inp" id="fuRem" rows="2" maxlength="500" placeholder="e.g. will do by evening"></textarea>'
+    + '<div class="sec">New promised date (optional)</div><input class="inp" type="date" id="fuDate" aria-label="Promised date" value="' + esc(s.fu && s.fu.revised ? String(s.fu.revised).slice(0, 10) : '') + '">'
+    + '<div class="fu-btns"><button class="btn blue" data-fu-act="CALL">Call</button><button class="btn blue" data-fu-act="WHATSAPP">WhatsApp</button>'
+    + '<button class="btn gray" data-fu-act="NOTIFY"' + (c.emp ? '' : ' disabled title="This person has no Emp Code"') + '>Notify</button><button class="btn gray" data-fu-act="NOTE">Save note</button></div>'
+    + '<div class="sec">History of this step</div><div class="card" id="fuHist"><div class="empty" style="padding:14px">Loading…</div></div>');
+  sh.querySelector('[data-back]').addEventListener('click', () => showRow(FU.e));
+  sh.querySelector('#fuTo').addEventListener('change', ev => { FU.sel = Number(ev.target.value) || 0; const k = FU.cands[FU.sel] || {}; sh.querySelector('#fuMob').value = k.mobile || ''; sh.querySelector('[data-fu-act="NOTIFY"]').disabled = !k.emp; });
+  sh.querySelectorAll('[data-fu-act]').forEach(b => b.addEventListener('click', () => fuAct(b.getAttribute('data-fu-act'))));
+}
+async function fuHistory() {
+  const el = document.getElementById('fuHist'); if (!el || !FU.e) return;
+  try {
+    const d = await rpc('fmt_followup_list', { p_flow: S.flow, p_keys: [fuKey(FU.e.r)] });
+    const list = (d.list || []).filter(x => x.step === FU.code);
+    const CH = { CALL: 'Call', WHATSAPP: 'WhatsApp', NOTIFY: 'Notify', NOTE: 'Note' };
+    el.innerHTML = list.length ? '<ul class="sub-list" style="padding:8px 12px">' + list.map(x => '<li><b>' + esc(fmt(tim(x.at))) + '</b> · ' + esc(CH[x.channel] || x.channel) + (x.to ? ' to ' + esc(x.to) : '') + (x.by ? ' · by ' + esc(x.by) : '')
+        + (x.revised ? ' · promised <b>' + esc(dmy(x.revised)) + '</b>' : '') + (x.remarks ? '<br>' + esc(x.remarks) : '') + '</li>').join('') + '</ul>'
+      : '<div class="empty" style="padding:14px">No follow-up on this step yet.</div>';
+  } catch (x) { el.innerHTML = '<div class="empty" style="padding:14px">' + esc(x.missing ? 'Not set up on the server yet: run sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql' : x.message) + '</div>'; }
+}
+function fuForm() {
+  const c = FU.cands[FU.sel] || {}, g = id => document.getElementById(id);
+  return { name: c.name || '', emp: c.emp || '', mob: fuMobile(g('fuMob').value), mobRaw: g('fuMob').value.trim(), msg: g('fuMsg').value.trim(), rem: g('fuRem').value.trim(), date: g('fuDate').value || null };
+}
+async function fuAct(ch) {
+  if (FU.busy || !FU.e) return;
+  const f = fuForm(), key = fuKey(FU.e.r);
+  const log = (channel, extra) => rpc('fmt_followup_save', Object.assign({ p_flow: S.flow, p_key: key, p_step: FU.code, p_channel: channel, p_to_name: f.name, p_to_emp: f.emp,
+    p_to_mobile: f.mob || f.mobRaw || null, p_remarks: f.rem || null, p_revised: f.date }, extra || {}));
+  if ((ch === 'CALL' || ch === 'WHATSAPP') && !f.mob) return toast('Type a valid 10-digit mobile number', true);
+  if (ch === 'NOTE' && !f.rem) return toast(FU_ERR.REMARKS_REQUIRED, true);
+  FU.busy = true;
+  try {
+    if (ch === 'CALL') { const a = document.createElement('a'); a.href = 'tel:+91' + f.mob; document.body.appendChild(a); a.click(); a.remove(); await log('CALL'); toast('Call logged'); }
+    else if (ch === 'WHATSAPP') { window.open('https://wa.me/91' + f.mob + '?text=' + encodeURIComponent(f.msg || ''), '_blank', 'noopener'); await log('WHATSAPP'); toast('WhatsApp logged'); }
+    else if (ch === 'NOTIFY') {
+      const F = FLOWS[S.flow];
+      await rpc('fmt_notify_send', { p_flow: S.flow, p_key: key, p_step: FU.code, p_emp: f.emp, p_title: F.label + ' · ' + F.title(FU.e.r), p_body: f.msg || '', p_url: 'fms-tracking.html',
+        p_to_name: f.name, p_remarks: f.rem || null, p_revised: f.date });
+      toast('Notification sent to ' + (f.name || f.emp));
+    } else { await log('NOTE'); toast('Note saved'); }
+    await fuLoad(S.flow);
+    const was = FU.e; paint();
+    // the row's evaluation moved (a promised date): keep the popup on the fresh one
+    const fresh = S.ev.find(x => fuKey(x.r) === fuKey(was.r)); if (fresh) FU.e = fresh;
+    document.getElementById('fuRem').value = '';
+    fuHistory();
+  } catch (e) { toast(FU_ERR[e.code] || (e.missing ? 'Not set up on the server yet: run sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql' : e.message), true); }
+  finally { FU.busy = false; }
+}

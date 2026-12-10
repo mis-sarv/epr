@@ -607,6 +607,9 @@
         .lb-sheet td.lb-date { text-align: left; font-weight: 600; }
         .lb-sheet td.lb-gap, .lb-sheet th.lb-gap { border-top: none; border-bottom: none; width: 26px; min-width: 26px; padding: 0; background: #fff !important; }
         .lb-sheet .lb-grp { font-size: 18px; font-weight: 900; color: #e00000; }
+        /* the Shifting sheet's group header: FROM / TO / TO-PLACE wrapped on three lines inside the cell */
+        .lb-sheet .lb-grp.lb-three { white-space: normal; line-height: 1.25; font-size: 14px; padding: 4px 6px; }
+        .lb-sheet .lb-grp .lb-to { display: block; font-size: 11px; font-weight: 800; color: #000; letter-spacing: .08em; }
         .lb-sheet tr.lb-tot td { font-weight: 900; font-size: 14px; }
         .lb-sheet tr.lb-rate td { font-weight: 800; color: #e00000; }
         .lb-sheet tr.lb-amt td { font-weight: 800; }
@@ -2826,6 +2829,16 @@ let vehicleMap = new Map();
 
 // Draft state
 let currentDraftId = null;  // null = new slip, 'D-x' = editing a saved draft
+let currentQuickPackAt = null;   // when the Quick Pack (assigned) draft this form came from was saved; null = not from a Quick Pack
+async function pkQuickPackMark_(slipNo, at, by, packingType) {
+    try {
+        var tok = pkDkToken_();
+        if (!tok || !slipNo || !at) return false;
+        var r = await sarvPublic().rpc('pk_slip_quickpack_mark', { p_token: tok, p_slip_no: String(slipNo), p_draft_at: at, p_by: by || '', p_packing_type: packingType || null });
+        if (r.error) throw r.error;
+        return !!(r.data && r.data.success);
+    } catch (e) { console.warn('[QuickPack] mark skipped:', (e && e.message) || e); return false; }
+}
 
 // ══════════════════════════════════════════════════════
 // LOGIN / SESSION
@@ -3032,6 +3045,12 @@ async function dispatchPost(payload) {
                 }
             }
 
+            // QUICK PACK: a slip made from a Quick Pack (assigned) draft remembers when that draft was saved (FMS Tracking › Dispatch
+            // flow). Its own small RPC after the save, never part of it: a failure only reaches the console.
+            if (data && data.success && data.slipNo && payload.quickPackAt && !wasEdit) {
+                await pkQuickPackMark_(data.slipNo, payload.quickPackAt, (session && (session.fullName || session.username)) || '', payload.packingType || 'Billed');
+            }
+
             // Clear edit mode after successful save
             if (_editMode) {
                 _editMode = false; _editSlipNo = ''; _editPackingType = ''; _editModeExtraOrders = [];
@@ -3180,7 +3199,7 @@ async function dispatchPost(payload) {
 
         case 'loadDraft': {
             var { data } = await supabaseClient.from('draft_slips').select('*').eq('draft_id', payload.draftId).single();
-            return data ? { success: true, draftId: data.draft_id, formData: data.form_data, draftType: data.draft_type } : { success: false, error: 'Draft not found' };
+            return data ? { success: true, draftId: data.draft_id, formData: data.form_data, draftType: data.draft_type, createdAt: data.created_at || null } : { success: false, error: 'Draft not found' };
         }
 
         case 'deleteDraft': {
@@ -8335,6 +8354,7 @@ function clearFormCompletely() {
         if (ic) ic.innerHTML = '';
         pkOwSetRows([]);
         currentDraftId = '';
+        currentQuickPackAt = null;
     } catch(e) { /* page is about to reload anyway */ }
 }
 
@@ -8676,6 +8696,7 @@ async function onDraftSelect() {
                 console.log('Draft', draftId, 'backed up (items:', (result.formData.items||[]).length, ')');
             } catch(bkE) { console.warn('Backup failed:', bkE); }
 
+            window._qpDraftAt = (result.draftType === 'ASSIGNED') ? (result.createdAt || null) : null;   // Quick Pack: remembered on the slip
             populateFormFromDraft(result.formData, draftId, result.draftType || '');
         } else {
             alert('Draft load failed: ' + (result.error || 'Unknown'));
@@ -8740,6 +8761,7 @@ function buildFormPayload() {
 
     return {
         packingType: document.getElementById('packing-type').value,
+        quickPackAt: currentQuickPackAt || '',
         header: {
             date:             document.getElementById('date-today').value || new Date().toISOString().split('T')[0],
             partyName:        document.getElementById('party-name').value,
@@ -8764,6 +8786,9 @@ function buildFormPayload() {
 // ── POPULATE FORM from loaded draft JSON ──
 function populateFormFromDraft(data, draftId, draftType) {
     currentDraftId = draftId;
+    // Quick Pack: the form payload (drafts, Submit-to-Incharge requests) carries it; a freshly opened assigned draft brings its own time
+    currentQuickPackAt = (data && data.quickPackAt) || window._qpDraftAt || null;
+    window._qpDraftAt = null;
 
     // Set packing type first (triggers slip no refresh)
     if (data.packingType) {
@@ -18557,47 +18582,45 @@ function lbCompute(from, to, slips, items, entries, acts, shRows) {
              shift: sh, shiftCons: lbOrderContractors(Object.keys(sh.byCon)) };
 }
 
-// Pure: the SHIFTING sheet from the Shifting tab's entries. One contractor = the entry's "Shifting By". One column per
-// "Shift From TO Shift To" the contractor really did; a cell = the quantity of that column on that date; the column's rate
-// comes from the entries too: all entries of the column with one rate = that rate, else the weighted average (amount ÷ qty,
-// so TOTAL × RATE is still the amount), flagged "mixed". Amount = the sum of each entry's own amount (qty × its rate).
+// Pure: the SHIFTING sheet from the Shifting tab's entries. One contractor = the entry's "Shifting By". One column GROUP per
+// "Shift From TO Shift To" the contractor really did, split into sub-columns by the entry's TYPE (PRODUCTION, SHIFTING, DIRECT
+// SLIDER, REPLACE BORA, OTHER ... = the Dropdown Master list of the Shifting form, then any other type found); a cell = the quantity
+// of that group + type on that date. A sub-column's rate comes from the entries too: all with one rate = that rate, else the
+// weighted average (amount / qty, so TOTAL x RATE is still the amount), flagged "mixed". Amount = the sum of each entry's own amount.
 function lbShiftCompute(rows) {
-    var byCon = {};
+    var byCon = {}, typeOrder = (typeof SHIFT_TYPES !== 'undefined' && SHIFT_TYPES ? SHIFT_TYPES : []).map(frName);
     (rows || []).forEach(function(r) {
-        var con = frName(r.shifting_by) || '(NO NAME)', from = frName(r.shift_from), to = frName(r.shift_to);
+        var con = frName(r.shifting_by) || '(NO NAME)', from = frName(r.shift_from), to = frName(r.shift_to), type = frName(r.shift_type) || '(NO TYPE)';
         var date = String(r.entry_date || '').slice(0, 10);
         var qty = Number(r.quantity) || 0, rate = Number(r.labour_rate) || 0;
         var amt = r.amount != null && r.amount !== '' ? Number(r.amount) || 0 : Math.round(qty * rate * 100) / 100;
-        var c = byCon[con] || (byCon[con] = { cols: {}, cell: {}, list: [] });
-        var key = from + ' > ' + to;
-        var col = c.cols[key] || (c.cols[key] = { key: key, from: from, to: to, qty: 0, amt: 0, rates: {} });
-        col.qty += qty; col.amt += amt; col.rates[String(rate)] = true;
-        c.cell[date + '|' + key] = (c.cell[date + '|' + key] || 0) + qty;
-        c.list.push({ date: date, key: key, from: from, to: to, lot: r.lot_no || '', itemType: r.item_type || '', quality: r.quality || '', type: r.shift_type || '', qty: qty, rate: rate, amt: amt });
+        var c = byCon[con] || (byCon[con] = { groups: {}, cell: {}, list: [] });
+        var gk = from + ' > ' + to;
+        var g = c.groups[gk] || (c.groups[gk] = { key: gk, from: from, to: to, types: {} });
+        var t = g.types[type] || (g.types[type] = { type: type, qty: 0, amt: 0, rates: {} });
+        t.qty += qty; t.amt += amt; t.rates[String(rate)] = true;
+        var ck = date + '|' + gk + '|' + type;
+        c.cell[ck] = (c.cell[ck] || 0) + qty;
+        c.list.push({ date: date, key: gk, from: from, to: to, lot: r.lot_no || '', itemType: r.item_type || '', quality: r.quality || '', type: type, qty: qty, rate: rate, amt: amt });
     });
+    var tIdx = function(t) { var i = typeOrder.indexOf(t); return i < 0 ? 1000 : i; };
     Object.keys(byCon).forEach(function(n) {
         var c = byCon[n];
-        c.colList = Object.keys(c.cols).map(function(k) { return c.cols[k]; }).sort(function(a, b) {
+        c.groupList = Object.keys(c.groups).map(function(k) { return c.groups[k]; }).sort(function(a, b) {
             return a.from.localeCompare(b.from, undefined, { numeric: true }) || a.to.localeCompare(b.to, undefined, { numeric: true });
         });
-        c.colList.forEach(function(col) {
-            var rs = Object.keys(col.rates).map(Number).sort(function(a, b) { return a - b; });
-            col.mixed = rs.length > 1; col.rateList = rs;
-            col.rate = col.mixed ? (col.qty ? col.amt / col.qty : 0) : (rs[0] || 0);
+        c.groupList.forEach(function(g) {
+            g.typeList = Object.keys(g.types).map(function(k) { return g.types[k]; }).sort(function(a, b) { return (tIdx(a.type) - tIdx(b.type)) || a.type.localeCompare(b.type); });
+            g.typeList.forEach(function(t) {
+                var rs = Object.keys(t.rates).map(Number).sort(function(x, y) { return x - y; });
+                t.mixed = rs.length > 1; t.rateList = rs; t.rate = t.mixed ? (t.qty ? t.amt / t.qty : 0) : (rs[0] || 0);
+                t.key = g.key + '|' + t.type;
+            });
         });
+        // the flat list of sub-columns, left to right
+        c.colList = [].concat.apply([], c.groupList.map(function(g) { return g.typeList.map(function(t) { return { gk: g.key, from: g.from, to: g.to, type: t.type, qty: t.qty, amt: t.amt, rate: t.rate, mixed: t.mixed, rateList: t.rateList, key: t.key }; }); }));
     });
     return { byCon: byCon };
-}
-
-// The quantity of one cell: auto, or typed (an unsaved edit wins), or null
-function lbCell(a, date, con) {
-    var k = lbKey(date, con, a.code);
-    if (a.source === 'AUTO_DISPATCH') return _lb.rep.auto[k] || 0;
-    if (Object.prototype.hasOwnProperty.call(_lb.edits, k)) return _lb.edits[k] === '' ? null : Number(_lb.edits[k]);
-    return _lb.rep.saved[k] ? _lb.rep.saved[k].qty : null;
-}
-function lbSum(a, con) {
-    return _lb.rep.dates.reduce(function(t, d) { return t + (Number(lbCell(a, d, con)) || 0); }, 0);
 }
 
 // A cell: a number, or a box for a typed column (print = the number only)
@@ -18664,11 +18687,17 @@ function lbShiftingHtml(print) {
     if (!con) return '<p style="padding:16px;">Choose the contractor.</p>';
     var c = rep.shift.byCon[con];
     if (!c || !c.colList.length) return '<p style="padding:16px;">No Shifting entry with Shifting By = <b>' + escapeHtmlJs(con) + '</b> between ' + escapeHtmlJs(lbD(m.from)) + ' and ' + escapeHtmlJs(lbD(m.to)) + '. Choose another contractor or other dates.</p>';
-    var cols = c.colList, n = cols.length;
+    var cols = c.colList, n = cols.length, bgs = ['#d0dfe3', '#fde5a0', '#d7ead0', '#f6d5c3', '#e3dcef', '#d4e4f7'];
     var h = '<table class="lb-sheet" data-sheet="SHIFTING">' +
         '<tr class="lb-title"><td colspan="' + (n + 1) + '" style="background:#c5d9f1;">' + escapeHtmlJs(con) + ' LABOUR</td><td style="border:none;"></td></tr>' +
-        '<tr class="lb-title"><td colspan="' + (n + 1) + '" style="background:#ffff00;color:#e00000;">' + escapeHtmlJs(lbD(m.from).replace(/^0/, '')) + ' TO ' + escapeHtmlJs(lbD(m.to).replace(/^0/, '')) + '</td><td style="border:none;"></td></tr>' +
-        '<tr><th class="lb-v"><span>DATE</span></th>' + cols.map(function(k) { return '<th class="lb-v"><span>' + escapeHtmlJs(k.from + ' TO ' + k.to) + '</span></th>'; }).join('') + '<td style="border:none;"></td></tr>';
+        '<tr class="lb-title"><td colspan="' + (n + 1) + '" style="background:#ffff00;color:#e00000;">' + escapeHtmlJs(lbD(m.from).replace(/^0/, '')) + ' TO ' + escapeHtmlJs(lbD(m.to).replace(/^0/, '')) + '</td><td style="border:none;"></td></tr>';
+    // header row 1: Shift From TO Shift To (one cell over its types); header row 2: the Type of each sub-column
+    h += '<tr><td></td>' + c.groupList.map(function(g, i) {
+        return '<td class="lb-grp lb-three" style="background:' + bgs[i % bgs.length] + ';" colspan="' + g.typeList.length + '">' + escapeHtmlJs(g.from) + '<span class="lb-to">TO</span>' + escapeHtmlJs(g.to) + '</td>';
+    }).join('') + '<td style="border:none;"></td></tr>';
+    h += '<tr><th class="lb-v"><span>DATE</span></th>' + c.groupList.map(function(g, i) {
+        return g.typeList.map(function(t) { return '<th class="lb-v" style="background:' + bgs[i % bgs.length] + ';"><span>' + escapeHtmlJs(t.type) + '</span></th>'; }).join('');
+    }).join('') + '<td style="border:none;"></td></tr>';
     rep.dates.forEach(function(d) {
         h += '<tr><td class="lb-date" style="font-weight:800;">' + lbD(d).replace(/^0/, '') + '</td>' + cols.map(function(k) {
             var v = c.cell[d + '|' + k.key];
@@ -18837,7 +18866,9 @@ function lbExportCsv() {
         var r = [];
         tr.querySelectorAll('td,th').forEach(function(c) {
             if (c.classList.contains('lb-gap')) return;
-            r.push(c.textContent.trim());
+            var cc = c.cloneNode(true);   // a wrapped header (FROM / TO / TO-PLACE) is one text with spaces in the CSV
+            cc.querySelectorAll('span.lb-to').forEach(function(x) { x.textContent = ' TO '; });
+            r.push(cc.textContent.replace(/s+/g, ' ').trim());
             var span = Number(c.getAttribute('colspan') || 1);
             for (var i = 1; i < span; i++) r.push('');
         });

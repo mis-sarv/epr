@@ -1,0 +1,194 @@
+/* ════════════════════════════════════════════════════════════════════════════════════════════════
+   FMS TRACKING: the five gate / store flows        (fms-tracking.html loads this BEFORE its own script)
+   ────────────────────────────────────────────────────────────────────────────────────────────────
+   Gate Inward · Store to Gate Outward · Dispatch to Gate Outward · Visitor · Returnable.
+   Server: sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql (fmt_gate_inward / fmt_store_out / fmt_dispatch_out / fmt_visitor /
+   fmt_returnable). Spec: docs/superpowers/specs/2026-12-10-fms-tracking-gate-flows-design.md.
+   Same shape as FLOWS in fms-tracking.html: steps { code, label, doer, read(row) → { st, at, by, who, lines, items, planAt } }.
+   The helpers tim / fmt / num / dmy / maxAt are the page's own (const in its script), used only when a step is READ, never
+   while this file loads. Defaults of the hours are the page's TAT_DEF (Admin changes them in Settings).
+   chips = the flow's own filter buttons: { all, list: [[key, label]] | null (= built from the rows), of(row) }.
+   ════════════════════════════════════════════════════════════════════════════════════════════════ */
+(function (G) {
+  'use strict';
+  const st_ = (r, k) => (r.steps || {})[k];
+  const ago_ = v => v ? fmt(tim(v)) : '';
+  const gateName = g => g === 'G1' ? 'Gate-1' : 'Gate-2';
+  const approval = (s, doer) => {
+    if (!s || s.na) return { st: 'na' };
+    if (s.status === 'APPROVED') return { st: 'done', at: tim(s.at), by: s.by, lines: s.remarks ? ['Remarks: ' + s.remarks] : [] };
+    if (s.status === 'REJECTED') return { st: 'rej', at: tim(s.at), by: s.by, lines: ['Rejected' + (s.remarks ? ': ' + s.remarks : '')] };
+    return { st: 'wait', who: s.host || s.by || doer, lines: [s.host ? 'Waiting for ' + s.host : ''].filter(Boolean) };
+  };
+  const unloader = r => {
+    const s = st_(r, 'UNLOADER');
+    if (!s) return { st: 'wait' };
+    const ls = [s.assignedTo ? 'Assigned to ' + s.assignedTo + (s.assignedBy ? ' by ' + s.assignedBy : '') + (s.assignedAt ? ' · ' + fmt(tim(s.assignedAt)) : '') : '', s.charge ? 'Unloading ' + s.charge : ''].filter(Boolean);
+    if (s.at && /DONE|APPROVED/.test(String(s.status || 'DONE'))) return { st: 'done', at: tim(s.at), by: s.by, lines: ls };
+    if (/REJECTED/.test(String(s.status))) return { st: 'rej', at: tim(s.at), by: s.by, lines: ls };
+    return { st: 'wait', who: s.assignedTo, lines: ls };
+  };
+  const dateEnd = d => { const x = d ? new Date(String(d).slice(0, 10) + 'T23:59:00') : null; return x && !isNaN(x) ? x : null; };
+
+  /* ── 1. GATE INWARD ─────────────────────────────────────────────────────────────────────── */
+  const KIND = { IN: 'Inward', NB: 'Inward NB', SAMPLE: 'Sample / Other', TRANSFER: 'Unit Transfer In' };
+  const ginward = {
+    label: 'Gate Inward', color: '#34c759', noun: 'inward entries', one: 'gate inward entry', head: 'Gate Inward No.',
+    about: 'Gate → Kanta Gross → Approval → Unloader → Store Bill → Out Tare → Gate Out',
+    chips: { all: 'All', list: [['IN', 'IN'], ['NB', 'NB'], ['SAMPLE', 'Sample'], ['TRANSFER', 'Transfer']], of: r => r.kind },
+    info: r => [['Gate Inward No.', r.gateNo || '-'], ['Type', KIND[r.kind] || r.kind || '-'], ['Party', r.party || '-'], ['PR / PO', (r.refType ? r.refType + ' ' : '') + (r.ref || '-')],
+      ['Vehicle', r.vehicle || '-'], ['Gate', gateName(r.gate)], ['Store entry', (st_(r, 'STORE') || {}).docNo || 'Not booked yet']],
+    steps: [
+      { code: 'GATE_IN', label: 'Gate Inward', doer: 'Gate guard', read: r => { const s = st_(r, 'GATE_IN');
+          return { st: 'done', at: tim(s.at), by: s.by, lines: [r.gateNo + ' · ' + (KIND[r.kind] || '') + (r.vehicle ? ' · ' + r.vehicle : '')] }; } },
+      { code: 'IN_KANTA', label: 'In Kanta Gross', doer: 'Gate guard', read: r => { const s = st_(r, 'IN_KANTA');
+          if (!s || s.na) return { st: 'na', lines: ['No Dharam Kanta weighing on this entry'] };
+          return { st: 'done', at: tim(s.at), by: s.by, lines: ['Gross ' + num(s.gross) + ' Kg' + (s.slip ? ' · slip ' + s.slip : '')] }; } },
+      { code: 'APPR', label: 'Approval', doer: 'Approver', read: r => approval(st_(r, 'APPR'), 'Approver') },
+      { code: 'UNLOADER', label: 'Unloader', doer: 'Unloader', read: r => unloader(r) },
+      { code: 'STORE', label: 'Store Bill Entry', doer: 'Store', read: r => { const s = st_(r, 'STORE');
+          if (!s) return { st: 'wait' };
+          return { st: 'done', at: tim(s.at), by: s.by, lines: [(s.docNo || 'Store entry') + (r.party ? ' · ' + r.party : '')] }; } },
+      { code: 'OUT_TARE', label: 'Out Kanta Tare', doer: 'Gate guard', read: r => { const s = st_(r, 'OUT_TARE'), k = st_(r, 'IN_KANTA');
+          if (s) return { st: 'done', at: tim(s.at), by: s.by, lines: ['Tare ' + num(s.tare) + ' Kg' + (s.net != null ? ' · Net ' + num(s.net) + ' Kg' : '')] };
+          if (!k || k.na) return { st: 'na', lines: ['No Dharam Kanta weighing on this entry'] };
+          return { st: 'wait', lines: ['Gross was ' + num(k.gross) + ' Kg; the empty vehicle is not weighed yet'] }; } },
+      { code: 'GATE_OUT', label: 'Gate Out', doer: 'Gate guard', read: r => { const s = st_(r, 'GATE_OUT');
+          if (!s) return { st: 'wait' };
+          if (s.closed) return { st: 'done', at: tim(s.at), lines: ['Closed at the gate (non-returnable sample): no vehicle out'] };
+          return { st: 'done', at: tim(s.at), by: s.by }; } }
+    ],
+    title: r => r.gateNo || '-',
+    sub: r => [KIND[r.kind], gateName(r.gate), r.vehicle, r.ref ? (r.refType || 'Ref') + ' ' + r.ref : ''].filter(Boolean).join(' · '),
+    party: r => r.party || '-',
+    hay: r => [r.gateNo, r.party, r.vehicle, r.ref, r.refType, KIND[r.kind], (st_(r, 'STORE') || {}).docNo]
+  };
+
+  /* ── 2. STORE TO GATE OUTWARD ──────────────────────────────────────────────────────────── */
+  const storeout = {
+    label: 'Store to Gate Outward', color: '#af52de', noun: 'outwards', one: 'store outward', head: 'Store Outward',
+    about: 'Store entry → Gate Outward',
+    chips: { all: 'All', list: null, label: 'Nature of Dispatch', of: r => r.nature || '(none)' },
+    info: r => [['Outward No.', r.docNo || '-'], ['Store', r.store || '-'], ['Party', r.party || '-'], ['Nature of Dispatch', r.nature || '-'], ['Receiver', r.receiver || '-'],
+      ['Items', r.items || '-'], ['Gate Outward', (st_(r, 'GATE_OUT') || {}).gateNo || 'Not at the gate yet']],
+    steps: [
+      { code: 'STORE_ENTRY', label: 'Store Entry', doer: 'Store', read: r => { const s = st_(r, 'STORE_ENTRY');
+          return { st: 'done', at: tim(s.at), by: s.by, lines: [(r.entryType || 'Outward') + ' ' + (s.docNo || '')] }; } },
+      { code: 'GATE_OUT', label: 'Gate Outward', doer: 'Gate guard', read: r => { const s = st_(r, 'GATE_OUT');
+          if (!s) return { st: 'wait', lines: ['Not at the gate yet'] };
+          const no = [s.gateNo, s.outwardNo && s.outwardNo !== s.gateNo ? s.outwardNo : ''].filter(Boolean).join(' · ');
+          if (s.at) return { st: 'done', at: tim(s.at), by: s.by, lines: [no + (s.vehicle ? ' · ' + s.vehicle : '')] };
+          return { st: 'wait', lines: ['Gate entry ' + no + ' made ' + ago_(s.inAt) + ', the vehicle is not out yet'] }; } }
+    ],
+    title: r => r.docNo || '-',
+    sub: r => [r.store, r.nature, r.receiver ? 'To ' + r.receiver : ''].filter(Boolean).join(' · '),
+    party: r => r.party || '-',
+    hay: r => [r.docNo, r.party, r.nature, r.receiver, r.items, (st_(r, 'GATE_OUT') || {}).gateNo]
+  };
+
+  /* ── 3. DISPATCH TO GATE OUTWARD ───────────────────────────────────────────────────────── */
+  const dispatchout = {
+    label: 'Dispatch to Gate Outward', color: '#ff2d55', noun: 'vehicles', one: 'Dharam Kanta slip', head: 'Vehicle / DK',
+    about: 'DK → Quick Pack → Slip → Out DK → Tempo Bill → Triplicate → Gate Out → Receiving',
+    info: r => [['Vehicle', r.vehicle || '-'], ['Dharam Kanta slip', r.dkNo], ['Gate', gateName(r.gate)], ['Tare', num((st_(r, 'DK') || {}).tare) + ' Kg'],
+      ['Dispatch entry', (r.dispNo || '-') + (r.outwardNo ? ' · ' + r.outwardNo : '')], ['Party', r.party || '-']],
+    steps: [
+      { code: 'DK', label: 'DK No.', doer: 'Gate guard', read: r => { const s = st_(r, 'DK');
+          return { st: 'done', at: tim(s.at), by: s.by, lines: ['Slip ' + r.dkNo + ' · Tare ' + num(s.tare) + ' Kg'] }; } },
+      { code: 'QUICK_PACK', label: 'Quick Pack', doer: 'Packing', read: r => { const s = st_(r, 'QUICK_PACK');
+          if (!s || s.na) return { st: 'na', lines: ['No slip of this trip came from a Quick Pack'] };
+          return { st: 'done', at: tim(s.at), by: s.by, lines: [s.n + ' of ' + s.of + ' slip(s) made from a Quick Pack'] }; } },
+      { code: 'SLIP', label: 'Packing Slip', doer: 'Packing', read: r => {
+          const L = st_(r, 'SLIP') || {}, slips = L.slips || [], waste = L.waste || [];
+          const items = slips.map(x => ({ at: tim(x.at), by: x.by, txt: 'Packing slip ' + x.no + ' · ' + (x.party || '-') + (x.to ? ' → ' + x.to : '') + ' · ' + num(x.qty) + ' packs · ' + num(x.weight) + ' Kg' }))
+            .concat(waste.map(x => ({ at: tim(x.at), by: x.by, txt: 'Waste Sale ' + x.no + ' · ' + (x.party || '-') + ' · ' + num(x.kg) + ' Kg' }))).sort((a, b) => a.at - b.at);
+          const last = items.length ? items[items.length - 1] : null, out = st_(r, 'OUT_DK');
+          const lines = items.length ? [items.length + ' slip' + (items.length === 1 ? '' : 's') + ' / bill' + (items.length === 1 ? '' : 's')] : [];
+          if (out && !items.length) return { st: 'na', lines: ['Nothing booked on this trip'], items };
+          if (out) return { st: 'done', at: last.at, by: [...new Set(items.map(x => x.by).filter(Boolean))].join(', '), lines, items };
+          return { st: 'wait', running: !!items.length, lines: items.length ? lines.concat(['Last at ' + fmt(last.at)]) : [], items }; } },
+      { code: 'OUT_DK', label: 'Out DK', doer: 'Gate guard', read: r => { const s = st_(r, 'OUT_DK');
+          if (!s) return { st: 'wait' };
+          const ap = s.approval === 'PENDING' ? 'approval waiting' : s.approval === 'APPROVED' ? 'approved' : s.approval === 'REJECTED' ? 'approval REJECTED' : '';
+          const ls = [(r.dispNo || '') + (r.outwardNo ? ' · ' + r.outwardNo : '') + ' · Gross ' + num(s.gross) + ' · Net ' + num(s.net) + ' Kg' + (s.diff != null ? ' · Diff ' + num(s.diff) + ' Kg' : '') + (ap ? ' · ' + ap : '')];
+          if (s.approval === 'REJECTED') return { st: 'rej', at: tim(s.at), by: s.by, lines: ls };
+          return { st: 'done', at: tim(s.at), by: s.by, lines: ls }; } },
+      { code: 'TEMPO_BILL', label: 'Tempo Bill Generate?', doer: 'Packing Incharge', read: r => { const s = st_(r, 'TEMPO_BILL');
+          if (s && s.self) return { st: 'na', lines: ['Own vehicle: no Tempo Bill'] };
+          if (s && s.billNo) return { st: 'done', at: tim(s.at), lines: ['YES · ' + s.billNo] };
+          return { st: 'wait', lines: [st_(r, 'OUT_DK') ? 'NO bill generated yet' : 'Not yet'] }; } },
+      { code: 'TRIPLICATE', label: 'Triplicate', doer: 'Packing Incharge', read: r => { const s = st_(r, 'TRIPLICATE');
+          if (!s) return { st: 'wait', lines: ['No packing slip yet'] };
+          if (s.built >= s.total) return { st: 'done', lines: ['All ' + s.total + ' slip(s) have their Triplicate copy'] };
+          return { st: 'wait', lines: [s.built + ' of ' + s.total + ' Triplicate copies built'] }; } },
+      { code: 'GATE_OUT', label: 'Gate Out No.', doer: 'Gate guard', read: r => { const s = st_(r, 'GATE_OUT');
+          return s ? { st: 'done', at: tim(s.at), by: s.by, lines: [[s.outwardNo, s.gateNo].filter(Boolean).join(' · ')].filter(Boolean) } : { st: 'wait' }; } },
+      { code: 'RECEIVING', label: 'Receiving Copy', doer: 'Packing Incharge', read: r => { const s = st_(r, 'RECEIVING');
+          if (!s) return { st: 'wait', lines: ['No packing slip yet'] };
+          if (s.verified >= s.total) return { st: 'done', at: tim(s.at), by: s.by, lines: ['All ' + s.total + ' slip(s) received and verified'] };
+          return { st: 'wait', lines: [s.verified + ' of ' + s.total + ' slip(s) verified'] }; } }
+    ],
+    title: r => r.vehicle || '-',
+    sub: r => ['DK ' + r.dkNo, gateName(r.gate), r.dispNo ? 'Dispatch ' + r.dispNo : ''].filter(Boolean).join(' · '),
+    party: r => r.party || 'No slip yet',
+    hay: r => { const L = st_(r, 'SLIP') || {}; return [r.vehicle, r.dkNo, r.dispNo, r.outwardNo, r.party].concat((L.slips || []).flatMap(x => [x.no, x.party, x.to, x.by])); }
+  };
+
+  /* ── 4. VISITOR ────────────────────────────────────────────────────────────────────────── */
+  const visitor = {
+    label: 'Visitor', color: '#a2845e', noun: 'visitors', one: 'visitor entry', head: 'Visitor No.', about: 'Visitor in → Approver → Gate Out',
+    info: r => [['Vis-In No.', r.visNo || '-'], ['Visitor', r.name || '-'], ['Firm', r.firm || '-'], ['Whom to meet', r.host || '-'], ['Persons', r.persons || '-'], ['Type', r.type || '-'], ['Vehicle', r.vehicle || '-'], ['Gate', gateName(r.gate)]],
+    steps: [
+      { code: 'VIS_IN', label: 'Visitor In', doer: 'Gate guard', read: r => { const s = st_(r, 'VIS_IN');
+          return { st: 'done', at: tim(s.at), by: s.by, lines: [r.visNo + (r.name ? ' · ' + r.name : '') + (r.persons ? ' · ' + r.persons + ' person(s)' : '')] }; } },
+      { code: 'APPR', label: 'Approver Done', doer: 'Approver', read: r => approval(st_(r, 'APPR'), r.host || 'Approver') },
+      { code: 'GATE_OUT', label: 'Gate Out', doer: 'Gate guard', read: r => { const s = st_(r, 'GATE_OUT');
+          return s ? { st: 'done', at: tim(s.at), by: s.by, lines: s.remarks ? ['Remarks: ' + s.remarks] : [] } : { st: 'wait' }; } }
+    ],
+    title: r => r.visNo || '-',
+    sub: r => [r.type, r.host ? 'To meet ' + r.host : '', r.persons ? r.persons + ' person(s)' : '', gateName(r.gate)].filter(Boolean).join(' · '),
+    party: r => [r.name, r.firm].filter(Boolean).join(' · ') || '-',
+    hay: r => [r.visNo, r.name, r.firm, r.host, r.vehicle, r.type]
+  };
+
+  /* ── 5. RETURNABLE ─────────────────────────────────────────────────────────────────────── */
+  // the latest promised date of the Follow-ups moves the planned time of the return (fuLatest = fms-followup.js)
+  const latestPromise = r => (typeof fuLatest === 'function' ? fuLatest('returnable', r) : null);
+  const returnable = {
+    label: 'Returnable', color: '#5ac8fa', noun: 'returnables', one: 'returnable outward', head: 'Outward No.',
+    about: 'Outward → Target Return → Follow-up → Gate Inward → Unloader → Store Bill',
+    info: r => [['Outward No.', r.docNo || '-'], ['Store', r.store || '-'], ['Party', r.party || '-'], ['Nature of Dispatch', r.nature || '-'], ['Items', r.items || '-'],
+      ['Quantity sent', num(r.outQty)], ['Target Return', r.target ? dmy(r.target) : 'Not set'], ['Latest promise', (latestPromise(r) ? dmy(latestPromise(r)) : '-')],
+      ['Gate Inward', (st_(r, 'GATE_IN') || {}).gateNo || 'Not back yet']],
+    steps: [
+      { code: 'OUTWARD', label: 'Outward', doer: 'Store', read: r => { const s = st_(r, 'OUTWARD');
+          return { st: 'done', at: tim(s.at), by: s.by, lines: [(s.docNo || '') + (r.nature ? ' · ' + r.nature : '') + (r.party ? ' · ' + r.party : '')] }; } },
+      { code: 'TARGET', label: 'Target Return', doer: 'Store', read: r => { const s = st_(r, 'TARGET');
+          if (!s) return { st: 'wait', lines: ['No target return date on the outward'] };
+          return { st: 'done', at: tim(st_(r, 'OUTWARD').at), lines: ['Target return ' + dmy(s.date)] }; } },
+      { code: 'REVISE', label: 'Follow-up Revise Dates', doer: 'Store', read: r => (typeof fuReviseStep === 'function' ? fuReviseStep('returnable', r) : { st: 'info' }) },
+      { code: 'GATE_IN', label: 'Gate Inward No.', doer: 'Gate guard', read: r => { const s = st_(r, 'GATE_IN'), t = st_(r, 'TARGET');
+          const lp = latestPromise(r), planAt = lp ? dateEnd(lp) : t ? dateEnd(t.date) : null;
+          if (!s) return { st: 'wait', planAt, lines: [planAt ? (lp ? 'Promised back by ' + dmy(lp) : 'Target return ' + dmy(t.date)) : 'Not back yet'] };
+          return { st: 'done', at: tim(s.at), by: s.by, planAt, lines: [s.gateNo + ' · ' + gateName(s.gate)] }; } },
+      { code: 'UNLOADER', label: 'Unloader', doer: 'Unloader', read: r => unloader(r) },
+      { code: 'STORE', label: 'Store Bill Entry', doer: 'Store', read: r => { const s = st_(r, 'STORE');
+          if (!s) return { st: 'wait' };
+          const part = r.outQty && Number(s.qty) < Number(r.outQty);
+          return { st: part ? 'wait' : 'done', at: tim(s.at), lines: [(s.docNo || 'Store entry') + ' · received ' + num(s.qty) + ' of ' + num(r.outQty) + (part ? ' (part)' : '')] }; } }
+    ],
+    title: r => r.docNo || '-',
+    sub: r => [r.store, r.nature, r.target ? 'Target ' + dmy(r.target) : 'No target date'].filter(Boolean).join(' · '),
+    party: r => r.party || '-',
+    hay: r => [r.docNo, r.party, r.nature, r.items]
+  };
+
+  G.flows = { ginward, storeout, dispatchout, visitor, returnable };
+  G.tat = {
+    ginward:     { IN_KANTA: 1, APPR: 1, UNLOADER: 2, STORE: 4, OUT_TARE: 2, GATE_OUT: 1 },
+    storeout:    { GATE_OUT: 2 },
+    dispatchout: { QUICK_PACK: 2, SLIP: 6, OUT_DK: 2, TEMPO_BILL: 24, TRIPLICATE: 2, GATE_OUT: 1, RECEIVING: 168 },
+    visitor:     { APPR: 1, GATE_OUT: 4 },
+    returnable:  { TARGET: 24, REVISE: 0, GATE_IN: 720, UNLOADER: 2, STORE: 4 }
+  };
+})(window.FMS_GATE = window.FMS_GATE || {});
