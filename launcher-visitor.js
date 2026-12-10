@@ -148,6 +148,16 @@
     return '<select class="lv-sel lv-chg" aria-label="Unloading type"><option value="">Unloading type: choose…</option>'
       + Object.keys(CHG).map(function (k) { return '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + esc(CHG[k]) + '</option>'; }).join('') + '</select>';
   }
+  /* GATE OUT REQUIRED ? (sql/GATE_INWARD_OUT_REQUIRED_MIGRATION.sql, 2026-12-11): asked with every Approve of an Inward / Pending Returnable /
+     Sample & Other, compulsory, empty every time. YES = the vehicle goes out through the gate (the gate apps list it for Out as always).
+     NO = nothing goes out: the gate apps do not list it under Inside / Return pending, it shows under their Out tab as "No Out needed".
+     Changed later with the Gate Out button of an approved entry (gate_out_required_set) until it has gone out. */
+  var OUT_NOMIG = false;
+  function outSelect() {
+    return '<select class="lv-sel lv-out" aria-label="Gate Out required"><option value="">Gate Out Required ?: choose…</option>'
+      + '<option value="YES">Yes · it goes out through the gate</option><option value="NO">No · nothing goes out (not listed for Out)</option></select>';
+  }
+  function outText(v) { return v && v.outRequired === false ? 'Not required' : 'Required'; }
   function unloaderLine(ul) {
     if (!ul) return '';
     // GATE_INWARD_UL_SUPPLIER_MIGRATION.sql: the Unloader may change it with the photos and names the Supplier of a Payable one
@@ -384,6 +394,12 @@
     } else if (v.status === 'PENDING' && v.mine === false && !(INBOX && INBOX.isAdmin)) {
       h += '<div class="lv-state wait">Waiting for ' + esc(v.host || '-') + '.</div>';
     }
+    // Gate Out Required ? of an approved Inward / Sample & Other: shown, and changeable by the approver / Admin until it has gone out
+    var outBtn = '';
+    if (withUnloader(v) && v.status === 'APPROVED' && !OUT_NOMIG) {
+      h += '<div class="lv-state ' + (v.outRequired === false ? 'wait' : 'ok') + '"><b>Gate Out:</b> ' + outText(v) + (v.outRequired === false ? ' · the gate apps do not list it for Out' : '') + '</div>';
+      if ((v.mine !== false || (INBOX && INBOX.isAdmin)) && v.gateStatus !== 'OUT' && v.gateStatus !== 'CLOSED') outBtn = '<button class="ls-btn gray lv-outchg">Gate Out: make ' + (v.outRequired === false ? 'Required' : 'Not required') + '</button>';
+    }
     if (DET.canDecide && v.status === 'PENDING') {
       if (v.mine === false) h += '<div class="lv-state wait">' + (hyd ? 'This Hydra / JCB is for' : smp ? 'This Sample / Other entry is for' : inw ? 'This inward is for' : 'This visitor came for') + ' <b>' + esc(v.host || '-') + '</b>' + (v.hostFound ? '' : ' (no ERP login)') + '. As Admin you approve on his behalf: your name and signature print on the pass.</div>';
       h += '<div class="lv-acts"><button class="ls-btn red lv-rej">Reject</button><button class="ls-btn green lv-apr"' + (DET.photos ? '' : ' disabled') + '>Approve</button></div>';
@@ -392,9 +408,9 @@
       // (before GATE_INWARD_UNLOADER_MIGRATION.sql): assign one now, the ERP books the Inward only after the
       // Unloader is done (gate_ul_change, sql/GATE_INWARD_UL_LATE_MIGRATION.sql)
       if (!v.unloader) h += '<div class="lv-state wait">No Unloader is assigned to this ' + (smp ? 'Sample / Other entry' : 'Inward') + '. The Store can book it only after an Unloader uploads its Photos / Original Invoice.</div>';
-      h += '<div class="lv-acts"><button class="ls-btn gray lv-back2">Back</button><button class="ls-btn blue lv-chul">' + (v.unloader ? 'Change Unloader' : 'Assign Unloader') + '</button></div>';
+      h += (outBtn ? '<div class="lv-acts">' + outBtn + '</div>' : '') + '<div class="lv-acts"><button class="ls-btn gray lv-back2">Back</button><button class="ls-btn blue lv-chul">' + (v.unloader ? 'Change Unloader' : 'Assign Unloader') + '</button></div>';
     } else {
-      h += '<div class="lv-acts"><button class="ls-btn gray lv-back2">Back</button></div>';
+      h += (outBtn ? '<div class="lv-acts">' + outBtn + '</div>' : '') + '<div class="lv-acts"><button class="ls-btn gray lv-back2">Back</button></div>';
     }
     SHEET.body.innerHTML = h;
     SHEET.sh.scrollTop = 0;
@@ -404,6 +420,7 @@
     if (q('.lv-apr')) q('.lv-apr').addEventListener('click', function () { askPin('APPROVE'); });
     if (q('.lv-rej')) q('.lv-rej').addEventListener('click', function () { askPin('REJECT'); });
     if (q('.lv-chul')) q('.lv-chul').addEventListener('click', changeUnloader);
+    if (q('.lv-outchg')) q('.lv-outchg').addEventListener('click', changeOut);
     [].forEach.call(SHEET.body.querySelectorAll('.lv-ph[data-src]'), function (b) { b.addEventListener('click', function () { zoom(b.querySelector('img').src); }); });
     if (inw && v.status === 'PENDING') loadUnloaders();   // ready for the Approve step
   }
@@ -452,6 +469,21 @@
       renderDetail();
     });
   }
+  async function changeOut() {
+    if (!SHEET || !DET) return;
+    var b = SHEET.body.querySelector('.lv-outchg'), want = DET.row.outRequired === false;   // the new value of outRequired
+    if (b) { b.disabled = true; b.textContent = 'Saving...'; }
+    var r = await rpc('gate_out_required_set', { p_uid: DET.uid, p_required: want });
+    if (!SHEET || !DET) return;
+    if (!r.ok) {
+      if (r.error === 'NO_MIGRATION') OUT_NOMIG = true;
+      toast(r.error === 'NO_MIGRATION' ? 'The server needs GATE_INWARD_OUT_REQUIRED_MIGRATION.sql (Admin).' : (ERR[r.error] || ('Not saved: ' + (r.detail || r.error))));
+      renderDetail(); return;
+    }
+    DET.row.outRequired = want;
+    toast('Gate Out: ' + (want ? 'Required' : 'Not required') + '. The gate apps follow it with their next sync.');
+    renderDetail();
+  }
   function backToList() { DET = null; if (SHEET) SHEET.kind = 'list'; renderList(); refresh(); }
 
   // Full-screen photo: a red Close button top right (a tap anywhere else or Esc closes too). Esc is caught on the
@@ -482,6 +514,7 @@
     var v = DET.row || {}, rej = act === 'REJECT';
     // an Inward is approved together with the Unloader who will upload its Photos / Original Invoice
     var withUl = !rej && withUnloader(v) && !UL_NOMIG;
+    var withOut = !rej && withUnloader(v) && !OUT_NOMIG;   // Gate Out Required ? (Yes / No), compulsory
     SHEET.body.innerHTML = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' ' + esc(v.name || 'Visitor') + '</button></div>'
       + '<div class="ls-title">' + (rej ? 'Reject ' : 'Approve ') + (isEo(v) ? 'Early Out' : isHyd(v) ? 'Hydra / JCB' : isSmp(v) ? 'Sample / Other' : isInw(v) ? 'inward material' : isDsp(v) ? 'dispatch slip' : 'visitor') + '</div>'
       + '<p class="ls-sub">' + (isEo(v) ? (rej ? 'Write why the vehicle of ' + esc(v.name || '-') + ' must wait, then your PIN.' : 'Enter your PIN to let the vehicle of <b>' + esc(v.name || '-') + '</b> (' + esc(v.vehicle || '-') + ') go out before its Store entry.') :
@@ -490,6 +523,7 @@
       // both compulsory (red *), both empty every time: chosen by hand on each approval
       + (withUl ? '<div class="lv-sec">Choose the Unloader <span style="color:#ef4444;">*</span> · uploads the Photos / Original Invoice</div><div class="lv-unlbox"><p class="lv-unlmsg">Loading the Unloader users…</p></div>'
         + '<div class="lv-chgbox" style="display:none"><div class="lv-sec">Unloading Type <span style="color:#ef4444;">*</span> · FOC (free) or Payable to the Unloader</div>' + chargeSelect('') + '</div>' : '')
+      + (withOut ? '<div class="lv-sec">Gate Out Required ? <span style="color:#ef4444;">*</span> · does this vehicle / item go out through the gate?</div>' + outSelect() : '')
       + '<div class="lv-pinbox"><input class="lv-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="Your PIN" name="lv-approve-pin"></div>'
       + '<div class="lv-err" aria-live="polite"></div>'
       + '<div class="lv-acts"><button class="ls-btn gray lv-cancel">Cancel</button><button class="ls-btn ' + (rej ? 'red' : 'green') + ' lv-go">' + (rej ? 'Reject' : 'Approve') + '</button></div>';
@@ -504,11 +538,12 @@
       // approve sends itself AUTO_MS after the last digit once 4+ are typed (a longer PIN is not tried at 4); a reject waits for the button
       clearTimeout(autoT);
       // with an Unloader box: only once one is chosen (else submit would just complain)
-      var ulOk = !withUl || !q('.lv-unl') || (!!q('.lv-unl').value && !!(q('.lv-chg') || {}).value);
+      var ulOk = (!withUl || !q('.lv-unl') || (!!q('.lv-unl').value && !!(q('.lv-chg') || {}).value)) && (!withOut || !q('.lv-out') || !!q('.lv-out').value);
       if (!rej && ulOk && pin.value.length >= 4) autoT = setTimeout(function () { submit(act); }, AUTO_MS);
     });
     pin.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(autoT); submit(act); } });
     setTimeout(function () { (reason || pin).focus(); }, 280);
+    if (q('.lv-out')) q('.lv-out').addEventListener('change', function () { var e = q('.lv-err'); if (e) e.textContent = ''; pin.focus(); });
     if (withUl) {
       loadUnloaders().then(function (list) {
         var box = SHEET && SHEET.body.querySelector('.lv-unlbox');
@@ -528,6 +563,7 @@
     NOT_FOUND: 'This visitor entry is no longer at the gate', NO_SESSION: 'Your session ended. Log in again.', NET: 'No internet. Try again.', NO_MIGRATION: 'The server needs GATE2_VISITOR_APPROVAL_MIGRATION.sql (Admin)',
     UNLOADER_REQUIRED: 'Choose the Unloader first', NOT_UNLOADER: 'That login has no Unloader Supervisor app any more. Choose another Unloader.',
     ALREADY_UPLOADED: 'The Unloader has already uploaded the photos, so it cannot be moved now.',
+    OUT_REQUIRED: 'Choose Gate Out Required: Yes or No', ALREADY_OUT: 'It has already gone out, so Gate Out cannot be changed now.',
     CHARGE_REQUIRED: 'Choose the Unloading type: FOC or Payable', BAD_CHARGE: 'Choose the Unloading type: FOC or Payable',
     UL_BILL_BOOKED: 'The Store has already booked the unloading bill, so the type cannot be changed now.'
   };
@@ -542,14 +578,23 @@
     var needUl = act === 'APPROVE' && ulBox && !ulBox.dataset.skip && !UL_NOMIG;
     if (needUl && !unl) { err.textContent = ulSel ? ERR.UNLOADER_REQUIRED : 'Wait for the Unloader list (or open Approve again)'; if (ulSel) ulSel.focus(); return; }
     if ((needUl || unl) && !chg) { err.textContent = ERR.CHARGE_REQUIRED; if (chgSel) chgSel.focus(); return; }
+    var outSel = q('.lv-out'), outVal = outSel ? outSel.value : '';
+    if (act === 'APPROVE' && outSel && !outVal) { err.textContent = ERR.OUT_REQUIRED; outSel.focus(); return; }
     if (pin.value.length < 4) { err.textContent = 'Enter your PIN'; pin.focus(); return; }
     sending = true; go.disabled = true; go.textContent = act === 'REJECT' ? 'Rejecting...' : 'Approving...';
     var uid = DET.uid, name = (DET.row || {}).name || 'Visitor';
     var args = { p_uid: uid, p_action: act, p_pin: pin.value, p_remarks: reason ? reason.value.trim() : null };
     var eo = isEo(DET.row);
     var r = eo ? await rpc('gate_out_decide', { p_id: DET.row.eoId, p_action: act, p_pin: pin.value, p_remarks: args.p_remarks })
+      : (outSel && act === 'APPROVE') ? await rpc('gate_vis_decide_out', Object.assign({ p_unloader: unl || null, p_charge: unl ? (chg || 'FOC') : null, p_out_required: outVal === 'YES' }, args))
       : unl ? await rpc('gate_vis_decide_ul', Object.assign({ p_unloader: unl, p_charge: chg || 'FOC' }, args)) : await rpc('gate_vis_decide', args);
     // a server without the Unloading type (GATE_INWARD_UL_PAYABLE_MIGRATION.sql): the Unloader alone, as before (FOC)
+    // a server without Gate Out Required: approved as before (Yes), said in the toast
+    var outLost = false;
+    if (outSel && act === 'APPROVE' && !r.ok && r.error === 'NO_MIGRATION') {
+      OUT_NOMIG = true; outLost = true;
+      r = unl ? await rpc('gate_vis_decide_ul', Object.assign({ p_unloader: unl, p_charge: chg || 'FOC' }, args)) : await rpc('gate_vis_decide', args);
+    }
     var chgLost = false;
     if (unl && !r.ok && r.error === 'NO_MIGRATION') { r = await rpc('gate_vis_decide_ul', Object.assign({ p_unloader: unl }, args)); chgLost = r.ok && chg === 'PAYABLE'; }
     // the server has no Unloader step yet: approve as before (said in the toast)
@@ -569,7 +614,8 @@
     }
     buzz(20);
     var ulName = unl ? (((r.data || {}).unloader || {}).to || '') : '';
-    if (chgLost) toast('Approved as FOC: the server needs GATE_INWARD_UL_PAYABLE_MIGRATION.sql (Admin) for Payable unloading.');
+    if (outLost) toast('Approved, but the server needs GATE_INWARD_OUT_REQUIRED_MIGRATION.sql (Admin) for Gate Out Required: it counts as Yes.');
+    else if (chgLost) toast('Approved as FOC: the server needs GATE_INWARD_UL_PAYABLE_MIGRATION.sql (Admin) for Payable unloading.');
     else if (eo) toast(act === 'REJECT' ? name + ': Early Out rejected. The gate sees it now.' : name + ': Early Out approved. The gate can let the vehicle out now.');
     else toast(act === 'REJECT' ? name + ' rejected. The gate sees it now.' : name + ' approved. The gate ' + (isHyd(DET && DET.row) ? 'can start the work now.' : isSmp(DET && DET.row) ? 'can allow the unloading now.' : isInw(DET && DET.row) ? 'can allow the unloading now' + (ulName ? '; ' + ulName + ' uploads the photos' + (chg === 'PAYABLE' ? ' (Unloading Payable).' : '.') : '.') : isDsp(DET && DET.row) ? 'can let the vehicle out after Done.' : 'can print his pass now.'));
     backToList();

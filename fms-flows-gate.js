@@ -56,6 +56,7 @@
       { code: 'GATE_OUT', label: 'Gate Out', doer: 'Gate guard', read: r => { const s = st_(r, 'GATE_OUT');
           if (!s) return { st: 'wait' };
           if (s.closed) return { st: 'done', at: tim(s.at), lines: ['Closed at the gate (non-returnable sample): no vehicle out'] };
+          if (s.notNeeded) return { st: 'na', lines: ['The approver set Gate Out Required = No: nothing goes out'] };
           return { st: 'done', at: tim(s.at), by: s.by }; } }
     ],
     title: r => r.gateNo || '-',

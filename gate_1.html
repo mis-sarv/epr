@@ -164,7 +164,7 @@
 <script src="ios-dialog.js?v=20261126a"></script>
 <!-- QR scanner (Scan QR at the bottom of the menu): reads the slips / store copies / gate passes, see sarv-qr.js -->
 <script src="sarv-qr.js?v=20261123a"></script>
-<link rel="stylesheet" href="tw/gate_2.css?v=6c9ef064" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/gate_2.css?v=783d575f" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-gray-900 antialiased select-none">
 
@@ -2225,6 +2225,14 @@
                     <button type="button" onclick="visTypesSave()" class="ios-btn w-full py-2 bg-emerald-700 text-white font-bold text-xs rounded-xl">Save Visitor Types (PIN)</button>
                 </div>
 
+                <!-- 2D. Check this phone's register against the server (Admin only; sql/GATE_ENTRIES_HAVE_MIGRATION.sql) -->
+                <div id="gateAuditBox" class="hidden bg-rose-50/70 p-3.5 rounded-2xl border border-rose-200/80 space-y-2">
+                    <span class="block text-xs font-bold text-rose-900"><i class="fa-solid fa-broom text-rose-600 mr-1.5"></i>Clean this phone's register</span>
+                    <p class="text-[11px] text-rose-800/80 leading-snug">An entry that this phone still shows (for example under Inside · unloading) but the server does not have cannot be cleared by SQL: it is only on this phone. Check lists them; Remove takes them off this phone only (your PIN). Entries still waiting to be sent are not listed.</p>
+                    <button type="button" onclick="gateAuditRun()" class="ios-btn w-full py-2 bg-rose-600 text-white font-bold text-xs rounded-xl">Check this phone against the server</button>
+                    <div id="gateAuditOut" class="space-y-1.5"></div>
+                </div>
+
                 <!-- 3. Admin 4-Digit Delete PIN -->
                 <div class="bg-gray-50 p-3.5 rounded-2xl border border-gray-200/80 space-y-2">
                     <div class="flex items-center justify-between">
@@ -2890,6 +2898,99 @@
             : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
         const hasPhotoLocal = e => GATE_PHOTO_FIELDS.some(f => e[f]);
         const photoOf = (e, f) => (e && (e[f] || (GATE_PHOTO_CACHE[e.uid] || {})[f])) || null;
+        /* LIST THUMBNAILS (2026-12-11): the cards of Inward Status / Visitor / Hydra / Sample lists show a 48 px picture. An entry pulled from another phone has
+           NO photo here (only photoKeys), and every card used to ask the server for ALL the photos of its entry on its own (bill + item + vehicle +
+           out photos, up to 880 KB each) and then redraw the WHOLE list for each answer: blank boxes / a broken-image icon for many seconds.
+           Now: (1) the box is ALWAYS drawn with its icon / letter and the picture fades in over it (a picture that fails or is still being signed
+           never shows a broken icon); (2) a small 96 px copy of every picture seen is kept on the phone (gate2_thumbs_v1, 120 newest), so a list opens
+           with its pictures at once, also after the full photos were trimmed; (3) the missing ones are asked for TOGETHER, only the one photo the card
+           shows, in groups of 12 (gate_entry_thumbs_get, sql/GATE_THUMBS_MIGRATION.sql; without it one entry at a time, 3 at once); (4) an arriving picture
+           is put into its own box, the list is not redrawn. */
+        const GATE_THUMB_KEY = 'gate1_thumbs_v1', GATE_THUMB_MAX = 120;
+        let GATE_THUMBS = (() => { const t = readLS(GATE_THUMB_KEY, null); return t && typeof t === 'object' && !Array.isArray(t) ? t : {}; })();
+        let GATE_THUMB_SAVE_T = null, GATE_THQ_T = null, GATE_THUMBS_RPC = null;
+        const GATE_THQ = {}, GATE_TH_TRIED = {};
+        function gateThumbSave() {
+            if (GATE_THUMB_SAVE_T) return;
+            GATE_THUMB_SAVE_T = setTimeout(() => {
+                GATE_THUMB_SAVE_T = null;
+                const ks = Object.keys(GATE_THUMBS);
+                if (ks.length > GATE_THUMB_MAX) ks.slice(0, ks.length - GATE_THUMB_MAX).forEach(k => delete GATE_THUMBS[k]);   // oldest first
+                writeLS(GATE_THUMB_KEY, GATE_THUMBS);
+            }, 1500);
+        }
+        // the small copy: cut from the middle, 96 px square, JPEG. Only from a data URL (a picture from a link cannot be read back without CORS).
+        function gateThumbMake(img) {
+            try {
+                const box = img.parentNode, uid = box && box.dataset ? box.dataset.thumb : '';
+                const s = img.getAttribute('src') || '';
+                if (!uid || GATE_THUMBS[uid] || s.indexOf('data:image/') !== 0 || s.length < 9000 || !img.naturalWidth) return;
+                const c = document.createElement('canvas'); c.width = c.height = 96;
+                const k = Math.max(96 / img.naturalWidth, 96 / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
+                c.getContext('2d').drawImage(img, (96 - w) / 2, (96 - h) / 2, w, h);
+                GATE_THUMBS[uid] = c.toDataURL('image/jpeg', 0.6);
+                gateThumbSave();
+            } catch (e) { /* a picture that cannot be read: the big one keeps being used */ }
+        }
+        const gateThumbImg = src => `<img src="${src}" alt="" loading="lazy" decoding="async" class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-300" onload="this.classList.remove('opacity-0');gateThumbMake(this)">`;
+        // ph = the box colours + what shows until the picture is there (an icon, or the first letter of a name)
+        function gateThumb(e, fields, cls, ph) {
+            const uid = e && e.uid || '';
+            let src = null;
+            for (let i = 0; i < fields.length && !src; i++) src = photoOf(e, fields[i]);
+            const th = uid && GATE_THUMBS[uid];
+            if (!src && !th && uid && (e.photoKeys || []).some(k => fields.indexOf(k) >= 0)) gateThumbQueue(e, fields);
+            return `<div class="${cls} ${ph.bg} relative overflow-hidden flex items-center justify-center" data-thumb="${esc(uid)}" data-th-fields="${esc(fields.join(','))}">${ph.inner}${th || src ? gateThumbImg(th || src) : ''}</div>`;
+        }
+        function gateThumbQueue(e, fields) {
+            if (!e.uid || GATE_THQ[e.uid] || GATE_TH_TRIED[e.uid]) return;
+            GATE_THQ[e.uid] = { e, fields };
+            if (!GATE_THQ_T) GATE_THQ_T = setTimeout(gateThumbFlush, 80);
+        }
+        // a picture arrived for this entry: into every box that waits for it (no redraw of the list)
+        function gateThumbArrive(uid, src) {
+            document.querySelectorAll('[data-thumb]').forEach(b => {
+                if (b.dataset.thumb !== uid || b.querySelector('img')) return;
+                b.insertAdjacentHTML('beforeend', gateThumbImg(src));
+            });
+        }
+        async function gateThumbFlush() {
+            GATE_THQ_T = null;
+            const items = Object.keys(GATE_THQ).map(k => GATE_THQ[k]);
+            Object.keys(GATE_THQ).forEach(k => delete GATE_THQ[k]);
+            if (!items.length || !GATE_USER || GATE_OFFLINE || navigator.onLine === false) return;
+            items.forEach(x => { GATE_TH_TRIED[x.e.uid] = true; });
+            let rest = items;
+            if (GATE_THUMBS_RPC !== false) {
+                rest = [];
+                for (let i = 0; i < items.length; i += 12) {
+                    const chunk = items.slice(i, i + 12);
+                    const fields = []; chunk.forEach(x => x.fields.forEach(f => { if (fields.indexOf(f) < 0) fields.push(f); }));
+                    const r = await gateRpc('gate_entry_thumbs_get', { p_uids: chunk.map(x => x.e.uid), p_fields: fields }, { soft: true });
+                    if (r.ok && r.data && r.data.photos) {
+                        GATE_THUMBS_RPC = true;
+                        chunk.forEach(x => {
+                            const got = r.data.photos[x.e.uid] || {};
+                            let f = null; for (let j = 0; j < x.fields.length && !f; j++) if (got[x.fields[j]]) f = x.fields[j];
+                            if (!f) return;
+                            GATE_PHOTO_CACHE[x.e.uid] = Object.assign(GATE_PHOTO_CACHE[x.e.uid] || {}, { [f]: got[f] });   // not marked _loaded: the whole set is still fetched when a pass is opened
+                            gateThumbArrive(x.e.uid, got[f]);
+                        });
+                    } else if (r.error === 'NO_MIGRATION') { GATE_THUMBS_RPC = false; rest = rest.concat(chunk); }
+                }
+            }
+            // an older server: one entry at a time, three at once
+            let next = 0;
+            const worker = async () => {
+                while (next < rest.length) {
+                    const x = rest[next++];
+                    const got = await gateEnsurePhotos(x.e);
+                    if (!got) continue;
+                    for (let j = 0; j < x.fields.length; j++) { const s = photoOf(x.e, x.fields[j]); if (s) { gateThumbArrive(x.e.uid, s); break; } }
+                }
+            };
+            if (rest.length) await Promise.all([worker(), worker(), worker()]);
+        }
         // what goes to the server: the entry without photos and without this page's own bookkeeping
         function gateEntryData(e) {
             const o = {};
@@ -3084,6 +3185,8 @@
                     const was = visAprStatus(local);
                     // a row changed here and not sent yet keeps its own data, but the approval belongs to the server
                     // (6E: not for a slip edited here and not sent yet: the server's decision is still the old REJECTED one)
+                    // an Admin's by-pass Out (sql/BYPASS_*.sql, data.bypassOut) wins over this phone's own old unsent copy, which would send the entry back Inside
+                    if (local._dirty && data.bypassOut && data.status === 'OUT' && local.status !== 'OUT') { local._dirty = false; local._photoDirty = false; delete local._err; }
                     if (local._dirty) { if (data.visApproval && !((Number(local.resubmitNo) || 0) > (Number(data.resubmitNo) || 0))) { local.visApproval = data.visApproval; local.photoKeys = x.photoKeys || local.photoKeys; changed = true; visDecisionNote(local, was); } return; }
                     // the server sends visApproval only while a request exists: a rejected one removed by an edit (6E) leaves here too
                     if (!data.visApproval) delete local.visApproval;
@@ -3630,6 +3733,42 @@
         }
 
         // REGISTER STORE (next to gateIdbLoad): IndexedDB always, the localStorage copy only while it fits
+        /* CLEAN THIS PHONE'S REGISTER (2026-12-11, Admin, sql/GATE_ENTRIES_HAVE_MIGRATION.sql): the entries of this phone that the SERVER does not have
+           (lost in a restore, never sent, deleted by SQL) keep showing in the lists for ever and no SQL can reach them. gateAuditRun asks gate_entries_have
+           which of this phone's entries are on the server (300 at a time); the ones that are not (and are not simply waiting to be sent) are listed with a
+           Remove button (the Admin's PIN): taken off THIS phone only, nothing is written to the server. */
+        let GATE_AUDIT_MISSING = [];
+        async function gateAuditRun() {
+            const out = document.getElementById('gateAuditOut'); if (!out) return;
+            if (!gateIsAdmin()) { out.innerHTML = ''; return; }
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) { out.innerHTML = '<p class="text-[11px] font-bold text-red-700">No internet: the server cannot be asked.</p>'; return; }
+            out.innerHTML = '<p class="text-[11px] font-semibold text-gray-600">Checking ' + gateEntries.length + ' entries...</p>';
+            const mine = gateEntries.filter(e => e.uid && !(e._dirty && !e._err));   // an entry just waiting to be sent is not "missing"
+            const have = new Set();
+            for (let i = 0; i < mine.length; i += 300) {
+                const r = await gateRpc('gate_entries_have', { p_uids: mine.slice(i, i + 300).map(e => e.uid) }, { soft: true });
+                if (!r.ok) { out.innerHTML = '<p class="text-[11px] font-bold text-red-700">' + (r.error === 'NO_MIGRATION' ? 'The server needs GATE_ENTRIES_HAVE_MIGRATION.sql (Admin).' : 'Could not check: ' + esc(r.detail || r.error)) + '</p>'; return; }
+                (r.data.have || []).forEach(u => have.add(u));
+            }
+            GATE_AUDIT_MISSING = mine.filter(e => !have.has(e.uid));
+            if (!GATE_AUDIT_MISSING.length) { out.innerHTML = '<p class="text-[11px] font-bold text-emerald-700"><i class="fa-solid fa-check mr-1"></i>All ' + mine.length + ' entries of this phone are on the server.</p>'; return; }
+            out.innerHTML = '<p class="text-[11px] font-bold text-rose-800">' + GATE_AUDIT_MISSING.length + ' entr' + (GATE_AUDIT_MISSING.length === 1 ? 'y is' : 'ies are') + ' only on this phone:</p>'
+                + GATE_AUDIT_MISSING.map(e => '<div class="flex items-center gap-2 bg-white border border-rose-200 rounded-xl px-2.5 py-1.5"><div class="min-w-0 flex-1"><p class="text-[11px] font-extrabold text-gray-900 truncate">' + esc(e.id) + ' · ' + esc(e.name || e.vehicle || '-') + '</p><p class="text-[10px] font-semibold text-gray-500 truncate">' + esc(e.category || '') + ' · ' + esc(e.status || '') + ' · ' + esc(formatDateTimeShort(e.inTime)) + (e._err ? ' · not sent: ' + esc(e._err) : '') + '</p></div></div>').join('')
+                + '<button type="button" onclick="gateAuditRemove()" class="ios-btn w-full py-2 bg-red-600 text-white font-bold text-xs rounded-xl">Remove these ' + GATE_AUDIT_MISSING.length + ' from this phone (PIN)</button>';
+        }
+        function gateAuditRemove() {
+            const list = GATE_AUDIT_MISSING.slice();
+            if (!list.length) return;
+            gatePinAsk('Clean this phone · PIN Required', 'remove ' + list.length + ' entr' + (list.length === 1 ? 'y' : 'ies') + ' that the server does not have, from this phone', async () => {
+                const uids = new Set(list.map(e => e.uid));
+                gateEntries = gateEntries.filter(e => !uids.has(e.uid));
+                saveEntries();
+                GATE_AUDIT_MISSING = [];
+                try { visRefreshUi(); gateRegUi(); } catch (e) { }
+                const out = document.getElementById('gateAuditOut'); if (out) out.innerHTML = '<p class="text-[11px] font-bold text-emerald-700"><i class="fa-solid fa-check mr-1"></i>' + list.length + ' removed from this phone.</p>';
+                showIosBanner(list.length + ' entr' + (list.length === 1 ? 'y' : 'ies') + ' removed from this phone', 'success');
+            });
+        }
         function saveEntries() {
             const at = gateRegAt = Math.max(Date.now(), gateRegAt + 1);
             let lsOk = false;
@@ -5757,7 +5896,13 @@
            what he bought: once inside (approved + Allow Unloading, or an older entry) there is nothing to send Out, so such an
            Inward is never "Inside, pending Out" in Existing Inward / the badges. It is listed under the Out tab instead
            (No Out needed) for VIS_OUT_DAYS from its Allow Unloading time; Mark Out from the pass / Verify still works. */
-        const inwNoOut = e => isInward(e) && (isFieldBoyName(e.name) || normKey(e.name) === 'FIELD BOY');
+        /* GATE OUT REQUIRED ? (2026-12-11, sql/GATE_INWARD_OUT_REQUIRED_MIGRATION.sql): the approver answers Yes / No when he approves an Inward / Pending Returnable /
+           Sample & Other on the launcher. The server owns the answer (visApproval.outRequired, null / missing = Yes, every older approval). NO = nothing goes out:
+           such an entry is never "Inside, pending Out" / "Return pending" (lists, badges) and is listed under the Out tab as "No Out needed" for VIS_OUT_DAYS,
+           exactly like a Field Boy Inward. The pass / Verify can still mark it out by hand. */
+        const outReq = e => !(e && e.visApproval && e.visApproval.outRequired === false);
+        const inwFieldBoy = e => isInward(e) && (isFieldBoyName(e.name) || normKey(e.name) === 'FIELD BOY');
+        const inwNoOut = e => isInward(e) && (inwFieldBoy(e) || !outReq(e));
         const inwDoneAt = e => e.inDoneAt || e.inTime;
         const isInwInside = e => isInward(e) && e.status === 'IN' && (!e.needApproval || !!e.inDoneAt) && !inwNoOut(e);
         const isInwFbDone = e => isInward(e) && e.status === 'IN' && (!e.needApproval || !!e.inDoneAt) && inwNoOut(e)
@@ -5859,10 +6004,7 @@
         }
 
         function visThumb(e, cls) {
-            const src = photoOf(e, 'visitorPhoto');
-            if (!src && (e.photoKeys || []).indexOf('visitorPhoto') >= 0) gateEnsurePhotos(e).then(got => { if (got) visRefreshUi(); });
-            return src ? `<img src="${src}" alt="" class="${cls} object-cover">`
-                : `<div class="${cls} bg-emerald-100 text-emerald-700 flex items-center justify-center font-extrabold text-lg">${esc(String(e.name || '?').trim().charAt(0).toUpperCase())}</div>`;
+            return gateThumb(e, ['visitorPhoto'], cls, { bg: 'bg-emerald-100 text-emerald-700 font-extrabold text-lg', inner: esc(String(e.name || '?').trim().charAt(0).toUpperCase()) });
         }
         const visBadge = (txt, cls) => `<span class="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wide ${cls}">${esc(txt)}</span>`;
 
@@ -7170,10 +7312,7 @@
         }
         const inwRef = e => (e.refType && e.refNo) ? e.refType + ': ' + e.refNo : String(e.host || '').split('|')[0].trim() || '-';
         function inwThumb(e, cls) {
-            const f = photoOf(e, 'itemPhoto') ? 'itemPhoto' : 'billPhoto', src = photoOf(e, f);
-            if (!src && (e.photoKeys || []).some(k => k === 'itemPhoto' || k === 'billPhoto')) gateEnsurePhotos(e).then(got => { if (got) visRefreshUi(); });
-            return src ? `<img src="${src}" alt="" class="${cls} object-cover">`
-                : `<div class="${cls} bg-blue-100 text-blue-700 flex items-center justify-center text-lg"><i class="fa-solid fa-box-open"></i></div>`;
+            return gateThumb(e, ['itemPhoto', 'billPhoto'], cls, { bg: 'bg-blue-100 text-blue-700 text-lg', inner: '<i class="fa-solid fa-box-open"></i>' });
         }
         // badges of the tile / menu + whichever Inward list is open (called from visRefreshUi)
         function inwRefreshUi() {
@@ -7302,8 +7441,8 @@
             // waiting to go back (Return · Outward); their finished ones join the Out tab
             const sPend = gateEntries.filter(isSmpPending).sort((a, b) => rank(a) - rank(b) || new Date(b.inTime) - new Date(a.inTime));
             const sRet = gateEntries.filter(isSmpReturnPending).sort((a, b) => new Date(a.inTime) - new Date(b.inTime));   // oldest first: the longest out
-            const outAt = e => new Date(isSample(e) ? smpDoneTime(e) : (e.outTime || inwDoneAt(e)));
-            const out = gateEntries.filter(e => isInwRecentOut(e) || isSmpRecentDone(e)).sort((a, b) => outAt(b) - outAt(a));
+            const outAt = e => new Date(isSample(e) ? smpDoneOrAt(e) : (e.outTime || inwDoneAt(e)));
+            const out = gateEntries.filter(e => isInwRecentOut(e) || isSmpRecentDone(e) || isSmpNoOutDone(e)).sort((a, b) => outAt(b) - outAt(a));
             document.getElementById('inwTabInN').textContent = '(' + (pend.length + inside.length + sPend.length + sRet.length) + ')';
             document.getElementById('inwTabOutN').textContent = '(' + out.length + ')';
             const on = 'bg-white text-gray-900 shadow-sm', off = 'text-gray-500';
@@ -7337,7 +7476,7 @@
                 const eo = inTab ? inwEoOf(e) : null, eoOk = !!eo && eo.status === 'APPROVED';
                 const badge = eoOk ? visBadge('Out Approved', 'bg-emerald-600 text-white')
                     : inTab ? visBadge('Inside ' + dur, since > 1440 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800')
-                    : e.status === 'IN' ? visBadge('Field Boy · No Out needed', 'bg-violet-100 text-violet-800')
+                    : e.status === 'IN' ? visBadge(inwFieldBoy(e) ? 'Field Boy · No Out needed' : 'No Out needed', 'bg-violet-100 text-violet-800')
                     : visBadge(e.inStage === 'SENT_BACK' ? 'Sent back' : 'Out', e.inStage === 'SENT_BACK' ? 'bg-red-100 text-red-700' : 'bg-gray-200 text-gray-700');
                 const ul = inwUlState(e), outOn = inTab && (!ul.need || ul.done);
                 return `<div class="rounded-2xl border ${eoOk ? 'border-emerald-400 bg-emerald-50/60' : 'border-gray-200 bg-white'} p-3 space-y-2.5">
@@ -7447,12 +7586,14 @@
             if (isSample(e)) {
                 // a Sample & Other entry: Non-Returnable closes at Done; a Returnable one goes back with an Outward
                 if (e.status === 'CLOSED') steps.push(['Gate Out', 'ok', 'Non-Returnable · closed at Done', tm(e.closedAt)]);
+                else if (e.status === 'IN' && e.smpDoneAt && !outReq(e)) steps.push(['Gate Out', 'ok', 'Not required · the approver chose No', ''])
                 else if (e.status === 'OUT' && e.smpStage === 'SENT_BACK') steps.push(['Gate Out', 'bad', 'Closed without inward: ' + esc(e.outRemarks || '-'), tm(e.outTime)]);
                 else if (e.status === 'OUT') steps.push(['Gate Out', 'ok', 'Returned' + (e.outwardNo ? ' · Outward <b>' + esc(e.outwardNo) + '</b>' : '') + (e.outGuard ? ' · ' + esc(e.outGuard) : ''), tm(e.outTime)]);
                 else if (e.smpDoneAt && smpReturnable(e)) steps.push(['Gate Out', 'wait', 'Returnable · press Return · Outward when it goes back', '']);
                 else steps.push(['Gate Out', 'todo', smpReturnable(e) ? 'Returnable · goes back after Done' : 'Non-Returnable · closes at Done', '']);
             }
             else if (e.status === 'OUT') steps.push(['Gate Out', e.inStage === 'SENT_BACK' ? 'bad' : 'ok', (e.inStage === 'SENT_BACK' ? 'Sent back: ' : 'Out by ' + esc(e.outGuard || '-') + (e.outRemarks ? ' · ' : '')) + esc(e.outRemarks || ''), tm(e.outTime)]);
+            else if (isInward(e) && e.status === 'IN' && !outReq(e)) steps.push(['Gate Out', 'ok', 'Not required · the approver chose No', ''])
             else if (eo && eo.status === 'APPROVED') steps.push(['Gate Out', 'okg', 'Early Out <b>APPROVED</b> by <b>' + esc(eo.decidedBy || eo.approver || '-') + '</b> · press Out', tm(eo.decidedAt)]);
             else if (eo && eo.status === 'PENDING') steps.push(['Gate Out', 'wait', 'Store entry pending · Early Out waiting for <b>' + esc(eo.approver || '-') + '</b> (launcher)', tm(eo.requestedAt)]);
             else if (eo && eo.status === 'REJECTED') steps.push(['Gate Out', 'bad', 'Early Out rejected by <b>' + esc(eo.decidedBy || '-') + '</b>: ' + esc(eo.remarks || '-'), tm(eo.decidedAt)]);
@@ -7669,10 +7810,7 @@
         }
 
         function hydThumb(e, cls) {
-            const src = photoOf(e, 'inwardPhoto');
-            if (!src && (e.photoKeys || []).indexOf('inwardPhoto') >= 0) gateEnsurePhotos(e).then(got => { if (got) visRefreshUi(); });
-            return src ? `<img src="${src}" alt="" class="${cls} object-cover">`
-                : `<div class="${cls} bg-amber-100 text-amber-700 flex items-center justify-center text-lg"><i class="fa-solid fa-truck-monster"></i></div>`;
+            return gateThumb(e, ['inwardPhoto'], cls, { bg: 'bg-amber-100 text-amber-700 text-lg', inner: '<i class="fa-solid fa-truck-monster"></i>' });
         }
 
         function initHydraView() {
@@ -8064,16 +8202,16 @@
         const smpReturnable = e => !!e && e.returnType === 'RETURNABLE';
         const smpTypeLabel = e => smpReturnable(e) ? 'Returnable' : 'Non-Returnable';
         const isSmpPending = e => isSample(e) && e.needApproval && e.status === 'IN' && !e.smpDoneAt;
-        const isSmpReturnPending = e => isSample(e) && smpReturnable(e) && e.status === 'IN' && (!e.needApproval || !!e.smpDoneAt);
+        const isSmpReturnOpen = e => isSample(e) && smpReturnable(e) && e.status === 'IN' && (!e.needApproval || !!e.smpDoneAt);   // a returnable one still here (the pass can return it)
+        const isSmpReturnPending = e => isSmpReturnOpen(e) && outReq(e);                                                          // ... and listed as "Return pending" (Gate Out Required = Yes)
+        const smpDoneOrAt = e => e.outTime || e.closedAt || e.smpDoneAt || e.inTime;
+        const isSmpNoOutDone = e => isSmpReturnOpen(e) && !outReq(e) && (Date.now() - new Date(smpDoneOrAt(e)).getTime()) <= VIS_OUT_DAYS * 86400000;
         const smpDoneTime = e => e.outTime || e.closedAt || null;
         const isSmpRecentDone = e => isSample(e) && (e.status === 'OUT' || e.status === 'CLOSED') && smpDoneTime(e) && (Date.now() - new Date(smpDoneTime(e)).getTime()) <= VIS_OUT_DAYS * 86400000;
         const smpItemText = e => String((e && e.purpose) || '').split('•')[0].trim();
 
         function smpThumb(e, cls) {
-            const src = photoOf(e, 'itemPhoto');
-            if (!src && (e.photoKeys || []).indexOf('itemPhoto') >= 0) gateEnsurePhotos(e).then(got => { if (got) visRefreshUi(); });
-            return src ? `<img src="${src}" alt="" class="${cls} object-cover">`
-                : `<div class="${cls} bg-rose-100 text-rose-600 flex items-center justify-center text-lg"><i class="fa-solid fa-boxes-packing"></i></div>`;
+            return gateThumb(e, ['itemPhoto'], cls, { bg: 'bg-rose-100 text-rose-600 text-lg', inner: '<i class="fa-solid fa-boxes-packing"></i>' });
         }
         const smpTypeBadge = e => visBadge(smpTypeLabel(e), smpReturnable(e) ? 'bg-blue-100 text-blue-800' : 'bg-gray-200 text-gray-700');
 
@@ -8353,7 +8491,7 @@
             const words = String((document.getElementById('smpRetSearch') || {}).value || '').trim().toUpperCase().split(/\s+/).filter(Boolean);
             const hit = e => !words.length || words.every(w => [e.id, e.outwardNo, e.name, e.personName, e.mobile, smpItemText(e), e.approver, e.outRemarks].join(' ').toUpperCase().indexOf(w) >= 0);
             const pend = gateEntries.filter(isSmpReturnPending).sort((a, b) => new Date(a.inTime) - new Date(b.inTime));   // oldest first: the longest out
-            const done = gateEntries.filter(isSmpRecentDone).sort((a, b) => new Date(smpDoneTime(b)) - new Date(smpDoneTime(a)));
+            const done = gateEntries.filter(e => isSmpRecentDone(e) || isSmpNoOutDone(e)).sort((a, b) => new Date(smpDoneOrAt(b)) - new Date(smpDoneOrAt(a)));
             document.getElementById('smpTabPendN').textContent = '(' + pend.length + ')';
             document.getElementById('smpTabDoneN').textContent = '(' + done.length + ')';
             const on = 'bg-white text-gray-900 shadow-sm', off = 'text-gray-500';
@@ -8367,6 +8505,7 @@
         function smpRetCard(e, pend) {
                 const days = Math.floor((Date.now() - new Date(e.inTime).getTime()) / 86400000);
                 const state = pend ? visBadge(days >= 1 ? 'Pending ' + days + ' d' : 'Pending', days >= 7 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800')
+                    : e.status === 'IN' && !outReq(e) ? visBadge('No Out needed', 'bg-violet-100 text-violet-800')
                     : e.smpStage === 'RETURNED' ? visBadge('Returned', 'bg-emerald-100 text-emerald-800')
                     : e.status === 'CLOSED' ? visBadge('Inward done', 'bg-gray-200 text-gray-700') : visBadge('Closed', 'bg-gray-200 text-gray-700');
                 return `<div class="rounded-2xl border ${pend && days >= 7 ? 'border-red-200 bg-red-50/30' : 'border-gray-200 bg-white'} p-3 space-y-2.5">
@@ -8376,7 +8515,7 @@
                             <div class="flex items-center justify-between gap-2"><span class="text-[13px] font-extrabold text-gray-900 truncate">${esc(e.name)}</span>${state}</div>
                             <p class="text-[11px] font-semibold text-gray-500 truncate">Inward ${esc(e.id)}${e.outwardNo ? ' · Outward ' + esc(e.outwardNo) : ''} · ${esc(e.personName || '-')} · ${esc(e.mobile)}</p>
                             <p class="text-[11px] font-semibold text-gray-600 truncate">${smpTypeBadge(e)} ${esc(smpItemText(e))}</p>
-                            <p class="text-[11px] font-semibold text-gray-500">In ${esc(formatDateTimeShort(e.inTime))}${smpDoneTime(e) ? ' · ' + (e.smpStage === 'RETURNED' ? 'Out ' : 'Closed ') + esc(formatDateTimeShort(smpDoneTime(e))) : ''}</p>
+                            <p class="text-[11px] font-semibold text-gray-500">In ${esc(formatDateTimeShort(e.inTime))}${smpDoneTime(e) ? ' · ' + (e.smpStage === 'RETURNED' ? 'Out ' : e.status === 'IN' ? 'Inward done ' : 'Closed ') + esc(formatDateTimeShort(smpDoneTime(e))) : ''}</p>
                             ${e.outRemarks ? `<p class="text-[11px] font-semibold text-gray-700 mt-0.5">Remarks: ${esc(e.outRemarks)}</p>` : ''}
                         </div>
                     </div>
@@ -8412,7 +8551,7 @@
         async function smpSaveReturn() {
             if (gateSaving.SMPRET) return;
             const e = gateEntries.find(x => x.id === SMP_RET_ID);
-            if (!e || !isSmpReturnPending(e)) { smpCloseReturn(); return; }
+            if (!e || !isSmpReturnOpen(e)) { smpCloseReturn(); return; }
             if (!tempPhotos.smpRet) { showIosBanner('Capture the item photo at return', 'error'); return; }
             // Everything checked: now TAKE the Outward No.
             gateSaving.SMPRET = true;
@@ -9046,7 +9185,7 @@
                 if (e.status === 'IN') { if (e.hydraStage === 'STORE_APPROVED') openVisitorOut(e.id); else showView('hydraExisting'); return say(e.hydraStage === 'STORE_APPROVED' ? 'Gate Out with photo' : 'finish the work / store entry'); }
             } else if (isSample(e)) {
                 if (isSmpPending(e)) { showView('samplePending'); return say('waiting for approval / Done'); }
-                if (isSmpReturnPending(e)) { smpOpenReturn(e.id); return say('return it with the item photo'); }
+                if (isSmpReturnOpen(e)) { smpOpenReturn(e.id); return say('return it with the item photo'); }
             } else if (e.category === 'DHARAM KANTA' && dkAwaitingDispatch().some(d => d.id === e.id)) {
                 showView('outwardDispatchForm'); selectDispatchDkChip(e.id);
                 return say('Dharam Kanta slip picked: weigh Gross and take the photo');
@@ -9200,6 +9339,7 @@
             dkExpiryPaint();
             if (gateIsAdmin()) dkCfgLoad(true).then(dkExpiryPaint);
             VT_DRAFT = null; visTypesPaintAdmin(); if (gateIsAdmin()) visTypesLoad(true);
+            { const ab = document.getElementById('gateAuditBox'); if (ab) { ab.classList.toggle('hidden', !gateIsAdmin()); const ao = document.getElementById('gateAuditOut'); if (ao) ao.innerHTML = ''; } }
         }
         // Dharam Kanta slip expiry (Admin only): the box shows the value kept on the server; Save asks the Admin's own PIN
         function dkExpiryPaint() {

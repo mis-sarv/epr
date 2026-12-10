@@ -1144,6 +1144,8 @@ video {
 }.border-rose-200 {
   --tw-border-opacity: 1;
   border-color: rgb(254 205 211 / var(--tw-border-opacity, 1));
+}.border-rose-200\/80 {
+  border-color: rgb(254 205 211 / 0.8);
 }.border-rose-500\/20 {
   border-color: rgb(244 63 94 / 0.2);
 }.border-sky-100 {
@@ -1416,6 +1418,9 @@ video {
   background-color: rgb(244 63 94 / var(--tw-bg-opacity, 1));
 }.bg-rose-500\/10 {
   background-color: rgb(244 63 94 / 0.1);
+}.bg-rose-600 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(225 29 72 / var(--tw-bg-opacity, 1));
 }.bg-sky-100 {
   --tw-bg-opacity: 1;
   background-color: rgb(224 242 254 / var(--tw-bg-opacity, 1));
@@ -1906,6 +1911,11 @@ video {
 }.text-rose-800 {
   --tw-text-opacity: 1;
   color: rgb(159 18 57 / var(--tw-text-opacity, 1));
+}.text-rose-800\/80 {
+  color: rgb(159 18 57 / 0.8);
+}.text-rose-900 {
+  --tw-text-opacity: 1;
+  color: rgb(136 19 55 / var(--tw-text-opacity, 1));
 }.text-sky-700 {
   --tw-text-opacity: 1;
   color: rgb(3 105 161 / var(--tw-text-opacity, 1));
@@ -1947,6 +1957,8 @@ video {
   -moz-osx-font-smoothing: grayscale;
 }.accent-emerald-600 {
   accent-color: #059669;
+}.opacity-0 {
+  opacity: 0;
 }.opacity-40 {
   opacity: 0.4;
 }.opacity-50 {
@@ -2048,6 +2060,12 @@ video {
   transition-property: all;
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
   transition-duration: 150ms;
+}.transition-opacity {
+  transition-property: opacity;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 150ms;
+}.duration-300 {
+  transition-duration: 300ms;
 }.ease-in-out {
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }.ease-out {
@@ -2175,4 +2193,4 @@ video {
   }
 }
 /* not Tailwind (known to tw-guard.js) */
-.\!box,.\!h,.\!list,.\!m,.\!p,.\!row,.\!text,.\!touch,.\!w,.-ms-overflow-style,.-webkit-backdrop-filter\:blur,.align,.align-items,.backdrop,.backdrop-filter\:blur,.basis,.bg-,.border-,.border-bottom,.border-bottom-color,.border-bottom-left-radius,.border-bottom-right-radius,.border-box,.border-color,.border-left,.border-radius,.border-right,.border-top,.border-top-left-radius,.border-top-right-radius,.bottom,.bottom-right,.box,.box-shadow,.box-sizing,.box-sizing\:border-box,.break,.caret,.clear,.col,.columns,.content,.cursor,.display\:block,.display\:flex,.display\:inline-block,.display\:inline-flex,.ease,.end,.fill,.fill-mode,.font,.font-family,.font-size,.font-weight,.from,.gap,.h,.items,.justify-content,.left,.list,.list-only,.m,.max-w-\[calc,.mb,.me,.ms,.mx,.my-requests\.html,.object,.object-fit,.opacity,.opacity-0\/\.test,.order,.order-form\.html,.origin,.overflow,.overflow-x,.overflow-y,.overflow\:hidden,.overflow\:visible,.p,.pb,.pb-\[max,.pe,.pl,.place,.position\:absolute,.position\:fixed,.position\:relative,.pr,.ps,.pt-\[max,.px,.py,.right,.row,.saturate,.scale,.scroll,.scroll-behavior,.select,.self,.shadow-2xs,.shadow-\[0_4px_20px_rgba,.shadow-\[0_8px_30px_rgba,.shadow-xs,.size,.snap,.sr,.stacked,.start,.start-up,.stroke,.stroke-linecap,.stroke-linejoin,.stroke-width,.text,.text-,.text-align,.text-like,.text-transform,.text-transform\:uppercase,.to,.top,.top-left,.top-level,.top-most,.touch,.touch-down,.transform\:rotate,.transform\:scale,.transform\:translate,.transition\:opacity,.transition\:transform,.via,.w,.word-break\:break-word,.z,.z-index{}
+.\!box,.\!h,.\!list,.\!m,.\!p,.\!row,.\!text,.\!touch,.\!w,.-ms-overflow-style,.-webkit-backdrop-filter\:blur,.align,.align-items,.backdrop,.backdrop-filter\:blur,.basis,.bg,.bg-,.border-,.border-bottom,.border-bottom-color,.border-bottom-left-radius,.border-bottom-right-radius,.border-box,.border-color,.border-left,.border-radius,.border-right,.border-top,.border-top-left-radius,.border-top-right-radius,.bottom,.bottom-right,.box,.box-shadow,.box-sizing,.box-sizing\:border-box,.break,.caret,.clear,.col,.columns,.content,.cursor,.display\:block,.display\:flex,.display\:inline-block,.display\:inline-flex,.ease,.end,.fill,.fill-mode,.font,.font-family,.font-size,.font-weight,.from,.gap,.h,.items,.justify-content,.left,.list,.list-only,.m,.max-w-\[calc,.mb,.me,.ms,.mx,.my-requests\.html,.object,.object-fit,.opacity,.opacity-0\/\.test,.order,.order-form\.html,.origin,.overflow,.overflow-x,.overflow-y,.overflow\:hidden,.overflow\:visible,.p,.pb,.pb-\[max,.pe,.pl,.place,.position\:absolute,.position\:fixed,.position\:relative,.pr,.ps,.pt-\[max,.px,.py,.right,.row,.saturate,.scale,.scroll,.scroll-behavior,.select,.self,.shadow-2xs,.shadow-\[0_4px_20px_rgba,.shadow-\[0_8px_30px_rgba,.shadow-xs,.size,.snap,.sr,.stacked,.start,.start-up,.stroke,.stroke-linecap,.stroke-linejoin,.stroke-width,.text,.text-,.text-align,.text-like,.text-transform,.text-transform\:uppercase,.to,.top,.top-left,.top-level,.top-most,.touch,.touch-down,.transform\:rotate,.transform\:scale,.transform\:translate,.transition\:opacity,.transition\:transform,.via,.w,.word-break\:break-word,.z,.z-index{}
