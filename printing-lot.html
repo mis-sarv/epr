@@ -626,8 +626,8 @@ const isSattanText_ = v => /\bSAT{1,2}[AI]N\b/.test(prlDescKey(v));   // SATTAN 
 async function loadSattanItems(){
   try {
     const order = PRL_SATTAN_DESCS.map(prlDescKey);
-    const rows = await fetchAll(() => SB.from('items').select('name,description,category').order('name'));
-    const hit = rows.filter(r => r.name && (order.includes(prlDescKey(r.description)) || isSattanText_(r.description) || isSattanText_(r.category)));
+    const rows = await fetchAll(() => SB.from('items').select('*').order('name'));   // '*': is_active rides along (an Inactive item is not offered; a saved lot keeps its own sattan text)
+    const hit = rows.filter(r => r.name && r.is_active !== false && (order.includes(prlDescKey(r.description)) || isSattanText_(r.description) || isSattanText_(r.category)));
     const rank = r => { const i = order.indexOf(prlDescKey(r.description)); return i < 0 ? order.length : i; };
     hit.sort((a, b) => rank(a) - rank(b) || prlDescKey(a.description).localeCompare(prlDescKey(b.description)) ||
       String(a.name).localeCompare(String(b.name), 'en', { numeric:true }));
@@ -1749,9 +1749,9 @@ let CHEM_ITEMS = null;
 async function chemItemsLoad_(){
   if(CHEM_ITEMS) return CHEM_ITEMS;
   let rows;
-  try { rows = await fetchAll(() => SB.from('items').select('id,item_code,name,category,uom,description').order('name')); }
+  try { rows = await fetchAll(() => SB.from('items').select('*').order('name')); }   // '*': is_active rides along
   catch(e){ rows = await fetchAll(() => SB.from('items').select('id,name,category,uom').order('name')); }
-  CHEM_ITEMS = rows.filter(r => r && r.name).map(r => Object.assign({}, r, { _hay:up([r.name, r.item_code, r.category, r.description].filter(Boolean).join(' ')) }));
+  CHEM_ITEMS = rows.filter(r => r && r.name && r.is_active !== false)   // an Inactive item is not offered (a saved line keeps its own name).map(r => Object.assign({}, r, { _hay:up([r.name, r.item_code, r.category, r.description].filter(Boolean).join(' ')) }));
   return CHEM_ITEMS;
 }
 const isChemCat_ = c => /CHEM/i.test(String(c || ''));

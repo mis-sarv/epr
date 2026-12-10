@@ -541,7 +541,8 @@ function itemsOnce(){ return S.itemsP||(S.itemsP=loadItems().catch(e=>{ S.itemsP
 async function loadItems(){
   // sub_category holds the item's MSV (minimum stock value) — see New PR Qty.
   let rows;
-  try{ rows=await fetchAll(()=>SB.from('items').select('id,item_code,name,category,uom,sub_category').order('name')); }
+  // '*': is_active rides along (an Inactive item is not offered for a NEW row; a saved sheet keeps its own Store Standard Name text)
+  try{ rows=await fetchAll(()=>SB.from('items').select('*').order('name')); }
   catch(e){ rows=await fetchAll(()=>SB.from('items').select('id,item_code,name,category,uom').order('name')); }
   S.items=rows; S.itemById={}; S.itemByName={};
   rows.forEach(i=>{ S.itemById[i.id]=i; S.itemByName[String(i.name||'').trim().toUpperCase()]=i; });
@@ -2269,7 +2270,7 @@ window.trimsPrSaved = async function(reqNo, uids, orderNo){
 let pop={ idx:null, list:[], act:0, input:null };
 function itemMatches(q){
   const words=String(q||'').toUpperCase().split(/\s+/).filter(Boolean);
-  let list=S.items;
+  let list=S.items.filter(i=>i.is_active!==false);   // ITEM ACTIVE / INACTIVE: an Inactive item is not offered
   if(words.length) list=list.filter(i=>{ const h=(String(i.name||'')+' '+String(i.item_code||'')).toUpperCase(); return words.every(w=>h.includes(w)); });
   const pri=i=>/TRIMS|PACKING/i.test(i.category||'')?0:1;
   return list.slice().sort((a,b)=>pri(a)-pri(b)).slice(0,60);
@@ -2308,6 +2309,7 @@ function itemBlur(el,idx){
     if(!v){ if(r.storeId){ r.storeId=null; r.storeName=''; setDirty(true); renderRows(); } return; }
     if(v===r.storeName) return;
     const exact=S.itemByName[v.toUpperCase()];        // typed the exact Item Master name
+    if(exact&&exact.is_active===false){ el.value=r.storeName; el.classList.add('bad'); setTimeout(()=>el.classList.remove('bad'),1200); toast('"'+exact.name+'" is Inactive in the Item Master: it cannot be used on a new row'); return; }
     if(exact){ r.storeId=exact.id; r.storeName=exact.name; setDirty(true); renderRows(); return; }
     el.value=r.storeName; el.classList.add('bad'); setTimeout(()=>el.classList.remove('bad'),1200);
     toast('Please choose the Store Standard Name from the Item Master list only');

@@ -709,7 +709,7 @@ async function sarvOpenStoreTransfer(){
       +'<button type="button" id="xferSaveBtn" onclick="sarvSaveStoreTransfer()" class="btn btn-primary">Save Transfer</button></div></div>';
     document.body.appendChild(m);
   }
-  try{ sarvXferItems=await fetchAllRows('items','id,name,uom','name'); }catch(e){ return showToast('Items could not be loaded: '+(e.message||e),'error'); }
+  try{ sarvXferItems=(await fetchAllRows('items','*','name')).filter(i=>i.is_active!==false); }catch(e){ return showToast('Items could not be loaded: '+(e.message||e),'error'); }
   byId('xferItemDl').innerHTML=sarvXferItems.map(i=>'<option value="'+escText(i.name)+'">').join('');
   byId('xferFrom').value=sarvStore;byId('xferDate').value=today();byId('xferReceiver').value='';byId('xferRemarks').value='';byId('xferErr').textContent='';
   byId('xferBody').innerHTML='';sarvXferAddRow();
@@ -1623,6 +1623,15 @@ function applyItemAutofill(nameVal,tr,prefix,lockName=false){
   }
   const g=(cls)=>tr.querySelector(cls);
   const s=(cls,val)=>{const e=g(cls);if(e&&val!=null)e.value=val;};
+  /* ITEM ACTIVE / INACTIVE: an Inactive item is refused on a row that is not already pinned to it (a saved entry / PR /
+     PO loaded for edit pins its own lines through dataset.itemId, so those keep working). The server refuses it too. */
+  if(item&&item.is_active===false&&!(tr&&tr.dataset&&String(tr.dataset.itemId||'')===String(item.id))){
+    const nameSel0=prefix==='inward'?'.item-name':(prefix==='outward'?'.out-item-name':'.col-name');
+    const el0=g(nameSel0);
+    showToast('"'+item.name+'" is Inactive in the Item Master: it cannot be used in a new entry','warn');
+    if(el0&&lockName)el0.value='';
+    item=null;
+  }
   if(!item){
     // Typed value doesn't match any Item Master entry — clear the
     // disabled auto-fill-only fields instead of leaving a stale
@@ -4112,7 +4121,8 @@ window.loadRepairTracker=async function(){
     sarvRepairTrackerRows=outwards.map(o=>{
       const oLines=linesByOut[o.id]||[];
       const sent=oLines.reduce((s,l)=>s+pNum(l.qty),0);
-      const itemNames=[...new Set(oLines.map(l=>l.items?.name).filter(Boolean))];
+      const itemNames=[...new Set(oLines.map(l=>itemLineName_(l)).filter(Boolean))];   // the name each line was saved with
+      const curNames=[...new Set(oLines.map(l=>l.items?.name).filter(Boolean))];          // (the search also finds the current one)
       // Linked inwards come from the same dual-generation resolver, so a
       // return whose header names a different outward still lists here.
       const recvEntries=(trackerRecv.docsByOut[o.document_no]||[]).map(dn=>({document_no:dn}));
@@ -4122,7 +4132,7 @@ window.loadRepairTracker=async function(){
       const received=trackerRecv.byDoc[o.document_no]||0;
       const balance=Math.max(0,sent-received);
       const status=(sent>0&&balance<=0)?'COMPLETE':(received>0?'PARTIAL':'PENDING');
-      return {o,itemNames,sent,received,balance,status,recvEntries,pdfMap,exp:expByOut?expByOut[String(o.document_no||'').trim().toUpperCase()]||null:undefined};
+      return {o,itemNames,curNames,sent,received,balance,status,recvEntries,pdfMap,exp:expByOut?expByOut[String(o.document_no||'').trim().toUpperCase()]||null:undefined};
     });
     renderRepairTrackerTable();
   }catch(e){
@@ -4137,7 +4147,7 @@ window.renderRepairTrackerTable=function(){
   const statusFilter=byId('repairStatusFilter')?.value||'ALL';
   const rows=sarvRepairTrackerRows.filter(r=>{
     if(statusFilter!=='ALL'&&r.status!==statusFilter)return false;
-    if(q&&!sarvSearchMatch([r.o.document_no,r.o.party_name,...r.itemNames],q))return false;
+    if(q&&!sarvSearchMatch([r.o.document_no,r.o.party_name,...r.itemNames,...(r.curNames||[])],q))return false;
     return true;
   });
   const total=sarvRepairTrackerRows.length;
@@ -6051,11 +6061,11 @@ async function inwDraftRowContext_(poNos,prNos){
       const ids=Object.keys(noById);
       if(ids.length){
         const lq=await SB.from('purchase_requirement_lines')
-          .select('id,requirement_id,item_id,requested_qty,gross_weight,items(name)').in('requirement_id',ids);
+          .select('id,requirement_id,item_id,requested_qty,gross_weight,'+sarvItemStampCol_()+'items(name)').in('requirement_id',ids);
         if(lq.error)throw lq.error;
         (lq.data||[]).forEach(l=>{
           const idKey=String(l.item_id||'');
-          const nameKey='N:'+String((l.items&&l.items.name)||'').trim().toUpperCase();
+          const nameKey='N:'+String(itemLineName_(l)).trim().toUpperCase();
           const reqNo=String(noById[String(l.requirement_id)]||'').trim().toUpperCase();
           const addLine=(key)=>{
             if(!reqNo||!l.id)return;
@@ -12020,6 +12030,7 @@ function imColPass_(col,row){
    one slicer column out — only the slicer bar's own counts use it. */
 function imBasePass_(row,slicerExcept){
   if(!imSlicerPass_(row,slicerExcept))return false;
+  if(!sarvImShowInactive&&row.it.is_active===false)return false;   // ITEM ACTIVE / INACTIVE: the "Show inactive" tick
   const q=(byId('itemMasterSearch')?.value||'').toLowerCase().trim();
   const msvFilter=byId('itemMasterMsvFilter')?.value||'ALL';
   if(msvFilter!=='ALL'){
@@ -13096,8 +13107,12 @@ const SARV_ITEM_OPTIONAL_COLUMNS={
   std_order_qty:{label:'Standard Order Qty', ddl:'alter table items add column std_order_qty numeric;'},
   // "default 5" also fills every existing item with 5 the moment the column is added.
   excess_tol_pct:{label:'PO Excess Allowed %', ddl:'alter table items add column excess_tol_pct numeric default 5;'},
-  avg_value_uom:{label:'Avg Value per UOM',  ddl:'alter table items add column avg_value_uom numeric;'}
+  avg_value_uom:{label:'Avg Value per UOM',  ddl:'alter table items add column avg_value_uom numeric;'},
+  // ITEM MASTER REVISIONS (sql/ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql): the version of the item and why it changed
+  rev_no:       {label:'Revision No.',       ddl:'alter table items add column rev_no integer not null default 1;'},
+  rev_reason:   {label:'Revision reason',    ddl:'alter table items add column rev_reason text;'}
 };
+let sarvImShowInactive=true;   // Item Master list: show the Inactive items too (greyed)
 /* Shown once per session PER COLUMN, with the exact migration, instead of the
    same vague line on every single item save. */
 const sarvItemColumnWarned=new Set();
@@ -13946,10 +13961,11 @@ window.renderItemMasterTable=function(){
     const msv=itemMsv_(it);
     const soq=itemStdOrderQty_(it);
     const below=isBelowMsv_(row);
-    return `<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;" data-id="${it.id}">
+    const off=it.is_active===false;   // ITEM ACTIVE / INACTIVE
+    return `<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;${off?'background:#f8fafc;opacity:.62;':''}" data-id="${it.id}">
         <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
         <td data-imc="code" style="padding:5px 6px;font-weight:700;color:#0369a1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escText(it.item_code)}">${escText(it.item_code)}</td>
-        <td data-imc="name" style="padding:5px 6px;font-weight:700;">${escText(it.name)}</td>
+        <td data-imc="name" style="padding:5px 6px;font-weight:700;">${escText(it.name)}${off?` <span style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:1px 7px;font-size:9px;font-weight:800;" title="${escText('Inactive'+(it.deactivated_by?' by '+it.deactivated_by:'')+(it.deactivate_reason?': '+it.deactivate_reason:'')+' — not offered in new entries; this name stays reserved')}">INACTIVE</span>`:''}${(it.rev_no||1)>1?` <span style="color:#7c3aed;font-size:9px;font-weight:800;" title="${escText('Revision '+it.rev_no+(it.rev_reason?': '+it.rev_reason:''))}">REV ${it.rev_no}</span>`:''}</td>
         <td data-imc="desc" style="padding:5px 6px;color:#64748b;">${escText(it.description||'—')}</td>
         <td data-imc="cat" style="padding:5px 6px;">${escText(it.category||'—')}</td>
         <td data-imc="size" style="padding:5px 6px;text-align:center;font-weight:600;color:#334155;">${escText(itemSize_(it)||'—')}</td>
@@ -13968,7 +13984,7 @@ window.renderItemMasterTable=function(){
         <td data-imc="pipe" style="padding:5px 6px;text-align:center;">${imPipeCell_(it,q2)}</td>
         <td class="im-newpr-col" style="padding:5px 6px;text-align:center;"><input type="checkbox" class="im-pr-sel" data-id="${it.id}"${sarvItemPrSel.has(String(it.id))?' checked':''}${prAdmin?'':' disabled'} title="${prAdmin?(soq!=null?'Qty '+soq+' on the New PR (Std Order Qty)':'No Std Order Qty set; enter the qty on the PR yourself'):'Only the Admin can tick this'}" style="width:14px;height:14px;cursor:${prAdmin?'pointer':'not-allowed'};"></td>
         <td style="padding:5px 6px;text-align:center;">
-          ${(sarvCan('EDIT')||sarvCan('DELETE'))?`${sarvCan('EDIT')?`<button onclick="editMasterItem('${it.id}')" style="background:#eff6ff;border:1px solid #93c5fd;color:#1d4ed8;border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;margin-right:4px;" title="Edit ${escText(it.item_code||'')} : change the item details">✎</button>`:''}${sarvCan('DELETE')?`<button onclick="deleteMasterItem('${it.id}')" style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;" title="Delete">✕</button>`:''}`:'<span style="color:#cbd5e1;">—</span>'}
+          ${imActionHtml_(it)}
         </td>
       </tr>`;
   };
@@ -14812,12 +14828,12 @@ function itemDuplicateNames(items){
   return new Set([...seen.entries()].filter(([,n])=>n>1).map(([k])=>k));
 }
 function refreshItemDatalist(items){
-  sarvItemCatalog=items; // Keep global cache in sync
-  // Inward + Outward + PR item name datalists
+  sarvItemCatalog=items; // Keep global cache in sync (EVERY item: a saved entry of an Inactive item must still resolve)
+  // Inward + Outward + PR item name datalists: ACTIVE items only (an Inactive item is not offered in new entries)
   const dupNames=itemDuplicateNames(items);
   ['dl-item-name','dl-out-item-name','p_dl-item-names'].forEach(dlId=>{
     const dl=byId(dlId);if(!dl)return;
-    dl.innerHTML=items.map(it=>`<option value="${escText(itemDropdownValue(it,dupNames))}">${escText(it.category||'')} — ${escText(it.description||'')}</option>`).join('');
+    dl.innerHTML=items.filter(it=>it.is_active!==false).map(it=>`<option value="${escText(itemDropdownValue(it,dupNames))}">${escText(it.category||'')} — ${escText(it.description||'')}</option>`).join('');
   });
   /* Make / Brand suggestions, everywhere the field appears. p_dl-item-makes
      is the PR form's list — the datalist has been in the markup all along but
@@ -14973,6 +14989,7 @@ window.loadItemMaster=async function(){
        saying what is applied, so a filter can never go on quietly hiding rows
        after a reload. A value that no longer exists simply matches nothing —
        the chip is still there to clear. */
+    imEnsureInactiveToggle_();
     renderItemMasterTable();
     refreshItemDatalist(items);
     refreshItemAttributeDatalists_(items);
@@ -15325,6 +15342,7 @@ function imPipeFill_(itemId){
        to PO lines on req_no + item name, and a stale copy would make an
        already-ordered quantity look available again. */
 let sarvEditingItemId=null;
+let sarvItemSaveMode_='EDIT';   // 'EDIT' = Update Item (a mistake fixed), 'REVISE' = Revise Item (new version, reason compulsory)
 window.editMasterItem=function(id){
   if(!sarvCan('EDIT'))return sarvDeny('EDIT');
   const row=sarvItemMasterRows.find(x=>x.it.id===id);
@@ -15356,6 +15374,7 @@ window.editMasterItem=function(id){
   const head=byId('mi_formHeading');
   if(head)head.innerHTML='Editing Item — <span style="color:#b45309;">'+escText(it.item_code||'')+'</span>';
   const btn=byId('addItemBtn');if(btn)btn.innerHTML='Update Item';
+  const rvb=byId('mi_reviseBtn');if(rvb)rvb.style.display='';   // Revise Item (new version) only while an item is open for editing
   const cancel=byId('mi_cancelEditBtn');if(cancel)cancel.style.display='';
   // The form may be collapsed — an edit that filled fields nobody could see
   // would look like the Edit button did nothing. Opened without remembering,
@@ -15366,6 +15385,7 @@ window.editMasterItem=function(id){
      loaded obviously matches itself — re-run it so that reads correctly for
      THIS item (sarvEditingItemId is set above, which is what excludes it). */
   miSyncItemNameHint_();
+  imOpenHistory(id);   // ONE button: Edit shows the Revision History under the form
   byId('mi_itemName')?.scrollIntoView({behavior:'smooth',block:'center'});
   showToast(''+(it.item_code||it.name)+' is open for editing. Make your changes and press Update Item.');
 };
@@ -15391,6 +15411,9 @@ window.cancelItemEdit=function(){
   if(byId('mi_gst'))byId('mi_gst').value=String(SARV_DEFAULT_GST);
   const head=byId('mi_formHeading');if(head)head.innerHTML='Add New Item';
   const btn=byId('addItemBtn');if(btn)btn.innerHTML='Add Item';
+  const rvb=byId('mi_reviseBtn');if(rvb)rvb.style.display='none';
+  sarvItemSaveMode_='EDIT';
+  imCloseHistory();
   const cancel=byId('mi_cancelEditBtn');if(cancel)cancel.style.display='none';
   // Back to however the user normally keeps the form — editMasterItem opened it
   // without remembering, so this is what undoes that.
@@ -15483,34 +15506,43 @@ window.addMasterItem=async function(){
       avg_value_uom:avgValueFromBox_('mi_avgValue')
     };
     if(editingId){
+      /* REVISIONS (ITEM MASTER › ACTIVE / INACTIVE + REVISIONS block): like Brand Master, the item as it was is archived
+         in master_revisions BEFORE the change. Update Item = EDIT (a mistake fixed, rev stays); Revise Item = REVISE
+         (a new version: reason compulsory, rev + 1). A save that changes nothing is not written. */
+      const mode=sarvItemSaveMode_==='REVISE'?'REVISE':'EDIT';
+      const it0=before.it;
+      const changed=imRevChanged_(it0,payload);
+      if(!changed.length){showToast('Nothing was changed, so nothing was saved','warn');return;}
+      const renamed=!!oldName&&oldName.trim().toUpperCase()!==name;
+      if(renamed){
+        /* OLD ENTRIES KEEP THE OLD NAME: the server (items_name_stamp_) writes the old name on the saved lines at the
+           moment of the rename. Without that SQL a rename would change every old entry too, so it is refused. */
+        if(it0.is_active===undefined){
+          showToast('Rename needs ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql first: without it the old entries would show the new name too. Run it in Supabase, then rename.','warn');
+          return;
+        }
+        // an open PR / PO still holds the old name: finish or cancel them first (the Pending PR / PO Qty column)
+        const pend=await imPendingMsg_(it0);
+        if(pend){showToast('"'+oldName+'" cannot be renamed now. '+pend,'warn');return;}
+      }
+      let reason=null;
+      if(mode==='REVISE'){
+        reason=await sarvAskText_({title:'Revise Item — '+(code||oldName),message:'This saves a NEW version (REV '+((it0.rev_no||1)+1)+') of the item. The old version stays in Revision History.',
+          label:'Why is the item revised?',placeholder:'Reason (compulsory)',okText:'Revise',required:true,minLen:5});
+        if(reason==null)return;
+        payload.rev_no=(it0.rev_no||1)+1;payload.rev_reason=reason;
+      }
+      await imRevArchive_(it0,mode,reason,changed);
       // item_code is deliberately left out of the payload — it is the handle
       // this item is known by and does not follow a rename.
       const {error,dropped}=await saveItemRow_(payload,editingId);
       if(error)throw error;
       warnItemColumnsMissing_(dropped);
-      const renamed=!!oldName&&oldName.trim().toUpperCase()!==name;
-      // IN / OUT / PR lines point at item_id and read the name back through a
-      // join, so they already show the new name — nothing to copy there. Only
-      // purchase_order_lines keeps its own item_name, and that copy is
-      // rewritten on EVERY save, not just a rename: writing the current name
-      // over the current name costs nothing, makes re-saving the item a real
-      // repair step if this ever fails, and heals any older drift.
-      //
-      // It runs after the rename is already committed and the client has no
-      // transaction spanning the two, so a failure is reported as what it is —
-      // a half-applied rename with a named next step — never swallowed.
-      let poCount=0, poFailed=null;
-      try{ poCount=await syncItemNameOnPoLines_(editingId,oldName,name); }
-      catch(poErr){ console.error('[SARV] PO line name sync failed:',poErr); poFailed=poErr; }
-      if(poFailed){
-        showToast(`${code||name} was saved${renamed?` ("${oldName}" → "${name}")`:''}, but the name on older PO lines was not updated`
-          +` (${poFailed.message||poFailed}). Press Update Item on this item again; it will re-sync those PO lines.`,'warn');
-      }else if(renamed){
-        showToast(`"${oldName}" → "${name}": IN / OUT / PR entries will show the new name automatically`
-          +(poCount?`, ${poCount} PO line(s) also updated`:''));
-      }else{
-        showToast(`${code||name} updated`);
-      }
+      /* IN / OUT / PR lines point at item_id; entries saved BEFORE a rename carry the old name on the line itself (the
+         server stamped it), entries saved after it read the item's new name. purchase_order_lines keep their own name
+         always, so the old PO-line name sync of earlier versions is gone on purpose. */
+      showToast(renamed?`"${oldName}" → "${name}": new entries show the new name; entries already saved keep "${oldName}"`
+        :mode==='REVISE'?`${code||name} revised to REV ${payload.rev_no}`:`${code||name} updated`);
       cancelItemEdit();
     }else{
       // ITEM ADD APPROVAL: a NEW item is only REQUESTED here; an approver adds it from the launcher (Item Requests)
@@ -15554,6 +15586,213 @@ window.deleteMasterItem=async function(id){
   }
   showToast('Item deleted');
   await loadItemMaster();
+};
+
+/* ══ ITEM MASTER › ACTIVE / INACTIVE + REVISIONS (2026-12-10, sql/ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql) ══════════
+   ACTIVE / INACTIVE: Admin only, reason + Admin PIN (item_set_active; a trigger refuses any other write of is_active).
+   An Inactive item is not offered in new entries (datalists, applyItemAutofill, other apps' pickers) and the server
+   refuses it on a new line (ITEM_INACTIVE); its NAME STAYS RESERVED (the add checks read every row of items); saved
+   entries and reports keep it. It cannot be made Inactive while a PR / PO is pending on it (the Pending PR / PO Qty
+   column), and a stock balance only asks for a confirm.
+   REVISIONS: like Brand Master. Update Item = EDIT (rev same), Revise Item = REVISE (rev + 1, reason); the old version
+   goes to master_revisions (master_type 'ITEM') BEFORE the change (non-fatal if that table is missing); History lists
+   them and Restore applies an old version as a NEW revision (rights MASTER_REV_HISTORY / MASTER_REV_RESTORE).
+   OLD ENTRIES KEEP THE OLD NAME: see items_name_stamp_ in the SQL; pages that show a saved line read
+   `line.item_name || line.items.name` (itemLineName_). */
+const SARV_ITEM_REV_FIELDS=[
+  {k:'name',l:'ITEM NAME'},{k:'description',l:'DESCRIPTION'},{k:'category',l:'CATEGORY'},{k:'item_size',l:'SIZE'},
+  {k:'material_type',l:'MATERIAL'},{k:'rate',l:'RATE',num:1},{k:'avg_value_uom',l:'AVG VALUE / UOM',num:1},{k:'gst_pct',l:'GST %',num:1},
+  {k:'uom',l:'UOM'},{k:'make',l:'MAKE'},{k:'sub_category',l:'MIN STOCK QTY (MSV)',num:1},{k:'std_order_qty',l:'STD ORDER QTY',num:1},
+  {k:'excess_tol_pct',l:'PO EXCESS ALLOWED %',num:1}
+];
+// the name a saved entry line shows: the one it was saved with, else the item's current name
+// the saved-name column exists once ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql has run (the items then carry is_active): '' before that
+function sarvItemStampCol_(){return (typeof sarvItemCatalog!=='undefined'&&Array.isArray(sarvItemCatalog)&&sarvItemCatalog.some(i=>i&&i.is_active!==undefined))?'item_name,item_desc,item_cat,item_uom,':'';}
+function itemLineName_(l){return String((l&&l.item_name)||(l&&l.items&&l.items.name)||'').trim();}
+/* The value a SAVED line shows for the item's name / description / category / uom: the one it was saved with (the server
+   stamps the OLD value on the item's lines when it changes, items_name_stamp_), else the item's current one. '' is a real
+   old value ("was empty"), so only null / undefined falls through. */
+const SARV_ITEM_STAMP={name:'item_name',description:'item_desc',category:'item_cat',uom:'item_uom'};
+function itemLineField_(l,k){
+  const c=SARV_ITEM_STAMP[k],v=l&&c?l[c]:null;
+  if(v!=null)return String(v);
+  const it=l&&l.items;
+  return String(it&&it[k]!=null?it[k]:'');
+}
+function imRevFmt_(v,num){
+  if(v==null)return '';
+  const s=String(v).trim();
+  if(num&&/^-?\d+(\.\d+)?$/.test(s))return String(Number(s));
+  return s;
+}
+function imRevChanged_(it,vals){
+  const out=[];
+  SARV_ITEM_REV_FIELDS.forEach(f=>{
+    if(!(f.k in vals))return;
+    const a=imRevFmt_(it[f.k],f.num),b=imRevFmt_(vals[f.k],f.num);
+    if(f.k==='name'?a.toUpperCase()!==b.toUpperCase():a!==b)out.push({k:f.k,l:f.l,o:a,n:b});
+  });
+  return out;
+}
+async function imRevArchive_(it,action,reason,changed){
+  if(!SB_READY||!it)return;
+  try{
+    const {error}=await SB.from('master_revisions').insert({
+      master_type:'ITEM',record_id:it.id,rev_no:it.rev_no||1,ref_name:it.name,action:action,reason:reason||null,
+      changed_fields:changed&&changed.length?changed:null,snapshot:it,created_by:sarvFbmActor_()
+    });
+    if(error)throw error;
+  }catch(e){console.warn('[SARV ITEM] revision archive skipped (master_revisions):',e.message||e);}
+}
+// Pending PR / PO on the item (the same figures as the Pending PR / PO Qty column). '' = none, else the sentence to show.
+async function imPendingMsg_(it){
+  try{await sarvImPipePromise;}catch(e){}
+  if(!sarvImPipe||sarvImPipeErr)return 'The pending PR / PO list could not be read just now. Press Refresh and try again.';
+  const b=sarvImPipe.get(String(it.id));
+  if(!b||!(b.total>0))return '';
+  const docs=(b.docs||[]).slice(0,8).map(d=>d.type+' '+d.no).join(', ');
+  return 'A PR / PO is still pending on it ('+docs+((b.docs||[]).length>8?' …':'')+'): finish or cancel those first.';
+}
+function imActionHtml_(it){
+  const canE=sarvCan('EDIT'),canD=sarvCan('DELETE'),adm=isAdmin();
+  const off=it.is_active===false;
+  const b=(bg,bd,col,fn,title,txt)=>'<button type="button" onclick="'+fn+'(\''+it.id+'\')" style="background:'+bg+';border:1px solid '+bd+';color:'+col+';border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;margin:0 3px 3px 0;" title="'+escText(title)+'">'+txt+'</button>';
+  const h=[];
+  if(canE)h.push(b('#eff6ff','#93c5fd','#1d4ed8','editMasterItem','Edit '+(it.item_code||'')+' : change the item details; its Revision History opens under the form','✎ Edit'));
+  if(adm)h.push(off
+    ?b('#f0fdf4','#86efac','#166534','imToggleActive','Make this item Active again (Admin + PIN)','Activate')
+    :b('#fffbeb','#fcd34d','#b45309','imToggleActive','Make this item Inactive: it is not used in any new entry from then on (Admin + PIN)','Deactivate'));
+  if(canD)h.push(b('#fef2f2','#fca5a5','#dc2626','deleteMasterItem','Delete','✕'));
+  return h.length?h.join(''):'<span style="color:#cbd5e1;">—</span>';
+}
+window.imToggleActive=async function(id){
+  if(!isAdmin())return showToast('Only the Admin can make an item Active / Inactive','warn');
+  const row=sarvItemMasterRows.find(x=>x.it.id===id),it=row&&row.it;
+  if(!it)return showToast('Item data not found. Please refresh the list.','warn');
+  if(!SB_READY)return showToast('Please configure Supabase','warn');
+  if(it.is_active===undefined)return showToast('Run ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql in Supabase first (the items table has no is_active column yet).','warn');
+  const makeOff=it.is_active!==false;
+  let reason=null;
+  if(makeOff){
+    const pend=await imPendingMsg_(it);
+    if(pend)return showToast('"'+it.name+'" cannot be made Inactive. '+pend,'warn');
+    if(Math.abs(Number(row.bal)||0)>0.0001&&!confirm('"'+it.name+'" still has a stock balance of '+row.bal+' '+(it.uom||'')+'.\n\nAfter it is made Inactive it cannot be issued or received in new entries.\n\nContinue?'))return;
+    reason=await sarvAskText_({title:'Make Inactive — '+(it.item_code||it.name),
+      message:'"'+it.name+'" will not be offered in any new entry. Its name stays reserved, saved entries and reports are not changed.',
+      label:'Why is it made Inactive?',placeholder:'Reason (compulsory)',okText:'Continue',required:true,minLen:5});
+    if(reason==null)return;
+  }
+  const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:makeOff?'To make the item Inactive':'To make the item Active again',
+    recordInfo:(it.item_code||'')+' · '+it.name,label:'Admin PIN',confirmText:makeOff?'Make Inactive':'Make Active'});
+  if(pin==null)return;
+  if(!String(pin).trim())return showToast('The Admin PIN cannot be empty','warn');
+  try{
+    const r=await SB.rpc('item_set_active',{p_token:localStorage.getItem(SARV_SSO_TOKEN_KEY)||'',p_admin_pin:String(pin).trim(),p_item_id:String(id),p_active:!makeOff,p_reason:reason});
+    if(r.error){
+      if(/item_set_active|function|schema cache/i.test(r.error.message||''))return showToast('Run ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql in Supabase first.','warn');
+      throw r.error;
+    }
+    const d=r.data||{};
+    if(!d.success){
+      return showToast(d.error==='PIN_INVALID'?'Incorrect Admin PIN; nothing changed':d.error==='NOT_ADMIN'?'Only the Admin can do this'
+        :d.error==='REASON_REQUIRED'?'Write the reason (at least 5 letters)':'Not saved: '+(d.error||'unknown'),'error');
+    }
+    await imRevArchive_(it,makeOff?'DEACTIVATE':'RESTORE',reason,[{k:'is_active',l:'STATUS',o:makeOff?'Active':'Inactive',n:makeOff?'Inactive':'Active'}]);
+    showToast(makeOff?'"'+it.name+'" is now Inactive: no new entry can use it':'"'+it.name+'" is Active again');
+    await loadItemMaster();
+  }catch(e){dbError(e);}
+};
+window.reviseMasterItem=async function(){
+  if(!sarvEditingItemId)return showToast('Open an item with ✎ first','warn');
+  sarvItemSaveMode_='REVISE';
+  try{await addMasterItem();}finally{sarvItemSaveMode_='EDIT';}
+};
+// "Show inactive" tick next to the item count
+function imEnsureInactiveToggle_(){
+  const cnt=byId('itemMasterCount');
+  if(!cnt||byId('imShowInactiveWrap'))return;
+  const w=document.createElement('label');
+  w.id='imShowInactiveWrap';
+  w.style.cssText='margin-left:10px;font-size:11px;font-weight:700;color:#64748b;cursor:pointer;white-space:nowrap;';
+  w.innerHTML='<input type="checkbox" id="imShowInactive" checked style="vertical-align:middle;margin-right:4px;"> Show inactive';
+  cnt.insertAdjacentElement('afterend',w);
+  w.querySelector('input').addEventListener('change',e=>{sarvImShowInactive=!!e.target.checked;renderItemMasterTable();});
+}
+// ── Revision History: ONE button with Edit. ✎ Edit loads the item into the form AND shows its history (#mi_histPanel) under it ──
+let sarvItemHistId=null;
+const SARV_ITEM_ACT={CREATE:'Created',EDIT:'Edit (mistake fixed)',REVISE:'Revise (new version)',RESTORE:'Made Active again / restored',DEACTIVATE:'Made Inactive'};
+window.imOpenHistory=async function(id){
+  const panel=byId('mi_histPanel');
+  if(!panel||!sarvCan('MASTER_REV_HISTORY')){if(panel)panel.style.display='none';return;}
+  const row=sarvItemMasterRows.find(x=>x.it.id===id),it=row&&row.it;
+  if(!it)return;
+  sarvItemHistId=id;
+  panel.style.display='';
+  const frame=body=>{
+    if(sarvItemHistId!==id)return;   // another item was opened meanwhile
+    panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><b style="font-size:12px;color:#4338ca;">Revision History — '
+      +escText(it.item_code||'')+' · '+escText(it.name)+'</b><span style="font-size:10px;color:#64748b;">current version <b>REV '+(it.rev_no||1)+'</b></span></div>'+body;
+  };
+  frame('<div style="color:#64748b;font-size:12px;">Loading history...</div>');
+  let revs=[];
+  try{
+    const {data,error}=await SB.from('master_revisions').select('*').eq('master_type','ITEM').eq('record_id',id).order('created_at',{ascending:false});
+    if(error)throw error;
+    revs=data||[];
+  }catch(e){
+    return frame('<div style="color:#b45309;font-size:12px;">The <b>master_revisions</b> table was not found. Run the Fabric / Brand Master SQL first.</div>');
+  }
+  const canR=sarvCan('MASTER_REV_RESTORE');
+  let h='';
+  if(it.rev_reason)h+='<div style="font-size:11px;color:#475569;margin-bottom:6px;">Current version: '+escText(it.rev_reason)+'</div>';
+  if(!revs.length)h+='<div style="color:#64748b;font-size:12px;">No older versions yet. The first time this item is edited or revised, the version from before appears here.</div>';
+  h+='<div style="max-height:240px;overflow:auto;">'+revs.map(rv=>{
+    const ch=Array.isArray(rv.changed_fields)?rv.changed_fields:[];
+    return '<div style="border:1px solid #e2e8f0;background:#fff;border-radius:8px;padding:6px 10px;margin-bottom:5px;font-size:12px;">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;"><b>REV '+(rv.rev_no||1)+' · '+escText(SARV_ITEM_ACT[rv.action]||rv.action||'—')+'</b>'
+      +(canR&&rv.snapshot&&rv.action!=='DEACTIVATE'&&rv.action!=='RESTORE'?'<button type="button" onclick="imRestoreRev(\''+escText(rv.id)+'\')" style="background:#f5f3ff;border:1px solid #c4b5fd;color:#6d28d9;border-radius:4px;padding:2px 8px;font-size:10px;cursor:pointer;" title="Apply this version again as a NEW revision; nothing is deleted">Restore</button>':'')+'</div>'
+      +'<div style="color:#64748b;">'+escText(rv.created_by||'—')+(rv.created_at?' · '+escText(String(rv.created_at).slice(0,16).replace('T',' ')):'')+'</div>'
+      +(rv.reason?'<div style="color:#334155;margin-top:2px;">'+escText(rv.reason)+'</div>':'')
+      +(ch.length?'<div style="margin-top:4px;color:#334155;">'+ch.slice(0,10).map(c=>'<code>'+escText(c.l)+'</code> '+escText(c.o||'—')+' → <b>'+escText(c.n||'—')+'</b>').join('<br>')+(ch.length>10?'<br><i>+'+(ch.length-10)+' more</i>':'')+'</div>':'')
+      +'</div>';
+  }).join('')+'</div>';
+  frame(h);
+};
+window.imCloseHistory=function(){const p=byId('mi_histPanel');if(p){p.style.display='none';p.innerHTML='';}sarvItemHistId=null;};
+// Restore = the old version's values become the item again as REV + 1 (a rename inside it follows the rename rules)
+window.imRestoreRev=async function(revId){
+  if(!sarvCan('MASTER_REV_RESTORE'))return sarvDeny('MASTER_REV_RESTORE');
+  const row=sarvItemMasterRows.find(x=>x.it.id===sarvItemHistId),cur=row&&row.it;
+  if(!cur)return;
+  try{
+    const {data,error}=await SB.from('master_revisions').select('*').eq('id',revId).maybeSingle();
+    if(error)throw error;
+    const snap=data&&data.snapshot;
+    if(!snap)return showToast('No snapshot found for this revision','warn');
+    const vals={};
+    SARV_ITEM_REV_FIELDS.forEach(f=>{vals[f.k]=(f.k in snap)?snap[f.k]:null;});
+    const changed=imRevChanged_(cur,vals);
+    if(!changed.length)return showToast('This version is the same as the current one; nothing to change');
+    const renamed=changed.some(c=>c.k==='name');
+    if(renamed){
+      if(cur.is_active===undefined)return showToast('Rename needs ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql first','warn');
+      const clash=await SB.from('items').select('id').ilike('name',String(vals.name||'')).neq('id',cur.id).limit(1);
+      if(clash.error)throw clash.error;
+      if((clash.data||[]).length)return showToast('"'+vals.name+'" is already the name of another item, so this version cannot be restored','warn');
+      const pend=await imPendingMsg_(cur);
+      if(pend)return showToast('The name cannot change now. '+pend,'warn');
+    }
+    if(!confirm('Apply the values of REV '+(data.rev_no||1)+' again?\n\n'+changed.length+' field(s) will change and the item moves to REV '+((cur.rev_no||1)+1)+'.\n\n'
+      +changed.slice(0,8).map(c=>'• '+c.l+': '+(c.o||'—')+' → '+(c.n||'—')).join('\n')))return;
+    await imRevArchive_(cur,'REVISE','REV '+(data.rev_no||1)+' restored',changed);
+    const upd=Object.assign({},vals,{rev_no:(cur.rev_no||1)+1,rev_reason:'REV '+(data.rev_no||1)+' restored'});
+    const {error:ue,dropped}=await saveItemRow_(upd,cur.id);
+    if(ue)throw ue;
+    warnItemColumnsMissing_(dropped);
+    showToast('REV '+(data.rev_no||1)+' restored; now at REV '+upd.rev_no);
+    cancelItemEdit();   // also hides the history panel
+    await loadItemMaster();
+  }catch(e){dbError(e);}
 };
 
 /* ================================================================
@@ -17743,6 +17982,17 @@ async function initItemTrackerFilters(){
   }catch(e){console.warn('[SARV] Item Tracker filters skipped:',e.message||e);}
 }
 
+/* ITEM TRACKER / REPAIR TRACKER: what a movement was SAVED with (itemLineField_: the old name / description / category /
+   UOM the server stamped when the item changed), and which of them differ from the item now (shown as "as saved"). */
+function itLeSaved_(l){
+  const saved={name:itemLineField_(l,'name'),description:itemLineField_(l,'description'),category:itemLineField_(l,'category'),uom:itemLineField_(l,'uom')};
+  const it=l.items||{},diff=[];
+  [['name','Name'],['description','Description'],['category','Category'],['uom','UOM']].forEach(([k,lab])=>{
+    if(String(saved[k]||'').trim().toUpperCase()!==String(it[k]||'').trim().toUpperCase())diff.push({k,l:lab,v:saved[k]});
+  });
+  saved.diff=diff;
+  return saved;
+}
 async function buildItemLedger(){
   const wantItem=itLeVal('itLeItem').toLowerCase();
   const wantCat=itLeVal('itLeCategory');
@@ -17756,8 +18006,8 @@ async function buildItemLedger(){
   // The ledger of the store in use (Store 1 / Store 2): its lines carry the store.
   await sarvCheckStoreCol_();
   const [inRows,outRows]=await Promise.all([
-    fetchAllRows('inward_lines','qty,uom,items(id,name,description,category,uom),inward_entries(document_no,entry_type,receiving_date,supplier_name,created_at)','id',sarvStoreQ),
-    fetchAllRows('outward_lines','qty,uom,items(id,name,description,category,uom),outward_entries(document_no,entry_type,outward_date,party_name,receiver_name,created_at)','id',sarvStoreQ)
+    fetchAllRows('inward_lines','qty,uom,'+sarvItemStampCol_()+'items(id,name,description,category,uom),inward_entries(document_no,entry_type,receiving_date,supplier_name,created_at)','id',sarvStoreQ),
+    fetchAllRows('outward_lines','qty,uom,'+sarvItemStampCol_()+'items(id,name,description,category,uom),outward_entries(document_no,entry_type,outward_date,party_name,receiver_name,created_at)','id',sarvStoreQ)
   ]);
 
   const moves=[];
@@ -17766,19 +18016,20 @@ async function buildItemLedger(){
     if(!e||!it)return;
     moves.push({itemId:it.id,item:it,dir:'In',date:e.receiving_date||(e.created_at||'').slice(0,10),
       party:e.supplier_name||'-',doc:e.document_no||'',entryType:e.entry_type||'INWARD',
-      qty:pNum(l.qty),uom:l.uom||it.uom||''});
+      qty:pNum(l.qty),uom:l.uom||itemLineField_(l,'uom'),saved:itLeSaved_(l)});
   });
   (outRows||[]).forEach(l=>{
     const e=l.outward_entries,it=l.items;
     if(!e||!it)return;
     moves.push({itemId:it.id,item:it,dir:'Out',date:e.outward_date||(e.created_at||'').slice(0,10),
       party:e.party_name||e.receiver_name||'-',doc:e.document_no||'',entryType:e.entry_type||'OUTWARD',
-      qty:pNum(l.qty),uom:l.uom||it.uom||''});
+      qty:pNum(l.qty),uom:l.uom||itemLineField_(l,'uom'),saved:itLeSaved_(l)});
   });
 
+  // an entry is found by the name / category it was SAVED with as well as by the item's current ones
   const match=m=>{
-    if(wantItem&&!sarvSearchMatch(m.item.name,wantItem))return false;
-    if(wantCat&&String(m.item.category||'')!==wantCat)return false;
+    if(wantItem&&!sarvSearchMatch(m.item.name,wantItem)&&!sarvSearchMatch(m.saved.name,wantItem))return false;
+    if(wantCat&&String(m.item.category||'')!==wantCat&&String(m.saved.category||'')!==wantCat)return false;
     if(wantParty&&!sarvSearchMatch(m.party,wantParty))return false;
     return true;
   };
@@ -17898,7 +18149,8 @@ function renderItemLedger(){
       const isIn=r.dir==='In',c=isIn?'#166534':'#b91c1c',bg=isIn?'#dcfce7':'#fee2e2';
       return '<tr>'
         +'<td style="'+td+'white-space:nowrap;">'+escText(fmtDate_(r.date))+'</td>'
-        +'<td style="'+td+'color:#1d4ed8;font-weight:700;white-space:nowrap;">'+itemLedgerDocCell_(r.doc)+'</td>'
+        +'<td style="'+td+'color:#1d4ed8;font-weight:700;white-space:nowrap;">'+itemLedgerDocCell_(r.doc)
+        +((r.saved&&r.saved.diff&&r.saved.diff.length)?'<div style="font-size:9px;font-weight:700;color:#7c3aed;white-space:normal;" title="The item has been changed since this entry was saved">as saved: '+r.saved.diff.map(d=>escText(d.l+' '+(d.v||'(empty)'))).join(' · ')+'</div>':'')+'</td>'
         +'<td style="'+td+'">'+escText(r.party||'-')+'</td>'
         +'<td style="'+td+'text-align:center;"><span style="background:'+bg+';color:'+c+';border-radius:4px;padding:1px 8px;font-size:10px;font-weight:800;">'+escText(r.dir)+'</span></td>'
         +'<td style="'+td+'text-align:center;color:#64748b;">'+escText(r.uom||'')+'</td>'
@@ -17944,7 +18196,7 @@ function exportItemLedgerCsv(){
     out.push([('ITEM: '+(g.item.name||'')),('Description: '+(g.item.description||'')),('Category: '+(g.item.category||'')),('UOM: '+(g.uom||''))].map(esc).join(','));
     out.push(['Date','Inward / Outward No.','Supplier / Party','Item Name','Description','Category','UOM','Type','Qty','Balance'].map(esc).join(','));
     out.push(['','','','','','','','Opening Balance','',g.opening].map(esc).join(','));
-    g.rows.forEach(r=>out.push([fmtDate_(r.date),r.doc||'',r.party||'-',g.item.name||'',g.item.description||'',g.item.category||'',r.uom||'',r.dir,(r.dir==='In'?r.qty:-r.qty),r.balance].map(esc).join(',')));
+    g.rows.forEach(r=>{const sv=r.saved||{};out.push([fmtDate_(r.date),r.doc||'',r.party||'-',sv.name||g.item.name||'',sv.description!=null?sv.description:(g.item.description||''),sv.category!=null?sv.category:(g.item.category||''),r.uom||'',r.dir,(r.dir==='In'?r.qty:-r.qty),r.balance].map(esc).join(','));});
     out.push(['','','','','','','','Total In',g.totalIn,''].map(esc).join(','));
     out.push(['','','','','','','','Total Out',g.totalOut,''].map(esc).join(','));
     out.push(['','','','','','','','Closing Balance','',g.closing].map(esc).join(','));
@@ -19822,7 +20074,7 @@ window.loadReports=async function(){
     // ── Inward entries ────────────────────────────────────────
     const fetchInward=['ALL','INWARD','INWARD_ONLY','INWARD NB',SARV_IR_TYPE].includes(typeF);
     if(fetchInward){
-      let q=SB.from('inward_entries').select(`id,document_no,entry_type,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,rate,line_total,items(name))`).order('created_at',{ascending:false}).limit(300);
+      let q=SB.from('inward_entries').select(`id,document_no,entry_type,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,rate,line_total,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).limit(300);
       q=sarvStoreQ(q);   // this store's entries only (Store 1 / Store 2)
       if(typeF==='INWARD_ONLY')q=q.eq('entry_type','INWARD');
       else if(typeF==='INWARD NB')q=q.eq('entry_type','INWARD NB');
@@ -19833,7 +20085,7 @@ window.loadReports=async function(){
       const{data,error}=await q;
       if(!error&&data)data.forEach(e=>{
         const lines=e.inward_lines||[];
-        results.push({type:e.entry_type||'INWARD',kind:'inward',no:e.document_no,invoice:e.invoice_no||'—',date:e.receiving_date||e.created_at?.slice(0,10)||'',party:e.supplier_name||e.po_number||'—',receiver:'—',amount:lines.reduce((s,l)=>s+(+l.line_total||0),0),qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>l.items?.name||'').filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
+        results.push({type:e.entry_type||'INWARD',kind:'inward',no:e.document_no,invoice:e.invoice_no||'—',date:e.receiving_date||e.created_at?.slice(0,10)||'',party:e.supplier_name||e.po_number||'—',receiver:'—',amount:lines.reduce((s,l)=>s+(+l.line_total||0),0),qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
       });
       // RETURN EXPENSE ROWS: a Return bill's amount is its expense rows (its items are 0). Best-effort: no table = items only.
       await rexAddToAmounts_(results.filter(r=>r.kind==='inward'));
@@ -19841,7 +20093,7 @@ window.loadReports=async function(){
     // ── Outward entries ───────────────────────────────────────
     const fetchOutward=['ALL','OUTWARD','OUTWARD_ONLY','ISSUE'].includes(typeF);
     if(fetchOutward){
-      let q=SB.from('outward_entries').select(`id,document_no,entry_type,outward_date,gate_pass_no,party_name,receiver_name,notes,created_at,outward_lines(qty,items(name))`).order('created_at',{ascending:false}).limit(300);
+      let q=SB.from('outward_entries').select(`id,document_no,entry_type,outward_date,gate_pass_no,party_name,receiver_name,notes,created_at,outward_lines(qty,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).limit(300);
       q=sarvStoreQ(q);
       if(typeF==='OUTWARD_ONLY')q=q.eq('entry_type','OUTWARD');
       else if(typeF==='ISSUE')q=q.eq('entry_type','ISSUE');
@@ -19851,7 +20103,7 @@ window.loadReports=async function(){
       const{data,error}=await q;
       if(!error&&data)data.forEach(e=>{
         const lines=e.outward_lines||[];
-        results.push({type:e.entry_type||'OUTWARD',kind:'outward',no:e.document_no,invoice:e.gate_pass_no||'—',date:e.outward_date||e.created_at?.slice(0,10)||'',party:e.party_name||'—',receiver:e.receiver_name||'—',amount:0,qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>l.items?.name||'').filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
+        results.push({type:e.entry_type||'OUTWARD',kind:'outward',no:e.document_no,invoice:e.gate_pass_no||'—',date:e.outward_date||e.created_at?.slice(0,10)||'',party:e.party_name||'—',receiver:e.receiver_name||'—',amount:0,qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
       });
     }
     // ── PDF links (from shared pdf_documents index) ─────────────
@@ -20632,12 +20884,15 @@ async function loadInwardForEdit(id,no,opts){
     if(line.item_id)tr.dataset.itemId=line.item_id;
     const it=line.items||{};
     const sr=(s,v)=>{const el=tr.querySelector(s);if(el)el.value=v??''};
-    sr('.item-name',it.name||'');
-    sr('.item-desc',it.description||'');
+    /* OLD VALUES: description / category / UOM show what the entry was saved with; the NAME too when the entry is only
+       loaded to print its PDF (Make / Rebuild PDF). An entry opened to EDIT shows the item's current name, because the
+       box only takes names that are in the master (lockToMasterList) and the edited entry is saved with it. */
+    sr('.item-name',opts&&opts.forPdf?(itemLineName_(line)||it.name||''):(it.name||''));
+    sr('.item-desc',itemLineField_(line,'description'));
     sr('.item-make',it.make||'');
-    sr('.item-cat',it.category||'General');
+    sr('.item-cat',itemLineField_(line,'category')||'General');
     sr('.qty-field',pNum(line.qty));
-    sr('.item-uom',line.uom||it.uom||'');
+    sr('.item-uom',line.uom||itemLineField_(line,'uom'));
     sr('.weight-field',pNum(line.weight));
     sr('.item-gst-field',pNum(line.gst_pct));
     // Rate is a computed field (list price minus discount%). A line saved with its List Price and Discount gets both
@@ -20793,12 +21048,12 @@ async function loadOutwardForEdit(id,no,opts){
     if(line.item_id)tr.dataset.itemId=line.item_id;
     const it=line.items||{};
     const sr=(s,v)=>{const el=tr.querySelector(s);if(el)el.value=v??''};
-    sr('.out-item-name',it.name||'');
-    sr('.out-item-desc',it.description||'');
+    sr('.out-item-name',forPdf?(itemLineName_(line)||it.name||''):(it.name||''));   // OLD VALUES: see the Inward loader
+    sr('.out-item-desc',itemLineField_(line,'description'));
     sr('.out-item-make',it.make||'');
-    sr('.out-item-cat',it.category||'General');
+    sr('.out-item-cat',itemLineField_(line,'category')||'General');
     sr('.out-qty',pNum(line.qty));
-    sr('.out-qty-uom',line.uom||it.uom||'');
+    sr('.out-qty-uom',line.uom||itemLineField_(line,'uom'));
     sr('.out-weight',pNum(line.weight));
     // the machine it was issued to (empty on records saved before it was stored)
     sr('.out-machine-name',line.machine_name||'');
@@ -27845,12 +28100,12 @@ async function saveRequirementWithPdf(){
        status:state.req.status,
        items:state.lines.map((line,li)=>({
          name:line.item_name||line.items?.name||'',
-         desc:line.specification||line.items?.description||'',
+         desc:line.specification||itemLineField_(line,'description'),   // OLD values: what the PR line was saved with
          make:line.items?.make||'',
-         category:line.items?.category||'',
+         category:itemLineField_(line,'category'),
          machine:line.machine||(base.items||[])[li]?.machine||'',
          qty:line.requested_qty,
-         uom:line.uom||line.items?.uom||'',
+         uom:line.uom||itemLineField_(line,'uom'),
          // Keep the weight the requester entered: on a PR saved before the
          // line column carried it, the value only exists in the old snapshot,
          // so reading the line alone would silently zero it on regenerate.
@@ -29184,11 +29439,11 @@ async function saveRequirementWithPdf(){
      (prLinesByReq[k]=prLinesByReq[k]||[]).push({
        id:l.id,itemId:l.item_id,
        name:String(l.item_name||it.name||'').trim(),
-       desc:String(l.item_description||it.description||'').trim(),
+       desc:String(l.item_description||itemLineField_({...l,items:it},'description')).trim(),
        spec:String(l.specification||'').trim(),
        make:String(l.make||it.make||'').trim(),
        qty:pNum(l.requested_qty!=null?l.requested_qty:l.qty),
-       uom:l.uom||it.uom||'',
+       uom:l.uom||itemLineField_({...l,items:it},'uom'),
        weight:pNum(l.gross_weight),machine:l.machine||''
      });
    });
@@ -30459,7 +30714,7 @@ async function saveRequirementWithPdf(){
      // (lines with no PO link are kept, they cannot be placed elsewhere).
      if(poLines&&poLines.length)ls=ls.filter(l=>!l.po_line_id||poLineIds.has(l.po_line_id));
      const items=ls.length?ls.map(l=>{
-       const nm=(l.items&&l.items.name)||l.item_name||((poLines||[]).find(p=>p.id===l.po_line_id)||{}).item_name||'Item';
+       const nm=itemLineName_(l)||((poLines||[]).find(p=>p.id===l.po_line_id)||{}).item_name||'Item';
        return pEsc(nm)+' &times; <b>'+fudN_(l.qty)+'</b>'+(pNum(l.weight)?' ('+fudN_(l.weight)+' kg)':'');
      }).join('<br>'):(data?(data.inwLinesOk?'<span class="ds">no lines</span>':'<span class="ds">lines unavailable</span>'):'…');
      const inf=poFollowupInformState_(g.req,i.document_no);

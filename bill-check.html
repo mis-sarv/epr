@@ -833,10 +833,15 @@ async function loadList(){
     const since = encodeURIComponent(new Date(CHECK_FROM).toISOString());
     const inSel = 'id,document_no,entry_type,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,line_total,items(name))';
     const outSel = 'id,document_no,entry_type,outward_date,gate_pass_no,party_name,receiver_name,notes,created_at,outward_lines(qty,items(name))';
+    /* OLD ITEM NAME: a line saved before its item was renamed carries the old name (item_name, sql/ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql); asked for first, and the read repeats without it on a database that has not got the column yet */
+    const stampSel = (sel) => sel.replace('inward_lines(qty,line_total,', 'inward_lines(qty,line_total,item_name,').replace('outward_lines(qty,', 'outward_lines(qty,item_name,');
     const get = async (table, sel, extra) => {
       const base = (s) => table + '?select=' + s + '&created_at=gte.' + since + (extra || '') + '&order=created_at.desc';
-      try { return await restAll(base(sel.replace('created_at,', 'created_at,store,'))); }      // store column (STORE1_MIGRATION)
-      catch (e) { return await restAll(base(sel)); }
+      const one = async (sl) => {
+        try { return await restAll(base(sl.replace('created_at,', 'created_at,store,'))); }      // store column (STORE1_MIGRATION)
+        catch (e) { return await restAll(base(sl)); }
+      };
+      try { return await one(stampSel(sel)); } catch (e) { return await one(sel); }
     };
     // Issue Bill Check reads Issues only; Bill Check reads everything else (an Outward with no type counts as Outward).
     // An Issue Return (entry type ISSUE RETURN, the ERP's Store › Issue Return) is stock coming back, not a bill: left out.
@@ -862,11 +867,11 @@ async function loadList(){
     ins.forEach(e => { const L = e.inward_lines || [];
       rows.push({ kind:'inward', id:e.id, key:'inward:' + e.id, type:e.entry_type || 'INWARD', no:e.document_no, invoice:e.invoice_no || '', foc:e.foc_info && e.foc_info.on ? e.foc_info : null, vf:e.value_flags || null, date:e.receiving_date || (e.created_at || '').slice(0, 10),
         party:e.supplier_name || e.po_number || '', amount:L.reduce((s, l) => s + (+l.line_total || 0), 0), qty:L.reduce((s, l) => s + (+l.qty || 0), 0),
-        items:L.map(l => l.items && l.items.name).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
+        items:L.map(l => l.item_name || (l.items && l.items.name)).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
     outs.forEach(e => { const L = e.outward_lines || [];
       rows.push({ kind:'outward', id:e.id, key:'outward:' + e.id, type:e.entry_type || 'OUTWARD', no:e.document_no, invoice:e.gate_pass_no || '', vf:e.value_flags || null, date:e.outward_date || (e.created_at || '').slice(0, 10),
         party:e.party_name || e.receiver_name || '', amount:0, qty:L.reduce((s, l) => s + (+l.qty || 0), 0),
-        items:L.map(l => l.items && l.items.name).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
+        items:L.map(l => l.item_name || (l.items && l.items.name)).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
     rows.sort((a, b) => (b.created || '').localeCompare(a.created || ''));
     S.rows = rows.slice(0, 2800);
     await loadPipelines();
@@ -1090,7 +1095,7 @@ async function attField(r, ctx){
     if (!ph || !ph.url) return;
     slides.push({ type:'img', src:ph.url, open:/^https?:/i.test(ph.url) ? ph.url : '',
       by:ph.by && !/^field boy$/i.test(ph.by) ? ph.by : (pr.purchaser_name || ph.by || ''), byWord:'Uploaded by', needBy:true,
-      caption:(names[l.item_id] || l.item_name || 'Item') + ' · Qty ' + (l.qty != null ? l.qty : '-') + (l.uom ? ' ' + l.uom : '') + ' · ' + (pr.req_no || '') + ' · ' + (pr.purchaser_name || 'Field Boy') });
+      caption:(l.item_name || names[l.item_id] || 'Item') + ' · Qty ' + (l.qty != null ? l.qty : '-') + (l.uom ? ' ' + l.uom : '') + ' · ' + (pr.req_no || '') + ' · ' + (pr.purchaser_name || 'Field Boy') });
   });
   return { slides, empty:'Field Boy PR ' + prs.map(p => p.req_no).join(', ') + ': no item photo for the items on this Inward.' };
 }

@@ -2267,12 +2267,12 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
     (async () => {
       let out = [];
       for (let from = 0; ; from += 1000){
-        const { data, error } = await sb.from("items").select("id,item_code,name,uom").order("name").range(from, from + 999);
+        const { data, error } = await sb.from("items").select("*").order("name").range(from, from + 999);
         if (error){ console.warn("Item Master:", error.message); break; }
         out = out.concat(data || []);
         if (!data || data.length < 1000) break;
       }
-      if (alive) setMiItems(out.filter(i => String(i.name || "").trim()));
+      if (alive) setMiItems(out.filter(i => i.is_active !== false && String(i.name || "").trim()));   // an Inactive item is not offered
     })();
     return ()=>{ alive = false; };
   },[canMaintInfo]); // eslint-disable-line
