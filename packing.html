@@ -18397,6 +18397,9 @@ function lbActsOf(sheet) {
 }
 
 function lbBanner() {
+    // The SHIFTING sheet reads only the Shifting tab's entries: nothing typed, no labour tables needed
+    if (_lb.rep && _lb.rep.meta && _lb.rep.meta.sheet === 'SHIFTING')
+        return _lb.shOk === false ? '<div class="fr-note warn">The Shifting entries could not be read (' + escapeHtmlJs(_lb.shMsg || '') + '). Run <b>PACKING_SHIFTING_ENTRY_MIGRATION.sql</b> if the Shifting tab is not set up.</div>' : '';
     if (_lb.actsFromDb && _lb.entriesOk) return '';
     return '<div class="fr-note warn">Labour is not set up on the server yet (run <b>PACKING_LABOUR_MIGRATION.sql</b>). ' +
         'The built-in columns and rates are used; you can type quantities and print, but they are <b>not saved</b>.</div>';
@@ -18490,9 +18493,25 @@ async function lbRun() {
             console.warn('[Labour] labour_entries not readable:', e.message || e);
             _lb.entriesOk = false;
         }
-        _lb.rep = lbCompute(from, to, slips, items, entries, _lb.acts);
-        _lb.contractors = _lb.rep.contractors.slice();
-        lbFillContractorPicker(_lb.rep.contractors);
+        // Shifting entries of the range (Shifting tab): the SHIFTING sheet is made from these alone
+        var shRows = [];
+        _lb.shOk = true; _lb.shMsg = '';
+        try {
+            for (var so = 0; ; so += 1000) {
+                var r3 = await supabaseClient.from('shifting_entries')
+                    .select('id, entry_date, shift_type, shift_from, shift_to, lot_no, item_type, quality, shifting_by, quantity, labour_rate, amount')
+                    .gte('entry_date', from).lte('entry_date', to).order('entry_date').order('id').range(so, so + 999);
+                if (r3.error) throw r3.error;
+                shRows = shRows.concat(r3.data || []);
+                if (!r3.data || r3.data.length < 1000) break;
+            }
+        } catch (e) {
+            console.warn('[Labour] shifting_entries not readable:', e.message || e);
+            _lb.shOk = false; _lb.shMsg = e.message || String(e); shRows = [];
+        }
+        _lb.rep = lbCompute(from, to, slips, items, entries, _lb.acts, shRows);
+        _lb.contractors = _lb.rep.contractors.concat(_lb.rep.shiftCons);   // the picker offers both kinds of name
+        lbFillContractorPicker(_lb.contractors);
         _lb.rep.meta = { from: from, to: to, sheet: sheet, at: new Date(), by: (session && (session.fullName || session.username)) || '' };
         lbRender();
     } catch (e) {
@@ -18504,7 +18523,7 @@ async function lbRun() {
 }
 
 // Pure: the auto quantities (and their slips) + the saved typed entries
-function lbCompute(from, to, slips, items, entries, acts) {
+function lbCompute(from, to, slips, items, entries, acts, shRows) {
     var dates = lbDatesBetween(from, to);
     var autoActs = (acts || []).filter(function(a) { return a.source === 'AUTO_DISPATCH' && a.active !== false; });
     var byId = {}; slips.forEach(function(s) { byId[s.id] = s; });
@@ -18533,7 +18552,41 @@ function lbCompute(from, to, slips, items, entries, acts) {
         saved[lbKey(String(e.work_date).slice(0, 10), con, e.activity_code)] = { qty: Number(e.qty) || 0, by: e.updated_by || '', at: e.updated_at };
         names[con] = true;
     });
-    return { dates: dates, auto: auto, saved: saved, detail: detail, contractors: lbOrderContractors(Object.keys(names)) };
+    var sh = lbShiftCompute(shRows || []);
+    return { dates: dates, auto: auto, saved: saved, detail: detail, contractors: lbOrderContractors(Object.keys(names)),
+             shift: sh, shiftCons: lbOrderContractors(Object.keys(sh.byCon)) };
+}
+
+// Pure: the SHIFTING sheet from the Shifting tab's entries. One contractor = the entry's "Shifting By". One column per
+// "Shift From TO Shift To" the contractor really did; a cell = the quantity of that column on that date; the column's rate
+// comes from the entries too: all entries of the column with one rate = that rate, else the weighted average (amount ÷ qty,
+// so TOTAL × RATE is still the amount), flagged "mixed". Amount = the sum of each entry's own amount (qty × its rate).
+function lbShiftCompute(rows) {
+    var byCon = {};
+    (rows || []).forEach(function(r) {
+        var con = frName(r.shifting_by) || '(NO NAME)', from = frName(r.shift_from), to = frName(r.shift_to);
+        var date = String(r.entry_date || '').slice(0, 10);
+        var qty = Number(r.quantity) || 0, rate = Number(r.labour_rate) || 0;
+        var amt = r.amount != null && r.amount !== '' ? Number(r.amount) || 0 : Math.round(qty * rate * 100) / 100;
+        var c = byCon[con] || (byCon[con] = { cols: {}, cell: {}, list: [] });
+        var key = from + ' > ' + to;
+        var col = c.cols[key] || (c.cols[key] = { key: key, from: from, to: to, qty: 0, amt: 0, rates: {} });
+        col.qty += qty; col.amt += amt; col.rates[String(rate)] = true;
+        c.cell[date + '|' + key] = (c.cell[date + '|' + key] || 0) + qty;
+        c.list.push({ date: date, key: key, from: from, to: to, lot: r.lot_no || '', itemType: r.item_type || '', quality: r.quality || '', type: r.shift_type || '', qty: qty, rate: rate, amt: amt });
+    });
+    Object.keys(byCon).forEach(function(n) {
+        var c = byCon[n];
+        c.colList = Object.keys(c.cols).map(function(k) { return c.cols[k]; }).sort(function(a, b) {
+            return a.from.localeCompare(b.from, undefined, { numeric: true }) || a.to.localeCompare(b.to, undefined, { numeric: true });
+        });
+        c.colList.forEach(function(col) {
+            var rs = Object.keys(col.rates).map(Number).sort(function(a, b) { return a - b; });
+            col.mixed = rs.length > 1; col.rateList = rs;
+            col.rate = col.mixed ? (col.qty ? col.amt / col.qty : 0) : (rs[0] || 0);
+        });
+    });
+    return { byCon: byCon };
 }
 
 // The quantity of one cell: auto, or typed (an unsaved edit wins), or null
@@ -18606,23 +18659,30 @@ function lbDispatchHtml(print) {
 }
 
 function lbShiftingHtml(print) {
-    var rep = _lb.rep, m = rep.meta, acts = lbActsOf('SHIFTING');
+    var rep = _lb.rep, m = rep.meta;
     var con = frName(document.getElementById('lb-con').value);
     if (!con) return '<p style="padding:16px;">Choose the contractor.</p>';
-    if (!acts.length) return '<p style="padding:16px;">No active Shifting column in Settings › Labour Rates &amp; Columns.</p>';
-    var n = acts.length;
+    var c = rep.shift.byCon[con];
+    if (!c || !c.colList.length) return '<p style="padding:16px;">No Shifting entry with Shifting By = <b>' + escapeHtmlJs(con) + '</b> between ' + escapeHtmlJs(lbD(m.from)) + ' and ' + escapeHtmlJs(lbD(m.to)) + '. Choose another contractor or other dates.</p>';
+    var cols = c.colList, n = cols.length;
     var h = '<table class="lb-sheet" data-sheet="SHIFTING">' +
         '<tr class="lb-title"><td colspan="' + (n + 1) + '" style="background:#c5d9f1;">' + escapeHtmlJs(con) + ' LABOUR</td><td style="border:none;"></td></tr>' +
         '<tr class="lb-title"><td colspan="' + (n + 1) + '" style="background:#ffff00;color:#e00000;">' + escapeHtmlJs(lbD(m.from).replace(/^0/, '')) + ' TO ' + escapeHtmlJs(lbD(m.to).replace(/^0/, '')) + '</td><td style="border:none;"></td></tr>' +
-        '<tr><th class="lb-v"><span>DATE</span></th>' + acts.map(function(a) { return '<th class="lb-v"><span>' + escapeHtmlJs(a.label) + '</span></th>'; }).join('') + '<td style="border:none;"></td></tr>';
+        '<tr><th class="lb-v"><span>DATE</span></th>' + cols.map(function(k) { return '<th class="lb-v"><span>' + escapeHtmlJs(k.from + ' TO ' + k.to) + '</span></th>'; }).join('') + '<td style="border:none;"></td></tr>';
     rep.dates.forEach(function(d) {
-        h += '<tr><td class="lb-date" style="font-weight:800;">' + lbD(d).replace(/^0/, '') + '</td>' + acts.map(function(a) { return lbCellHtml(a, d, con, print); }).join('') + '<td style="border:none;"></td></tr>';
+        h += '<tr><td class="lb-date" style="font-weight:800;">' + lbD(d).replace(/^0/, '') + '</td>' + cols.map(function(k) {
+            var v = c.cell[d + '|' + k.key];
+            return '<td class="lb-auto">' + (v ? lbNum(v) : '') + '</td>';
+        }).join('') + '<td style="border:none;"></td></tr>';
     });
-    var grand = 0, tq = {}, ta = {};
-    acts.forEach(function(a) { tq[a.code] = lbSum(a, con); ta[a.code] = tq[a.code] * a.rate; grand += ta[a.code]; });
-    h += '<tr class="lb-tot"><td>TOTAL</td>' + acts.map(function(a) { return '<td data-lbt="tot|' + escapeHtmlJs(con) + '|' + a.code + '">' + lbNum(tq[a.code]) + '</td>'; }).join('') + '<td style="border:none;"></td></tr>';
-    h += '<tr class="lb-rate"><td style="background:#ffff00;">RATE</td>' + acts.map(function(a) { return '<td style="background:#ffff00;">' + lbNum(a.rate) + '</td>'; }).join('') + '<td style="border:none;"></td></tr>';
-    h += '<tr class="lb-amt"><td>AMOUNT</td>' + acts.map(function(a) { return '<td data-lbt="amt|' + escapeHtmlJs(con) + '|' + a.code + '">' + lbNum(ta[a.code]) + '</td>'; }).join('') +
+    var grand = 0;
+    cols.forEach(function(k) { grand += k.amt; });
+    h += '<tr class="lb-tot"><td>TOTAL</td>' + cols.map(function(k) { return '<td data-lbt="tot|' + escapeHtmlJs(k.key) + '">' + lbNum(k.qty) + '</td>'; }).join('') + '<td style="border:none;"></td></tr>';
+    h += '<tr class="lb-rate"><td style="background:#ffff00;">RATE</td>' + cols.map(function(k) {
+        var tip = k.mixed ? ' title="' + escapeHtmlJs('Different rates in the entries: ' + k.rateList.map(lbNum).join(', ') + '. Shown = average (amount ÷ quantity).') + '"' : '';
+        return '<td style="background:#ffff00;"' + tip + '>' + lbNum(k.rate) + (k.mixed && !print ? '<span style="color:#b45309;">*</span>' : '') + '</td>';
+    }).join('') + '<td style="border:none;"></td></tr>';
+    h += '<tr class="lb-amt"><td>AMOUNT</td>' + cols.map(function(k) { return '<td data-lbt="amt|' + escapeHtmlJs(k.key) + '">' + lbNum(k.amt) + '</td>'; }).join('') +
         '<td class="lb-grand" style="background:#ffff00;" data-lbt="grand">' + lbNum(grand) + '</td></tr></table>';
     return h;
 }
@@ -18636,7 +18696,20 @@ function lbRender() {
     document.getElementById('lb-banner').innerHTML = lbBanner();
     var html = '<div class="lb-wrap" id="lb-sheet-wrap">' + lbSheetHtml(false) + '</div>';
     html += '<div class="fr-note info">' + rep.dates.length + ' day(s) · made ' + escapeHtmlJs(m.at.toLocaleString('en-IN')) + (m.by ? ' by ' + escapeHtmlJs(m.by) : '') +
-        ' · white cells come from the packing slips; yellow boxes are typed (green = changed, not saved yet). Hover a box to see who saved it.</div>';
+        (m.sheet === 'SHIFTING'
+            ? ' · every figure comes from the Shifting tab: contractor = Shifting By, column = Shift From TO Shift To, rate = the entries\' Labour Rate.'
+            : ' · white cells come from the packing slips; yellow boxes are typed (green = changed, not saved yet). Hover a box to see who saved it.') + '</div>';
+    if (m.sheet === 'SHIFTING') {
+        var scon = frName(document.getElementById('lb-con').value), sc = rep.shift.byCon[scon];
+        if (sc && sc.list.length) {
+            html += '<details class="fr-note info"><summary style="cursor:pointer;font-weight:700;">Shifting detail: the entries behind every number (' + sc.list.length + ' entr' + (sc.list.length !== 1 ? 'ies' : 'y') + ')</summary>' +
+                '<div style="overflow-x:auto;"><table class="fr-table"><thead><tr><th>Date</th><th>Column</th><th>Type</th><th>Lot No.</th><th>Item Type</th><th>Quality</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>' +
+                sc.list.map(function(x) {
+                    return '<tr><td>' + escapeHtmlJs(lbD(x.date)) + '</td><td>' + escapeHtmlJs(x.from + ' TO ' + x.to) + '</td><td>' + escapeHtmlJs(x.type) + '</td><td>' + escapeHtmlJs(x.lot) + '</td><td>' + escapeHtmlJs(x.itemType) +
+                        '</td><td>' + escapeHtmlJs(x.quality) + '</td><td class="num">' + lbNum(x.qty) + '</td><td class="num">' + lbNum(x.rate) + '</td><td class="num">' + lbNum(x.amt) + '</td></tr>';
+                }).join('') + '</tbody></table></div></details>';
+        }
+    }
     if (m.sheet === 'DISPATCH') {
         var autoCodes = lbActsOf('DISPATCH').filter(function(a) { return a.source === 'AUTO_DISPATCH'; }).map(function(a) { return a.code; });
         var det = rep.detail.filter(function(x) { return autoCodes.indexOf(x.code) >= 0; });
@@ -18649,9 +18722,9 @@ function lbRender() {
                     ' <span class="fr-sub">' + escapeHtmlJs(x.ptype || '') + '</span></td><td>' + escapeHtmlJs(x.party) + '</td><td class="num">' + x.packs + '</td><td class="num">' + (x.skipped || '') + '</td></tr>';
             }).join('') + '</tbody></table></div></details>';
     }
-    html += '<details class="fr-note info" ontoggle="if(this.open) lbLoadEntryLog()"><summary style="cursor:pointer;font-weight:700;">Change log of the typed quantities in this date range</summary>' +
+    if (m.sheet !== 'SHIFTING') html += '<details class="fr-note info" ontoggle="if(this.open) lbLoadEntryLog()"><summary style="cursor:pointer;font-weight:700;">Change log of the typed quantities in this date range</summary>' +
         '<div id="lb-entry-log"><p style="color:var(--text-muted);">Loading...</p></div></details>';
-    html += '<details class="fr-note info"><summary style="cursor:pointer;font-weight:700;">Columns &amp; rates used</summary>' + lbActsTableHtml() + '</details>';
+    if (m.sheet !== 'SHIFTING') html += '<details class="fr-note info"><summary style="cursor:pointer;font-weight:700;">Columns &amp; rates used</summary>' + lbActsTableHtml() + '</details>';
     document.getElementById('lb-out').innerHTML = html;
 }
 
