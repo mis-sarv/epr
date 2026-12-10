@@ -12901,15 +12901,19 @@ function imRenderFilterPanel_(){
   });
   // Select All / Clear act on WHAT IS SHOWN, so a search narrows what they
   // touch — same as Excel, and the only reading that is useful on a long list.
+  // Both act on EVERY value the search leaves (shown), not only the first LIMIT that are drawn (clipped): with more than 400
+  // item names, Clear used to untick just the first 400 and the rest stayed ticked, so Apply still showed almost all items.
   byId('imfAll').addEventListener('click',()=>{
     if(!sarvImDraft.values)sarvImDraft.values=new Set(all.map(o=>o.value));
-    clipped.forEach(o=>sarvImDraft.values.add(o.value));
+    shown.forEach(o=>sarvImDraft.values.add(o.value));
     if(!term&&sarvImDraft.values.size>=all.length)sarvImDraft.values=null;   // everything = no restriction
     imRenderFilterPanel_();
   });
   byId('imfNone').addEventListener('click',()=>{
-    if(!sarvImDraft.values)sarvImDraft.values=new Set(all.map(o=>o.value));
-    clipped.forEach(o=>sarvImDraft.values.delete(o.value));
+    // From "everything ticked" (no filter yet) Clear unticks ALL, search or not, so "Clear, then tick the one I want" means
+    // just that one. Once a selection exists it unticks only what is shown, so values picked under another search stay.
+    if(!sarvImDraft.values)sarvImDraft.values=new Set();
+    else shown.forEach(o=>sarvImDraft.values.delete(o.value));
     imRenderFilterPanel_();
   });
   if(meta.numeric){
@@ -12960,6 +12964,10 @@ window.imApplyFilter=function(){
     if(!values)values=new Set(d.allValues||boxes.map(b=>b.dataset.v));
     boxes.forEach(b=>{if(b.checked)values.add(b.dataset.v);else values.delete(b.dataset.v);});
   }
+  /* A search term is typed and none of the values it shows is ticked (Clear, type, Apply): the user means "these search
+     results", not an empty list and not what other, hidden values still have ticked. */
+  if(values&&String(d.search||'').trim()&&(d.shownValues||[]).length&&!d.shownValues.some(v=>values.has(v)))
+    values=new Set(d.shownValues);
   /* Everything ticked is the same as no filter, so it is stored as none — that
      is what keeps the header badge and the chip bar honest, because a green
      funnel that hides nothing is worse than no badge at all. Measured against
@@ -14433,6 +14441,10 @@ function sarvSyncItemPrSelUi_(){
   if(btn){btn.style.display=admin?'':'none';btn.disabled=!n;btn.style.opacity=n?'1':'.55';}
   if(clr)clr.style.display=(admin&&n)?'':'none';
   if(cnt)cnt.textContent=n;
+  // bulk Deactivate (Admin) / Delete (DELETE right) work on the same ticks
+  const bo=byId('imBulkOffBtn'),bd=byId('imBulkDelBtn');
+  if(bo){bo.style.display=(admin&&n&&isAdmin())?'':'none';const c=byId('imBulkOffCount');if(c)c.textContent=n;}
+  if(bd){bd.style.display=(admin&&n&&sarvCan('DELETE'))?'':'none';const c=byId('imBulkDelCount');if(c)c.textContent=n;}
   const all=byId('imPrSelAll');
   if(all){
     // Judged on every row shown, drawn yet or not.
@@ -15588,6 +15600,84 @@ window.deleteMasterItem=async function(id){
   await loadItemMaster();
 };
 
+/* ── ITEM MASTER › BULK Delete / Deactivate on the NEW PR ticks (2026-12-10) ──
+   Same ticks as Generate New PR (sarvItemPrSel, kept across search / filter, so some ticked items can be hidden by the
+   current filter: the confirm says how many). Each item goes through the SAME single-item rules: Delete = the DELETE right,
+   an item linked to any entry is refused by the database and listed; Deactivate = Admin + ONE Admin PIN and ONE reason for
+   all, an item with a PR / PO pending or already Inactive is skipped and listed, a stock balance is only mentioned. Items
+   that were done are un-ticked, the ones that failed stay ticked. */
+function imBulkPicked_(){return sarvItemMasterRows.map(r=>r.it).filter(it=>sarvItemPrSel.has(String(it.id)));}
+function imBulkNames_(arr,max){max=max||8;return arr.slice(0,max).map(x=>'• '+(x.it_code||'')+(x.it_code?' · ':'')+x.name).join('\n')+(arr.length>max?'\n… and '+(arr.length-max)+' more':'');}
+function imBulkHidden_(picked){const shown=new Set((sarvItemMasterShown||[]).map(r=>String(r.it.id)));return picked.filter(it=>!shown.has(String(it.id))).length;}
+window.imBulkDelete=async function(){
+  if(!sarvCan('DELETE'))return sarvDeny('DELETE');
+  const picked=imBulkPicked_();
+  if(!picked.length)return showToast('Tick items in the NEW PR column first','warn');
+  const hid=imBulkHidden_(picked);
+  if(!confirm('Delete '+picked.length+' ticked item(s)?'+(hid?'\n('+hid+' of them are hidden by the current search / filter)':'')+'\n\n'+imBulkNames_(picked.map(it=>({it_code:it.item_code,name:it.name})))+'\n\nAn item that is linked to any entry cannot be deleted: it is skipped and listed.'))return;
+  if(!SB_READY)return;
+  const done=[],failed=[];
+  for(const it of picked){
+    const{error}=await SB.from('items').delete().eq('id',it.id);
+    if(error)failed.push({name:it.name,why:error.code==='23503'?'linked to entries':(error.message||'error')});
+    else{done.push(it.name);sarvItemPrSel.delete(String(it.id));}
+  }
+  await loadItemMaster();
+  sarvSyncItemPrSelUi_();
+  if(done.length)showToast('Deleted '+done.length+' item(s)'+(failed.length?', '+failed.length+' could not be deleted':''),failed.length?'warn':'success');
+  if(failed.length)showToast('Not deleted: '+failed.slice(0,6).map(f=>escText(f.name)+' ('+escText(f.why)+')').join('; ')+(failed.length>6?' …':''),'warn');
+};
+window.imBulkDeactivate=async function(){
+  if(!isAdmin())return showToast('Only the Admin can make items Inactive','warn');
+  const picked=imBulkPicked_();
+  if(!picked.length)return showToast('Tick items in the NEW PR column first','warn');
+  if(!SB_READY)return showToast('Please configure Supabase','warn');
+  if(picked.some(it=>it.is_active===undefined))return showToast('Run ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql in Supabase first (the items table has no is_active column yet).','warn');
+  const todo=[],skipped=[];
+  for(const it of picked){
+    if(it.is_active===false){skipped.push({name:it.name,why:'already Inactive'});continue;}
+    const pend=await imPendingMsg_(it);
+    if(pend){skipped.push({name:it.name,why:/could not be read/.test(pend)?'pending list not readable':'PR / PO pending'});continue;}
+    todo.push(it);
+  }
+  const skTxt=skipped.length?'\n\nSkipped ('+skipped.length+'): '+skipped.slice(0,5).map(x=>x.name+' - '+x.why).join('; ')+(skipped.length>5?' …':''):'';
+  if(!todo.length)return showToast('Nothing to deactivate.'+skTxt.replace(/\n/g,' '),'warn');
+  const stock=todo.filter(it=>{const r=sarvItemMasterRows.find(x=>x.it.id===it.id);return r&&Math.abs(Number(r.bal)||0)>0.0001;});
+  const hid=imBulkHidden_(todo);
+  const reason=await sarvAskText_({title:'Make '+todo.length+' item(s) Inactive',
+    message:imBulkNames_(todo.map(it=>({it_code:it.item_code,name:it.name})))+'\n\nThey will not be offered in any new entry. Names stay reserved, saved entries and reports are not changed.'
+      +(hid?'\n'+hid+' of them are hidden by the current search / filter.':'')
+      +(stock.length?'\n'+stock.length+' of them still have a stock balance.':'')+skTxt,
+    label:'Why are they made Inactive? (one reason for all)',placeholder:'Reason (compulsory)',okText:'Continue',required:true,minLen:5});
+  if(reason==null)return;
+  const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:'To make '+todo.length+' item(s) Inactive',recordInfo:todo.length+' ticked item(s)',label:'Admin PIN',confirmText:'Make Inactive'});
+  if(pin==null)return;
+  if(!String(pin).trim())return showToast('The Admin PIN cannot be empty','warn');
+  const ok=[],failed=[];let stopped='';
+  for(const it of todo){
+    try{
+      const r=await SB.rpc('item_set_active',{p_token:localStorage.getItem(SARV_SSO_TOKEN_KEY)||'',p_admin_pin:String(pin).trim(),p_item_id:String(it.id),p_active:false,p_reason:reason});
+      if(r.error){
+        if(/item_set_active|function|schema cache/i.test(r.error.message||'')){stopped='Run ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql in Supabase first.';break;}
+        throw r.error;
+      }
+      const d=r.data||{};
+      if(!d.success){
+        if(d.error==='PIN_INVALID'){stopped='Incorrect Admin PIN';break;}
+        if(d.error==='NOT_ADMIN'){stopped='Only the Admin can do this';break;}
+        failed.push({name:it.name,why:d.error||'unknown'});continue;
+      }
+      await imRevArchive_(it,'DEACTIVATE',reason,[{k:'is_active',l:'STATUS',o:'Active',n:'Inactive'}]);
+      ok.push(it.name);sarvItemPrSel.delete(String(it.id));
+    }catch(e){failed.push({name:it.name,why:(e&&e.message)||'error'});}
+  }
+  await loadItemMaster();
+  sarvSyncItemPrSelUi_();
+  if(ok.length)showToast(ok.length+' item(s) are now Inactive: no new entry can use them'+((failed.length||stopped)?'; the rest were not changed':''),(failed.length||stopped)?'warn':'success');
+  if(stopped)showToast(escText(stopped)+(ok.length?' (stopped after '+ok.length+')':'; nothing changed'),'error');
+  if(failed.length)showToast('Not changed: '+failed.slice(0,6).map(f=>escText(f.name)+' ('+escText(f.why)+')').join('; ')+(failed.length>6?' …':''),'warn');
+};
+
 /* ══ ITEM MASTER › ACTIVE / INACTIVE + REVISIONS (2026-12-10, sql/ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql) ══════════
    ACTIVE / INACTIVE: Admin only, reason + Admin PIN (item_set_active; a trigger refuses any other write of is_active).
    An Inactive item is not offered in new entries (datalists, applyItemAutofill, other apps' pickers) and the server
@@ -15660,8 +15750,8 @@ function imActionHtml_(it){
   const h=[];
   if(canE)h.push(b('#eff6ff','#93c5fd','#1d4ed8','editMasterItem','Edit '+(it.item_code||'')+' : change the item details; its Revision History opens under the form','✎ Edit'));
   if(adm)h.push(off
-    ?b('#f0fdf4','#86efac','#166534','imToggleActive','Make this item Active again (Admin + PIN)','Activate')
-    :b('#fffbeb','#fcd34d','#b45309','imToggleActive','Make this item Inactive: it is not used in any new entry from then on (Admin + PIN)','Deactivate'));
+    ?b('#f0fdf4','#86efac','#166534','imToggleActive','Make this item Active again (Admin + PIN)','Act.')
+    :b('#fffbeb','#fcd34d','#b45309','imToggleActive','Make this item Inactive: it is not used in any new entry from then on (Admin + PIN)','Deact.'));
   if(canD)h.push(b('#fef2f2','#fca5a5','#dc2626','deleteMasterItem','Delete','✕'));
   return h.length?h.join(''):'<span style="color:#cbd5e1;">—</span>';
 }

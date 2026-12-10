@@ -1254,14 +1254,15 @@
                                  before the Inward needs MD Inward Approval. Starts at 5; 0 = every excess goes to the MD.
                                  See itemExcessTol_ / inwardDocOverrides in store-core.js. -->
                             <div class="form-group" style="margin:0;"><label style="font-size:9px;" title="Inward may receive up to this % more than the PO (qty / weight) at the same rate without MD Inward Approval. 0 = no excess without the MD.">PO EXCESS ALLOWED %</label><input type="number" class="form-control" id="mi_excessTol" value="5" placeholder="5" min="0" max="100" step="any"></div>
-                            <div class="form-group" style="margin:0; display:flex; align-items:flex-end; gap:6px;">
-                                <button class="btn btn-primary" id="addItemBtn" onclick="addMasterItem()" style="flex:1; height:32px; font-size:11px;" title="A NEW item is sent to the approver you choose (Dropdown Master › Item Master › New Item › Approvers) and added to the Item Master when they approve it on the launcher. Editing an existing item saves at once.">Add Item</button>
+                            <!-- Buttons: ONE horizontal row across the whole form width (Add / Update Item, Revise Item, My Requests, X) -->
+                            <div class="form-group" style="margin:0; grid-column:1 / -1; display:flex; flex-flow:row nowrap; align-items:center; justify-content:flex-start; gap:8px;">
+                                <button class="btn btn-primary" id="addItemBtn" onclick="addMasterItem()" style="flex:0 0 auto; height:32px; font-size:11px; padding:0 18px; white-space:nowrap;" title="A NEW item is sent to the approver you choose (Dropdown Master › Item Master › New Item › Approvers) and added to the Item Master when they approve it on the launcher. Editing an existing item saves at once.">Add Item</button>
                                 <!-- Revise Item: saves a NEW version (rev + 1, reason compulsory); Update Item = a mistake fixed (same rev). Both archive the old version in Revision History. Shown only while an item is open for editing. -->
-                                <button class="btn" type="button" id="mi_reviseBtn" onclick="reviseMasterItem()" style="display:none; height:32px; font-size:10px; padding:0 8px; background:#f5f3ff; color:#6d28d9; white-space:nowrap;" title="Save a NEW version of this item (REV + 1). The old version stays in Revision History.">Revise Item</button>
+                                <button class="btn" type="button" id="mi_reviseBtn" onclick="reviseMasterItem()" style="display:none; flex:0 0 auto; height:32px; font-size:11px; padding:0 14px; background:#f5f3ff; color:#6d28d9; white-space:nowrap;" title="Save a NEW version of this item (REV + 1). The old version stays in Revision History.">Revise Item</button>
                                 <!-- the user's own new-item requests and their state (sarvItemReqMine_ in store-core.js) -->
-                                <button class="btn" type="button" id="mi_myReqBtn" onclick="sarvItemReqMine_()" title="My Item Requests: new items I asked for and their approval state" style="height:32px; font-size:10px; padding:0 8px; background:#eef2ff; color:#4338ca; white-space:nowrap;">My Requests</button>
+                                <button class="btn" type="button" id="mi_myReqBtn" onclick="sarvItemReqMine_()" title="My Item Requests: new items I asked for and their approval state" style="flex:0 0 auto; height:32px; font-size:11px; padding:0 14px; background:#eef2ff; color:#4338ca; white-space:nowrap;">My Requests</button>
                                 <!-- Only visible while an existing item is loaded for editing -->
-                                <button class="btn" id="mi_cancelEditBtn" onclick="cancelItemEdit()" style="display:none; height:32px; font-size:11px; padding:0 10px; background:#e2e8f0; color:#475569;">&#10005;</button>
+                                <button class="btn" id="mi_cancelEditBtn" onclick="cancelItemEdit()" style="display:none; flex:0 0 auto; height:32px; font-size:11px; padding:0 10px; background:#e2e8f0; color:#475569;">&#10005;</button>
                             </div>
                         </div>
                         <!-- Revision History of the item being edited (filled by imOpenHistory in store-core.js; Edit is the only button) -->
@@ -1304,6 +1305,9 @@
                         </select>
                         <span id="itemMasterCount" style="font-size:11px; font-weight:700; color:#64748b;">0 items</span>
                         <button class="btn" id="imGenPrBtn" onclick="sarvGenerateNewPrFromItems()" style="display:none; background:#7c3aed; color:#fff; font-size:10px; height:28px; padding:0 10px; border:none;" title="Open a New PR form with the ticked items (qty = Std Order Qty, Purchaser from Category)" disabled>Generate New PR (<span id="imPrSelCount">0</span>)</button>
+                        <!-- BULK: the same ticks as New PR (NEW PR column). Deactivate = Admin + PIN, Delete = the DELETE right. -->
+                        <button class="btn" id="imBulkOffBtn" onclick="imBulkDeactivate()" style="display:none; background:#fffbeb; color:#b45309; border:1px solid #fcd34d; font-size:10px; height:28px; padding:0 10px;" title="Make every ticked item Inactive (Admin PIN, one reason for all)">Deactivate (<span id="imBulkOffCount">0</span>)</button>
+                        <button class="btn" id="imBulkDelBtn" onclick="imBulkDelete()" style="display:none; background:#fef2f2; color:#dc2626; border:1px solid #fca5a5; font-size:10px; height:28px; padding:0 10px;" title="Delete every ticked item (an item linked to any entry cannot be deleted and is skipped)">Delete (<span id="imBulkDelCount">0</span>)</button>
                         <button class="btn" id="imPrSelClearBtn" onclick="sarvClearItemPrSel()" style="display:none; background:#f1f5f9; color:#475569; font-size:10px; height:28px; padding:0 10px;" title="Remove all ticks">&#10006; Clear Ticks</button>
                         <button class="btn" onclick="loadItemMaster()" style="background:#e0f2fe; color:#0369a1; font-size:10px; height:28px; padding:0 10px;">Refresh</button>
                         <!-- Column show / hide popup. Affects only the on-screen table;
@@ -1360,7 +1364,7 @@
                                 <!-- Qty still to come in: open PO lines (ordered - received) + open PR qty not yet on a PO. Click a figure for the PR / PO list with PDFs (imOpenPipe). -->
                                 <th data-imc="pipe" data-sort="pipe" style="padding:6px; width:7%; cursor:pointer; user-select:none;" title="Qty still to be received: open POs (ordered minus received) + open PRs not yet on a PO. Green = on PO only, orange = on PR only, purple = both. Click a figure in the column for details and PDFs. Click here to sort.">Pending PR / PO<span id="imSort-pipe" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-pipe" data-fcol="pipe" title="Filter">&#9662;</span></th>
                                 <!-- Admin picks items here; "Generate New PR" opens the PR form filled with them (qty = Std Order Qty). -->
-                                <th class="im-newpr-col" style="padding:6px; width:4%; text-align:center;" title="Admin: tick items and press Generate New PR. PR qty = STD ORDER QTY, Purchaser from the item Category.">NEW PR<br><input type="checkbox" id="imPrSelAll" title="Select / unselect all visible items" style="width:14px;height:14px;cursor:pointer;"></th>
+                                <th class="im-newpr-col" style="padding:6px; width:4%; text-align:center;" title="Admin: tick items, then press Generate New PR, Deactivate or Delete (several at once). PR qty = STD ORDER QTY, Purchaser from the item Category.">NEW PR<br><input type="checkbox" id="imPrSelAll" title="Select / unselect all visible items" style="width:14px;height:14px;cursor:pointer;"></th>
                                 <th style="padding:6px; width:8%;">Actions</th>
                             </tr></thead>
                             <tbody id="itemMasterBody">
@@ -4314,7 +4318,7 @@
      </section>
 
 
-<script src="store-core.js?v=20261210a"></script>
+<script src="store-core.js?v=20261210d"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
