@@ -14,6 +14,28 @@
    ════════════════════════════════════════════════════════════════════════════════════════════════ */
 const FU = { cands: [], sel: 0, e: null, code: '', busy: false };
 
+/* ── EMPLOYEE MASTER SEARCH (2026-12-11, sql/FMS_TRACKING_WHO_CONTACT_MIGRATION.sql, fmt_employee_search) ──
+   Used by the Follow-up popup (mobile box blank) and by Settings › To do: type a person name, every word anywhere in the name /
+   Emp Code, tap a result. onPick gets {emp, name, mobile, dept, desig, active}. */
+function fuEmpPicker(input, box, onPick) {
+  let t = null, seq = 0, list = [];
+  const draw = html => { box.innerHTML = html; };
+  input.addEventListener('input', () => {
+    clearTimeout(t); const q = input.value.trim();
+    if (q.length < 2) { draw(''); return; }
+    t = setTimeout(async () => {
+      const my = ++seq;
+      try {
+        const d = await rpc('fmt_employee_search', { p_q: q }); if (my !== seq) return; list = d.list || [];
+        draw(list.length ? list.map((x, i) => '<button type="button" class="emp-res" data-i="' + i + '"><b>' + esc(x.name) + '</b>' + (x.active === false ? ' <span class="pill">Inactive</span>' : '')
+            + '<small>' + esc([x.emp, x.dept, x.desig].filter(Boolean).join(' · ')) + ' · ' + (x.mobile ? esc(x.mobile) : '<span style="color:var(--orange)">no contact number</span>') + '</small></button>').join('')
+          : '<div class="empty" style="padding:10px">No employee found in the Employee Master</div>');
+      } catch (e) { if (my === seq) draw('<div class="empty" style="padding:10px">' + esc(e.missing ? 'Not set up on the server yet: run sql/FMS_TRACKING_WHO_CONTACT_MIGRATION.sql' : e.message) + '</div>'); }
+    }, 300);
+  });
+  box.addEventListener('click', ev => { const b = ev.target.closest('[data-i]'); if (!b) return; const x = list[Number(b.getAttribute('data-i'))]; if (!x) return; draw(''); onPick(x); });
+}
+
 const fuKey = r => String(r && r.key != null ? r.key : r && r.id != null ? r.id : '');
 /* S.fu[flow] = { byRow: { key: { STEP: {n, last, revised} } }, at } from fmt_followup_list (the latest follow-up and the count per step) */
 async function fuLoad(flow) {
@@ -71,21 +93,34 @@ async function fuOpen(e, code) {
     if (c && c.ambiguous) (c.candidates || []).forEach(k => FU.cands.push({ name: k.name || nm, emp: k.emp || '', mobile: k.mobile || '' }));
     else FU.cands.push({ name: (c && c.name) || nm, emp: (c && c.emp) || '', mobile: (c && c.mobile) || '' });
   });
+  // the "To do" person picked from the Employee Master in Settings keeps its Emp Code + number (opts.whoc): used when the name alone found none
+  { const o = (S.cfg && S.cfg.opts && S.cfg.opts[S.flow]) || {}, w = o.whoc && o.whoc[code], wn = o.who && o.who[code];
+    if (w && wn && String(wn).trim().toUpperCase() === String(w.name || '').trim().toUpperCase()) {
+      FU.cands.forEach(k => { if (String(k.name || '').trim().toUpperCase() === String(w.name).trim().toUpperCase()) { if (!k.mobile && w.mobile) k.mobile = w.mobile; if (!k.emp && w.emp) k.emp = w.emp; } });
+    } }
   if (!FU.cands.length) FU.cands.push({ name: '', emp: '', mobile: '' });
   fuRender();
   fuHistory();
+}
+const fuOptsHtml = () => FU.cands.map((k, i) => '<option value="' + i + '"' + (i === FU.sel ? ' selected' : '') + '>' + esc((k.name || 'Someone else') + (k.emp ? ' · ' + k.emp : '') + (k.mobile ? ' · ' + k.mobile : ' · no number')) + '</option>').join('');
+// the Employee Master search shows only while the mobile box is blank
+function fuSyncMob(sh) {
+  const blank = !sh.querySelector('#fuMob').value.trim();
+  sh.querySelector('#fuSrchBox').style.display = blank ? '' : 'none';
+  sh.querySelector('#fuNoNum').style.display = blank ? '' : 'none';
 }
 function fuRender() {
   const e = FU.e, F = FLOWS[S.flow], r = e.r, s = e.steps.find(x => x.code === FU.code), c = FU.cands[FU.sel] || {};
   const msg = F.label + ' ' + F.title(r) + (F.party(r) && F.party(r) !== '-' ? ' (' + F.party(r) + ')' : '') + ' is waiting at "' + s.label + '"' + (s.plan ? ', planned ' + fmt(s.plan) : '') + '. Please complete it.'
     + (S.me && S.me.name ? ' - ' + S.me.name + ', Sarv India' : '');
-  const opts = FU.cands.map((k, i) => '<option value="' + i + '"' + (i === FU.sel ? ' selected' : '') + '>' + esc((k.name || 'Someone else') + (k.emp ? ' · ' + k.emp : '') + (k.mobile ? ' · ' + k.mobile : ' · no number')) + '</option>').join('');
+  const opts = fuOptsHtml();
   const sh = openSheet('<div class="sh-h"><button class="icon-btn" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h3>Follow-up</h3><button class="icon-btn" data-x aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>'
     + '<div class="card kv"><div class="r"><span>' + esc(F.label) + '</span><span>' + esc(F.title(r)) + '</span></div><div class="r"><span>Step</span><span>' + esc(s.label) + '</span></div>'
     + (s.plan ? '<div class="r"><span>Planned</span><span>' + esc(fmt(s.plan)) + '</span></div>' : '') + '</div>'
     + '<div class="sec">Send to (the person this step is stuck on)</div><div class="card kv"><div class="r"><select class="inp" id="fuTo" aria-label="Person">' + opts + '</select></div>'
     + '<div class="r"><input class="inp" id="fuMob" inputmode="tel" autocomplete="off" placeholder="Mobile number (10 digits)" value="' + esc(c.mobile || '') + '" aria-label="Mobile number"></div>'
-    + (c.mobile ? '' : '<div style="font-size:12px;color:var(--orange);padding:0 0 8px">No number found. Type one, or set the person\'s name in Settings › To do.</div>') + '</div>'
+    + '<div id="fuNoNum" style="font-size:12px;color:var(--orange);padding:0 0 8px">No number. Type one, or search the Employee Master by person name below.</div>'
+    + '<div id="fuSrchBox"><div class="r"><input class="inp" id="fuSrch" autocomplete="off" placeholder="Search Employee Master: person name" aria-label="Search Employee Master"></div><div id="fuRes"></div></div></div>'
     + '<div class="sec">Message (WhatsApp / Notify)</div><textarea class="inp" id="fuMsg" rows="3" maxlength="400">' + esc(msg) + '</textarea>'
     + '<div class="sec">Remarks: what was said / agreed</div><textarea class="inp" id="fuRem" rows="2" maxlength="500" placeholder="e.g. will do by evening"></textarea>'
     + '<div class="sec">New promised date (optional)</div><input class="inp" type="date" id="fuDate" aria-label="Promised date" value="' + esc(s.fu && s.fu.revised ? String(s.fu.revised).slice(0, 10) : '') + '">'
@@ -93,7 +128,19 @@ function fuRender() {
     + '<button class="btn gray" data-fu-act="NOTIFY"' + (c.emp ? '' : ' disabled title="This person has no Emp Code"') + '>Notify</button><button class="btn gray" data-fu-act="NOTE">Save note</button></div>'
     + '<div class="sec">History of this step</div><div class="card" id="fuHist"><div class="empty" style="padding:14px">Loading…</div></div>');
   sh.querySelector('[data-back]').addEventListener('click', () => showRow(FU.e));
-  sh.querySelector('#fuTo').addEventListener('change', ev => { FU.sel = Number(ev.target.value) || 0; const k = FU.cands[FU.sel] || {}; sh.querySelector('#fuMob').value = k.mobile || ''; sh.querySelector('[data-fu-act="NOTIFY"]').disabled = !k.emp; });
+  sh.querySelector('#fuTo').addEventListener('change', ev => { FU.sel = Number(ev.target.value) || 0; const k = FU.cands[FU.sel] || {}; sh.querySelector('#fuMob').value = k.mobile || ''; sh.querySelector('[data-fu-act="NOTIFY"]').disabled = !k.emp; fuSyncMob(sh); });
+  sh.querySelector('#fuMob').addEventListener('input', () => fuSyncMob(sh));
+  fuEmpPicker(sh.querySelector('#fuSrch'), sh.querySelector('#fuRes'), x => {
+    const k = { name: x.name || '', emp: x.emp || '', mobile: x.mobile || '' };
+    let i = FU.cands.findIndex(c => c.emp && c.emp === k.emp);
+    if (i < 0) { const cur = FU.cands[FU.sel]; if (cur && !cur.name && !cur.emp && !cur.mobile) { FU.cands[FU.sel] = k; i = FU.sel; } else { FU.cands.push(k); i = FU.cands.length - 1; } }
+    else { if (!FU.cands[i].mobile) FU.cands[i].mobile = k.mobile; }
+    FU.sel = i; sh.querySelector('#fuTo').innerHTML = fuOptsHtml();
+    sh.querySelector('#fuMob').value = FU.cands[i].mobile || ''; sh.querySelector('#fuSrch').value = '';
+    sh.querySelector('[data-fu-act="NOTIFY"]').disabled = !FU.cands[i].emp; fuSyncMob(sh);
+    if (!FU.cands[i].mobile) toast((k.name || 'This person') + ' has no contact number in the Employee Master. Type one.', true);
+  });
+  fuSyncMob(sh);
   sh.querySelectorAll('[data-fu-act]').forEach(b => b.addEventListener('click', () => fuAct(b.getAttribute('data-fu-act'))));
 }
 async function fuHistory() {

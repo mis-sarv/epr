@@ -181,6 +181,9 @@ table.tb{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
 .sc-det{margin:8px 0;padding:6px 12px}.sc-det summary{cursor:pointer;padding:6px 0;font-size:14px}
 .tb td.num,.tb th.num{text-align:right}.tb td.num small{white-space:normal;min-width:190px;text-align:right}
 .sc-bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.sc-bar .btn{width:auto;padding:11px 18px}
+.emp-res{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:.5px solid var(--sep);padding:9px 4px;font:inherit;color:inherit;cursor:pointer}
+.emp-res small{display:block;font-size:12px;color:var(--muted);margin-top:2px}.emp-res:active{background:var(--fill2)}
+.whoinfo{grid-column:2/4;font-size:12px;color:var(--muted)}.whores{grid-column:1/-1;border-bottom:.5px solid var(--sep)}
 .fu-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
 .fu-btns .btn:disabled{opacity:.45;cursor:not-allowed}
 textarea.inp{resize:vertical;display:block}
@@ -244,7 +247,7 @@ textarea.inp{resize:vertical;display:block}
 <div class="toast" id="toast"></div>
 
 <script src="fms-flows-gate.js?v=20261211a"></script>
-<script src="fms-followup.js?v=20261210a"></script>
+<script src="fms-followup.js?v=20261211a"></script>
 <script src="fms-shutdown.js?v=20261210a"></script>
 <script src="fms-score.js?v=20261210a"></script>
 <script>
@@ -884,13 +887,16 @@ function showRow(e) {
 /* ── settings of one FMS (Admin) ── */
 const X_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
 function openSettings(f) {
-  const F = FLOWS[f], tat = tatOf(f), o = optsOf(f), off = o.off || [], who = o.who || {};
+  const F = FLOWS[f], tat = tatOf(f), o = optsOf(f), off = o.off || [], who = o.who || {}, wc = o.whoc || {};
   const rows = F.steps.map(s => {
     const start = TAT_DEF[f][s.code] == null;
     return '<div class="set"><input type="checkbox" data-on="' + s.code + '" aria-label="Use the step ' + esc(s.label) + '"' + (start || off.indexOf(s.code) < 0 ? ' checked' : '') + (start ? ' disabled' : '') + '>'
       + '<span class="nm">' + esc(s.label) + (F.complaint && s.code === 'WORK' ? ' <span class="pill">TAT only without a Host date</span>' : '') + (start ? ' <span class="pill">Start</span>' : '') + '</span>'
       + (start ? '<span></span>' : '<input class="inp" style="text-align:right" type="number" min="0" max="720" step="0.5" data-tat="' + s.code + '" aria-label="TAT hours of ' + esc(s.label) + '" value="' + esc(tat[s.code]) + '">')
-      + (start ? '' : '<input class="inp who" data-who="' + s.code + '" maxlength="60" autocomplete="off" aria-label="To do name of ' + esc(s.label) + '" placeholder="To do: ' + esc(s.doer) + '" value="' + esc(who[s.code] || '') + '">') + '</div>';
+      + (start ? '' : '<input class="inp who" data-who="' + s.code + '" maxlength="60" autocomplete="off" aria-label="To do name of ' + esc(s.label) + '" placeholder="To do: ' + esc(s.doer) + ' (search Employee Master)" value="' + esc(who[s.code] || '') + '"'
+        + (wc[s.code] && who[s.code] && String(wc[s.code].name || '').toUpperCase() === String(who[s.code]).toUpperCase() ? ' data-emp="' + esc(wc[s.code].emp || '') + '" data-mob="' + esc(wc[s.code].mobile || '') + '"' : '') + '>'
+        + '<div class="whoinfo" data-wi="' + s.code + '"></div>') + '</div>'
+      + (start ? '' : '<div class="whores" data-wr="' + s.code + '"></div>');
   }).join('');
   const noOffice = !window.OfficeTime || !OfficeTime.ready || !(OfficeTime.cfg() || {}).applyFrom;
   const sh = openSheet('<div class="sh-h"><h3>' + esc(F.label) + ' settings</h3><button class="icon-btn" data-x aria-label="Close">' + X_ICON + '</button></div>'
@@ -902,10 +908,20 @@ function openSettings(f) {
     + (o.savedAt ? ' Last saved ' + esc(fmt(tim(o.savedAt))) + ' by ' + esc(o.savedBy || '-') + '.' : '') + '</div>'
     + '<div class="sec">Your PIN</div><div class="card kv"><div class="r"><input class="inp" type="password" inputmode="numeric" id="tatPin" name="pin" autocomplete="off" placeholder="Admin PIN"></div></div>'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px"><button class="btn gray" data-x>Cancel</button><button class="btn blue" id="tatSave">Save</button></div>');
+  // "To do" name: pick the person from the Employee Master; the Emp Code + Contact No. are kept with the name
+  const whoInfo = i => {
+    const code = i.getAttribute('data-who'), el = sh.querySelector('[data-wi="' + code + '"]'); if (!el) return;
+    el.textContent = i.dataset.emp || i.dataset.mob ? [i.dataset.emp, i.dataset.mob || 'no contact number in the Employee Master'].filter(Boolean).join(' · ') : (i.value.trim() ? 'Not matched to the Employee Master (the Follow-up popup will search by this name)' : '');
+  };
+  sh.querySelectorAll('[data-who]').forEach(i => {
+    const code = i.getAttribute('data-who'); whoInfo(i);
+    i.addEventListener('input', () => { delete i.dataset.emp; delete i.dataset.mob; whoInfo(i); });   // a typed change drops the old match
+    fuEmpPicker(i, sh.querySelector('[data-wr="' + code + '"]'), x => { i.value = x.name || ''; i.dataset.emp = x.emp || ''; i.dataset.mob = x.mobile || ''; whoInfo(i); });
+  });
   sh.querySelector('#tatSave').addEventListener('click', async () => {
-    const cfg = { tat: {}, who: {}, off: [], office: sh.querySelector('#setOffice').checked };
+    const cfg = { tat: {}, who: {}, whoc: {}, off: [], office: sh.querySelector('#setOffice').checked };
     sh.querySelectorAll('[data-tat]').forEach(i => { if (i.value !== '') cfg.tat[i.getAttribute('data-tat')] = Number(i.value); });
-    sh.querySelectorAll('[data-who]').forEach(i => { if (i.value.trim()) cfg.who[i.getAttribute('data-who')] = i.value.trim(); });
+    sh.querySelectorAll('[data-who]').forEach(i => { const v = i.value.trim(), c = i.getAttribute('data-who'); if (v) { cfg.who[c] = v; if (i.dataset.emp || i.dataset.mob) cfg.whoc[c] = { name: v, emp: i.dataset.emp || '', mobile: i.dataset.mob || '' }; } });
     sh.querySelectorAll('[data-on]').forEach(i => { if (!i.checked) cfg.off.push(i.getAttribute('data-on')); });
     const pin = sh.querySelector('#tatPin').value.trim();
     if (!/^\d{4,}$/.test(pin)) return toast('Type your PIN', true);

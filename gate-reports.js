@@ -29,23 +29,23 @@
 (function () {
   'use strict';
 
+  /* SERIES-WISE BUTTONS (2026-12-11): the Reports menu has one button per gate number series, IN, INNB, OUT, PKG, VIS, DK, and ALL
+     (it replaced the one-button-per-category list). A button holds every entry whose Pass ID is of that series, whatever its
+     category: IN = Inward + Sample & Other (Inward No.), INNB = Inward NB, OUT = Outward + Transfer Out, PKG = Dispatch Packing
+     (the Dispatch Outward columns), VIS = Visitor, DK = Dharam Kanta. An entry with no series number (Hydra, Employee, Transfer In)
+     is in ALL only. */
   var CATS = [
-    ['INWARD', 'Inward', 'fa-box-open', 'blue'],
-    ['OUTWARD', 'Outward', 'fa-truck-fast', 'orange'],
-    ['SAMPLE / OTHER', 'Sample & Other', 'fa-boxes-packing', 'rose'],
-    ['VISITOR', 'Visitor', 'fa-user-tie', 'emerald'],
-    ['DHARAM KANTA', 'Dharam Kanta', 'fa-weight-scale', 'cyan'],
-    ['DISPATCH OUTWARD', 'Dispatch Outward', 'fa-truck-ramp-box', 'teal'],
-    ['DISPATCH PACKING', 'Dispatch Packing', 'fa-dolly', 'indigo'],
-    ['HYDRA / JCB', 'Hydra / JCB', 'fa-truck-monster', 'amber'],
-    ['TRANSFER OUT', 'Transfer Out', 'fa-right-left', 'purple'],
-    ['TRANSFER IN', 'Transfer In', 'fa-right-left', 'purple'],
-    ['EMPLOYEE', 'Employee', 'fa-id-card-clip', 'slate']
+    ['IN', 'IN · Inward', 'fa-box-open', 'blue'],
+    ['INNB', 'INNB · Inward NB', 'fa-box-open', 'rose'],
+    ['OUT', 'OUT · Outward', 'fa-truck-fast', 'orange'],
+    ['PKG', 'PKG · Dispatch Packing', 'fa-truck-ramp-box', 'teal'],
+    ['VIS', 'VIS · Visitor', 'fa-user-tie', 'emerald'],
+    ['DK', 'DK · Dharam Kanta', 'fa-weight-scale', 'cyan']
   ];
-  var ALL = 'ALL', DO = 'DISPATCH OUTWARD';
+  var ALL = 'ALL', DO = 'PKG';   // DO = the report that uses the Dispatch Outward columns + the PS sort
   // every column: key, heading, value of one entry. The first eight are the default
   var COLS = [
-    { k: 'id', h: 'Pass ID', on: 1, v: function (e) { return e.id; } },
+    { k: 'id', h: 'Pass ID', on: 1, v: function (e) { return isOutRep() && e.category === 'DISPATCH PACKING' ? (outNoOf(e) || e.id) : e.id; } },   // in the OUT report a Dispatch Packing entry shows its OUT-n here
     { k: 'category', h: 'Category', on: 1, v: function (e) { return e.category; } },
     { k: 'inType', h: 'In Entry Type', on: 1, v: function (e) { return typeof isInward === 'function' && isInward(e) ? inwEntryTypeOf(e) : ''; } },
     { k: 'name', h: 'Name/Party', on: 1, v: function (e) { return partyOf(e); } },
@@ -123,9 +123,37 @@
     }
     return { r: 10, n: 0, s: s };
   }
-  function sortBySeries(list) {
-    var sl = seriesList();
-    var tag = list.map(function (e, i) { return { e: e, i: i, k: seriesKey(e.id, sl) }; });
+  // the series an entry belongs to: its Pass ID prefix, else (an id with no series number) its category's own series; '' = none
+  var SERIES_BY_CAT = { 'INWARD': 'IN', 'SAMPLE / OTHER': 'IN', 'OUTWARD': 'OUT', 'TRANSFER OUT': 'OUT', 'DISPATCH PACKING': 'PKG', 'VISITOR': 'VIS', 'DHARAM KANTA': 'DK' };
+  function seriesOf(e) {
+    var k = seriesKey(e.id, seriesList());
+    if (k.r === 10) return SERIES_BY_CAT[e.category] || '';
+    var key = SERIES_ORDER[Math.floor(k.r)];
+    return key;
+  }
+  /* OUT REPORT (2026-12-12): the Outward No. series (OUT-0001 ...) is shared by Out From Store, Transfer Out, Sample return and the
+     DISPATCH PACKING entry (whose own Pass ID is PKG-n, its Outward No. is in outwardNo / host "Outward: OUT-n"). The OUT button
+     lists ALL of them by their OUT number with the same columns, so a number that is missing between two others shows up
+     (the popup names the missing numbers). Pass ID of a dispatch entry shows its OUT-n; its PKG-n is the optional column "Dispatch Packing Slip No.". */
+  function outNoOf(e) {
+    var v = String(e.outwardNo || '') || (e.category === 'DISPATCH PACKING' ? ((/Outward: ([^ |]+)/.exec(e.host || '') || [])[1] || '') : '') || String(e.id || '');
+    var k = seriesKey(v, seriesList());
+    return Math.floor(k.r) === 2 ? v.trim().toUpperCase() : '';
+  }
+  // the OUT numbers that are not in the list between its lowest and highest figure (this phone's register for the chosen dates)
+  function outGaps(list) {
+    var sl = seriesList(), pre = '', have = {}, mn = Infinity, mx = -1;
+    list.forEach(function (e) { var v = outNoOf(e); if (!v) return; var k = seriesKey(v, sl); pre = v.replace(/[0-9]+$/, '') || pre; have[k.n] = 1; if (k.n < mn) mn = k.n; if (k.n > mx) mx = k.n; });
+    if (mx < 0 || mx - mn > 3000) return [];
+    var width = 0; list.forEach(function (e) { var m = /([0-9]+)$/.exec(outNoOf(e)); if (m && m[1].length > width) width = m[1].length; });
+    var out = []; for (var n = mn; n <= mx; n++) if (!have[n]) out.push(pre + String(n).padStart(width, '0'));
+    return out;
+  }
+  function inOut(e) { return !!outNoOf(e) || SERIES_BY_CAT[e.category] === 'OUT'; }
+  function isOutRep() { return S.cat === 'OUT' || (S.cat === ALL && S.series === 'OUT'); }
+  function sortBySeries(list, keyFn) {
+    var sl = seriesList(), kf = keyFn || function (e) { return e.id; };
+    var tag = list.map(function (e, i) { return { e: e, i: i, k: seriesKey(kf(e), sl) }; });
     tag.sort(function (a, b) {
       if (a.k.r !== b.k.r) return a.k.r - b.k.r;
       if (a.k.r === 10) return a.k.s < b.k.s ? -1 : a.k.s > b.k.s ? 1 : a.i - b.i;
@@ -133,15 +161,18 @@
     });
     return tag.map(function (t) { return t.e; });
   }
-  /* All Categories popup: pick ONE number series (IN, INNB, OUT, PKG, VIS, DK) or ALL (every series, one after another). Either way
+  /* ALL popup: pick ONE number series (IN, INNB, OUT, PKG, VIS, DK) or ALL (every series, one after another). Either way
      the file is in ascending order of the series and of the figure (sortBySeries). A picked series keeps only its own numbers. */
   var SERIES_CHIPS = [['ALL', 'ALL'], ['IN', 'IN'], ['INNB', 'INNB'], ['OUT', 'OUT'], ['PKG', 'PKG'], ['VIS', 'VIS'], ['DK', 'DK']];
   function pickSeries(list) {
     if (S.cat !== ALL || S.series === 'ALL') return list;
+    if (S.series === 'OUT') return list.filter(inOut);
     var idx = SERIES_ORDER.indexOf(S.series), sl = seriesList();
     return list.filter(function (e) { return Math.floor(seriesKey(e.id, sl).r) === idx; });
   }
   function outStatusOf(e) { var x = exitOf(e); return x.status === 'OUT' ? 'OUT · ' + x.out : x.status === 'CLOSED' ? x.out : x.status; }
+  // the OUT report: the usual columns; Pass ID of a Dispatch Packing entry shows its OUT-n, its PKG-n is the optional last column
+  var OUTCOLS = COLS.concat([{ k: 'pkgNo', h: 'Dispatch Packing Slip No.', v: function (e) { return e.category === 'DISPATCH PACKING' ? e.id : ''; } }]);
   var DCOLS = [
     { k: 'dt', h: 'Date Time', on: 1, v: function (e) { return fmt(e.inTime); } },
     { k: 'outwardNo', h: 'Outward No.', on: 1, v: function (e) { return e.outwardNo || ((/Outward: ([^ |]+)/.exec(e.host || '') || [])[1] || ''); } },
@@ -164,7 +195,7 @@
     { k: 'guard', h: 'Guard', v: function (e) { return e.guard; } }
   ];
   // the columns of the open category
-  function colsOf() { return S.cat === DO ? DCOLS : COLS; }
+  function colsOf() { return S.cat === DO ? DCOLS : S.cat === 'OUT' ? OUTCOLS : COLS; }
   // read the ERP slips behind the entries once (4 at a time); returns how many Dharam Kanta slips could not be read
   async function prefetchDispatch(list) {
     var ids = uniq(list.map(dkOf)).filter(function (id) { return !(DL[id] && Date.now() - DL[id].at < 600000); });
@@ -189,7 +220,7 @@
   };
   var MAX_ROWS = 20, FS_MIN = 8, FS_MAX = 16, FS_DEF = 10, BIND_DEF = 1.25, BIND_MIN = 0.5, BIND_MAX = 2.5, MM_IN = 25.4;
 
-  var S = { cat: ALL, from: '', to: '', cols: {}, fs: FS_DEF, orient: '', bind: BIND_DEF, sortPs: false, sortSeries: false, series: 'ALL', touched: false, busy: false };
+  var S = { cat: ALL, from: '', to: '', cols: {}, fs: FS_DEF, orient: '', bind: BIND_DEF, sortPs: false, series: 'ALL', touched: false, busy: false };
 
   /* ADMIN DEFAULTS PER REPORT (2026-12-11, sql/GATE_REPORT_DEFAULTS_MIGRATION.sql): the Admin fixes, for each report (category), which
      columns are on when its popup opens and the PDF text size it starts with (button "Save as default for this report" in the popup,
@@ -251,7 +282,7 @@
   function yesterday() { var d = new Date(); d.setDate(d.getDate() - 1); return ymd(d); }
   function entries() { try { return Array.isArray(gateEntries) ? gateEntries : []; } catch (e) { return []; } }
   function dayOf(e) { var d = new Date(e.inTime || e.createdAt || e.at || ''); return isNaN(d.getTime()) ? '' : ymd(d); }
-  function catLabel(c) { if (c === ALL) return 'All Categories'; var f = CATS.filter(function (x) { return x[0] === c; })[0]; return f ? f[1] : c; }
+  function catLabel(c) { if (c === ALL) return 'ALL · All Series'; var f = CATS.filter(function (x) { return x[0] === c; })[0]; return f ? f[1] : c; }
   // allowed range: the Admin any dates, the others yesterday .. today
   function limits() { return isAdmin() ? { min: '', max: '', admin: true } : { min: yesterday(), max: today(), admin: false }; }
   function clampRange() {
@@ -267,7 +298,7 @@
   function rowsFor(cat, from, to) {
     return entries().filter(function (e) {
       if (!e) return false;
-      if (cat !== ALL && e.category !== (cat === DO ? 'DISPATCH PACKING' : cat)) return false;
+      if (cat !== ALL && (cat === 'OUT' ? !inOut(e) : seriesOf(e) !== cat)) return false;
       var d = dayOf(e); return d && d >= from && d <= to;
     }).sort(function (a, b) { return new Date(a.inTime || 0) - new Date(b.inTime || 0); });
   }
@@ -435,14 +466,11 @@
   }
   function paintMenu() {
     var host = $('grCatList'); if (!host) return;
-    var known = {}; CATS.forEach(function (c) { known[c[0]] = 1; });
-    var extra = []; entries().forEach(function (e) { if (e && e.category && !known[e.category] && extra.indexOf(e.category) < 0) extra.push(e.category); });
-    var list = CATS.concat(extra.map(function (c) { return [c, c.charAt(0) + c.slice(1).toLowerCase(), 'fa-file-lines', 'slate']; }));
-    host.innerHTML = list.map(catBtn).join('')
+    host.innerHTML = CATS.map(catBtn).join('')
       + '<button type="button" data-gr-cat="' + ALL + '" class="ios-btn w-full flex items-center gap-3.5 p-3.5 bg-gray-900 text-white rounded-[20px] text-left">'
       + '<div class="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center text-lg shrink-0"><i class="fa-solid fa-layer-group"></i></div>'
-      + '<div class="min-w-0 flex-1"><span class="block text-[13px] font-extrabold uppercase tracking-wide">All Categories</span>'
-      + '<span class="block text-[11px] font-semibold text-white/70">Every entry in one file</span></div><i class="fa-solid fa-file-arrow-down text-white/70 text-sm"></i></button>';
+      + '<div class="min-w-0 flex-1"><span class="block text-[13px] font-extrabold uppercase tracking-wide">ALL · All Series</span>'
+      + '<span class="block text-[11px] font-semibold text-white/70">Every series, one after another</span></div><i class="fa-solid fa-file-arrow-down text-white/70 text-sm"></i></button>';
     cfgLoad(false);
     var note = $('grAccessNote');
     if (note) note.textContent = isAdmin() ? 'Admin: any dates can be downloaded.' : 'You can download today and yesterday only.';
@@ -464,7 +492,7 @@
   function closePopup() { var m = $('grModal'); if (m) m.classList.add('hidden'); }
   function openPopup(cat) {
     var L = limits();
-    S.cat = cat; S.sortPs = false; S.sortSeries = false; S.series = 'ALL'; S.fs = FS_DEF; S.orient = ''; S.bind = BIND_DEF; S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false;
+    S.cat = cat; S.sortPs = false; S.series = 'ALL'; S.fs = FS_DEF; S.orient = ''; S.bind = BIND_DEF; S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false;
     S.from = S.to = today();
     var m = ensureModal(); m.classList.remove('hidden');
     $('grBox').innerHTML =
@@ -475,12 +503,12 @@
       + '<div class="grid grid-cols-2 gap-3">'
       + '<label class="block"><span class="block text-[11px] font-bold text-gray-400 uppercase mb-1">From date</span><input type="date" id="grFrom" class="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-white"></label>'
       + '<label class="block"><span class="block text-[11px] font-bold text-gray-400 uppercase mb-1">To date</span><input type="date" id="grTo" class="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-white"></label></div>'
-      + '<p id="grCount" class="text-[12px] font-bold text-gray-700 mt-2.5"></p><p id="grWarn" class="text-[11px] font-semibold text-amber-700 hidden"></p>'
+      + '<p id="grCount" class="text-[12px] font-bold text-gray-700 mt-2.5"></p><p id="grWarn" class="text-[11px] font-semibold text-amber-700 hidden"></p><p id="grGap" class="text-[11px] font-bold text-red-600 mt-1 hidden leading-snug"></p>'
       + '<div class="mt-3"><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-gray-400 uppercase">Columns (tap to add / remove)</span>'
       + '<button type="button" id="grColDef" class="text-[11px] font-bold text-blue-600">Reset</button></div><div id="grCols" class="flex flex-wrap gap-1.5"></div></div>'
       + (cat === ALL
         ? '<div class="mt-3.5"><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-gray-400 uppercase">Number series (ascending)</span><span class="text-[10.5px] font-semibold text-gray-400">IN · IN-NB · OUT · PKG · VSN · DK</span></div><div id="grSeries" class="flex flex-wrap gap-1.5"></div></div>'
-        : '<button type="button" id="grSortSeries" aria-pressed="false" class="ios-btn mt-3.5 w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-left"></button>')
+        : '')
       + (cat === DO ? '<button type="button" id="grSortPs" aria-pressed="false" class="ios-btn mt-2.5 w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-left"></button>' : '')
       + '<div id="grOrientBox" class="mt-3.5 bg-gray-50 border border-gray-100 rounded-2xl px-3 py-2.5">'
       + '<div class="flex items-center justify-between mb-2"><span class="text-[11px] font-bold text-gray-500 uppercase">PDF orientation <span class="text-red-500">*</span></span><span class="text-[10.5px] font-semibold text-gray-400">choose one for PDF / WhatsApp</span></div>'
@@ -518,8 +546,7 @@
     [].forEach.call($('grBox').querySelectorAll('[data-gr-or]'), function (b) { b.addEventListener('click', function () { S.orient = b.getAttribute('data-gr-or'); S.bind = BIND_DEF; paintOrient(); }); });
     $('grBind').addEventListener('input', function () { var v = parseFloat($('grBind').value); if (isFinite(v)) S.bind = Math.min(BIND_MAX, Math.max(BIND_MIN, v)); });
     $('grBind').addEventListener('change', function () { $('grBind').value = S.bind; });
-    var sb = $('grSortPs'); if (sb) sb.addEventListener('click', function () { S.sortPs = !S.sortPs; if (S.sortPs) S.sortSeries = false; paintSort(); });
-    var ss = $('grSortSeries'); if (ss) ss.addEventListener('click', function () { S.sortSeries = !S.sortSeries; if (S.sortSeries) S.sortPs = false; paintSort(); });
+    var sb = $('grSortPs'); if (sb) sb.addEventListener('click', function () { S.sortPs = !S.sortPs; paintSort(); });
     var sh = $('grSeries'); if (sh) sh.addEventListener('click', function (ev) { var b = ev.target.closest && ev.target.closest('[data-gr-ser]'); if (!b) return; S.series = b.getAttribute('data-gr-ser'); paintSeries(); refresh(); });
     var as = $('grAdmSave'); if (as) as.addEventListener('click', function () { admSave(false); });
     var ac = $('grAdmClear'); if (ac) ac.addEventListener('click', function () { admSave(true); });
@@ -575,9 +602,7 @@
       + '<i class="fa-solid ' + (on ? 'fa-toggle-on' : 'fa-toggle-off') + ' text-2xl shrink-0"></i>';
   }
   function paintSort() {
-    var off = 'OFF: the report goes in the order of the date and time';
-    paintSwitch($('grSortSeries'), S.sortSeries, 'mt-3.5', 'Sort by Pass ID series ascending',
-      'ON: IN, IN-NB, OUT, PKG, VSN, DK series one after another, each by its number', off);
+    var off = 'OFF: the report goes in the order of the Pass ID (PKG-0001, PKG-0002 ...)';
     paintSwitch($('grSortPs'), S.sortPs, 'mt-2.5', 'Sort by ERP Packing Slip No. (PS-…) ascending',
       'ON: smallest PS number first (a dispatch with several slips by its smallest)', off);
   }
@@ -614,6 +639,7 @@
     var n = pickSeries(rowsFor(S.cat, S.from, S.to)).length, c = $('grCount'), w = $('grWarn');
     if (c) c.textContent = n + ' record' + (n === 1 ? '' : 's') + ' · ' + dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + chosenCols().length + ' column' + (chosenCols().length === 1 ? '' : 's');
     if (w) { w.textContent = r.msg || ''; w.classList.toggle('hidden', !r.msg); }
+    var g = $('grGap'); if (g) { var gp = isOutRep() ? outGaps(pickSeries(rowsFor(S.cat, S.from, S.to))) : null; g.textContent = gp && gp.length ? 'Missing OUT numbers (' + gp.length + '): ' + gp.slice(0, 12).join(', ') + (gp.length > 12 ? ' ...' : '') : ''; g.classList.toggle('hidden', !(gp && gp.length)); }
     [].forEach.call(document.querySelectorAll('#grBox [data-gr-do]'), function (b) { b.disabled = !n || S.busy; b.classList.toggle('opacity-40', !n || S.busy); });
   }
 
@@ -726,8 +752,8 @@
     try {
       var unread = 0;
       if (S.cat === DO) { try { unread = await prefetchDispatch(list); } catch (x) { unread = list.length; } }
-      if (S.cat === DO && S.sortPs) list = sortByPs(list);
-      if (S.sortSeries || S.cat === ALL) list = sortBySeries(list);
+      // every report goes by its Pass ID, series after series and each by its figure ascending (ALL = IN, INNB, OUT, PKG, VIS, DK); the PKG report may use the ERP Packing Slip No. instead
+      list = (S.cat === DO && S.sortPs) ? sortByPs(list) : isOutRep() ? sortBySeries(list, outNoOf) : sortBySeries(list);
       var rows = matrix(list, cols);
       if (unread) say(unread + ' dispatch' + (unread === 1 ? '' : 'es') + ': the ERP packing slips could not be read (no internet?), so Party / Items / Qty come from what the gate entry kept.', 'info');
       if (kind === 'csv') { save(new Blob([makeCsv(cols, rows)], { type: 'text/csv;charset=utf-8' }), baseName('csv')); say('CSV downloaded (' + rows.length + ' records)', 'success'); }
@@ -763,5 +789,5 @@
     setTimeout(function () { window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank'); }, 700);
   }
 
-  window.GateReports = { _cfg: CFG, _defaultCols: defaultCols, _defaultFs: defaultFs, _sortByPs: function (l) { return sortByPs(l); }, _sortBySeries: function (l) { return sortBySeries(l); }, _pickSeries: function (l) { return pickSeries(l); }, _partyOf: function (e) { CTX = buildCtx(); return partyOf(e); }, _exitOf: function (e) { CTX = buildCtx(); return exitOf(e); }, _guardParts: guardParts, paintMenu: paintMenu, open: openPopup, close: closePopup, _makePdf: makePdf, _state: S };
+  window.GateReports = { _cols: function () { return colsOf(); }, _outGaps: outGaps, _outNoOf: outNoOf, _rowsFor: rowsFor, _cfg: CFG, _defaultCols: defaultCols, _defaultFs: defaultFs, _sortByPs: function (l) { return sortByPs(l); }, _sortBySeries: function (l) { return sortBySeries(l); }, _pickSeries: function (l) { return pickSeries(l); }, _partyOf: function (e) { CTX = buildCtx(); return partyOf(e); }, _exitOf: function (e) { CTX = buildCtx(); return exitOf(e); }, _guardParts: guardParts, paintMenu: paintMenu, open: openPopup, close: closePopup, _makePdf: makePdf, _state: S };
 })();
