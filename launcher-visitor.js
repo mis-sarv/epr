@@ -373,7 +373,7 @@
       + (hyd || smp || inw ? kv('Supplier', esc(v.name || '-')) : '')
       + (inw ? kv(v.refType || 'PO / PR', esc(v.refNo || '-')) + kv('Entry Against', esc(v.inwardType || '')) + kv('Store Ref', esc(v.storeRef || '')) : '')
       + (smp ? kv('Person', esc(v.person || '-')) + kv('Entry Type', esc(smpType(v))) : '')
-      + (dsp ? kv('Weight', esc(v.purpose || '-')) + kv('Outward', esc(String(v.mobile || '').replace(/^Outward:s*/, ''))) : '')
+      + (dsp ? kv('Weight', esc(v.purpose || '-')) + (/^Packing Slip:/.test(String(v.mobile || '')) ? kv('Packing Slip', esc(String(v.mobile || '').replace(/^Packing Slip:\s*/, ''))) : kv('Outward', esc(String(v.mobile || '').replace(/^Outward:\s*/, '')))) : '')
       + (hyd || inw || dsp ? '' : kv('Mobile', mob ? '<a href="tel:+91' + esc(mob) + '">' + esc(v.mobile) + '</a>' : ''))
       + kv('Vehicle', v.vehicle && v.vehicle !== 'N/A' ? esc(v.vehicle) : '')
       + kv(hyd || smp || inw || dsp ? 'Approver' : 'Whom to Meet', esc(v.host || '-') + (v.hostDept ? ' · ' + esc(v.hostDept) : ''))

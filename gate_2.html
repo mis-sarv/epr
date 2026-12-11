@@ -813,14 +813,7 @@
                 <form id="formOutwardDispatch" class="space-y-4">
                     <!-- EDIT OF A REJECTED SLIP (section 6E): which slip, who rejected it and why, the compulsory correction remark -->
                     <div id="dispEditBar" class="hidden rounded-2xl border-2 border-amber-300 bg-amber-50 px-3.5 py-3 space-y-2"></div>
-                    <!-- Outward No Input -->
-                    <div>
-                        <div class="flex items-center justify-between mb-1">
-                            <label class="block text-[11px] font-bold text-gray-400 uppercase">Outward No *</label>
-                            <span id="dispOutwardNoHint" class="text-[10px] font-semibold text-indigo-600">Auto · next serial</span>
-                        </div>
-                        <input type="text" id="dispOutwardNo" readonly tabindex="-1" placeholder="Getting next no..." class="w-full px-3.5 py-3 bg-gray-100 border border-gray-200 rounded-xl text-sm font-mono font-bold uppercase text-gray-900 cursor-not-allowed select-none focus:outline-none">
-                    </div>
+                    <!-- 2026-12-12: a Dispatch Packing Slip has NO Outward No. any more (the OUT series is for Out From Store only); the Packing Slip No. below is its number -->
 
                     <!-- The ERP Packing Slip read by Scan QR (gateScanPackingSlip); saved with the entry as erpSlipNo -->
                     <div id="dispScanCard" class="hidden"></div>
@@ -4792,13 +4785,10 @@
             const ed = dispEditEntry_();
             document.getElementById('dispDkSlipNo').disabled = !!ed;   // an edit stays on its own Dharam Kanta slip
             if (ed) {
-                // 6E EDIT: the SAME Outward No. and Packing Slip No. (no new number is taken)
-                document.getElementById('dispOutwardNo').value = ed.outwardNo || '';
-                document.getElementById('dispOutwardNoHint').textContent = 'Same number (edit)';
+                // 6E EDIT: the SAME Packing Slip No. (no new number is taken)
                 generatedPackingSlipNo = ed.id;
                 document.getElementById('autoPackingSlipNo').textContent = ed.id;
             } else {
-                gateFillNo('OUT', 'dispOutwardNo', 'dispOutwardNoHint');
                 generatedPackingSlipNo = '';
                 document.getElementById('autoPackingSlipNo').textContent = '…';
                 gateNextNo('PKG', false).then(r => { if (dispEditEntry_()) return; generatedPackingSlipNo = r.no; document.getElementById('autoPackingSlipNo').textContent = r.no; });
@@ -4990,11 +4980,9 @@
             // 6E: the edit of a REJECTED slip changes that entry, takes no new number
             if (dispEditEntry_()) { dispEditSave({ form: this, gross, tare, netNum, wb, apRule, apGroup, needAp, apMembers }); return; }
 
-            // Everything checked: now TAKE the Outward No. and the Packing Slip No.
+            // Everything checked: now TAKE the Packing Slip No. (no Outward No.: the OUT series is only for Out From Store)
             gateSaving.DISP = true;
-            let customOutwardNo;
             try {
-                customOutwardNo = await gateTakeNo('OUT', 'dispOutwardNo');
                 generatedPackingSlipNo = await gateTakeNo('PKG');
                 document.getElementById('autoPackingSlipNo').textContent = generatedPackingSlipNo;
             } finally { gateSaving.DISP = false; }
@@ -5007,10 +4995,9 @@
             const submitIso = new Date().toISOString();
             const newDispatchEntry = {
                 id: generatedPackingSlipNo,
-                outwardNo: customOutwardNo,
                 category: 'DISPATCH PACKING',
                 name: `Vehicle: ${vehicleNo}`,
-                mobile: `Outward: ${customOutwardNo}`,
+                mobile: `Packing Slip: ${generatedPackingSlipNo}`,
                 vehicle: vehicleNo,
                 grossWeight: +gross.toFixed(2), tareWeight: +tare.toFixed(2), netWeight: netNum,   // the server reads netWeight (approval rule)
                 // 6D: what the page saw; the server's own Grand Total decides the approval
@@ -5023,7 +5010,7 @@
                 apGroup: apGroup, apRule: { from: apRule.from, to: apRule.to == null ? null : apRule.to, approver: apGroup },
                 approver: needAp ? 'Any ' + (DISP_GROUPS[apGroup] || apGroup) : '', apMembers: apMembers.map(u => u.name),
                 hostUserId: apUser ? apUser.id : null, hostEmpCode: apUser ? (apUser.empCode || null) : null,
-                host: `Outward: ${customOutwardNo} | DK: ${dkSlipId} | Tare: ${tare.toFixed(2)} Kg`,
+                host: `DK: ${dkSlipId} | Tare: ${tare.toFixed(2)} Kg`,
                 // the first part (before •) is what the approver sees on the launcher
                 purpose: (wb.kind === 'DIFF' ? `Diff: ${wb.diff > 0 ? '+' : ''}${wb.diff.toFixed(2)} Kg (Net ${net} − Slips ${wb.loaded.toFixed(2)} Kg) · ` : '') + `Net Wt: ${net} Kg · Gross: ${gross.toFixed(2)} Kg · Tare: ${tare.toFixed(2)} Kg • ${needAp ? 'APPROVAL: ' + (DISP_GROUPS[apGroup] || apGroup) : 'No approval needed'}`,
                 vehiclePhoto: tempPhotos.dispVehicle,
@@ -5058,7 +5045,7 @@
 
             // AFTER SUBMIT: one big card, red = wait for the approval, green = the vehicle may go (DISPATCH RESULT)
             const grpTxt = DISP_GROUPS[apGroup] || apGroup;
-            dispResultCard(needAp, generatedPackingSlipNo + ' · ' + customOutwardNo);
+            dispResultCard(needAp, generatedPackingSlipNo);
             if (needAp) {
                 showView('dispatchPending');
                 showIosBanner(`${generatedPackingSlipNo}: approval request sent to all ${grpTxt}`, 'info');
@@ -5274,7 +5261,7 @@
                 return `<div class="rounded-2xl border ${st === 'APPROVED' ? 'border-emerald-300 bg-emerald-50/40' : st === 'REJECTED' ? 'border-red-200 bg-red-50/40' : 'border-gray-200 bg-white'} p-3 space-y-2.5">
                     <div class="min-w-0">
                         <div class="flex items-center justify-between gap-2"><span class="text-[13px] font-extrabold text-gray-900 truncate">${esc(e.name)}</span>${badge}</div>
-                        <p class="text-[11px] font-semibold text-gray-500 truncate">${esc(e.id)} · ${esc(e.outwardNo || '')} · ${esc(e.vehicle)} · ${esc(formatDateTimeShort(e.inTime))}</p>
+                        <p class="text-[11px] font-semibold text-gray-500 truncate">${esc(e.id)}${e.outwardNo ? ' · ' + esc(e.outwardNo) : ''} · ${esc(e.vehicle)} · ${esc(formatDateTimeShort(e.inTime))}</p>
                         <p class="text-[11px] font-bold text-gray-700 truncate">${e.wtDiff != null ? 'Diff ' + (e.wtDiff > 0 ? '+' : '') + esc(Number(e.wtDiff).toFixed(2)) + ' Kg · ' : ''}Net ${esc(Number(e.netWeight || 0).toFixed(2))} Kg${e.slipTotalWt != null ? ' · Slips ' + esc(Number(e.slipTotalWt).toFixed(2)) + ' Kg' : ''} · ${esc(DISP_GROUPS[e.apGroup] || e.apGroup || '-')}${e.approver ? ' · ' + esc(e.approver) : ''}</p>
                         <p class="text-[11px] font-semibold text-gray-700 mt-0.5">${line}</p>
                         ${(e.editLog || []).length ? `<p class="text-[10.5px] font-bold text-amber-700 mt-0.5"><i class="fa-solid fa-pen-to-square"></i> Edited ${e.editLog.length}x · last ${esc(formatDateTimeShort(e.editLog[e.editLog.length - 1].at))} by ${esc(e.editLog[e.editLog.length - 1].by || '-')}: ${esc(e.editLog[e.editLog.length - 1].remark || '')}</p>` : ''}
@@ -5350,7 +5337,7 @@
             const a = visApr(e) || {};
             const keep = (document.getElementById('dispEditRemark') || {}).value || '';
             bar.classList.remove('hidden');
-            bar.innerHTML = '<p class="text-xs font-extrabold text-amber-900"><i class="fa-solid fa-pen-to-square"></i> Editing rejected slip ' + esc(e.id) + ' · ' + esc(e.outwardNo || '') + '</p>'
+            bar.innerHTML = '<p class="text-xs font-extrabold text-amber-900"><i class="fa-solid fa-pen-to-square"></i> Editing rejected slip ' + esc(e.id) + (e.outwardNo ? ' · ' + esc(e.outwardNo) : '') + '</p>'
                 + '<p class="text-[11px] font-bold text-red-700">Rejected by ' + esc(a.decidedBy || a.host || '-') + (a.decidedAt ? ' · ' + esc(formatDateTimeShort(a.decidedAt)) : '') + ': ' + esc(a.remarks || '-') + '</p>'
                 + '<p class="text-[10.5px] font-semibold text-gray-600">Was: Gross ' + esc(Number(e.grossWeight || 0).toFixed(2)) + ' Kg · Net ' + esc(Number(e.netWeight || 0).toFixed(2)) + ' Kg'
                     + (e.wtDiff != null ? ' · Diff ' + (e.wtDiff > 0 ? '+' : '') + esc(Number(e.wtDiff).toFixed(2)) + ' Kg' : '') + '. Same numbers and Dharam Kanta slip; the approval is asked again on Save.</p>'
@@ -5379,7 +5366,7 @@
                 approvalStatus: o.needAp ? 'APPROVAL PENDING' : 'NOT NEEDED', needApproval: o.needAp,
                 apGroup: o.apGroup, apRule: { from: o.apRule.from, to: o.apRule.to == null ? null : o.apRule.to, approver: o.apGroup },
                 approver: o.needAp ? 'Any ' + (DISP_GROUPS[o.apGroup] || o.apGroup) : '', apMembers: o.apMembers.map(u => u.name),
-                host: 'Outward: ' + e.outwardNo + ' | DK: ' + dk + ' | Tare: ' + tare.toFixed(2) + ' Kg'
+                host: (e.outwardNo ? 'Outward: ' + e.outwardNo + ' | ' : '') + 'DK: ' + dk + ' | Tare: ' + tare.toFixed(2) + ' Kg'
                     + (e.erpSlipNo ? ' | Slip: ' + e.erpSlipNo : '') + (waste ? ' | Waste: ' + waste.map(b => b.slipNo).join(', ') : ''),
                 purpose: (wb.kind === 'DIFF' ? 'Diff: ' + (wb.diff > 0 ? '+' : '') + wb.diff.toFixed(2) + ' Kg (Net ' + net + ' − Slips ' + wb.loaded.toFixed(2) + ' Kg) · ' : '')
                     + 'Net Wt: ' + net + ' Kg · Gross: ' + gross.toFixed(2) + ' Kg · Tare: ' + tare.toFixed(2) + ' Kg • '
@@ -9631,7 +9618,7 @@
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
     <script src="gate-link.js?v=20261202a"></script>
-    <script src="gate-reports.js?v=20261209a"></script>
+    <script src="gate-reports.js?v=20261212a"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>

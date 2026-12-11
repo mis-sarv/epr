@@ -175,7 +175,7 @@
   var OUTCOLS = COLS.concat([{ k: 'pkgNo', h: 'Dispatch Packing Slip No.', v: function (e) { return e.category === 'DISPATCH PACKING' ? e.id : ''; } }]);
   var DCOLS = [
     { k: 'dt', h: 'Date Time', on: 1, v: function (e) { return fmt(e.inTime); } },
-    { k: 'outwardNo', h: 'Outward No.', on: 1, v: function (e) { return e.outwardNo || ((/Outward: ([^ |]+)/.exec(e.host || '') || [])[1] || ''); } },
+    { k: 'outwardNo', h: 'Outward No. (old slips)', on: 0, v: function (e) { return e.outwardNo || ((/Outward: ([^ |]+)/.exec(e.host || '') || [])[1] || ''); } },
     { k: 'pkg', h: 'Packing Slip No.', on: 1, v: function (e) { return e.id; } },
     { k: 'erpSlips', h: 'ERP Packing Slip No(s).', v: function (e) { return dispInfo(e).erp.join(', '); } },
     { k: 'party', h: 'Party Name', on: 1, v: function (e) { return dispInfo(e).parties.join(', '); } },
