@@ -100,6 +100,47 @@
     });
     return tag.map(function (t) { return t.e; });
   }
+  /* PASS ID SERIES ORDER (2026-12-11): the switch "Sort by Pass ID series" puts the report in the order of the gate number series,
+     IN, IN-NB, OUT, PKG, VSN (Visitor) and DK, each series by its figure ascending (IN-0001, IN-0002 ... then IN-NB-0001 ...).
+     The prefixes are read from the page's GATE_SERIES (so a format the Admin changed in Number Series, and the G1- of Gate-1,
+     are followed); the old random visitor numbers (VIS-1234) come right after VSN; any other number (Hydra, Employee ...) goes
+     after them by its text; equal numbers keep the date-time order. */
+  var SERIES_ORDER = ['IN', 'INNB', 'OUT', 'PKG', 'VIS', 'DK'];
+  var SERIES_DEF = { IN: 'IN-', INNB: 'IN-NB-', OUT: 'OUT-', PKG: 'PKG-', VIS: 'VSN-', DK: 'DK-' };
+  function seriesList() {
+    var live = null; try { live = typeof GATE_SERIES !== 'undefined' ? GATE_SERIES : null; } catch (x) { live = null; }
+    var pfx = '', list = [];
+    try { pfx = typeof GATE_PFX === 'string' ? GATE_PFX : ''; } catch (y) { pfx = ''; }
+    SERIES_ORDER.forEach(function (k, i) { list.push({ p: String((live && live[k]) || (pfx + SERIES_DEF[k])).toUpperCase(), r: i }); });
+    list.push({ p: (pfx + 'VIS-').toUpperCase(), r: 4.5 });   // visitor passes made before the VSN series
+    return list;
+  }
+  function seriesKey(id, list) {
+    var s = String(id || '').trim().toUpperCase();
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i].p;
+      if (s.indexOf(p) === 0 && /^\d+$/.test(s.slice(p.length))) return { r: list[i].r, n: parseInt(s.slice(p.length), 10), s: s };
+    }
+    return { r: 10, n: 0, s: s };
+  }
+  function sortBySeries(list) {
+    var sl = seriesList();
+    var tag = list.map(function (e, i) { return { e: e, i: i, k: seriesKey(e.id, sl) }; });
+    tag.sort(function (a, b) {
+      if (a.k.r !== b.k.r) return a.k.r - b.k.r;
+      if (a.k.r === 10) return a.k.s < b.k.s ? -1 : a.k.s > b.k.s ? 1 : a.i - b.i;
+      return (a.k.n - b.k.n) || (a.i - b.i);
+    });
+    return tag.map(function (t) { return t.e; });
+  }
+  /* All Categories popup: pick ONE number series (IN, INNB, OUT, PKG, VIS, DK) or ALL (every series, one after another). Either way
+     the file is in ascending order of the series and of the figure (sortBySeries). A picked series keeps only its own numbers. */
+  var SERIES_CHIPS = [['ALL', 'ALL'], ['IN', 'IN'], ['INNB', 'INNB'], ['OUT', 'OUT'], ['PKG', 'PKG'], ['VIS', 'VIS'], ['DK', 'DK']];
+  function pickSeries(list) {
+    if (S.cat !== ALL || S.series === 'ALL') return list;
+    var idx = SERIES_ORDER.indexOf(S.series), sl = seriesList();
+    return list.filter(function (e) { return Math.floor(seriesKey(e.id, sl).r) === idx; });
+  }
   function outStatusOf(e) { var x = exitOf(e); return x.status === 'OUT' ? 'OUT · ' + x.out : x.status === 'CLOSED' ? x.out : x.status; }
   var DCOLS = [
     { k: 'dt', h: 'Date Time', on: 1, v: function (e) { return fmt(e.inTime); } },
@@ -148,8 +189,49 @@
   };
   var MAX_ROWS = 20, FS_MIN = 8, FS_MAX = 16, FS_DEF = 10, BIND_DEF = 1.25, BIND_MIN = 0.5, BIND_MAX = 2.5, MM_IN = 25.4;
 
-  var S = { cat: ALL, from: '', to: '', cols: {}, fs: FS_DEF, orient: '', bind: BIND_DEF, sortPs: false, busy: false };
+  var S = { cat: ALL, from: '', to: '', cols: {}, fs: FS_DEF, orient: '', bind: BIND_DEF, sortPs: false, sortSeries: false, series: 'ALL', touched: false, busy: false };
 
+  /* ADMIN DEFAULTS PER REPORT (2026-12-11, sql/GATE_REPORT_DEFAULTS_MIGRATION.sql): the Admin fixes, for each report (category), which
+     columns are on when its popup opens and the PDF text size it starts with (button "Save as default for this report" in the popup,
+     own ERP PIN; any time, again and again; "Built-in default" removes it). Every gate login reads it (gate_report_cfg_get, kept on the
+     phone in localStorage sarv_gate_rcfg_v1 for offline). A column key that no longer exists is ignored; none left = the built-in
+     default. The person's own taps in the popup still win for that download (S.touched). */
+  var CFG = { byCat: {}, at: 0, server: false, nomig: false, busy: null, lastTry: 0 };
+  try { var cc = JSON.parse(localStorage.getItem('sarv_gate_rcfg_v1') || 'null'); if (cc && cc.byCat) CFG.byCat = cc.byCat; } catch (x) { }
+  function cfgOf(cat) { return CFG.byCat[cat || S.cat] || null; }
+  function defaultCols() {
+    var o = {}, cfg = cfgOf(), valid = colsOf(), set = {}, any = false;
+    if (cfg && cfg.cols && cfg.cols.length) {
+      cfg.cols.forEach(function (k) { set[k] = 1; });
+      valid.forEach(function (c) { o[c.k] = !!set[c.k]; if (o[c.k]) any = true; });
+      if (any) return o;
+      o = {};
+    }
+    valid.forEach(function (c) { o[c.k] = !!c.on; });
+    return o;
+  }
+  function defaultFs() { var cfg = cfgOf(), f = cfg ? Math.round(+cfg.fs) : 0; return f >= FS_MIN && f <= FS_MAX ? f : FS_DEF; }
+  function cfgLoad(force) {
+    if (!force && CFG.server && Date.now() - CFG.at < 5 * 60000) return Promise.resolve(false);
+    if (!force && Date.now() - CFG.lastTry < 60000) return Promise.resolve(false);
+    if (typeof gateRpc !== 'function' || navigator.onLine === false) return Promise.resolve(false);
+    try { if (typeof GATE_OFFLINE !== 'undefined' && GATE_OFFLINE) return Promise.resolve(false); } catch (e) { }
+    if (CFG.busy) return CFG.busy;
+    CFG.lastTry = Date.now();
+    CFG.busy = gateRpc('gate_report_cfg_get', null, { soft: true }).then(function (r) {
+      CFG.busy = null;
+      if (r && r.ok && r.data && Array.isArray(r.data.rows)) {
+        var by = {}; r.data.rows.forEach(function (x) { if (x && x.cat) by[x.cat] = { cols: x.cols, fs: x.fs, by: x.updatedBy || '', at: x.updatedAt || '' }; });
+        var changed = JSON.stringify(by) !== JSON.stringify(CFG.byCat);
+        CFG.byCat = by; CFG.at = Date.now(); CFG.server = true; CFG.nomig = false;
+        try { localStorage.setItem('sarv_gate_rcfg_v1', JSON.stringify({ byCat: by })); } catch (e) { }
+        return changed;
+      }
+      if (r && r.error === 'NO_MIGRATION') CFG.nomig = true;
+      return false;
+    });
+    return CFG.busy;
+  }
   /* ── small helpers ─────────────────────────────────────────────────── */
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -361,6 +443,7 @@
       + '<div class="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center text-lg shrink-0"><i class="fa-solid fa-layer-group"></i></div>'
       + '<div class="min-w-0 flex-1"><span class="block text-[13px] font-extrabold uppercase tracking-wide">All Categories</span>'
       + '<span class="block text-[11px] font-semibold text-white/70">Every entry in one file</span></div><i class="fa-solid fa-file-arrow-down text-white/70 text-sm"></i></button>';
+    cfgLoad(false);
     var note = $('grAccessNote');
     if (note) note.textContent = isAdmin() ? 'Admin: any dates can be downloaded.' : 'You can download today and yesterday only.';
     [].forEach.call(host.querySelectorAll('[data-gr-cat]'), function (b) { b.addEventListener('click', function () { openPopup(b.getAttribute('data-gr-cat')); }); });
@@ -381,7 +464,7 @@
   function closePopup() { var m = $('grModal'); if (m) m.classList.add('hidden'); }
   function openPopup(cat) {
     var L = limits();
-    S.cat = cat; S.sortPs = false; S.fs = FS_DEF; S.orient = ''; S.bind = BIND_DEF; S.cols = {}; colsOf().forEach(function (c) { S.cols[c.k] = !!c.on; });
+    S.cat = cat; S.sortPs = false; S.sortSeries = false; S.series = 'ALL'; S.fs = FS_DEF; S.orient = ''; S.bind = BIND_DEF; S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false;
     S.from = S.to = today();
     var m = ensureModal(); m.classList.remove('hidden');
     $('grBox').innerHTML =
@@ -395,7 +478,10 @@
       + '<p id="grCount" class="text-[12px] font-bold text-gray-700 mt-2.5"></p><p id="grWarn" class="text-[11px] font-semibold text-amber-700 hidden"></p>'
       + '<div class="mt-3"><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-gray-400 uppercase">Columns (tap to add / remove)</span>'
       + '<button type="button" id="grColDef" class="text-[11px] font-bold text-blue-600">Reset</button></div><div id="grCols" class="flex flex-wrap gap-1.5"></div></div>'
-      + (cat === DO ? '<button type="button" id="grSortPs" aria-pressed="false" class="ios-btn mt-3.5 w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-left"></button>' : '')
+      + (cat === ALL
+        ? '<div class="mt-3.5"><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-gray-400 uppercase">Number series (ascending)</span><span class="text-[10.5px] font-semibold text-gray-400">IN · IN-NB · OUT · PKG · VSN · DK</span></div><div id="grSeries" class="flex flex-wrap gap-1.5"></div></div>'
+        : '<button type="button" id="grSortSeries" aria-pressed="false" class="ios-btn mt-3.5 w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-left"></button>')
+      + (cat === DO ? '<button type="button" id="grSortPs" aria-pressed="false" class="ios-btn mt-2.5 w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-left"></button>' : '')
       + '<div id="grOrientBox" class="mt-3.5 bg-gray-50 border border-gray-100 rounded-2xl px-3 py-2.5">'
       + '<div class="flex items-center justify-between mb-2"><span class="text-[11px] font-bold text-gray-500 uppercase">PDF orientation <span class="text-red-500">*</span></span><span class="text-[10.5px] font-semibold text-gray-400">choose one for PDF / WhatsApp</span></div>'
       + '<div class="grid grid-cols-2 gap-2">'
@@ -408,6 +494,11 @@
       + '<div class="flex items-center gap-2"><button type="button" id="grFsMinus" class="ios-btn w-8 h-8 rounded-full bg-white border border-gray-200 text-gray-700 font-extrabold" aria-label="Smaller">−</button>'
       + '<span id="grFsVal" class="min-w-[2.2rem] text-center text-sm font-extrabold text-gray-900"></span>'
       + '<button type="button" id="grFsPlus" class="ios-btn w-8 h-8 rounded-full bg-white border border-gray-200 text-gray-700 font-extrabold" aria-label="Larger">+</button></div></div>'
+      + (L.admin ? '<div id="grAdm" class="mt-2.5 bg-amber-50 border border-amber-100 rounded-2xl px-3 py-2.5">'
+        + '<div class="text-[11px] font-bold text-amber-800 uppercase">Admin · default for this report</div>'
+        + '<p id="grAdmNote" class="text-[10.5px] font-semibold text-amber-700 mt-0.5 leading-snug"></p>'
+        + '<div class="grid grid-cols-2 gap-2 mt-2"><button type="button" id="grAdmSave" class="ios-btn py-2 rounded-xl bg-amber-600 text-white text-[11.5px] font-extrabold">Save as default</button>'
+        + '<button type="button" id="grAdmClear" class="ios-btn py-2 rounded-xl bg-white border border-amber-200 text-amber-800 text-[11.5px] font-extrabold">Built-in default</button></div></div>' : '')
       + '<div class="grid grid-cols-2 gap-2.5 mt-4">'
       + '<button type="button" data-gr-do="csv" class="ios-btn py-3 rounded-2xl bg-emerald-600 text-white text-[13px] font-extrabold"><i class="fa-solid fa-file-csv mr-1.5"></i>Download CSV</button>'
       + '<button type="button" data-gr-do="xlsx" class="ios-btn py-3 rounded-2xl bg-green-700 text-white text-[13px] font-extrabold"><i class="fa-solid fa-file-excel mr-1.5"></i>Download Excel</button>'
@@ -420,23 +511,75 @@
     f.addEventListener('change', function () { S.from = f.value || today(); if (!t.value || t.value < S.from) { t.value = S.from; S.to = S.from; } refresh(); });
     t.addEventListener('change', function () { S.to = t.value || S.from; refresh(); });
     $('grClose').addEventListener('click', closePopup);
-    $('grColDef').addEventListener('click', function () { colsOf().forEach(function (c) { S.cols[c.k] = !!c.on; }); paintCols(); refresh(); });
-    $('grFsMinus').addEventListener('click', function () { S.fs = Math.max(FS_MIN, S.fs - 1); paintFs(); });
-    $('grFsPlus').addEventListener('click', function () { S.fs = Math.min(FS_MAX, S.fs + 1); paintFs(); });
+    $('grColDef').addEventListener('click', function () { S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false; paintCols(); paintFs(); refresh(); });
+    $('grFsMinus').addEventListener('click', function () { S.fs = Math.max(FS_MIN, S.fs - 1); S.touched = true; paintFs(); });
+    $('grFsPlus').addEventListener('click', function () { S.fs = Math.min(FS_MAX, S.fs + 1); S.touched = true; paintFs(); });
     [].forEach.call($('grBox').querySelectorAll('[data-gr-do]'), function (b) { b.addEventListener('click', function () { run(b.getAttribute('data-gr-do')); }); });
     [].forEach.call($('grBox').querySelectorAll('[data-gr-or]'), function (b) { b.addEventListener('click', function () { S.orient = b.getAttribute('data-gr-or'); S.bind = BIND_DEF; paintOrient(); }); });
     $('grBind').addEventListener('input', function () { var v = parseFloat($('grBind').value); if (isFinite(v)) S.bind = Math.min(BIND_MAX, Math.max(BIND_MIN, v)); });
     $('grBind').addEventListener('change', function () { $('grBind').value = S.bind; });
-    var sb = $('grSortPs'); if (sb) sb.addEventListener('click', function () { S.sortPs = !S.sortPs; paintSort(); });
-    paintCols(); paintFs(); paintOrient(); paintSort(); refresh();
+    var sb = $('grSortPs'); if (sb) sb.addEventListener('click', function () { S.sortPs = !S.sortPs; if (S.sortPs) S.sortSeries = false; paintSort(); });
+    var ss = $('grSortSeries'); if (ss) ss.addEventListener('click', function () { S.sortSeries = !S.sortSeries; if (S.sortSeries) S.sortPs = false; paintSort(); });
+    var sh = $('grSeries'); if (sh) sh.addEventListener('click', function (ev) { var b = ev.target.closest && ev.target.closest('[data-gr-ser]'); if (!b) return; S.series = b.getAttribute('data-gr-ser'); paintSeries(); refresh(); });
+    var as = $('grAdmSave'); if (as) as.addEventListener('click', function () { admSave(false); });
+    var ac = $('grAdmClear'); if (ac) ac.addEventListener('click', function () { admSave(true); });
+    paintCols(); paintFs(); paintOrient(); paintSort(); paintSeries(); paintAdm(); refresh();
+    var openCat = cat;   // pick up a default the Admin changed on another phone (never over what this person has already tapped)
+    cfgLoad(false).then(function (changed) {
+      if (S.cat !== openCat) return;
+      if (changed && !S.touched) { S.cols = defaultCols(); S.fs = defaultFs(); paintCols(); paintFs(); refresh(); }
+      paintAdm();
+    });
+  }
+  function paintAdm() {
+    var n = $('grAdmNote'); if (!n) return;
+    var cfg = cfgOf();
+    n.textContent = CFG.nomig ? 'The server needs GATE_REPORT_DEFAULTS_MIGRATION.sql (run it in the Supabase SQL Editor).'
+      : cfg ? 'Fixed for everyone: ' + (cfg.cols || []).length + ' columns, PDF text ' + cfg.fs + (cfg.by ? ' · by ' + cfg.by : '') + (cfg.at ? ' · ' + fmt(cfg.at) : '') + '. Set the columns and text size above, then Save as default.'
+      : 'Built-in default is in use. Set the columns and text size above, then Save as default: this report opens with them for everyone.';
+  }
+  function admSave(reset) {
+    if (!isAdmin()) return;
+    if (typeof gatePinAsk !== 'function' || typeof gateRpc !== 'function') return;
+    if (navigator.onLine === false) return say('No internet: the default is saved on the server only', 'error');
+    var cat = S.cat, keys = chosenCols().map(function (c) { return c.k; }), fsz = S.fs, label = catLabel(cat);
+    if (!reset && !keys.length) return say('Choose at least one column', 'error');
+    gatePinAsk('Report Default · PIN Required', (reset ? 'go back to the built-in default of ' : 'save the default columns and text size of ') + label, async function (auth, pin) {
+      var r = await gateRpc('gate_report_cfg_save', { p_cat: cat, p_cols: reset ? null : keys, p_fs: reset ? null : fsz, p_pin: pin });
+      if (!r.ok) {
+        say(r.error === 'NO_MIGRATION' ? 'The server needs GATE_REPORT_DEFAULTS_MIGRATION.sql (Admin)'
+          : r.error === 'NOT_ALLOWED' ? 'Only an Admin login can fix a report default' : r.error === 'WRONG_PIN' ? 'Incorrect PIN!'
+          : 'Not saved: ' + (r.detail || r.error), 'error');
+        if (r.error === 'NO_MIGRATION') { CFG.nomig = true; paintAdm(); }
+        return;
+      }
+      await cfgLoad(true);
+      if (S.cat === cat) { S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false; paintCols(); paintFs(); refresh(); paintAdm(); }
+      say(reset ? label + ': built-in default restored' : label + ': default saved (' + keys.length + ' columns, PDF text ' + fsz + ')', 'success');
+    });
+  }
+  function paintSeries() {
+    var h = $('grSeries'); if (!h) return;
+    h.innerHTML = SERIES_CHIPS.map(function (c) {
+      var on = S.series === c[0];
+      return '<button type="button" data-gr-ser="' + c[0] + '" aria-pressed="' + on + '" class="ios-btn px-3.5 py-1.5 rounded-full text-[11.5px] font-extrabold border '
+        + (on ? 'bg-teal-600 border-teal-600 text-white' : 'bg-white border-gray-200 text-gray-500') + '">' + c[1] + '</button>';
+    }).join('');
+  }
+  function paintSwitch(b, on, mt, title, onTxt, offTxt) {
+    if (!b) return;
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.className = 'ios-btn ' + mt + ' w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-left ' + (on ? 'bg-teal-600 border-teal-600 text-white' : 'bg-gray-50 border-gray-100 text-gray-700');
+    b.innerHTML = '<span class="min-w-0"><span class="block text-[12px] font-extrabold">' + title + '</span>'
+      + '<span class="block text-[10.5px] font-semibold ' + (on ? 'text-white/80' : 'text-gray-400') + '">' + (on ? onTxt : offTxt) + '</span></span>'
+      + '<i class="fa-solid ' + (on ? 'fa-toggle-on' : 'fa-toggle-off') + ' text-2xl shrink-0"></i>';
   }
   function paintSort() {
-    var b = $('grSortPs'); if (!b) return;
-    b.setAttribute('aria-pressed', S.sortPs ? 'true' : 'false');
-    b.className = 'ios-btn mt-3.5 w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-left ' + (S.sortPs ? 'bg-teal-600 border-teal-600 text-white' : 'bg-gray-50 border-gray-100 text-gray-700');
-    b.innerHTML = '<span class="min-w-0"><span class="block text-[12px] font-extrabold">Sort by ERP Packing Slip No. (PS-…) ascending</span>'
-      + '<span class="block text-[10.5px] font-semibold ' + (S.sortPs ? 'text-white/80' : 'text-gray-400') + '">' + (S.sortPs ? 'ON: smallest PS number first (a dispatch with several slips by its smallest)' : 'OFF: the report goes in the order of the date and time') + '</span></span>'
-      + '<i class="fa-solid ' + (S.sortPs ? 'fa-toggle-on' : 'fa-toggle-off') + ' text-2xl shrink-0"></i>';
+    var off = 'OFF: the report goes in the order of the date and time';
+    paintSwitch($('grSortSeries'), S.sortSeries, 'mt-3.5', 'Sort by Pass ID series ascending',
+      'ON: IN, IN-NB, OUT, PKG, VSN, DK series one after another, each by its number', off);
+    paintSwitch($('grSortPs'), S.sortPs, 'mt-2.5', 'Sort by ERP Packing Slip No. (PS-…) ascending',
+      'ON: smallest PS number first (a dispatch with several slips by its smallest)', off);
   }
   function paintOrient() {
     [].forEach.call(document.querySelectorAll('#grBox [data-gr-or]'), function (b) {
@@ -461,14 +604,14 @@
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-gr-col');
         if (S.cols[k] && chosenCols().length <= 1) { say('At least one column must stay selected', 'error'); return; }
-        S.cols[k] = !S.cols[k]; paintCols(); refresh();
+        S.cols[k] = !S.cols[k]; S.touched = true; paintCols(); refresh();
       });
     });
   }
   function refresh() {
     var r = clampRange();
     if (r.from !== S.from || r.to !== S.to) { S.from = r.from; S.to = r.to; if ($('grFrom')) { $('grFrom').value = S.from; $('grTo').value = S.to; } }
-    var n = rowsFor(S.cat, S.from, S.to).length, c = $('grCount'), w = $('grWarn');
+    var n = pickSeries(rowsFor(S.cat, S.from, S.to)).length, c = $('grCount'), w = $('grWarn');
     if (c) c.textContent = n + ' record' + (n === 1 ? '' : 's') + ' · ' + dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + chosenCols().length + ' column' + (chosenCols().length === 1 ? '' : 's');
     if (w) { w.textContent = r.msg || ''; w.classList.toggle('hidden', !r.msg); }
     [].forEach.call(document.querySelectorAll('#grBox [data-gr-do]'), function (b) { b.disabled = !n || S.busy; b.classList.toggle('opacity-40', !n || S.busy); });
@@ -571,7 +714,7 @@
   async function run(kind) {
     if (S.busy) return;
     var r = clampRange(); S.from = r.from; S.to = r.to; refresh();
-    var cols = chosenCols(), list = rowsFor(S.cat, S.from, S.to);
+    var cols = chosenCols(), list = pickSeries(rowsFor(S.cat, S.from, S.to));
     if (!cols.length) return say('Choose at least one column', 'error');
     if (!list.length) return say('No records in this range', 'info');
     if (r.msg) say(r.msg, 'info');
@@ -584,6 +727,7 @@
       var unread = 0;
       if (S.cat === DO) { try { unread = await prefetchDispatch(list); } catch (x) { unread = list.length; } }
       if (S.cat === DO && S.sortPs) list = sortByPs(list);
+      if (S.sortSeries || S.cat === ALL) list = sortBySeries(list);
       var rows = matrix(list, cols);
       if (unread) say(unread + ' dispatch' + (unread === 1 ? '' : 'es') + ': the ERP packing slips could not be read (no internet?), so Party / Items / Qty come from what the gate entry kept.', 'info');
       if (kind === 'csv') { save(new Blob([makeCsv(cols, rows)], { type: 'text/csv;charset=utf-8' }), baseName('csv')); say('CSV downloaded (' + rows.length + ' records)', 'success'); }
@@ -619,5 +763,5 @@
     setTimeout(function () { window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank'); }, 700);
   }
 
-  window.GateReports = { _sortByPs: function (l) { return sortByPs(l); }, _partyOf: function (e) { CTX = buildCtx(); return partyOf(e); }, _exitOf: function (e) { CTX = buildCtx(); return exitOf(e); }, _guardParts: guardParts, paintMenu: paintMenu, open: openPopup, close: closePopup, _makePdf: makePdf, _state: S };
+  window.GateReports = { _cfg: CFG, _defaultCols: defaultCols, _defaultFs: defaultFs, _sortByPs: function (l) { return sortByPs(l); }, _sortBySeries: function (l) { return sortBySeries(l); }, _pickSeries: function (l) { return pickSeries(l); }, _partyOf: function (e) { CTX = buildCtx(); return partyOf(e); }, _exitOf: function (e) { CTX = buildCtx(); return exitOf(e); }, _guardParts: guardParts, paintMenu: paintMenu, open: openPopup, close: closePopup, _makePdf: makePdf, _state: S };
 })();
