@@ -2060,10 +2060,15 @@ function lookupPr_(no){
   return sarvPrCatalog.find(p=>String(p.req_no||'').trim().toUpperCase()===n)||null;
 }
 // Shows / hides the widget and keeps the ★ honest about whether it is compulsory.
+/* TRANSFER: stock that comes from the other unit has no PO and no PR, so both pickers are taken off the form while the Nature of Inward is
+   Transfer (2026-12-12). A saved entry open for edit that still carries a PO number keeps its picker. */
+function inwPoPrHidden_(){return (byId('inwNatureOfInward')?.value||'')==='Transfer'&&!(sarvEditingInwardId&&inwardEditPoNumber_());}
 function syncInwPrField(){
   const grp=byId('inwPrNoFieldGroup'),btn=byId('prNumberBtn');
+  const poGrp=byId('poNumberWidget')?.closest('.form-group');
+  if(poGrp)poGrp.style.display=inwPoPrHidden_()?'none':'';
   if(!grp||!btn)return;
-  const on=inwPrFieldOn_();
+  const on=inwPrFieldOn_()&&!inwPoPrHidden_();
   grp.style.display=on?'':'none';
   // A PO was ticked after PRs had been picked — the PO's rows now own the form,
   // so the stale PR link goes with them.
@@ -6805,6 +6810,94 @@ function updateOutwardModeText(){
   const val=sel?.value||'';
   el.textContent=val?(OUTWARD_MODE_LABELS[val]||val):'—';
 }
+/* ── OUTWARD › Nature of Dispatch = Transfer (2026-12-12) ───────────────────
+   A Transfer never comes back as such: choosing it fills Party Name = SARV INDIA HOME FURNISHING UNIT-I and
+   Location = PANIPAT UNIT-1 when the entry leaves Store 2, UNIT-II / PANIPAT UNIT-2 when it leaves Store 1 (the other unit), and Target Return Date is
+   left blank and HIDDEN (a Non-Returnable entry; it is not asked at Submit either). Both boxes are LOCKED (read only, grey) while the
+   Transfer stands (user's decision). Choosing another Nature takes the values back and unlocks the boxes and the date. Only a NEW entry is filled; an entry open for
+   edit keeps its own values (the date is still not asked for a Transfer). An ISSUE has its own fixed fields (applyIssueFixedFields). */
+let sarvOutTransferAuto_=null;   // {party, loc} what the Transfer choice put in the boxes
+function sarvOutTransferTo_(){
+  const o=SARV_STORES[sarvStore==='STORE 1'?'STORE 2':'STORE 1'];   // the OTHER unit (the user's decision): Store 1 sends to UNIT-II, Store 2 to UNIT-I
+  return {party:'SARV INDIA HOME FURNISHING '+o.unit,loc:'PANIPAT '+o.unitNo};
+}
+function outwardTransferSync_(){
+  const trd=byId('outTargetReturnDate'),grp=byId('outTargetReturnDateGroup'),star=grp&&grp.querySelector('label span');
+  const lockDate=(on,keepGroup)=>{   // keepGroup: an ISSUE hides / shows the group itself (applyIssueFixedFields)
+    if(grp&&!keepGroup)grp.style.display=on?'none':'';   // a Transfer: the Target Return Date is not shown at all
+    if(!trd)return;
+    if(on){trd.value='';trd.disabled=true;trd.style.background='#f1f5f9';trd.style.cursor='not-allowed';trd.title='A Transfer is a Non-Returnable entry: no Target Return Date';}
+    else{trd.disabled=false;trd.style.background='';trd.style.cursor='';trd.title='';}
+    if(star)star.style.display=on?'none':'';
+  };
+  const party=byId('outPartyName'),loc=byId('outLocation');
+  // the two boxes are locked (read only, grey) while a Transfer filled them; taken back with the Nature / on an edit
+  const lockBox=(el,on,keepRo)=>{
+    if(!el)return;
+    if(on){el.readOnly=true;el.style.background='#f1f5f9';el.style.cursor='not-allowed';el.title='Fixed for a Transfer (the other unit); choose another Nature of Dispatch to change it';el.dataset.trLock='1';}
+    else if(el.dataset.trLock==='1'){el.dataset.trLock='';el.title='';if(!keepRo){el.readOnly=false;el.style.background='';el.style.cursor='';}}
+  };
+  if((byId('outEntryTypeSelect')?.value||'')==='ISSUE'){lockDate(false,true);lockBox(party,false,true);lockBox(loc,false,true);return;}   // an ISSUE locks / hides its own fields
+  const on=(byId('outNatureOfDispatch')?.value||'')==='Transfer';
+  lockDate(on&&!sarvEditingOutwardId);
+  if(sarvEditingOutwardId){lockBox(party,false);lockBox(loc,false);return;}   // a saved entry keeps its own party / location / date, all editable
+  if(!party||!loc)return;
+  const fire=el=>{el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
+  if(on){
+    const to=sarvOutTransferTo_();
+    party.value=to.party;fire(party);   // (the party pick may fill Location from the Supplier Master: set it after)
+    loc.value=to.loc;fire(loc);
+    sarvLastOutPartyCity='';
+    sarvOutTransferAuto_=to;
+    lockBox(party,true);lockBox(loc,true);
+  }else{
+    lockBox(party,false);lockBox(loc,false);
+  }
+  if(!on&&sarvOutTransferAuto_){
+    if(party.value.trim().toUpperCase()===sarvOutTransferAuto_.party){party.value='';fire(party);}
+    if(loc.value.trim().toUpperCase()===sarvOutTransferAuto_.loc){loc.value='';fire(loc);}
+    sarvOutTransferAuto_=null;
+  }
+}
+/* ── INWARD › Nature of Inward = Transfer (2026-12-12), the mirror of the Outward Transfer above ─────────────────────────────────────
+   Stock arriving from the OTHER unit: choosing Transfer on a NEW Inward / Inward NB fills Supplier Name = SARV INDIA HOME FURNISHING
+   UNIT-I when the entry is booked in Store 2 (UNIT-II in Store 1) and locks it; Party State is filled from that supplier's State in the
+   Supplier Master (when it has one and the list offers it) and locked too. Choosing another Nature takes the values back and unlocks
+   them. Not touched: an entry open for edit, an approved draft / PO that already locked the Supplier Name (loadPoIntoInward sets
+   the Nature back to Purchase anyway). */
+let sarvInwTransferAuto_=null;   // {sup, state} what the Transfer choice put in the boxes
+function inwardTransferSync_(){
+  const sup=byId('supplierName'),st=byId('partyState');if(!sup)return;
+  const lockBox=(el,on)=>{
+    if(!el)return;
+    const sel=el.tagName==='SELECT';
+    if(on){if(sel)el.disabled=true;else el.readOnly=true;el.style.background='#f1f5f9';el.style.cursor='not-allowed';el.title='Fixed for a Transfer (the other unit); choose another Nature of Inward to change it';el.dataset.trLock='1';}
+    else if(el.dataset.trLock==='1'){el.dataset.trLock='';el.title='';if(sel)el.disabled=false;else el.readOnly=false;el.style.background='';el.style.cursor='';}
+  };
+  const fire=el=>{el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
+  const on=(byId('inwNatureOfInward')?.value||'')==='Transfer';
+  if(sarvEditingInwardId||sarvInwDraftActive){lockBox(sup,false);lockBox(st,false);return;}   // a saved entry / an approved draft keeps its own values
+  if(on){
+    if((sup.readOnly||sup.disabled)&&sup.dataset.trLock!=='1')return;   // another lock (PO, draft, gate) owns the box
+    const to=sarvOutTransferTo_().party;
+    sup.value=to;fire(sup);
+    let state='';
+    const m=(typeof sarvSupplierCatalog!=='undefined'?sarvSupplierCatalog:[]).find(x=>String(x.supplier_name||'').trim().toUpperCase()===to);
+    if(m&&m.state&&st){
+      const o=[...st.options].find(op=>String(op.value).trim().toUpperCase()===String(m.state).trim().toUpperCase());
+      if(o){st.value=o.value;fire(st);state=o.value;}
+    }
+    lockBox(sup,true);if(state)lockBox(st,true);
+    sarvInwTransferAuto_={sup:to,state};
+  }else{
+    lockBox(sup,false);lockBox(st,false);
+    if(sarvInwTransferAuto_){
+      if(sup.value.trim().toUpperCase()===sarvInwTransferAuto_.sup){sup.value='';fire(sup);}
+      if(sarvInwTransferAuto_.state&&st&&st.value===sarvInwTransferAuto_.state){st.value='';fire(st);}
+      sarvInwTransferAuto_=null;
+    }
+  }
+}
 /* ── ISSUE: fixed header fields ───────────────────────────────────────
    An ISSUE is always this unit drawing its own consumables and carrying them
    by hand, so these header fields never vary from entry to entry. On ISSUE they
@@ -6847,6 +6940,7 @@ function applyIssueFixedFields(){
   const grp=byId('outTargetReturnDateGroup'),trd=byId('outTargetReturnDate');
   if(grp)grp.style.display=isIssue?'none':'';
   if(isIssue&&trd)trd.value='';
+  if(!isIssue)outwardTransferSync_();   // back on an OUTWARD whose Nature is Transfer: the date stays locked
   // Store photos are optional on an ISSUE: the Issue Supervisor's photos are
   // the proof (see the photo gate in saveOutwardWithPdf_).
   // (2026-12-09) the photos are optional on every entry type now: the star stays hidden, only the hint differs
@@ -6885,6 +6979,7 @@ function populateNatureOfDispatch(){
   }
   if(!sel.dataset.modeBound){
     sel.addEventListener('change',updateOutwardModeText);
+    sel.addEventListener('change',outwardTransferSync_);   // Transfer: Party / Location filled, no Target Return Date
     sel.dataset.modeBound='1';
   }
   // The options were just rebuilt and the select handed back — a Nature pinned
@@ -7291,6 +7386,7 @@ function bindOriginalControls(){
   if(natureSel&&!natureSel.dataset.natureBound){
     natureSel.addEventListener('change',()=>{
       const isRepair=natureSel.value==='Repaired';
+      inwardTransferSync_();   // Transfer: Supplier Name (the other unit) + Party State filled and locked
       if(byId('repairOutwardGroup'))byId('repairOutwardGroup').style.display=isRepair?'block':'none';
       if(byId('gatePassFieldGroup'))byId('gatePassFieldGroup').style.display=isRepair?'':'none';
       if(byId('gatePassMandatoryBadge'))byId('gatePassMandatoryBadge').style.display=isRepair?'inline':'none';
@@ -26471,10 +26567,16 @@ let PR_TEAL=[13,92,83];
         never sent to the Unloader Supervisor (GATE UNLOADER PHOTOS); Submit waits until an Unloader is assigned
         AND done. Without a Gate Entry No. (or an old one that never asked for approval) the Unloader Supervisor
         step as before. */
-     const gul=await inwGateUlGate_();
+     /* TRANSFER (2026-12-12): stock that comes from the other unit is not unloaded from a supplier's vehicle at this gate, so
+        no Unloader step applies: neither the Unloader Supervisor nor the gate's Unloader is asked or waited for, and no unload info
+        is printed. (The MD approval below is unchanged.) */
+     const trNoUl=!sarvEditingInwardId&&(byId('inwNatureOfInward')?.value||'')==='Transfer';
+     if(trNoUl)sarvInwUnloadActive=null;
+     const gul=trNoUl?true:await inwGateUlGate_();
      if(gul===false)return;
      // an earlier Submit set the gate's Unloader, and the Gate Entry No. was changed / cleared since
      if(gul!==true&&sarvInwUnloadActive&&sarvInwUnloadActive.viaGate)sarvInwUnloadActive=null;
+     if(trNoUl)sarvInwUnloadActive=null;   // gul true above only skips the checks: nothing is recorded as an unload
      /* BY-PASS: the Unloader Supervisor (IN_UL_SUPERVISOR) and the MD (IN_MD_QTY) can each be waived in the By-Pass app,
         for this gate entry / Store Inward No. / PO / PR or for this user. A waived step still prints who waived it. */
      const bpRefs=sarvBpFormRefs_(rows);
@@ -26493,7 +26595,8 @@ let PR_TEAL=[13,92,83];
         has something ticked: an Admin edit never re-ticks the picker, and that
         is exactly where a quantity is most likely to be changed. On a database
         without inward_approvals it falls back to the Edit Password. */
-     const overrides=inwardDocOverrides(rows);
+     /* TRANSFER (2026-12-12): no MD approval either (a new entry or an edit): the stock comes from the other unit, there is no PO / PR to go beyond. */
+     const overrides=(byId('inwNatureOfInward')?.value||'')==='Transfer'?[]:inwardDocOverrides(rows);
      let mdOk=true;
      if(overrides.length){
        const bpMd=await sarvBpHas_('IN_MD_QTY',bpRefs);
@@ -26762,7 +26865,7 @@ let PR_TEAL=[13,92,83];
    // so it is only a required field while the form is an OUTWARD.
    const outReq=[{id:'outPartyName',label:'Party Name'},{id:'outLocation',label:'Location'}];
    if(pVal('outEntryTypeSelect')!=='ISSUE'){
-     outReq.push({id:'outTargetReturnDate',label:'Target Return Date'});
+     if(pVal('outNatureOfDispatch')!=='Transfer')outReq.push({id:'outTargetReturnDate',label:'Target Return Date'});   // a Transfer is Non-Returnable: no date
      // The dropdown opens unselected on OUTWARD, so the pick has to be checked
      // here — nothing else stops a blank Nature of Dispatch from being saved.
      outReq.push({id:'outNatureOfDispatch',label:'Nature of Dispatch'});
@@ -27289,6 +27392,7 @@ async function saveRequirementWithPdf(){
    }
    const nat=byId('inwNatureOfInward');
    if(nat){nat.value='Purchase';nat.dispatchEvent(new Event('change'));}
+   sarvInwTransferAuto_=null;inwardTransferSync_();   // the cleared form: Supplier Name / Party State open again
    const gp=byId('gatePassNo');if(gp){gp.readOnly=false;gp.style.background='';gp.title='';}
    setInwardPoLock(false);
    const tb=byId('itemTableBody');if(tb){tb.innerHTML='';addNewRow();}
@@ -27336,6 +27440,7 @@ async function saveRequirementWithPdf(){
       Nature to the next one. */
    const nodSel=byId('outNatureOfDispatch');
    if(nodSel){nodSel.value='';nodSel.style.border='';nodSel.style.background='';}
+   sarvOutTransferAuto_=null;outwardTransferSync_();   // a new form: the Target Return Date is open again
    sarvLastOutPartyCity='';   // fields are blank again, so nothing is "auto-filled"
    const od=byId('outDate');if(od)od.value=today();
    // Same rule as the Inward side — a pinned type survives the clear.
@@ -36766,6 +36871,41 @@ function inwGateIsNbEntry_(r){return !!r&&(String(r.inEntryType||'').toUpperCase
 // the form's Nature of Inward is Return (value 'Repaired'), and a gate entry made through the gate's Pending Returnable
 function inwIsRetForm_(){return (byId('inwNatureOfInward')?.value||'')==='Repaired';}
 function inwGateIsRetEntry_(r){return !!r&&/^REPAIR$/i.test(String(r.refType||''));}
+/* UNIT TRANSFER (2026-12-12, sql/GATE_TRANSFER_IN_LIST_MIGRATION.sql, gate_transfer_list): with Nature of Inward = Transfer the Gate Entry No. list
+   holds ONLY the Transfers the OTHER store sent (kind 'TRANSFER': the TRANSFER IN entry of this store's gate once received, or the other gate's
+   TRANSFER OUT while it is still on the way, transit), each with its pipeline Store X Outward -> Gate X Out -> Gate Y In -> Store Y entry. Every other
+   form leaves them out. Booked like a gate Inward: inward_entries.gate_entry_no = the TRANSFER IN entry's number. */
+function inwIsTrForm_(){return (byId('inwNatureOfInward')?.value||'')==='Transfer';}
+function inwGateIsTrEntry_(r){return !!r&&r.kind==='TRANSFER';}
+const inwTrGate_=g=>g==='G1'?'Gate-1':'Gate-2';
+function inwTrOpt_(r){
+  const t=r.trf||{}, ready=inwGateReady_(r);
+  return '<option value="'+escText(r.no)+'"'+(ready?' data-iosdd-cls="ok" style="background:#dcfce7;color:#166534;font-weight:700;"':'')+'>'
+    +escText(r.no)+' · Transfer from '+escText(inwTrGate_(t.fromGate))+' · '+escText(r.party||'-')
+    +(t.outward&&t.outward.no?' · Outward '+escText(t.outward.no):(t.ref?' · Ref '+escText(t.ref):''))
+    +(t.items?' · '+escText(t.items)+(t.qty?' ('+escText(t.qty)+')':''):'')
+    +(r.vehicle&&r.vehicle!=='N/A'?' · '+escText(r.vehicle):'')+' · '+escText(inwGateDmyT_(r.inTime))+' · '+escText(inwGateStepTxt_(r))+'</option>';
+}
+// Fetch Data of a Transfer: the item rows from the lines of the Store Outward it was sent against
+async function inwTrFillItems_(r){
+  const t=r.trf||{}, no=(t.outward&&t.outward.no)||t.ref;if(!no)return false;
+  const oq=await SB.from('outward_entries').select('id,document_no,lot_no').eq('document_no',no).limit(1);
+  const o=(oq.data||[])[0];if(!o)return false;
+  const lq=await SB.from('outward_lines').select('*, items(name,description,make,category,uom)').eq('outward_id',o.id).order('id');
+  if(lq.error||!(lq.data||[]).length)return false;
+  const tb=byId('itemTableBody');if(!tb)return false;
+  tb.innerHTML='';
+  lq.data.forEach(line=>{
+    addNewRow();const tr=tb.lastElementChild;if(!tr)return;
+    const it=line.items||{}, set=(q,v)=>{const e=tr.querySelector(q);if(e)e.value=v??''};
+    set('.item-name',it.name||'');set('.item-desc',it.description||'');set('.item-make',it.make||'');set('.item-cat',it.category||'General');set('.item-uom',line.uom||it.uom||'PCS');
+    set('.qty-field',pNum(line.qty));
+    if(pNum(line.weight)>0)set('.weight-field',pNum(line.weight));
+  });
+  if(byId('lotNo')&&o.lot_no&&!byId('lotNo').value)byId('lotNo').value=o.lot_no;
+  applyInwardNbGstLock();updateStoreTotals();
+  return true;
+}
 function inwGateUlPayRow_(v){
   v=v==null?inwGateVal_():String(v||'');
   if(v.indexOf(INW_UL_PFX)!==0)return null;
@@ -36829,6 +36969,12 @@ async function inwGateLoad_(force){
         S.err=S.noMig?'':(r.error.message||'read failed');S.list=[];
       }else if(r.data&&r.data.success===false){S.noMig=false;S.err=String(r.data.error||'NOT_ALLOWED');S.list=[];}
       else{S.noMig=false;S.err='';S.list=(r.data&&r.data.rows)||[];S.required=!!(r.data&&r.data.required);}
+      // UNIT TRANSFER: the Transfers sent by the other store (no function yet = none, said in the box on a Transfer form)
+      try{
+        const t=await SB.rpc('gate_transfer_list',{p_token:tok,p_store:store,p_days:30});
+        if(t.error){S.trNoMig=t.error.code==='PGRST202'||t.error.code==='42883'||/gate_transfer_list|schema cache/i.test(t.error.message||'');}
+        else if(t.data&&t.data.success!==false){S.trNoMig=false;const tr=t.data.rows||[];if(tr.length)S.list=(S.list||[]).concat(tr);}
+      }catch(e){}
       // UNLOADING BILL: the Payable unloadings (no function yet = none, said in the box only in the Inward NB form)
       try{
         const u=await SB.rpc('gate_ul_payable_list',{p_token:tok,p_store:store,p_days:30});
@@ -36867,7 +37013,7 @@ function inwGateRender_(){
   const inpAll=mine?[]:(S.inp||[]).slice();
   if(sarvInwPendActive&&!inpAll.some(p=>String(p.id)===String(sarvInwPendActive.id)))inpAll.unshift(sarvInwPendActive.row);
   const held=new Set(inpAll.map(p=>p.gateEntryNo).filter(Boolean));   // from ALL of them: a hidden one still holds its gate entry
-  const nb=inwIsNbForm_(), ret=inwIsRetForm_();
+  const nb=inwIsNbForm_(), ret=inwIsRetForm_(), tr=inwIsTrForm_();
   /* (2026-11-27) The store's own entries go by their Entry Type too: an INWARD NB Store Inward No. / challan is offered only on
      an INWARD NB form and an INWARD one only on an INWARD form (the one loaded on the form always stays). */
   const typeOk=t=>(String(t||'INWARD').toUpperCase()==='INWARD NB')===nb;
@@ -36880,15 +37026,17 @@ function inwGateRender_(){
      Nature of Inward = Return ('Repaired'), which then offers nothing else; the record being edited keeps its own. */
   const own=r=>mine&&r.usedBy&&r.usedBy.id===mine;
   const opts=(S.list||[]).filter(r=>(!r.usedBy||r.usedBy.id===mine)&&!held.has(r.no)
-    &&(nb||!inwGateIsNbEntry_(r)||own(r))&&(ret===inwGateIsRetEntry_(r)||own(r)));
-  {const hid=cur&&!mine&&(S.list||[]).find(r=>r.no===cur&&((!nb&&inwGateIsNbEntry_(r))||(ret!==inwGateIsRetEntry_(r))));
+    &&(nb||!inwGateIsNbEntry_(r)||own(r))&&(ret===inwGateIsRetEntry_(r)||own(r))&&(tr===inwGateIsTrEntry_(r)||own(r)));   // a Transfer form: only the Unit Transfers, every other form: none of them
+  {const hid=cur&&!mine&&(S.list||[]).find(r=>r.no===cur&&((!nb&&inwGateIsNbEntry_(r))||(ret!==inwGateIsRetEntry_(r))||(tr!==inwGateIsTrEntry_(r))));
    if(hid){
      S.want='';   // said once, not on every refresh
-     showToast('Gate entry '+escText(cur)+(!nb&&inwGateIsNbEntry_(hid)?' is an <b>Inward NB</b> at the gate: it is offered only when the Entry Type is INWARD NB.'
+     showToast('Gate entry '+escText(cur)+(tr&&!inwGateIsTrEntry_(hid)?' is not a Unit Transfer: with Nature of Inward = Transfer only the Transfers sent by the other store are offered.'
+       :!tr&&inwGateIsTrEntry_(hid)?' is a <b>Unit Transfer</b>: it is offered only when the Nature of Inward is Transfer.'
+       :!nb&&inwGateIsNbEntry_(hid)?' is an <b>Inward NB</b> at the gate: it is offered only when the Entry Type is INWARD NB.'
        :ret?' is not a Pending Return: with Nature of Inward = Return only the gate\'s <b>Pending Return</b> entries are offered.'
        :' is a <b>Pending Returnable</b> (Repair Return) at the gate: it is offered only when the Nature of Inward is Return.'),'warn');
    }}
-  S.renderRet=ret;
+  S.renderRet=ret;S.renderTr=tr;
   const ulOpts=nb&&!ret?(S.ulList||[]).filter(r=>!r.usedBy||r.usedBy.id===mine):[];
   S.renderNb=nb;
   const inpHtml=inp.length?'<optgroup label="Store Inward No. · submitted, waiting / approved">'+inp.map(p=>
@@ -36905,7 +37053,7 @@ function inwGateRender_(){
     return '<option value="'+escText(CHL_PFX+r.id)+'">'+escText(r.document_no||'-')+' · '+escText(r.supplier_name||'-')
       +(r.invoice_no?' · Challan '+escText(r.invoice_no):'')+' · '+escText(due.txt)+'</option>';}).join('')+'</optgroup>':'';
   const grp=inpHtml||ulHtml||chlHtml;
-  sel.innerHTML='<option value="">-- Select the gate\'s Inward entry / Store Inward No. --</option>'+inpHtml+chlHtml+ulHtml+(grp?'<optgroup label="Gate Inward entries">':'')+opts.map(r=>
+  sel.innerHTML='<option value="">-- Select the gate\'s Inward entry / Store Inward No. --</option>'+inpHtml+chlHtml+ulHtml+(grp?'<optgroup label="'+(tr?'Unit Transfer · sent by the other store':'Gate Inward entries')+'">':'')+opts.map(r=>r.kind==='TRANSFER'?inwTrOpt_(r):
     // ready for the Store entry = GREEN in the list (data-iosdd-cls for the ios-dropdown list, style for a native one)
     '<option value="'+escText(r.no)+'"'+(inwGateReady_(r)?' data-iosdd-cls="ok" style="background:#dcfce7;color:#166534;font-weight:700;"':'')+'>'+escText(r.no)+(r.kind==='VISITOR'?' · '+escText(inwVisLabel_(r))+' visitor '+escText(r.visitor||'-')+' of':'')
       +(inwGateIsSmp_(r)?' · Sample / Other ('+escText(r.returnType==='RETURNABLE'?'Returnable':'Non-Returnable')+')'+(r.item?' '+escText(r.item):'')+' from':'')+' · '+escText(r.party||'-')+(r.refNo?' · '+escText((r.refType||'Ref')+' '+r.refNo):'')
@@ -36966,6 +37114,14 @@ function inwGateInfo_(){
   const ip=inpRowOf_();
   if(ip&&!row){box.innerHTML=inpInfoHtml_(ip,false);return;}
   if(!row){
+    // a Transfer form lists only the Unit Transfers the other store sent (inwGateRender_)
+    if(inwIsTrForm_()){
+      const rr=(S.list||[]).filter(r=>inwGateIsTrEntry_(r)&&!r.usedBy), nw=rr.filter(r=>r.transit).length, nr=rr.length-nw;
+      box.innerHTML=S.trNoMig?'<span style="color:#92400e;font-weight:700;">The Unit Transfer list needs sql/GATE_TRANSFER_IN_LIST_MIGRATION.sql (Admin). Until then a Transfer is booked without a Gate Entry No.</span>'
+        :'<span style="color:#475569;">'+(S.list?(rr.length?'<b>'+nr+'</b> Transfer'+(nr===1?'':'s')+' sent by the other store received at '+escText(inwGateLabel_())+', not booked yet'+(nw?' · <b>'+nw+'</b> still on the way':'')+'. Choose the one of this delivery to see its pipeline, then press Fetch Data.'
+          :'No Transfer sent by the other store in the last 30 days. It shows up here by itself once its Store Outward (Nature of Dispatch = Transfer) has gone through the gates; a Transfer without a gate entry can still be booked without one.'):'Loading the gate entries…')+'</span>';
+      return;
+    }
     // a Return form lists only the gate's Pending Return entries (inwGateRender_): said so, counted the same way
     if(inwIsRetForm_()){
       const nbF=inwIsNbForm_(), rr=(S.list||[]).filter(r=>!r.usedBy&&inwGateIsRetEntry_(r)&&(nbF||!inwGateIsNbEntry_(r)));
@@ -36973,7 +37129,7 @@ function inwGateInfo_(){
         :'No Pending Return entry of '+escText(inwGateLabel_())+' in the last 30 days. The gate makes it under Inward Material › Pending Returnable; then press Refresh.'):'Loading the gate entries…')+'</span>';
       return;
     }
-    const n=(S.list||[]).filter(r=>!r.usedBy).length;
+    const n=(S.list||[]).filter(r=>!r.usedBy&&!inwGateIsTrEntry_(r)).length;
     if(inwIsNbForm_()){
       const nu=(S.ulList||[]).filter(r=>!r.usedBy).length;
       if(nu){box.innerHTML='<span style="color:#1e3a8a;font-weight:700;">'+nu+' Payable unloading'+(nu===1?'':'s')+' waiting for the Unloader\'s bill (UL · …). Choose one to book its bill as this Inward NB.</span>'
@@ -37146,6 +37302,11 @@ async function inwGatePicked_(){
     renderPoNumberPanel();   // the PO list follows the gate entry's party
     const filled=[...document.querySelectorAll('#itemTableBody tr:not(.po-info-row)')].some(tr=>(tr.querySelector('.item-name')?.value||'').trim());
     const refs=String(r.refNo||'').split(/[,;]/).map(x=>x.trim()).filter(Boolean);
+    // UNIT TRANSFER: the item rows come from the lines of its Store Outward (nothing typed by hand is replaced)
+    if(inwGateIsTrEntry_(r)&&!r.transit&&!filled&&!sarvInwDraftActive){
+      try{if(await inwTrFillItems_(r))showToast('Gate '+escText(r.no)+': items of Outward '+escText(((r.trf||{}).outward||{}).no||(r.trf||{}).ref||'')+' filled');}
+      catch(e){console.warn('[SARV] Transfer items not filled:',e.message||e);}
+    }
     /* The gate's PO(s): EVERY PO the guard ticked is ticked here too (an entry may carry several, "PO-1, PO-2"),
        also when other POs were ticked before the gate entry was picked; only item rows typed by hand
        (no PO / PR loaded) are never thrown away. A gate PO missing from the open list reads the list again
@@ -37213,7 +37374,7 @@ async function inwGateRefresh_(force){
   const before=sarvInwGate.list, beforeUl=sarvInwGate.ulList, beforeInp=sarvInwGate.inp;
   await inwGateLoad_(force);
   inpFollow_();
-  if(force||before!==sarvInwGate.list||beforeUl!==sarvInwGate.ulList||beforeInp!==sarvInwGate.inp||sarvInwGate.renderNb!==inwIsNbForm_()||sarvInwGate.renderRet!==inwIsRetForm_()||!byId('inwGateEntryNo').options.length)inwGateRender_();
+  if(force||before!==sarvInwGate.list||beforeUl!==sarvInwGate.ulList||beforeInp!==sarvInwGate.inp||sarvInwGate.renderNb!==inwIsNbForm_()||sarvInwGate.renderRet!==inwIsRetForm_()||sarvInwGate.renderTr!==inwIsTrForm_()||!byId('inwGateEntryNo').options.length)inwGateRender_();
   else inwGateInfo_();
   // the Unloader uploaded while the Store waited on the form: their photos come in by themselves
   const r=(sarvInwGate.list||[]).find(x=>x.no===inwGateVal_());
@@ -37290,6 +37451,8 @@ async function inwGateGate_(){
   }
   if(!v){
     if(mine)return true;                       // an older record without one stays as it is
+    // TRANSFER (2026-12-12): stock from the other unit has no gate delivery entry: never compulsory, never asked about (a Gate Entry No. may still be chosen)
+    if((byId('inwNatureOfInward')?.value||'')==='Transfer')return true;
     if(S.required){
       // BY-PASS (IN_GATE_ENTRY): the Store entry may be submitted without a gate entry (waived for this PO / PR / user, or skipped for everyone)
       {const bp=await sarvBpHas_('IN_GATE_ENTRY',sarvBpFormRefs_());
@@ -37305,6 +37468,12 @@ async function inwGateGate_(){
   const r=(list||[]).find(x=>x.no===v);
   if(!r&&!(mine&&v===S.want)){showToast('Gate entry '+v+' is not an Inward entry of '+inwGateLabel_()+' (30 days). Press Refresh.','warn');return false;}
   if(r&&r.usedBy&&r.usedBy.id!==mine){showToast('Gate entry '+v+' is already booked by Inward '+(r.usedBy.no||'')+'. Choose another one.','error');return false;}
+  // a Unit Transfer still on the way (not received at this gate) cannot be booked
+  if(r&&r.transit&&!mine){
+    byId('inwGateGroup')?.scrollIntoView({behavior:'smooth',block:'center'});
+    showToast('Transfer <b>'+escText(v)+'</b> is still on the way: '+escText(inwGateStepTxt_(r))+'. Submit again once the gate has received it.','warn');
+    return false;
+  }
   // still waiting for its approver (listed, but not bookable yet)
   if(r&&!mine&&inwGateApPending_(r)){
     byId('inwGateGroup')?.scrollIntoView({behavior:'smooth',block:'center'});
@@ -37373,7 +37542,7 @@ var sarvInwGatePh={uid:'',sig:'',busy:false,err:'',list:[]};
 const GATE_PH_LABEL={visitorPhoto:'Gate · Visitor',billPhoto:'Gate · Bill',itemPhoto:'Gate · Item',vehiclePhoto:'Gate · Vehicle (weighbridge)',outPhoto:'Gate · Vehicle at Out'};
 async function inwGatePhotosLoad_(r){
   const S=sarvInwGatePh, ul=inwGateUlOf_(r);
-  S.uid=r?String(r.uid||''):''; S.sig=r?r.uid+'|'+(ul?ul.status+(ul.photoCount||0):''):''; S.list=[]; S.err='';
+  S.uid=r&&!inwGateIsTrEntry_(r)?String(r.uid||''):''; S.sig=r?r.uid+'|'+(ul?ul.status+(ul.photoCount||0):''):'';   // a Unit Transfer has no guard photos in gate_inward_photos S.list=[]; S.err='';
   if(!S.uid){inwGatePhotosRender_();return;}
   const uid=S.uid; S.busy=true; inwGatePhotosRender_();
   try{
@@ -37501,6 +37670,32 @@ function inwGatePipeHtml_(row){
   };
   const arrow='<div style="align-self:center;color:#94a3b8;font-weight:800;flex:none;">→</div>';
   const steps=[];
+  // a UNIT TRANSFER sent by the other store: Store X Outward → Gate X Out → Gate Y In → Store Y entry
+  if(inwGateIsTrEntry_(row)){
+    const t=row.trf||{}, ow=t.outward||null, out=t.out||null, gF=inwTrGate_(t.fromGate), gT=inwTrGate_(t.toGate);
+    const sF=ow&&ow.store?String(ow.store).replace(/^STORE /i,'Store '):(t.fromGate==='G1'?'Store 1':'Store 2'), sT=t.toGate==='G1'?'Store 1':'Store 2';
+    steps.push(step(ow?'done':'off',sF+' · Outward',ow?String(ow.date||''):'',[
+      ow?'Outward <b>'+escText(ow.no)+'</b>':(t.ref?'Gate Pass <b>'+escText(t.ref)+'</b> (not found in the ERP)':'No Store Outward number on the gate entry'),
+      ow&&ow.party?'To <b>'+escText(ow.party)+'</b>':'',
+      t.items?escText(t.items)+(t.qty?' · Qty '+escText(t.qty):''):'']));
+    steps.push(out?step('done',gF+' · Out',inwGateDmyT_(out.at),[
+        'Out entry <b>'+escText(out.no||'-')+'</b>',
+        out.vehicle&&out.vehicle!=='N/A'?'Vehicle: <b>'+escText(out.vehicle)+'</b>':'',
+        out.driver?'Driver: '+escText(out.driver):'',
+        out.guard?'Guard: '+escText(out.guard):''])
+      :step('miss',gF+' · Out','',['No gate Out entry found for it']));
+    steps.push(row.transit
+      ?step('wait',gT+' · In','On the way',['Not received at '+gT+' yet: its guard receives it under Transfer › Arriving','Nothing can be booked before'])
+      :step('done',gT+' · In',inwGateDmyT_(row.inTime),[
+        'Received as <b>'+escText(row.no)+'</b>',
+        row.vehicle&&row.vehicle!=='N/A'?'Vehicle: <b>'+escText(row.vehicle)+'</b>':'',
+        row.guard?'Guard: '+escText(row.guard):'',
+        row.outTime?'Gate Out: '+escText(inwGateDmyT_(row.outTime)):'Vehicle inside']));
+    steps.push(row.transit?step('off',sT+' · Entry','Waits',['Allowed once '+gT+' has received it'])
+      :row.usedBy?step('done',sT+' · Entry','Booked',['Inward <b>'+escText(row.usedBy.no||'-')+'</b>'])
+      :step('done',sT+' · Entry','Ready to Submit',['The Supplier is <b>'+escText(row.party||'-')+'</b> (the sending unit)']));
+    return '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;">'+steps.join(arrow)+'</div>';
+  }
   // a Sample / Other entry: Gate In · Sample → Approved → Store entry
   if(inwGateIsSmp_(row)){
     steps.push(step('done','Gate In · Sample / Other',inwGateDmyT_(row.inTime),[
@@ -37766,6 +37961,7 @@ function inpState_(p){
 // a gate entry still waiting for its approver (gate_inward_list lists PENDING ones too since 2026-11-26)
 function inwGateApPending_(r){ return !!(r&&r.approval&&String(r.approval.status||'').toUpperCase()==='PENDING'); }
 function inwGateStepTxt_(r){
+  if(inwGateIsTrEntry_(r)){const g=inwTrGate_((r.trf||{}).toGate);return r.transit?'On the way: not received at '+g+' yet':'Received at '+g+' · ready for Store entry';}
   if(inwGateApPending_(r))return 'Waiting: Approver'+(r.approver?' '+r.approver:'')+' to approve';
   if(!r||r.kind==='VISITOR')return 'Ready for Store entry';
   if(!Object.prototype.hasOwnProperty.call(r,'unload'))return 'Ready for Store entry';
@@ -38475,7 +38671,7 @@ function gbItems_(){
   const S=sarvInwGate, store=GB.store||sarvStore, out=[];
   const canIn=sarvStoreTabVisible(store,'HOME_IN'), canNb=sarvStoreTabVisible(store,'HOME_IN_NB');
   const inp=S.inp||[], held=new Set(inp.map(p=>p.gateEntryNo).filter(Boolean));
-  (S.list||[]).filter(r=>!r.usedBy&&!held.has(r.no)).forEach(r=>{
+  (S.list||[]).filter(r=>!r.usedBy&&!held.has(r.no)&&!inwGateIsTrEntry_(r)).forEach(r=>{   // Unit Transfers are booked from the Inward form's own list
     const nb=inwGateIsNbEntry_(r), ret=inwGateIsRetEntry_(r), ready=inwGateReady_(r);
     const lines=[];
     if(r.kind==='VISITOR')lines.push(inwVisLabel_(r)+' visitor '+(r.visitor||'-'));
