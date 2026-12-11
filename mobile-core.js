@@ -10045,7 +10045,7 @@
         document.getElementById('mpvTitle').textContent = MPV.docs.map(d => d.label).join(' + ');
         box.innerHTML = ''; box.style.width = (MPV.zoom * 100) + '%';
         v.style.display = 'flex'; sc.scrollTop = 0;
-        mpvBarInit_(); mpvBarSync_();
+        mpvBarInit_(); mpvBarSync_(); mpvGestInit_();
         mpvSeenTxt_();
         if(MPV.obs) MPV.obs.disconnect();
         // a page counts once most of it (or most of the screen, for a page taller than the screen) has been shown
@@ -10080,6 +10080,7 @@
                     // drawn sharp enough for the zoom (up to 2x) on this screen
                     const k = Math.min(4, (cssW / vp1.width) * (window.devicePixelRatio || 1) * 1.6), vp = page.getViewport({ scale: k });
                     const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+                    cv.dataset.k = k; cv.dataset.k0 = k;
                     pg.insertBefore(cv, pg.firstChild);
                     await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
                 }catch(e){ const n = document.createElement('div'); n.className = 'mpv-note'; n.textContent = 'Page ' + p + ' could not be drawn'; pg.appendChild(n); }
@@ -10087,6 +10088,7 @@
                 mpvBarSync_();
             }
         }
+        if(MPV.zoom > 1.05) mpvSharpen_();   // the viewer opened already zoomed: draw the pages sharp for it
     }
     function mpvCloseViewer(toApprove){
         const v = document.getElementById('mpvViewer'); if(v) v.style.display = 'none';
@@ -10100,11 +10102,119 @@
         const v = document.getElementById('mpvViewer');
         if(e.key === 'Escape' && v && v.style.display !== 'none'){ e.preventDefault(); e.stopPropagation(); mpvCloseViewer(); }
     }, true);
-    function mpvZoom(dir){
-        MPV.zoom = Math.max(1, Math.min(2.5, Math.round((MPV.zoom + dir * 0.25) * 100) / 100));
-        const box = document.getElementById('mpvPages'); if(box) box.style.width = (MPV.zoom * 100) + '%';
+    /* PREVIEW ZOOM + MOVE (2026-12-12). The viewer used to zoom only with the two buttons (1x - 2.5x) and the page itself gave no way to
+       zoom or move: the viewport meta forbids the browser's own pinch (user-scalable=no) and a mouse could not drag the page. Now, on the pages:
+       two fingers pinch (zoom at the fingers), double tap / double click = 1x <-> 2.5x at that point, Ctrl + mouse wheel (and a trackpad pinch)
+       zoom at the pointer, the mouse drags the page (grab), + / - / 0 keys; one finger still scrolls natively (up to 5x). Zoom changes only the
+       width of #mpvPages (the canvases scale with it), so the "seen" test of every page is untouched. A zoomed page is drawn again sharper
+       (mpvSharpen_, only the pages near the screen, at most 4096 px wide / 8 million pixels, far ones go back to the first size). */
+    const MPV_ZMAX = 5;
+    function mpvSetZoom_(z, fx, fy){
+        const sc = document.getElementById('mpvScroll'), box = document.getElementById('mpvPages'); if(!sc || !box) return;
+        z = Math.max(1, Math.min(MPV_ZMAX, Math.round(z * 1000) / 1000));
+        if(z === MPV.zoom) return;
+        if(fx == null){ fx = sc.clientWidth / 2; fy = sc.clientHeight / 2; }
+        const cx = sc.scrollLeft + fx, cy = sc.scrollTop + fy, w0 = Math.max(1, box.offsetWidth), h0 = Math.max(1, sc.scrollHeight);
+        MPV.zoom = z; box.style.width = (z * 100) + '%';
+        const rw = box.offsetWidth / w0, rh = sc.scrollHeight / h0;   // the content grew by these: keep the point under the fingers where it was
+        sc.scrollLeft = cx * rw - fx; sc.scrollTop = cy * rh - fy;
         mpvBarSync_();
+        clearTimeout(MPV.sharpT); MPV.sharpT = setTimeout(mpvSharpen_, 220);
     }
+    function mpvZoom(dir){ mpvSetZoom_(MPV.zoom + dir * (MPV.zoom >= 2.5 ? 0.5 : 0.25)); }
+    // draw one page canvas again at scale k (offscreen first, then swapped in: no flicker)
+    async function mpvDraw_(pg, k){
+        const d = MPV.docs[+pg.dataset.doc]; if(!d || !d.pdf) return;
+        const page = await d.pdf.getPage(+pg.dataset.page), vp = page.getViewport({ scale: k });
+        const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+        await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+        cv.dataset.k = k;
+        const old = pg.querySelector('canvas'); if(!old) return;
+        cv.dataset.k0 = old.dataset.k0 || old.dataset.k || k;
+        pg.replaceChild(cv, old);
+    }
+    async function mpvSharpen_(){
+        const v = document.getElementById('mpvViewer'), sc = document.getElementById('mpvScroll'), box = document.getElementById('mpvPages');
+        if(!v || v.style.display === 'none' || !sc || !box) return;
+        if(MPV.sharpBusy){ MPV.sharpAgain = true; return; }
+        MPV.sharpBusy = true;
+        try{
+            const dpr = window.devicePixelRatio || 1, sr = sc.getBoundingClientRect();
+            const pgs = [].slice.call(box.querySelectorAll('.mpv-page'));
+            for(const pg of pgs){
+                const cv = pg.querySelector('canvas'); if(!cv) continue;
+                const r = pg.getBoundingClientRect(), near = r.bottom > sr.top - 300 && r.top < sr.bottom + 300;
+                const have = +cv.dataset.k || 0, k0 = +cv.dataset.k0 || have;
+                const d = MPV.docs[+pg.dataset.doc]; if(!d || !d.pdf) continue;
+                const page = await d.pdf.getPage(+pg.dataset.page), vp1 = page.getViewport({ scale: 1 });
+                if(near){
+                    let k = (pg.clientWidth / vp1.width) * dpr * 1.3;
+                    k = Math.min(k, 4096 / vp1.width, Math.sqrt(8e6 / (vp1.width * vp1.height)), 6);
+                    if(k > have * 1.15) await mpvDraw_(pg, k);
+                } else if(have > k0 * 1.3) await mpvDraw_(pg, k0);   // a page left behind goes back to its first size (memory)
+                if(v.style.display === 'none') break;
+            }
+        }catch(e){}
+        MPV.sharpBusy = false;
+        if(MPV.sharpAgain){ MPV.sharpAgain = false; mpvSharpen_(); }
+    }
+    function mpvGestInit_(){
+        const sc = document.getElementById('mpvScroll'); if(!sc || sc.dataset.gest) return;
+        sc.dataset.gest = '1';
+        const pt = e => { const r = sc.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+        const toggle = (x, y) => mpvSetZoom_(MPV.zoom > 1.2 ? 1 : 2.5, x, y);
+        // two fingers
+        let pin = null, raf = 0, lastTap = null;
+        const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+        sc.addEventListener('touchstart', e => {
+            if(e.touches.length === 2){ pin = { d0: dist(e.touches), z0: MPV.zoom }; lastTap = null; }
+        }, { passive: true });
+        sc.addEventListener('touchmove', e => {
+            if(!pin || e.touches.length !== 2) return;
+            e.preventDefault();   // our zoom, not the browser's
+            const t = e.touches, r = sc.getBoundingClientRect(), mx = (t[0].clientX + t[1].clientX) / 2 - r.left, my = (t[0].clientY + t[1].clientY) / 2 - r.top, z = pin.z0 * dist(t) / pin.d0;
+            if(raf) cancelAnimationFrame(raf);
+            raf = requestAnimationFrame(() => { raf = 0; mpvSetZoom_(z, mx, my); });
+        }, { passive: false });
+        // double tap: 1x <-> 2.5x at the tap
+        sc.addEventListener('touchend', e => {
+            if(pin){ if(e.touches.length < 2) pin = null; return; }
+            if(e.changedTouches.length !== 1 || e.touches.length) return;
+            const c = e.changedTouches[0], now = Date.now();
+            if(lastTap && now - lastTap.t < 320 && Math.hypot(c.clientX - lastTap.x, c.clientY - lastTap.y) < 30){
+                const r = sc.getBoundingClientRect(); toggle(c.clientX - r.left, c.clientY - r.top); lastTap = null; e.preventDefault();
+            } else lastTap = { t: now, x: c.clientX, y: c.clientY };
+        }, { passive: false });
+        sc.addEventListener('touchcancel', () => { pin = null; }, { passive: true });
+        // mouse: Ctrl + wheel / trackpad pinch zoom at the pointer; plain wheel scrolls as always; double click toggles; drag moves the page
+        sc.addEventListener('wheel', e => {
+            if(!e.ctrlKey) return;
+            e.preventDefault();
+            const p = pt(e); mpvSetZoom_(MPV.zoom * Math.exp(-e.deltaY * 0.01), p.x, p.y);
+        }, { passive: false });
+        sc.addEventListener('dblclick', e => { const p = pt(e); toggle(p.x, p.y); });
+        let drag = null;
+        sc.addEventListener('pointerdown', e => {
+            if(e.pointerType !== 'mouse' || e.button !== 0) return;
+            const r0 = sc.getBoundingClientRect(); if(e.clientX > r0.left + sc.clientWidth || e.clientY > r0.top + sc.clientHeight) return;   // the browser's own scroll bar
+            drag = { x: e.clientX, y: e.clientY, l: sc.scrollLeft, t: sc.scrollTop };
+            sc.classList.add('grabbing');
+            try{ sc.setPointerCapture(e.pointerId); }catch(x){}
+        });
+        sc.addEventListener('pointermove', e => { if(drag){ sc.scrollLeft = drag.l - (e.clientX - drag.x); sc.scrollTop = drag.t - (e.clientY - drag.y); } });
+        const end = () => { drag = null; sc.classList.remove('grabbing'); };
+        sc.addEventListener('pointerup', end); sc.addEventListener('pointercancel', end);
+        // a zoomed page that scrolled into view is drawn sharper
+        let st = 0; sc.addEventListener('scroll', () => { if(MPV.zoom > 1.05){ clearTimeout(st); st = setTimeout(mpvSharpen_, 260); } }, { passive: true });
+    }
+    // + / - / 0 on the keyboard while the preview is open
+    document.addEventListener('keydown', e => {
+        const v = document.getElementById('mpvViewer');
+        if(!v || v.style.display === 'none' || e.ctrlKey || e.metaKey || e.altKey) return;
+        if(e.key === '+' || e.key === '='){ e.preventDefault(); mpvZoom(1); }
+        else if(e.key === '-' || e.key === '_'){ e.preventDefault(); mpvZoom(-1); }
+        else if(e.key === '0'){ e.preventDefault(); mpvSetZoom_(1); }
+    });
 
     async function approveEntry() {
         if(!currentEntry || !myStage || modalViewOnly || modalTab === 'VI') return;

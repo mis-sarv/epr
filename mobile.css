@@ -1149,8 +1149,10 @@
    page never scrolled it. The page canvases and the scroll box now allow pan + pinch, and a visible SIDE SCROLL BAR
    (#mpvBar, drag its thumb) is drawn on the right edge because phone browsers hide their own. */
 .mpv-main { flex:1; min-height:0; position:relative; display:flex; }
-.mpv-scroll { flex:1; min-height:0; overflow:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-x pan-y pinch-zoom; padding:10px 24px 10px 10px; }
-.mpv-page canvas { touch-action:pan-x pan-y pinch-zoom; cursor:default; }
+/* 2026-12-12: pinch / double tap / Ctrl+wheel / mouse drag are handled by mpvGestInit_ (mobile-core.js), so the browser's own pinch is off here: the finger still scrolls (pan), two fingers zoom OUR way */
+.mpv-scroll { flex:1; min-height:0; overflow:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-x pan-y; padding:10px 24px 10px 10px; cursor:grab; user-select:none; -webkit-user-select:none; }
+.mpv-scroll.grabbing { cursor:grabbing; }
+.mpv-page canvas { touch-action:pan-x pan-y; cursor:inherit; -webkit-user-drag:none; }
 .mpv-bar { position:absolute; right:3px; top:8px; bottom:8px; width:16px; border-radius:8px; background:rgba(255,255,255,.14); touch-action:none; z-index:2; }
 .mpv-thumb { position:absolute; left:2px; right:2px; top:0; min-height:44px; border-radius:7px; background:#38bdf8; box-shadow:0 0 0 1px rgba(15,23,42,.5); }
 .mpv-bar.drag .mpv-thumb { background:#0ea5e9; }

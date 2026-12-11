@@ -899,12 +899,9 @@
                     <input type="text" id="repairSearchQuery" class="form-control"
                         placeholder="Search outward no / party / item..."
                         style="flex:2; min-width:180px;" autocomplete="off">
-                    <select class="form-control" id="repairStatusFilter" style="width:150px; font-weight:600; flex-shrink:0;">
-                        <option value="ALL">All Status</option>
-                        <option value="PENDING">Pending</option>
-                        <option value="PARTIAL">&#9684; Partial</option>
-                        <option value="COMPLETE">Complete</option>
-                    </select>
+                    <!-- Status filter: tick one or more (none ticked = all). #repairStatusFilter holds the ticked ones as PENDING,PARTIAL (ALL = no filter); chips are drawn by sarvRepairStatusChips_ (store-core.js) -->
+                    <div id="repairStatusChips" role="group" aria-label="Status" style="display:flex; gap:4px; align-items:center; flex-shrink:0; flex-wrap:wrap;"></div>
+                    <input type="hidden" id="repairStatusFilter" value="ALL">
                     <button class="btn btn-primary" id="repairRefreshBtn" style="flex-shrink:0;">Refresh</button>
                     <button class="btn" onclick="exportTableCSV('repairTrackerBody','SARV_Repair_Tracker_'+today()+'.csv',0)" style="background:#16a34a; color:#fff; flex-shrink:0; border:none;">Download CSV</button>
                     <!-- RETURN EXPENSE ROWS (store-core.js): every expense booked on a Return Inward, item-wise -->
@@ -4325,7 +4322,7 @@
 
 
 <script src="series-cfg.js?v=20261212a"></script>
-<script src="store-core.js?v=20261210f"></script>
+<script src="store-core.js?v=20261212b"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase

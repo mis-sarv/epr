@@ -3835,14 +3835,25 @@ function toggleRepairOutwardPanel(show){
   if(open)renderRepairOutwardPanel();
   panel.style.display=open?'block':'none';
 }
-async function loadRepairOutwardDropdown(){
+/* The Repair Outward list is read by several callers at about the same time (the Nature change, the list-cache refresh, a gate Fetch Data).
+   Until 2026-12-12 each one emptied sarvRepairOutwardCatalog first and filled it again after its queries, so a second load running
+   in that gap saw NO outwards: a gate Fetch Data then found nothing to tick, or loadRepairOutwardIntoInward cleared the item rows
+   and the Gate Pass No. it had just filled. Now one read at a time (callers share it; an edit of a saved Return reads on its own) and the
+   catalog is swapped in whole, never emptied while a read runs. */
+let sarvRepairLoadP_=null;
+function loadRepairOutwardDropdown(){
+  if(sarvRepairEditCtx_())return loadRepairOutwardDropdown_();
+  if(!sarvRepairLoadP_)sarvRepairLoadP_=loadRepairOutwardDropdown_().finally(()=>{sarvRepairLoadP_=null});
+  return sarvRepairLoadP_;
+}
+async function loadRepairOutwardDropdown_(){
   if(!SB_READY)return;
   await probeRepairLineLink();
   // A repaired item comes back into the store it left from: this store's repair dispatches only.
   await sarvCheckStoreCol_();
   const oq=await sarvStoreQ(SB.from('outward_entries').select('*').eq('nature_of_dispatch','Repair')).order('outward_date',{ascending:false});
   if(oq.error){console.warn('[SARV] Repair outward dropdown unavailable:',oq.error.message);return}
-  const outwards=oq.data||[];sarvRepairOutwardCatalog=[];
+  const outwards=oq.data||[];
   // REPAIR RETURN EDIT: the edited Return's own outward(s), even from the other store / not in the list above
   const ed=sarvRepairEditCtx_();
   if(ed&&ed.nos.length){
@@ -3852,7 +3863,7 @@ async function loadRepairOutwardDropdown(){
       if(!mq.error)(mq.data||[]).forEach(o=>outwards.push(o));
     }
   }
-  if(!outwards.length)return;
+  if(!outwards.length){sarvRepairOutwardCatalog=[];return;}
   const outIds=outwards.map(o=>o.id);
   const olq=await SB.from('outward_lines').select('*').in('outward_id',outIds);
   const sentByOut={};
@@ -4146,13 +4157,35 @@ window.loadRepairTracker=async function(){
     tb.innerHTML='<tr><td colspan="13" style="text-align:center;padding:16px;color:#ef4444;">Error loading repair tracker</td></tr>';
   }
 };
+/* REPAIR TRACKER STATUS FILTER (2026-12-12): several statuses can be ticked at once (Pending + Partial = everything still open); none ticked = all.
+   The hidden #repairStatusFilter keeps them as "PENDING,PARTIAL" ("ALL" = none), so anything that reads it still gets a plain string. */
+const SARV_RT_STATUS=[['PENDING','Pending'],['PARTIAL','Partial'],['COMPLETE','Complete']];
+function sarvRepairStatusSel_(){const v=String(byId('repairStatusFilter')?.value||'ALL').toUpperCase();return v==='ALL'||!v?[]:v.split(',').map(x=>x.trim()).filter(x=>SARV_RT_STATUS.some(s=>s[0]===x))}
+function sarvRepairStatusChips_(){
+  const box=byId('repairStatusChips'),inp=byId('repairStatusFilter');if(!box||!inp)return;
+  const sel=sarvRepairStatusSel_();
+  const chip=(key,label,on)=>'<button type="button" data-rtst="'+key+'" aria-pressed="'+(on?'true':'false')+'" style="padding:6px 11px;border-radius:16px;font-size:12px;font-weight:700;cursor:pointer;border:1px solid '+(on?'#2563eb':'#cbd5e1')+';background:'+(on?'#2563eb':'#fff')+';color:'+(on?'#fff':'#475569')+';">'+label+'</button>';
+  box.innerHTML=chip('ALL','All Status',!sel.length)+SARV_RT_STATUS.map(s=>chip(s[0],(s[0]==='PARTIAL'?'◔ ':'')+s[1],sel.includes(s[0]))).join('');
+}
+function sarvRepairStatusInit_(){
+  const box=byId('repairStatusChips'),inp=byId('repairStatusFilter');if(!box||!inp||box.dataset.bound)return;
+  box.dataset.bound='1';sarvRepairStatusChips_();
+  box.addEventListener('click',e=>{
+    const b=e.target.closest('[data-rtst]');if(!b)return;
+    const k=b.dataset.rtst;let sel=sarvRepairStatusSel_();
+    if(k==='ALL')sel=[];else sel=sel.includes(k)?sel.filter(x=>x!==k):sel.concat(k);
+    if(sel.length===SARV_RT_STATUS.length)sel=[];   // all three ticked = no filter
+    inp.value=sel.length?SARV_RT_STATUS.map(s=>s[0]).filter(x=>sel.includes(x)).join(','):'ALL';
+    sarvRepairStatusChips_();renderRepairTrackerTable();
+  });
+}
 window.renderRepairTrackerTable=function(){
   const tb=byId('repairTrackerBody'),statusText=byId('repairStatusText');
   if(!tb)return;
   const q=(byId('repairSearchQuery')?.value||'').toLowerCase().trim();
-  const statusFilter=byId('repairStatusFilter')?.value||'ALL';
+  const statusSel=sarvRepairStatusSel_();   // ticked statuses; empty = all
   const rows=sarvRepairTrackerRows.filter(r=>{
-    if(statusFilter!=='ALL'&&r.status!==statusFilter)return false;
+    if(statusSel.length&&!statusSel.includes(r.status))return false;
     if(q&&!sarvSearchMatch([r.o.document_no,r.o.party_name,...r.itemNames,...(r.curNames||[])],q))return false;
     return true;
   });
@@ -7187,7 +7220,7 @@ function bindOriginalControls(){
   add('p_backToStoreBtn',()=>sarvGoHome());
   add('repairRefreshBtn',()=>loadRepairTracker().catch(dbError));
   const repairSearch=byId('repairSearchQuery');if(repairSearch&&!repairSearch.dataset.bound){repairSearch.addEventListener('input',renderRepairTrackerTable);repairSearch.dataset.bound='1'}
-  const repairStatus=byId('repairStatusFilter');if(repairStatus&&!repairStatus.dataset.bound){repairStatus.addEventListener('change',renderRepairTrackerTable);repairStatus.dataset.bound='1'}
+  sarvRepairStatusInit_();   // Status chips (several can be ticked)
   // ── PO Number checkbox dropdown ──────────────────────────
   const poBtn=byId('poNumberBtn');
   if(poBtn&&!poBtn.dataset.poBound){
@@ -37148,9 +37181,18 @@ async function inwGatePicked_(){
         }
         if(nat&&nat.value==='Repaired'){
           await loadRepairOutwardDropdown();
-          const hit=refs.filter(x=>sarvRepairOutwardCatalog.some(o=>yulKey_(o.document_no)===yulKey_(x)));
-          const missing=refs.filter(x=>!hit.includes(x));
-          if(hit.length){setSelectedRepairOutNos(sarvRepairLineLinkSupported===true?hit:hit.slice(0,1));await loadRepairOutwardIntoInward();showToast('Gate '+escText(r.no)+': Repair Outward '+escText(hit.join(', '))+' selected');}
+          // the list's own document numbers (the gate may have typed one in other letters / spacing): tick those, never the gate's text
+          const canonOf=x=>(sarvRepairOutwardCatalog.find(o=>yulKey_(o.document_no)===yulKey_(x))||{}).document_no||'';
+          const hit=[...new Set(refs.map(canonOf).filter(Boolean))];
+          const missing=refs.filter(x=>!canonOf(x));
+          if(hit.length){
+            const want=sarvRepairLineLinkSupported===true?hit:hit.slice(0,1);
+            setSelectedRepairOutNos(want);await loadRepairOutwardIntoInward();
+            // something else may have emptied the ticks meanwhile (a second read of the list): once more, from the catalog as it is now
+            if(!getSelectedRepairOutNos().length){await loadRepairOutwardDropdown();setSelectedRepairOutNos(want.filter(no=>sarvRepairOutwardCatalog.some(o=>o.document_no===no)));await loadRepairOutwardIntoInward();}
+            showToast('Gate '+escText(r.no)+': Repair Outward '+escText(getSelectedRepairOutNos().join(', ')||hit.join(', '))+' selected');
+            if(want.length<hit.length)showToast('Gate '+escText(r.no)+' names '+hit.length+' Repair Outwards, but only the first ('+escText(want[0])+') can be ticked: the multi-outward link needs the inward_lines.repair_outward_no column (the repair_outward_no migration).','warn');
+          }
           if(missing.length)showToast('Gate '+escText(r.no)+': Repair Outward '+escText(missing.join(', '))+' is not pending in '+escText(inwGateStoreOf_())+' (already back, or of the other store).','warn');
         }
       }catch(e){console.warn('[SARV] gate repair outwards not loaded:',e.message||e);}
