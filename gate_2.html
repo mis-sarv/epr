@@ -163,7 +163,7 @@
 <script src="ios-dialog.js?v=20261126a"></script>
 <!-- QR scanner (Scan QR at the bottom of the menu): reads the slips / store copies / gate passes, see sarv-qr.js -->
 <script src="sarv-qr.js?v=20261123a"></script>
-<link rel="stylesheet" href="tw/gate_2.css?v=0ffd938b" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/gate_2.css?v=b9490fea" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-gray-900 antialiased select-none">
 
@@ -819,12 +819,13 @@
                     <div id="dispScanCard" class="hidden"></div>
 
                     <!-- Auto-Generated Packing Slip Number -->
-                    <div class="bg-gradient-to-r from-indigo-50 to-blue-50 p-3.5 rounded-2xl border border-indigo-100 flex items-center justify-between">
+                    <div class="bg-gradient-to-r from-indigo-50 to-blue-50 p-3.5 rounded-2xl border border-indigo-100 flex items-center justify-between flex-wrap gap-y-1">
                         <div>
                             <span class="block text-[10px] font-bold text-indigo-500 uppercase">Auto-Generated Slip</span>
                             <span class="text-xs font-semibold text-gray-700">Packing Slip No:</span>
                         </div>
                         <span id="autoPackingSlipNo" class="font-mono text-sm font-extrabold bg-white text-indigo-700 px-3 py-1.5 rounded-xl shadow-sm border border-indigo-100">PKG-0000</span>
+                        <span id="autoPackingSlipKind" class="basis-full text-[10.5px] font-bold text-amber-700 text-right"></span>
                     </div>
                     <!-- 6D LOADED SLIPS: the ERP packing slips on the chosen Dharam Kanta slip's tempo, slip-wise + Grand Total (dispLoadPaint) -->
                     <div id="dispSlipSum" class="hidden"></div>
@@ -2387,7 +2388,7 @@
         const cleanGateId = v => String(v || '').toUpperCase().replace(/[^A-Z0-9\-_\/.]/g, '').slice(0, 30);
         // an Inward's own Dharam Kanta slip (dk.auto = numbered from the DK series) counts as taken too
         const gateDkSlipOf = e => (e.dk && e.dk.auto && e.dk.slip) || null;
-        const gateIdTaken = id => gateEntries.some(e => e.id === id || e.outwardNo === id || gateDkSlipOf(e) === id);
+        const gateIdTaken = id => gateEntries.some(e => e.id === id || e.outwardNo === id || e.nbNo === id || gateDkSlipOf(e) === id);
         /* ── WHICH GATE (sql/GATE1_UNIT1_MIGRATION.sql) ──
            gate_2.html = GATE-2 (Unit-2, Store 2); gate_1.html is a COPY of this file for GATE-1 (Unit-1, Store 1),
            made with GATE_ID 'G1', its own app key, its own phone storage keys and the G1- number prefix. Both share one
@@ -2425,7 +2426,7 @@
            passes are random VIS-1234). Hydra numbers are not a typed series and stay as
            they were (genGateId). Keep GATE_SERIES = gate_series_prefix_(). */
         // INNB = the Inward NB No. (IN-NB-0001), its own series beside IN (sql/GATE_INWARD_NB_SERIES_MIGRATION.sql)
-        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', DK: GATE_PFX + 'DK-', VIS: GATE_PFX + 'VSN-' };
+        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', PKGNB: GATE_PFX + 'PKG-NB-', DK: GATE_PFX + 'DK-', VIS: GATE_PFX + 'VSN-' };
         // the server's series name (= gate_series_prefix_): Gate-2 IN / OUT ..., Gate-1 G1IN / G1OUT ...
         const gateSeriesName = s => (GATE_ID === 'G1' ? 'G1' : '') + s;
         let gateSeriesOn = null;   // false = the server has no gate_next_no yet
@@ -2434,7 +2435,7 @@
            first number of each series are the Admin's saved setting. gate_series_cfg_get gives them for this gate; the last answer is kept on the phone
            (gate2_series_cfg_v1) so an offline phone numbers the same way. Until the first answer the built-in text above / 4 digits are used (the old numbers).
            A number is asked ONLY after the setting is known (gateSeriesCfgEnsure): a phone must not send its minimum figure counted under an old prefix. */
-        const GATE_PAD = { IN: 4, INNB: 4, OUT: 4, PKG: 4, DK: 4, VIS: 4 }, GATE_START = { IN: 1, INNB: 1, OUT: 1, PKG: 1, DK: 1, VIS: 1 };
+        const GATE_PAD = { IN: 4, INNB: 4, OUT: 4, PKG: 4, PKGNB: 4, DK: 4, VIS: 4 }, GATE_START = { IN: 1, INNB: 1, OUT: 1, PKG: 1, PKGNB: 1, DK: 1, VIS: 1 };
         function gateSeriesCfgApply(m) {
             if (!m) return;
             Object.keys(GATE_SERIES).forEach(k => {
@@ -2455,7 +2456,7 @@
         const gateRxEsc = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         function gateSeriesLocalMax(s) {
             const re = new RegExp('^' + gateRxEsc(GATE_SERIES[s]) + '(\\d{1,15})$'); let mx = 0;
-            gateEntries.forEach(e => [e.id, s === 'OUT' ? e.outwardNo : null, s === 'DK' ? gateDkSlipOf(e) : null].forEach(v => { const m = re.exec(String(v || '')); if (m) mx = Math.max(mx, +m[1]); }));
+            gateEntries.forEach(e => [e.id, s === 'OUT' ? e.outwardNo : null, s === 'PKGNB' ? e.nbNo : null, s === 'DK' ? gateDkSlipOf(e) : null].forEach(v => { const m = re.exec(String(v || '')); if (m) mx = Math.max(mx, +m[1]); }));
             return mx;
         }
         async function gateNextNo(s, reserve) {
@@ -4791,7 +4792,7 @@
             } else {
                 generatedPackingSlipNo = '';
                 document.getElementById('autoPackingSlipNo').textContent = '…';
-                gateNextNo('PKG', false).then(r => { if (dispEditEntry_()) return; generatedPackingSlipNo = r.no; document.getElementById('autoPackingSlipNo').textContent = r.no; });
+                dispNoPaint_();   // the next PKG- number; a Non-Bill / Mixed load of the Dharam Kanta slip changes it (dispNbKind_)
             }
             dispEditPaint();
 
@@ -4968,6 +4969,9 @@
                 return;
             }
 
+            // the number depends on the slips on the tempo (PS / NB / Mixed): never submit while they are still being read
+            if (DISP_LOAD.state === 'loading' && !dispEditEntry_()) { showIosBanner('The packing slips of this tempo are still being read. Wait a moment and press Submit again.', 'info'); return; }
+
             // 6C DISPATCH APPROVAL: the band of the weight difference (6D: Net − loaded slips; no slip data = the Net Wt);
             // a group = one person of it (none in the group / offline list = the Admin decides). The server works it out again.
             const netNum = +Math.max(0, gross - tare).toFixed(2);
@@ -4982,9 +4986,11 @@
 
             // Everything checked: now TAKE the Packing Slip No. (no Outward No.: the OUT series is only for Out From Store)
             gateSaving.DISP = true;
+            const nbKind = dispNbKind_(); let nbNo = '';
             try {
-                generatedPackingSlipNo = await gateTakeNo('PKG');
-                document.getElementById('autoPackingSlipNo').textContent = generatedPackingSlipNo;
+                if (nbKind === 'NB') generatedPackingSlipNo = await gateTakeNo('PKGNB');   // a Non-Bill only tempo: PKG-NB-0001, the PKG- series is not used
+                else { generatedPackingSlipNo = await gateTakeNo('PKG'); if (nbKind === 'MIX') nbNo = await gateTakeNo('PKGNB'); }   // Mixed (PS + NB): its PKG- number and ALSO a PKG-NB- number
+                document.getElementById('autoPackingSlipNo').textContent = generatedPackingSlipNo + (nbNo ? ' + ' + nbNo : '');
             } finally { gateSaving.DISP = false; }
             const net = Math.max(0, gross - tare).toFixed(2);
             const vehicleNo = matchedDispatchDkEntry.vehicle || 'N/A';
@@ -4997,7 +5003,8 @@
                 id: generatedPackingSlipNo,
                 category: 'DISPATCH PACKING',
                 name: `Vehicle: ${vehicleNo}`,
-                mobile: `Packing Slip: ${generatedPackingSlipNo}`,
+                mobile: `Packing Slip: ${generatedPackingSlipNo}` + (nbNo ? ` · NB: ${nbNo}` : ''),
+                packingKind: nbKind, nbNo: nbNo || undefined,   // PS / NB / MIX as read from the loaded slips when it was submitted
                 vehicle: vehicleNo,
                 grossWeight: +gross.toFixed(2), tareWeight: +tare.toFixed(2), netWeight: netNum,   // the server reads netWeight (approval rule)
                 // 6D: what the page saw; the server's own Grand Total decides the approval
@@ -5154,18 +5161,38 @@
            slip, so gate_dk_loaded also returns those bills (waste: party, items + qty, KG). They are shown here INSTEAD of
            the packing slips (beside them when the tempo has both), and their KG counts in the loaded weight (weight =
            packWeight + wasteKg), so the difference rule works for a waste vehicle too. */
+        /* NON-BILL PACKING SLIPS (2026-12-12): a packing slip of Packing Type Non-Bill has an NB- number (NB-45), a Billed one a PS- number. The
+           Dispatch Packing entry is numbered from the loaded slips of its Dharam Kanta slip: only PS (or nothing readable) = PKG-0001 as always;
+           ONLY NB = PKG-NB-0001 (own series, so the PKG- numbers have no gaps); both (Mixed) = its PKG- number AND a PKG-NB- number (kept as
+           nbNo). The kind is read from the slip number (the gate has no Packing Type column): keep gateIsNbSlip = isNbNo in gate-reports.js. */
+        function gateIsNbSlip(no) { return /^NB(?![A-Z])[ ._-]*[0-9]/i.test(String(no == null ? '' : no).trim()); }
+        function dispNbKind_() {
+            const d = DISP_LOAD.state === 'ok' ? DISP_LOAD.data : null; if (!d) return 'PS';
+            const nos = (d.slips || []).map(x => x.slipNo), nb = nos.filter(gateIsNbSlip).length, other = nos.length - nb + (d.waste || []).length;
+            return !nb ? 'PS' : other ? 'MIX' : 'NB';
+        }
+        let dispNoSeq_ = 0;
+        async function dispNoPaint_() {
+            const box = document.getElementById('autoPackingSlipNo'); if (!box || dispEditEntry_()) return;
+            const seq = ++dispNoSeq_, kind = dispNbKind_();
+            const a = kind === 'NB' ? null : await gateNextNo('PKG', false), b = kind === 'PS' ? null : await gateNextNo('PKGNB', false);
+            if (seq !== dispNoSeq_ || dispEditEntry_()) return;
+            generatedPackingSlipNo = (kind === 'NB' ? b : a).no;
+            box.textContent = a && b ? a.no + ' + ' + b.no : generatedPackingSlipNo;
+            const h = document.getElementById('autoPackingSlipKind'); if (h) h.textContent = kind === 'NB' ? 'Non-Bill (NB) slips only: own PKG-NB- series' : kind === 'MIX' ? 'Mixed (PS + NB): PKG- number and PKG-NB- number' : '';
+        }
         var DISP_LOAD = { slip: '', state: '', data: null, err: '', seq: 0 };   // state '' / loading / ok / nopk / nomig / error
         async function dispLoadFor(slipId) {
             const seq = ++DISP_LOAD.seq;
             DISP_LOAD = { slip: slipId || '', state: slipId ? 'loading' : '', data: null, err: '', seq };
-            dispLoadPaint(); dispApPaint();
+            dispLoadPaint(); dispApPaint(); dispNoPaint_();
             if (!slipId) return;
             if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) { DISP_LOAD.state = 'error'; DISP_LOAD.err = 'offline'; dispLoadPaint(); dispApPaint(); return; }
             const r = await gateRpc('gate_dk_loaded', { p_slip: slipId });
             if (seq !== DISP_LOAD.seq) return;
             if (r.ok) { DISP_LOAD.data = r.data; DISP_LOAD.state = r.data.available === false ? 'nopk' : 'ok'; }
             else { DISP_LOAD.state = r.error === 'NO_MIGRATION' ? 'nomig' : 'error'; DISP_LOAD.err = r.detail || r.error || ''; }
-            dispLoadPaint(); dispApPaint();
+            dispLoadPaint(); dispApPaint(); dispNoPaint_();
         }
         // What the approval band reads: DIFF = |Net − Grand Total| when the loaded slips are known, else NET
         function dispWtBasis(net) {
@@ -9618,7 +9645,7 @@
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
     <script src="gate-link.js?v=20261202a"></script>
-    <script src="gate-reports.js?v=20261212a"></script>
+    <script src="gate-reports.js?v=20261212c"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>

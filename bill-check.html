@@ -263,6 +263,8 @@ button.cell:active,.cell.tap:active{background:var(--fill)}
 .vf .pipe-th{padding:0 5px;gap:4px}.vf .pipe-th i{height:4px}
 .dlrow{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 12px}
 .dlrow .btn{flex:1 1 140px;width:auto;margin:0}
+.vrt{width:30px;padding:0 !important;justify-content:center}
+.vrt svg{width:17px;height:17px}
 .vdl{flex:none;height:30px;padding:0 13px;border-radius:15px;background:rgba(255,255,255,.16);color:#fff;font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
 .pnx{display:inline-flex;align-items:center;gap:6px}
 .pskip{display:inline-flex;align-items:center;height:22px;padding:0 10px;border-radius:11px;background:var(--fill);color:var(--red);font-size:12.5px;font-weight:600;cursor:pointer}
@@ -451,6 +453,8 @@ const buzz = (n) => { try { navigator.vibrate && navigator.vibrate(n || 8); } ca
 
 /* ── Icons (SF Symbols look: thin round strokes) ── */
 const IC = {
+  rotL:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6"/><path d="M3.5 14a9 9 0 1 0 2.1-9.4L3 10"/></svg>',
+  rotR:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6"/><path d="M20.5 14a9 9 0 1 1-2.1-9.4L21 10"/></svg>',
   cmt:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></svg>',
   chev:'<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg>',
   back:'<svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2L2 10l8 8"/></svg>',
@@ -2094,7 +2098,7 @@ function openViewer(r, start, onDone){
   el.innerHTML = '<div class="vbar"><button class="nbtn" data-x="1">' + IC.back + '<span>Done</span></button><div class="vt"><b data-t="1"></b><small data-s="1"></small></div><span style="min-width:70px;display:flex;justify-content:flex-end"><button class="vgo" data-go="1">Bill Check</button></span></div>'
     + '<div class="car" id="car">' + slides.map(s => '<div class="vs" data-n="' + s.n + '"></div>').join('') + '</div>'
     + '<button class="vnav l" data-nv="-1" aria-label="Previous">' + IC.back + '</button><button class="vnav r" data-nv="1" aria-label="Next">' + IC.back + '</button>'
-    + '<div class="vfoot"><div class="vby" data-by="1" hidden></div><div class="vcap" data-c="1"></div><div class="vcmrow"><button class="vdl" data-dl="1">Download</button><button class="vcm" data-cm="1">' + IC.cmt + '<span>Comment</span><span class="n" data-cmn="1" hidden></span></button><span class="vcml" data-cml="1"></span></div><div class="vfilm">' + slides.map(s => '<button class="vf' + (ss.has(s.n) ? ' seen' : '') + '" data-f="' + s.n + '"><span class="tk"></span></button>').join('') + '</div></div>';
+    + '<div class="vfoot"><div class="vby" data-by="1" hidden></div><div class="vcap" data-c="1"></div><div class="vcmrow"><button class="vdl vrt" data-rot="-1" data-rt="1" title="Rotate left" aria-label="Rotate left">' + IC.rotL + '</button><button class="vdl vrt" data-rot="1" data-rt="1" title="Rotate right (R)" aria-label="Rotate right">' + IC.rotR + '</button><button class="vdl" data-dl="1">Download</button><button class="vcm" data-cm="1">' + IC.cmt + '<span>Comment</span><span class="n" data-cmn="1" hidden></span></button><span class="vcml" data-cml="1"></span></div><div class="vfilm">' + slides.map(s => '<button class="vf' + (ss.has(s.n) ? ' seen' : '') + '" data-f="' + s.n + '"><span class="tk"></span></button>').join('') + '</div></div>';
   $('layer').appendChild(el);
   const l = { kind:'viewer', el, onClose:() => { if (onDone) onDone(); if (CUR) paintSheet(); } };
   pushLayer(l); requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
@@ -2110,7 +2114,7 @@ function openViewer(r, start, onDone){
       else if (s.type === 'pdf') node = await pdfCanvas(s, topHalfOf(s) ? Math.min(window.innerWidth, 1800) : Math.min(window.innerWidth, 900));
       else if (s.type === 'pipe') { box.innerHTML = '<div class="vpipe" data-vpipe="1">' + pipeSlideHtml(r) + '</div>'; return; }
       else throw new Error('Nothing to show.');
-      node.className = 'vi'; box.innerHTML = ''; box.appendChild(node); zooms.set(i, attachZoom(box, car, topHalfOf(s)));
+      node.className = 'vi'; box.innerHTML = ''; box.appendChild(node); const rk = r.key + '|' + attKey(s); zooms.set(i, attachZoom(box, car, topHalfOf(s), ROT[rk] || 0, d => { ROT[rk] = d; }));
     } catch (e) { box.innerHTML = '<div class="msg"><b>Could not show this</b>' + esc(e.message || '') + '</div>'; }
   };
   /* Every attachment seen and the last one on screen: the right arrow (and the green Bill Check pill, for touch screens where
@@ -2133,7 +2137,7 @@ function openViewer(r, start, onDone){
   const cmPaint = () => {
     const s = slides[cur]; if (!s) return;
     // comments are on the attachments themselves; Download stays on every slide
-    el.querySelector('[data-cm]').style.display = s.type === 'pipe' ? 'none' : ''; el.querySelector('[data-cml]').style.display = s.type === 'pipe' ? 'none' : '';
+    el.querySelector('[data-cm]').style.display = s.type === 'pipe' ? 'none' : ''; el.querySelectorAll('[data-rt]').forEach(b => { b.style.display = s.type === 'pipe' ? 'none' : ''; }); el.querySelector('[data-cml]').style.display = s.type === 'pipe' ? 'none' : '';
     const list = cmtsOf(r).filter(c => c.attKey === attKey(s)), n = el.querySelector('[data-cmn]'), t = el.querySelector('[data-cml]');
     n.hidden = !list.length; n.textContent = list.length;
     const lastC = list[list.length - 1];
@@ -2166,6 +2170,7 @@ function openViewer(r, start, onDone){
   el.querySelectorAll('.vnav').forEach(b => b.addEventListener('wheel', e => { e.preventDefault(); if (boxes[cur]) boxes[cur].dispatchEvent(new WheelEvent('wheel', e)); }, { passive:false }));
   el.addEventListener('click', e => {
     if (e.target.closest('[data-x]')) return closeLayer(l);
+    const rtb = e.target.closest('[data-rot]'); if (rtb) { const z = zooms.get(cur); if (z) z.rotate(+rtb.dataset.rot); return; }
     if (e.target.closest('[data-dl]')) { dlSlide(r, slides[cur]); return; }
     if (e.target.closest('[data-cm]')) { const s = slides[cur]; if (s) addComment(r, s).then(ok => { if (ok) cmPaint(); }); return; }
     if (e.target.closest('.vgo')) return goCheck();
@@ -2173,7 +2178,7 @@ function openViewer(r, start, onDone){
     if (nv && !nv.disabled) return go(cur + +nv.dataset.nv);
     const f = e.target.closest('[data-f]'); if (f) go(+f.dataset.f);
   });
-  const key = e => { if (l.closed || LAYERS[LAYERS.length - 1] !== l) return; if (e.key === 'ArrowRight') { if (cur === slides.length - 1) goCheck(); else go(cur + 1); } else if (e.key === 'ArrowLeft') go(cur - 1); else if (e.key === 'Escape') closeLayer(l); };
+  const key = e => { if (l.closed || LAYERS[LAYERS.length - 1] !== l) return; if (e.key === 'ArrowRight') { if (cur === slides.length - 1) goCheck(); else go(cur + 1); } else if (e.key === 'ArrowLeft') go(cur - 1); else if (e.key === 'Escape') closeLayer(l); else if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey) { const z = zooms.get(cur); if (z) z.rotate(e.shiftKey ? -1 : 1); } };
   document.addEventListener('keydown', key); const oc = l.onClose; l.onClose = () => { document.removeEventListener('keydown', key); oc(); };
   show(idx, true); setTimeout(() => { if (cur === idx) car.scrollTo({ left:idx * car.clientWidth, behavior:'instant' }); }, 30);
   return l;
@@ -2188,12 +2193,19 @@ function openViewer(r, start, onDone){
 const TOP_HALF_GROUPS = ['STORE', 'PR', 'PO', 'BILL'];
 const isDesktop = () => !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) && window.innerWidth >= 1024;
 const topHalfOf = s => !!s && s.type === 'pdf' && TOP_HALF_GROUPS.indexOf(s.group) >= 0 && isDesktop();
-function attachZoom(box, car, topHalf){
-  const el = box.firstElementChild; let s = 1, tx = 0, ty = 0, last = 0, startD = 0, startS = 1; const ptrs = new Map();
+/* ROTATE (2026-12-12): the viewer's two round buttons (or R / Shift+R) turn the page on screen by 90 degrees, to read a photo or a
+   scan that was taken sideways. For the screen only: the file, Download and the saved bill are never changed. The turn is kept per
+   attachment while the app stays open (ROT), so going to another page and back, or reopening the viewer, keeps it. A turned page is
+   scaled to fit the screen again (fit()), zoom / pan work on it as before, and a turned page does not use the desktop top-half start. */
+const ROT = {};
+function attachZoom(box, car, topHalf, rot0, onRot){
+  const el = box.firstElementChild; let s = 1, tx = 0, ty = 0, last = 0, startD = 0, startS = 1, rot = rot0 || 0; const ptrs = new Map();
+  const sw = () => Math.abs(rot) % 180 === 90;   // turned a quarter: width and height swap
+  const fit = () => { if (!sw()) return 1; const r = box.getBoundingClientRect(); return Math.min(r.width / Math.max(1, el.offsetHeight), r.height / Math.max(1, el.offsetWidth)) || 1; };
   const onScreen = () => Math.abs(box.getBoundingClientRect().left - car.getBoundingClientRect().left) < 4;
   // the carousel's swipe lock follows the slide on screen only (a neighbour is loaded, and may open zoomed, beforehand)
-  const apply = () => { el.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + s + ')'; box.classList.toggle('zoomed', s > 1.01); if (onScreen()) car.classList.toggle('lock', s > 1.01); };
-  const clamp = () => { const r = box.getBoundingClientRect(), w = el.offsetWidth * s, h = el.offsetHeight * s, mx = Math.max(0, (w - r.width) / 2), my = Math.max(0, (h - r.height) / 2); tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty)); };
+  const apply = () => { el.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + (s * fit()) + ')' + (rot ? ' rotate(' + rot + 'deg)' : ''); box.classList.toggle('zoomed', s > 1.01); if (onScreen()) car.classList.toggle('lock', s > 1.01); };
+  const clamp = () => { const r = box.getBoundingClientRect(), k = s * fit(), w = (sw() ? el.offsetHeight : el.offsetWidth) * k, h = (sw() ? el.offsetWidth : el.offsetHeight) * k, mx = Math.max(0, (w - r.width) / 2), my = Math.max(0, (h - r.height) / 2); tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty)); };
   const zoomAt = (ns, cx, cy) => { ns = Math.max(1, Math.min(6, ns)); const r = box.getBoundingClientRect(), ox = cx - (r.left + r.width / 2), oy = cy - (r.top + r.height / 2); tx = ox - (ox - tx) * ns / s; ty = oy - (oy - ty) * ns / s; s = ns; if (s <= 1.01) { s = 1; tx = ty = 0; } clamp(); apply(); };
   box.addEventListener('pointerdown', e => {
     ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
@@ -2221,8 +2233,13 @@ function attachZoom(box, car, topHalf){
     if (!(ns > 1.01)) { if (s !== 1) { s = 1; tx = ty = 0; apply(); } return; }
     s = ns; tx = 0; ty = Math.max(0, (el.offsetHeight * s - r.height) / 2); apply();
   };
-  if (topHalf) toTop();
-  return { reset:() => { if (topHalf) toTop(); else if (s !== 1) { s = 1; tx = ty = 0; apply(); } } };
+  const rotate = dir => {
+    rot += 90 * (dir < 0 ? -1 : 1); s = 1; tx = ty = 0;
+    box.classList.add('anim'); if (topHalf && rot % 360 === 0) toTop(); else apply(); setTimeout(() => box.classList.remove('anim'), 380);
+    if (onRot) onRot(rot);
+  };
+  if (topHalf && rot % 360 === 0) toTop(); else if (rot) apply();
+  return { rotate, reset:() => { if (topHalf && rot % 360 === 0) toTop(); else if (s !== 1) { s = 1; tx = ty = 0; apply(); } } };
 }
 
 /* ══ Events ════════════════════════════════════════════════════════════ */
