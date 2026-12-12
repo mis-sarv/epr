@@ -277,8 +277,8 @@ function sarvFinancialYear(shortStart){
    fields (UNIT-I / UNIT-1 for Store 1). Store 2's values are exactly the
    text that was hard-coded before, so nothing of Store 2 changes. */
 const SARV_STORES={
-  'STORE 1':{label:'Store 1',code:'SIHF-I',unit:'UNIT-I',unitNo:'UNIT-1',inPre:'SIHF-I/',nbPre:'NB/1/',outPre:'SIHF-I/OUT/',issuePre:'SIHF-I/ISSUE/',irPre:'SIHF-I/IR/'},
-  'STORE 2':{label:'Store 2',code:'SIHF-II',unit:'UNIT-II',unitNo:'UNIT-2',inPre:'SIHF-II/',nbPre:'NB/2/',outPre:'SIHF-II/OUT/',issuePre:'SIHF-II/ISSUE/',irPre:'SIHF-II/IR/'}
+  'STORE 1':{label:'Store 1',code:'SIHF-I',unit:'UNIT-I',unitNo:'UNIT-1',inPre:'SIHF-I/',nbPre:'NB/1/',outPre:'SIHF-I/OUT/',issuePre:'SIHF-I/ISSUE/',irPre:'SIHF-I/IR/',tgOutPre:'SIHF-I/TG/OUT/',tgInPre:'SIHF-I/TG/IN/'},
+  'STORE 2':{label:'Store 2',code:'SIHF-II',unit:'UNIT-II',unitNo:'UNIT-2',inPre:'SIHF-II/',nbPre:'NB/2/',outPre:'SIHF-II/OUT/',issuePre:'SIHF-II/ISSUE/',irPre:'SIHF-II/IR/',tgOutPre:'SIHF-II/TG/OUT/',tgInPre:'SIHF-II/TG/IN/'}
 };
 /* irPre = the Issue Return series (ISSUE RETURN section). The SERVER hands out
    these numbers (sir_save, sql/ISSUE_RETURN_MIGRATION.sql › sir_prefix_), so
@@ -425,6 +425,9 @@ const SARV_DOC_NO_CFG={
   NB:{table:'inward_entries',col:'document_no',prefix:s=>sarvSeriesPre_('NB',s,()=>sarvStorePre_(s).nbPre+sarvFinancialYear()+'/')},
   OUTWARD:{table:'outward_entries',col:'document_no',prefix:s=>sarvSeriesPre_('OUTWARD',s,()=>sarvStorePre_(s).outPre+sarvFinancialYear()+'/')},
   ISSUE:{table:'outward_entries',col:'document_no',prefix:s=>sarvSeriesPre_('ISSUE',s,()=>sarvStorePre_(s).issuePre+sarvFinancialYear()+'/')},
+  // STORE INTER-TRANSFER (store-intertransfer.js): the Transfer sent from a store (Store Gate Pass No. at the gates) and the one received into it
+  TGOUT:{table:'outward_entries',col:'document_no',prefix:s=>sarvSeriesPre_('TGOUT',s,()=>sarvStorePre_(s).tgOutPre+sarvFinancialYear()+'/')},
+  TGIN:{table:'inward_entries',col:'document_no',prefix:s=>sarvSeriesPre_('TGIN',s,()=>sarvStorePre_(s).tgInPre+sarvFinancialYear()+'/')},
   REQ:{table:'purchase_requirements',col:'req_no',prefix:()=>sarvSeriesPre_('REQ',null,()=>'PR/'+sarvFinancialYear(true)+'/')},
   PO:{table:'purchase_orders',col:'po_no',prefix:()=>sarvSeriesPre_('PO',null,()=>'PO/U-2/')},
 };
@@ -672,129 +675,11 @@ function sarvRecheckSaid_(saved,no){
   if(saved&&saved.recheck)alert(no+' was already checked, and its figures are changed now.\n\nThe bill check has to be done again from the first step, on a new Account Copy.');
 }
 
-/* ══ STORE TRANSFER: Store 1 ⇄ Store 2 ════════════════════════════════
-   One entry moves stock between the two stores, as TWO ordinary records so
-   every screen (stock, Item Tracker, Reports) counts it with no special case:
-     • an OUTWARD from the giving store   (nature_of_dispatch "Store Transfer",
-       party = the receiving store), numbered in the giving store's series;
-     • an INWARD NB into the receiving store (nature_of_inward "Store Transfer",
-       supplier = the giving store, gate pass = the Outward's number), numbered
-       in the receiving store's series. NB: an internal move has no bill.
-   The giving store's stock is checked first (nothing leaves that isn't
-   there). If the Inward cannot be written, the Outward just written is
-   removed again, so stock is never taken from one store without arriving in
-   the other. The Unloader / MD inward approvals are for supplier receipts and
-   do not apply here; the signer's PIN is still asked (sarvSubmitPinGate_). */
-const SARV_TRANSFER_NATURE='Store Transfer';
-let sarvXferItems=[];
-async function sarvOpenStoreTransfer(){
-  if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
-  if(!(await sarvCheckStoreCol_()))return showToast('Store Transfer needs sql/STORE1_MIGRATION.sql to be run first.','warn');
-  let m=byId('sarvXferModal');
-  if(!m){
-    m=document.createElement('div');m.id='sarvXferModal';
-    m.style.cssText='position:fixed;inset:0;z-index:5000;background:rgba(15,23,42,.55);display:none;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto;';
-    m.innerHTML='<div style="background:#fff;border-radius:12px;width:100%;max-width:820px;padding:18px 20px;box-shadow:0 10px 30px rgba(15,23,42,.25);">'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="margin:0;font-size:17px;">Store Transfer</h3>'
-      +'<button type="button" onclick="sarvCloseStoreTransfer()" style="border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;">✕</button></div>'
-      +'<div style="font-size:12px;color:#475569;margin-bottom:12px;">Makes an <b>Outward</b> from the giving store and an <b>Inward (NB)</b> into the receiving store, in one step.</div>'
-      +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px;">'
-      +'<label style="font-size:12px;font-weight:700;">From store<select id="xferFrom" onchange="sarvXferFromChanged()" style="width:100%;padding:7px;margin-top:3px;"><option value="STORE 1">Store 1</option><option value="STORE 2">Store 2</option></select></label>'
-      +'<label style="font-size:12px;font-weight:700;">To store<input id="xferTo" readonly style="width:100%;padding:7px;margin-top:3px;background:#f1f5f9;"></label>'
-      +'<label style="font-size:12px;font-weight:700;">Date<input id="xferDate" type="date" style="width:100%;padding:7px;margin-top:3px;"></label>'
-      +'<label style="font-size:12px;font-weight:700;">Sent by / Receiver<input id="xferReceiver" style="width:100%;padding:7px;margin-top:3px;" placeholder="Name"></label></div>'
-      +'<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="background:#f8fafc;text-align:left;">'
-      +'<th style="padding:6px;">Item</th><th style="padding:6px;width:110px;">Stock in giving store</th><th style="padding:6px;width:100px;">Qty</th><th style="padding:6px;width:70px;">UOM</th><th style="width:30px;"></th></tr></thead>'
-      +'<tbody id="xferBody"></tbody></table>'
-      +'<datalist id="xferItemDl"></datalist>'
-      +'<button type="button" onclick="sarvXferAddRow()" style="margin-top:8px;border:1px dashed #94a3b8;background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:700;">+ Add item</button>'
-      +'<label style="display:block;font-size:12px;font-weight:700;margin-top:12px;">Remarks<textarea id="xferRemarks" rows="2" style="width:100%;padding:7px;margin-top:3px;"></textarea></label>'
-      +'<div id="xferErr" style="color:#b91c1c;font-size:12px;font-weight:700;min-height:16px;margin-top:6px;"></div>'
-      +'<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">'
-      +'<button type="button" onclick="sarvCloseStoreTransfer()" class="btn btn-neutral">Cancel</button>'
-      +'<button type="button" id="xferSaveBtn" onclick="sarvSaveStoreTransfer()" class="btn btn-primary">Save Transfer</button></div></div>';
-    document.body.appendChild(m);
-  }
-  try{ sarvXferItems=(await fetchAllRows('items','*','name')).filter(i=>i.is_active!==false); }catch(e){ return showToast('Items could not be loaded: '+(e.message||e),'error'); }
-  byId('xferItemDl').innerHTML=sarvXferItems.map(i=>'<option value="'+escText(i.name)+'">').join('');
-  byId('xferFrom').value=sarvStore;byId('xferDate').value=today();byId('xferReceiver').value='';byId('xferRemarks').value='';byId('xferErr').textContent='';
-  byId('xferBody').innerHTML='';sarvXferAddRow();
-  m.style.display='flex';
-  await sarvXferFromChanged();
-}
-function sarvCloseStoreTransfer(){sarvSaveKeyDrop_('XFER');const m=byId('sarvXferModal');if(m)m.style.display='none';}
-let sarvXferStock={};
-// Balance of every item in the giving store (its Inward − Outward lines).
-async function sarvXferFromChanged(){
-  const from=byId('xferFrom').value,to=from==='STORE 1'?'STORE 2':'STORE 1';
-  byId('xferTo').value=sarvStoreLabel(to);
-  sarvXferStock={};
-  try{
-    const [inl,outl]=await Promise.all([
-      fetchAllRows('inward_lines','item_id,qty','id',q=>q.eq('store',from),{live:true}),
-      fetchAllRows('outward_lines','item_id,qty','id',q=>q.eq('store',from),{live:true})
-    ]);
-    inl.forEach(l=>{sarvXferStock[l.item_id]=(sarvXferStock[l.item_id]||0)+pNum(l.qty);});
-    outl.forEach(l=>{sarvXferStock[l.item_id]=(sarvXferStock[l.item_id]||0)-pNum(l.qty);});
-  }catch(e){byId('xferErr').textContent='Stock could not be read: '+(e.message||e);}
-  document.querySelectorAll('#xferBody tr').forEach(sarvXferRowSync_);
-}
-function sarvXferAddRow(){
-  const tr=document.createElement('tr');
-  tr.innerHTML='<td style="padding:4px;"><input class="xfer-item" list="xferItemDl" style="width:100%;padding:6px;" placeholder="Item name"></td>'
-    +'<td class="xfer-stock" style="padding:4px;color:#475569;font-weight:700;">—</td>'
-    +'<td style="padding:4px;"><input class="xfer-qty" type="number" min="0" step="any" style="width:100%;padding:6px;"></td>'
-    +'<td class="xfer-uom" style="padding:4px;">—</td>'
-    +'<td><button type="button" title="Remove" style="border:0;background:none;cursor:pointer;color:#b91c1c;">✕</button></td>';
-  tr.querySelector('.xfer-item').addEventListener('change',()=>sarvXferRowSync_(tr));
-  tr.querySelector('button').addEventListener('click',()=>{tr.remove();});
-  byId('xferBody').appendChild(tr);
-}
-const sarvXferItemOf_=name=>{const n=String(name||'').trim().toUpperCase();return sarvXferItems.find(i=>String(i.name||'').trim().toUpperCase()===n)||null;};
-function sarvXferRowSync_(tr){
-  const it=sarvXferItemOf_(tr.querySelector('.xfer-item').value);
-  tr.querySelector('.xfer-stock').textContent=it?nNum_(pNum(sarvXferStock[it.id])):'—';
-  tr.querySelector('.xfer-uom').textContent=it?(it.uom||''):'—';
-}
-async function sarvSaveStoreTransfer(){
-  const err=byId('xferErr');err.textContent='';
-  const from=byId('xferFrom').value,to=from==='STORE 1'?'STORE 2':'STORE 1';
-  const date=byId('xferDate').value||today(),who=byId('xferReceiver').value.trim(),rem=byId('xferRemarks').value.trim();
-  // Rows → items, the same item added twice counted as one.
-  const want=new Map();let bad='';
-  document.querySelectorAll('#xferBody tr').forEach(tr=>{
-    const name=tr.querySelector('.xfer-item').value.trim(),qty=pNum(tr.querySelector('.xfer-qty').value);
-    if(!name&&!qty)return;
-    const it=sarvXferItemOf_(name);
-    if(!it){bad=bad||('"'+name+'" is not in the Item Master.');return;}
-    if(!(qty>0)){bad=bad||('Enter the qty for '+it.name+'.');return;}
-    const cur=want.get(it.id)||{it,qty:0};cur.qty+=qty;want.set(it.id,cur);
-  });
-  if(bad)return err.textContent=bad;
-  if(!want.size)return err.textContent='Add at least one item.';
-  const short=[...want.values()].filter(x=>x.qty>pNum(sarvXferStock[x.it.id])+1e-9);
-  if(short.length)return err.textContent='Not enough stock in '+sarvStoreLabel(from)+': '+short.map(x=>x.it.name+' (has '+nNum_(pNum(sarvXferStock[x.it.id]))+', asked '+nNum_(x.qty)+')').join(', ');
-  const sign=await sarvSubmitPinGate_('Store Transfer '+sarvStoreLabel(from)+' → '+sarvStoreLabel(to));
-  if(!sign)return;
-  const btn=byId('xferSaveBtn');btn.disabled=true;btn.textContent='Saving…';
-  try{
-    const note='Store Transfer '+sarvStoreLabel(from)+' → '+sarvStoreLabel(to)+(rem?' · '+rem:'')+' · by '+(sign.name||'');
-    const items=[...want.values()];
-    // the Outward and the Inward NB are written together by the server (store_transfer): both, or neither
-    const d=await sarvAtomicCall_('store_transfer',{p_key:sarvSaveKey_('XFER'),
-      p_prefix_out:SARV_DOC_NO_CFG.OUTWARD.prefix(from),p_prefix_in:SARV_DOC_NO_CFG.NB.prefix(to),
-      p_head_out:{entry_type:'OUTWARD',outward_date:date,party_name:sarvStoreLabel(to).toUpperCase(),receiver_name:who||null,notes:note,nature_of_dispatch:SARV_TRANSFER_NATURE,store:from},
-      p_head_in:{entry_type:'INWARD NB',receiving_date:date,supplier_name:sarvStoreLabel(from).toUpperCase(),notes:note,nature_of_inward:SARV_TRANSFER_NATURE,store:to},
-      p_lines_out:items.map(x=>({item_id:x.it.id,qty:x.qty,uom:x.it.uom||null})),
-      p_lines_in:items.map(x=>({item_id:x.it.id,qty:x.qty,uom:x.it.uom||null,rate:0,gst_pct:0,line_total:0}))});
-    sarvSaveKeyDrop_('XFER');
-    sarvCloseStoreTransfer();
-    showToast('Transferred '+want.size+' item(s): '+d.no+' ('+sarvStoreLabel(from)+') → '+d.inNo+' ('+sarvStoreLabel(to)+').');
-  }catch(e){
-    err.textContent=e.sarvSave?e.message.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&#39;/g,"'").replace(/&quot;/g,'"'):'Not saved: '+(e.message||e);
-  }finally{btn.disabled=false;btn.textContent='Save Transfer';}
-}
-window.sarvOpenStoreTransfer=sarvOpenStoreTransfer;
+/* ══ STORE TRANSFER (removed 2026-12-12) ═══════════════════════════════
+   The old one-step "Store Transfer" (an Outward + an Inward NB written together, in the stores' ordinary series) is replaced by
+   STORE INTER-TRANSFER (store-intertransfer.js): two steps, own number series SIHF-I/TG/OUT|IN/{FY}/ and SIHF-II/TG/OUT|IN/{FY}/.
+   Entries made by the old one stay as they are (Nature "Transfer", numbers of the ordinary series). The SQL function store_transfer
+   is no longer called by any page. */
 
 /* ══ DUPLICATE APPROVAL  (sql/DUPLICATE_APPROVAL_MIGRATION.sql, 2026-12-02) ══════════════════════════
    A Store entry that repeats a saved one (or an Issue still with the Issue Supervisor) is not refused any more: the
@@ -6960,6 +6845,8 @@ function populateNatureOfDispatch(){
   let opts=['Non-Returnable','Repair','Transfer','Sample'];
   if(isIssue)opts=[ISSUE_FIXED_NATURE];
   else{try{const l=sarvDropdownList('erp_natureOfDispatch');if(l&&l.length)opts=l;}catch(e){}}
+  /* Transfer is made only through Store Inter-Transfer (sidebar); a SAVED Transfer outward opened for edit still shows its own Nature */
+  if(!isIssue)opts=opts.filter(o=>String(o).trim().toLowerCase()!=='transfer'||sarvEditingOutwardId||cur==='Transfer');
   /* OUTWARD opens with nothing selected. The first option used to be picked by
      default, so "Non-Returnable" went out on every entry nobody touched this
      dropdown on — a Repair dispatch then never reached the Repair Tracker.
@@ -8444,8 +8331,9 @@ function sarvNatureOpts_(kind){
     const l=sarvDropdownList(SARV_NATURE_DD_KEY[kind]);
     if(l&&l.length)vals=l;
   }catch(e){}
-  if(!vals)return meta;
-  return vals.map(v=>meta.find(m=>m.v===v)||{v:v,l:v,c:'#475569',note:''});
+  // Transfer is made only through Store Inter-Transfer (sidebar), not through the Inward / Outward forms (2026-12-12)
+  if(!vals)return meta.filter(m=>m.v!=='Transfer');
+  return vals.filter(v=>String(v).trim().toLowerCase()!=='transfer').map(v=>meta.find(m=>m.v===v)||{v:v,l:v,c:'#475569',note:''});
 }
 function sarvNatureLabel_(kind,value){
   const o=sarvNatureOpts_(kind).find(x=>x.v===value);
@@ -8839,7 +8727,7 @@ const SARV_TABS=[
   // Administration › PR-PO Master: category → Purchaser, and the Store 1 / Store 2 ticks (category_purchasers).
   {key:'HOME_PRPO_MASTER',label:'PR-PO Master',hint:'Category → Purchaser, and which store(s) a category\'s PRs / POs show in for Inward (Store 1 / Store 2 ticks)',def:['ADMIN_PIN'],lock:['ADMIN_PIN']},
   // Moves stock between Store 1 and Store 2 in one step (an Outward from one, an Inward into the other).
-  {key:'HOME_STORE_TRANSFER',label:'Store Transfer',hint:'Store 1 ⇄ Store 2: one entry makes the Outward of the giving store and the Inward of the receiving store',def:['USER_IC_PIN','ADMIN_PIN']},
+  {key:'HOME_STORE_TRANSFER',label:'Store Inter-Transfer',hint:'Store 1 ⇄ Store 2: the giving store sends (TG/OUT no.), the receiving store receives later (TG/IN no.); own number series, tracked at the gates by the TG/OUT no.',def:['USER_IC_PIN','ADMIN_PIN']},
   {key:'HOME_MASTER',label:'Master Data',def:'ALL',lock:['ADMIN_PIN']},
   {key:'HOME_REPAIR',label:'Repair Tracker',def:'ALL'},
   {key:'HOME_PRODUCTION',label:'Production',def:'ALL'},
@@ -10038,7 +9926,7 @@ const SARV_STORE_SCREENS=[
   {k:'RPT_CHK_GM',l:'Reports · GM Bill Check'},{k:'RPT_CHK_EA',l:'Reports · EA Bill Check'},{k:'RPT_CHK_MD1',l:'Reports · MD-1 Bill Check'},
   {k:'RPT_CHK_MD2',l:'Reports · MD-2 Bill Check'},{k:'RPT_CHK_AC',l:'Reports · Accounts Check'},
   {k:'ISS_CHK_SA',l:'Issue · Stock Auditor Check'},{k:'ISS_CHK_AUTH',l:'Issue · Authority Sign'},
-  {k:'RPT_DEBIT_RAISE',l:'Reports · Raise Debit Note'},{k:'RPT_DEBIT_VERIFY',l:'Reports · Verify Debit Note'},{k:'HOME_STORE_TRANSFER',l:'Store Transfer'}];
+  {k:'RPT_DEBIT_RAISE',l:'Reports · Raise Debit Note'},{k:'RPT_DEBIT_VERIFY',l:'Reports · Verify Debit Note'},{k:'HOME_STORE_TRANSFER',l:'Store Inter-Transfer'}];
 const sarvAccExtraKey_=k=>/^S[12]_/.test(k)||k==='ERP_STORE1'||k==='ERP_WAREHOUSE'||k==='CMP_MACHINE'||k==='CMP_FABRIC';
 // A readable name for any app_access key (user list tooltip, panel).
 function sarvAccKeyLabel_(k){
@@ -20596,6 +20484,12 @@ window.cancelStoreRecord=async function(kind,id,no){
       if(!r2.error&&(r2.data||[]).some(e=>!isStoreRecordCancelled_(e.notes)))returned=true;
     }
     if(returned)return showToast(''+escText(no)+' cannot be cancelled: a Repair Return inward has already been made against this outward. Cancel that inward first.','error');
+    // STORE INTER-TRANSFER: a Transfer already received by the other store (its TG / IN entry) would be left with no sender
+    if(/\/TG\/OUT\//i.test(String(no||''))){
+      const t1=await SB.from('inward_entries').select('document_no,notes').eq('gate_pass_no',no);
+      const tl=(!t1.error?(t1.data||[]):[]).filter(e=>!isStoreRecordCancelled_(e.notes));
+      if(tl.length)return showToast(''+escText(no)+' cannot be cancelled: the other store has already received it as '+tl.map(e=>escText(e.document_no)).join(', ')+'. Cancel that entry first.','error');
+    }
     /* Same for an Issue whose material has partly come back: cancelling the
        Issue puts ALL of it back in stock, and the Issue Return already did for
        its part, so that part would be counted twice. */

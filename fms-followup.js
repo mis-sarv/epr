@@ -36,6 +36,49 @@ function fuEmpPicker(input, box, onPick) {
   box.addEventListener('click', ev => { const b = ev.target.closest('[data-i]'); if (!b) return; const x = list[Number(b.getAttribute('data-i'))]; if (!x) return; draw(''); onPick(x); });
 }
 
+/* ── MESSAGE TEMPLATES per FMS step (2026-12-12; Settings of each FMS, "Follow-up message", opts.<flow>.msg.<STEP> via fmt_settings_save) ──
+   The Message box of the Follow-up popup (WhatsApp and Notify send it) starts from the template the Admin wrote for THAT step of THAT FMS,
+   with {words} replaced by the record's own data: the standard ones below and every data column of the record (the lines of its row sheet,
+   F.info: Vehicle, Party, PO ... written as {vehicle}, {party}, {po}). A word that is not known stays as it is (so a typing mistake is seen).
+   No template for the step = the built-in message, as before. */
+const fuSlug = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+const FU_STD = [['flow', 'Name of this FMS'], ['doc', 'Number of the record (the bold title)'], ['details', 'The line under the title'], ['party', 'Party / machine'], ['step', 'Name of this step'],
+  ['step_no', 'Position of this step'], ['planned', 'Planned time of this step'], ['delay', 'How late it is now (empty when not late)'], ['since', 'Since when it waits (previous step done)'],
+  ['prev_step', 'Previous step'], ['todo', 'Who this step is stuck on'], ['person', 'The person chosen in the popup'], ['my_name', 'Your name'], ['today', 'Today'],
+  ['followups', 'Follow-ups already made on this step'], ['promised', 'Latest promised date']];
+// the data columns of a record: [token, label, value] from the lines of its row sheet (F.info)
+function fuColumns(flow, r) {
+  const F = FLOWS[flow], out = [], seen = {};
+  FU_STD.forEach(x => { seen[x[0]] = 1; });
+  let info = []; try { info = F.info(r || {}) || []; } catch (x) { info = []; }
+  info.forEach(p => { const k = fuSlug(p[0]); if (k && !seen[k]) { seen[k] = 1; out.push([k, p[0], p[1] == null ? '' : String(p[1])]); } });
+  return out;
+}
+function fuTokens(flow, e, s, person) {
+  const F = FLOWS[flow], r = e.r, t = {}, idx = e.steps.findIndex(x => x.code === s.code);
+  let prev = null; for (let i = idx - 1; i >= 0; i--) { if (e.steps[i].at) { prev = e.steps[i]; break; } }
+  const since = prev ? prev.at : e.startAt, nx = e.steps.slice(idx + 1).find(x => x.st !== 'na' && x.st !== 'skip' && x.st !== 'info');
+  const party = F.party ? F.party(r) : '', d = new Date();
+  Object.assign(t, { flow: F.label, doc: F.title(r), details: F.sub ? F.sub(r) : '', party: party && party !== '-' ? party : '', step: s.label, step_no: String(idx + 1), planned: s.plan ? fmt(s.plan) : '',
+    delay: s.over ? late(s.over) : '', since: since ? fmt(since) : '', prev_step: prev ? prev.label : '', todo: s.who || s.doer || '', person: person || '', my_name: (S.me && S.me.name) || '',
+    today: p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '-' + d.getFullYear(), followups: String(s.fu ? s.fu.n : 0), promised: s.fu && s.fu.revised ? dmy(s.fu.revised) : '', next_step: nx ? nx.label : '' });
+  fuColumns(flow, r).forEach(c => { t[c[0]] = c[2]; });
+  return t;
+}
+function fuFill(tpl, t) {
+  return String(tpl || '').replace(/\{\s*([A-Za-z0-9_]+)\s*\}/g, (m, k) => { k = k.toLowerCase(); return k in t ? t[k] : m; })
+    .replace(/\(\s*\)/g, '').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
+}
+const fuTemplateOf = (flow, code) => { const o = (S.cfg && S.cfg.opts && S.cfg.opts[flow]) || {}; return (o.msg && o.msg[code]) || ''; };
+// the message the Follow-up popup starts with: the step's template filled with the record's data, else the built-in text
+function fuMessage(e, s, person) {
+  const F = FLOWS[S.flow], tpl = fuTemplateOf(S.flow, s.code);
+  if (tpl) return { text: fuFill(tpl, fuTokens(S.flow, e, s, person)), tpl: true };
+  const r = e.r;
+  return { tpl: false, text: F.label + ' ' + F.title(r) + (F.party(r) && F.party(r) !== '-' ? ' (' + F.party(r) + ')' : '') + ' is waiting at "' + s.label + '"' + (s.plan ? ', planned ' + fmt(s.plan) : '') + '. Please complete it.'
+    + (S.me && S.me.name ? ' - ' + S.me.name + ', Sarv India' : '') };
+}
+
 const fuKey = r => String(r && r.key != null ? r.key : r && r.id != null ? r.id : '');
 /* S.fu[flow] = { byRow: { key: { STEP: {n, last, revised} } }, at } from fmt_followup_list (the latest follow-up and the count per step) */
 async function fuLoad(flow) {
@@ -111,8 +154,8 @@ function fuSyncMob(sh) {
 }
 function fuRender() {
   const e = FU.e, F = FLOWS[S.flow], r = e.r, s = e.steps.find(x => x.code === FU.code), c = FU.cands[FU.sel] || {};
-  const msg = F.label + ' ' + F.title(r) + (F.party(r) && F.party(r) !== '-' ? ' (' + F.party(r) + ')' : '') + ' is waiting at "' + s.label + '"' + (s.plan ? ', planned ' + fmt(s.plan) : '') + '. Please complete it.'
-    + (S.me && S.me.name ? ' - ' + S.me.name + ', Sarv India' : '');
+  const mm = fuMessage(e, s, c.name || ''), msg = mm.text;
+  FU.msgEdited = false;
   const opts = fuOptsHtml();
   const sh = openSheet('<div class="sh-h"><button class="icon-btn" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h3>Follow-up</h3><button class="icon-btn" data-x aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>'
     + '<div class="card kv"><div class="r"><span>' + esc(F.label) + '</span><span>' + esc(F.title(r)) + '</span></div><div class="r"><span>Step</span><span>' + esc(s.label) + '</span></div>'
@@ -121,14 +164,17 @@ function fuRender() {
     + '<div class="r"><input class="inp" id="fuMob" inputmode="tel" autocomplete="off" placeholder="Mobile number (10 digits)" value="' + esc(c.mobile || '') + '" aria-label="Mobile number"></div>'
     + '<div id="fuNoNum" style="font-size:12px;color:var(--orange);padding:0 0 8px">No number. Type one, or search the Employee Master by person name below.</div>'
     + '<div id="fuSrchBox"><div class="r"><input class="inp" id="fuSrch" autocomplete="off" placeholder="Search Employee Master: person name" aria-label="Search Employee Master"></div><div id="fuRes"></div></div></div>'
-    + '<div class="sec">Message (WhatsApp / Notify)</div><textarea class="inp" id="fuMsg" rows="3" maxlength="400">' + esc(msg) + '</textarea>'
+    + '<div class="sec">Message (WhatsApp / Notify)' + (mm.tpl ? ' <span class="pill p-gray">from the template of this step</span>' : '') + '</div><textarea class="inp" id="fuMsg" rows="' + (mm.tpl ? 5 : 3) + '" maxlength="1000">' + esc(msg) + '</textarea>'
     + '<div class="sec">Remarks: what was said / agreed</div><textarea class="inp" id="fuRem" rows="2" maxlength="500" placeholder="e.g. will do by evening"></textarea>'
     + '<div class="sec">New promised date (optional)</div><input class="inp" type="date" id="fuDate" aria-label="Promised date" value="' + esc(s.fu && s.fu.revised ? String(s.fu.revised).slice(0, 10) : '') + '">'
     + '<div class="fu-btns"><button class="btn blue" data-fu-act="CALL">Call</button><button class="btn blue" data-fu-act="WHATSAPP">WhatsApp</button>'
     + '<button class="btn gray" data-fu-act="NOTIFY"' + (c.emp ? '' : ' disabled title="This person has no Emp Code"') + '>Notify</button><button class="btn gray" data-fu-act="NOTE">Save note</button></div>'
     + '<div class="sec">History of this step</div><div class="card" id="fuHist"><div class="empty" style="padding:14px">Loading…</div></div>');
   sh.querySelector('[data-back]').addEventListener('click', () => showRow(FU.e));
-  sh.querySelector('#fuTo').addEventListener('change', ev => { FU.sel = Number(ev.target.value) || 0; const k = FU.cands[FU.sel] || {}; sh.querySelector('#fuMob').value = k.mobile || ''; sh.querySelector('[data-fu-act="NOTIFY"]').disabled = !k.emp; fuSyncMob(sh); });
+  sh.querySelector('#fuMsg').addEventListener('input', () => { FU.msgEdited = true; });
+  sh.querySelector('#fuTo').addEventListener('change', ev => { FU.sel = Number(ev.target.value) || 0; const k = FU.cands[FU.sel] || {};
+    if (!FU.msgEdited && mm.tpl) sh.querySelector('#fuMsg').value = fuMessage(e, s, k.name || '').text;   // {person} follows the person chosen, until the text is edited by hand
+    sh.querySelector('#fuMob').value = k.mobile || ''; sh.querySelector('[data-fu-act="NOTIFY"]').disabled = !k.emp; fuSyncMob(sh); });
   sh.querySelector('#fuMob').addEventListener('input', () => fuSyncMob(sh));
   fuEmpPicker(sh.querySelector('#fuSrch'), sh.querySelector('#fuRes'), x => {
     const k = { name: x.name || '', emp: x.emp || '', mobile: x.mobile || '' };

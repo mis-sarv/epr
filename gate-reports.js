@@ -212,7 +212,7 @@
   var DCOLS = [
     { k: 'dt', h: 'Date Time', on: 1, v: function (e) { return fmt(e.inTime); } },
     { k: 'outwardNo', h: 'Outward No. (old slips)', on: 0, v: function (e) { return e.outwardNo || ((/Outward: ([^ |]+)/.exec(e.host || '') || [])[1] || ''); } },
-    { k: 'pkg', h: 'Packing Slip No.', on: 1, v: function (e) { return e.id; } },
+    { k: 'pkg', h: 'Gate Dispatch No.', on: 1, v: function (e) { return e.id; } },
     { k: 'erpSlips', h: 'ERP Packing Slip No(s).', v: function (e) { return dispInfo(e).erp.join(', '); } },
     { k: 'party', h: 'Party Name', on: 1, v: function (e) { return dispInfo(e).parties.join(', '); } },
     { k: 'items', h: 'Items Names', on: 1, v: function (e) { return dispInfo(e).items.join(', '); } },
@@ -271,7 +271,49 @@
   };
   var MAX_ROWS = 20, FS_MIN = 8, FS_MAX = 16, FS_DEF = 10, BIND_DEF = 1.25, BIND_MIN = 0.5, BIND_MAX = 2.5, MM_IN = 25.4;
 
-  var S = { cat: ALL, from: '', to: '', cols: {}, fs: FS_DEF, orient: '', bind: BIND_DEF, sortPs: false, series: 'ALL', touched: false, busy: false };
+  var S = { cat: ALL, from: '', to: '', cols: {}, fs: FS_DEF, orient: '', bind: BIND_DEF, sortPs: false, sortKey: '', sortDir: 'asc', sortTouched: false, orientTouched: false, series: 'ALL', touched: false, bindTouched: false, busy: false };
+
+  /* SORT BY COLUMN (2026-12-12): the popup's "Sort by" box lists every column of the report (shown or not) and a direction button.
+     Empty = the usual order (Pass ID series, each by its figure ascending). A date / time column goes by the date, a figure column
+     by the number, a text column A-Z (numbers inside the text by their value, so DK-2 comes before DK-10), the Pass ID / Gate
+     Dispatch No. columns by the number series, the ERP Packing Slip No(s). column of PKG by the smallest PS number. An empty
+     cell (and N/A) always goes last, whichever way it is sorted; equal values keep the date-time order. The sort is applied to
+     the entries before the file is made, so CSV, Excel, PDF and WhatsApp all follow it. */
+  function sortVal(s) {
+    s = String(s == null ? '' : s).trim();
+    if (!s || s === 'N/A') return null;
+    var m = /^(\d{2})\/(\d{2})\/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/.exec(s);
+    if (m) return { t: 0, n: new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)).getTime() };
+    var x = s.replace(/,/g, '');
+    if (/^[+-]?\d+(\.\d+)?$/.test(x)) return { t: 0, n: parseFloat(x) };
+    return { t: 1, s: s.toUpperCase() };
+  }
+  function cmpKey(a, b) {
+    if (a.t !== b.t) return a.t - b.t;
+    if (a.t === 0) return a.n - b.n;
+    if (a.t === 2) return psCmp(a.p, b.p);
+    return a.s.localeCompare(b.s, undefined, { numeric: true });
+  }
+  // the list in the order of the chosen column; null when no (valid) column is chosen
+  function sortByColumn(list) {
+    if (!S.sortKey) return null;
+    var c = colsOf().filter(function (x) { return x.k === S.sortKey; })[0];
+    if (!c) return null;
+    var desc = S.sortDir === 'desc', out;
+    if (c.k === 'id' || c.k === 'pkg') { out = sortBySeries(list, function (e) { return cell(c, e); }); return desc ? out.reverse() : out; }
+    var tag = list.map(function (e, i) {
+      var k;
+      if (isDo(S.cat) && c.k === 'erpSlips') { var p = firstPs(e); k = p ? { t: 2, p: p } : null; } else k = sortVal(cell(c, e));
+      return { e: e, i: i, k: k };
+    });
+    tag.sort(function (a, b) {
+      if (!a.k && !b.k) return a.i - b.i;
+      if (!a.k) return 1; if (!b.k) return -1;
+      var r = cmpKey(a.k, b.k); if (desc) r = -r;
+      return r || (a.i - b.i);
+    });
+    return tag.map(function (t) { return t.e; });
+  }
 
   /* ADMIN DEFAULTS PER REPORT (2026-12-11, sql/GATE_REPORT_DEFAULTS_MIGRATION.sql): the Admin fixes, for each report (category), which
      columns are on when its popup opens and the PDF text size it starts with (button "Save as default for this report" in the popup,
@@ -293,6 +335,14 @@
     return o;
   }
   function defaultFs() { var cfg = cfgOf(), f = cfg ? Math.round(+cfg.fs) : 0; return f >= FS_MIN && f <= FS_MAX ? f : FS_DEF; }
+  // the Admin's Top / Left margin (inch) for this report (sql/GATE_REPORT_BIND_MIGRATION.sql), else the built-in 1.25
+  // the Admin's default Sort by column + direction for this report (sql/GATE_REPORT_SORT_MIGRATION.sql); '' = the usual Pass ID order
+  function defaultSortKey() { var cfg = cfgOf(), k = cfg && cfg.sortKey ? String(cfg.sortKey) : ''; return k && colsOf().some(function (c) { return c.k === k; }) ? k : ''; }
+  function defaultSortDir() { var cfg = cfgOf(); return defaultSortKey() && cfg && cfg.sortDir === 'desc' ? 'desc' : 'asc'; }
+  function applyDefaultSort() { S.sortKey = defaultSortKey(); S.sortDir = defaultSortDir(); S.sortPs = isDo(S.cat) && S.sortKey === 'erpSlips'; S.sortTouched = false; }
+  // the Admin's default PDF orientation for this report (sql/GATE_REPORT_ORIENT_MIGRATION.sql); '' = nothing pre-selected
+  function defaultOrient() { var cfg = cfgOf(), o = cfg && cfg.orient ? String(cfg.orient).toLowerCase() : ''; return o === 'landscape' || o === 'portrait' ? o : ''; }
+  function defaultBind() { var cfg = cfgOf(), b = cfg && cfg.bind != null && cfg.bind !== '' ? +cfg.bind : NaN; return isFinite(b) && b >= BIND_MIN && b <= BIND_MAX ? b : BIND_DEF; }
   function cfgLoad(force) {
     if (!force && CFG.server && Date.now() - CFG.at < 5 * 60000) return Promise.resolve(false);
     if (!force && Date.now() - CFG.lastTry < 60000) return Promise.resolve(false);
@@ -303,7 +353,7 @@
     CFG.busy = gateRpc('gate_report_cfg_get', null, { soft: true }).then(function (r) {
       CFG.busy = null;
       if (r && r.ok && r.data && Array.isArray(r.data.rows)) {
-        var by = {}; r.data.rows.forEach(function (x) { if (x && x.cat) by[x.cat] = { cols: x.cols, fs: x.fs, by: x.updatedBy || '', at: x.updatedAt || '' }; });
+        var by = {}; r.data.rows.forEach(function (x) { if (x && x.cat) by[x.cat] = { cols: x.cols, fs: x.fs, bind: x.bind, sortKey: x.sortKey, sortDir: x.sortDir, orient: x.orient, by: x.updatedBy || '', at: x.updatedAt || '' }; });
         var changed = JSON.stringify(by) !== JSON.stringify(CFG.byCat);
         CFG.byCat = by; CFG.at = Date.now(); CFG.server = true; CFG.nomig = false;
         try { localStorage.setItem('sarv_gate_rcfg_v1', JSON.stringify({ byCat: by })); } catch (e) { }
@@ -544,8 +594,8 @@
   function closePopup() { var m = $('grModal'); if (m) m.classList.add('hidden'); }
   function openPopup(cat) {
     var L = limits();
-    S.cat = cat; S.sortPs = false; S.series = 'ALL'; S.fs = FS_DEF; S.orient = ''; S.bind = BIND_DEF; S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false;
-    S.from = S.to = today();
+    S.cat = cat; S.series = 'ALL'; S.fs = FS_DEF; S.orient = defaultOrient(); S.orientTouched = false; S.bind = defaultBind(); S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false; S.bindTouched = false; applyDefaultSort();
+    S.from = S.to = yesterday();   // both dates open on the previous day (2026-12-12); the person can still change them
     var m = ensureModal(); m.classList.remove('hidden');
     $('grBox').innerHTML =
       '<div class="flex items-start justify-between gap-3 pb-3 mb-3 border-b border-gray-100">'
@@ -561,7 +611,10 @@
       + (cat === ALL
         ? '<div class="mt-3.5"><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-gray-400 uppercase">Number series (ascending)</span><span class="text-[10.5px] font-semibold text-gray-400">IN · IN-NB · OUT · PKG · VSN · DK</span></div><div id="grSeries" class="flex flex-wrap gap-1.5"></div></div>'
         : '')
-      + (isDo(cat) ? '<button type="button" id="grSortPs" aria-pressed="false" class="ios-btn mt-2.5 w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl border text-left"></button>' : '')
+      + '<div class="mt-3.5 bg-gray-50 border border-gray-100 rounded-2xl px-3 py-2.5">'
+      + '<div class="flex items-center justify-between mb-2"><span class="text-[11px] font-bold text-gray-500 uppercase">Sort by</span><span id="grSortNote" class="text-[10.5px] font-semibold text-gray-400"></span></div>'
+      + '<div class="flex items-center gap-2"><select id="grSortKey" class="min-w-0 flex-1 px-3 py-2.5 border border-gray-200 rounded-xl text-[12.5px] font-bold bg-white"></select>'
+      + '<button type="button" id="grSortDir" class="ios-btn shrink-0 px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-[12px] font-extrabold text-gray-700"></button></div></div>'
       + '<div id="grOrientBox" class="mt-3.5 bg-gray-50 border border-gray-100 rounded-2xl px-3 py-2.5">'
       + '<div class="flex items-center justify-between mb-2"><span class="text-[11px] font-bold text-gray-500 uppercase">PDF orientation <span class="text-red-500">*</span></span><span class="text-[10.5px] font-semibold text-gray-400">choose one for PDF / WhatsApp</span></div>'
       + '<div class="grid grid-cols-2 gap-2">'
@@ -591,14 +644,15 @@
     f.addEventListener('change', function () { S.from = f.value || today(); if (!t.value || t.value < S.from) { t.value = S.from; S.to = S.from; } refresh(); });
     t.addEventListener('change', function () { S.to = t.value || S.from; refresh(); });
     $('grClose').addEventListener('click', closePopup);
-    $('grColDef').addEventListener('click', function () { S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false; paintCols(); paintFs(); refresh(); });
+    $('grColDef').addEventListener('click', function () { S.cols = defaultCols(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); });
     $('grFsMinus').addEventListener('click', function () { S.fs = Math.max(FS_MIN, S.fs - 1); S.touched = true; paintFs(); });
     $('grFsPlus').addEventListener('click', function () { S.fs = Math.min(FS_MAX, S.fs + 1); S.touched = true; paintFs(); });
     [].forEach.call($('grBox').querySelectorAll('[data-gr-do]'), function (b) { b.addEventListener('click', function () { run(b.getAttribute('data-gr-do')); }); });
-    [].forEach.call($('grBox').querySelectorAll('[data-gr-or]'), function (b) { b.addEventListener('click', function () { S.orient = b.getAttribute('data-gr-or'); S.bind = BIND_DEF; paintOrient(); }); });
-    $('grBind').addEventListener('input', function () { var v = parseFloat($('grBind').value); if (isFinite(v)) S.bind = Math.min(BIND_MAX, Math.max(BIND_MIN, v)); });
+    [].forEach.call($('grBox').querySelectorAll('[data-gr-or]'), function (b) { b.addEventListener('click', function () { S.orient = b.getAttribute('data-gr-or'); S.orientTouched = true; S.bind = defaultBind(); S.bindTouched = false; paintOrient(); }); });
+    $('grBind').addEventListener('input', function () { var v = parseFloat($('grBind').value); if (isFinite(v)) { S.bind = Math.min(BIND_MAX, Math.max(BIND_MIN, v)); S.bindTouched = true; } });
     $('grBind').addEventListener('change', function () { $('grBind').value = S.bind; });
-    var sb = $('grSortPs'); if (sb) sb.addEventListener('click', function () { S.sortPs = !S.sortPs; paintSort(); });
+    var sk = $('grSortKey'); if (sk) sk.addEventListener('change', function () { S.sortKey = sk.value; S.sortTouched = true; S.sortPs = isDo(S.cat) && S.sortKey === 'erpSlips'; paintSort(); });
+    var sd = $('grSortDir'); if (sd) sd.addEventListener('click', function () { S.sortDir = S.sortDir === 'desc' ? 'asc' : 'desc'; S.sortTouched = true; paintSort(); });
     var sh = $('grSeries'); if (sh) sh.addEventListener('click', function (ev) { var b = ev.target.closest && ev.target.closest('[data-gr-ser]'); if (!b) return; S.series = b.getAttribute('data-gr-ser'); paintSeries(); refresh(); });
     var as = $('grAdmSave'); if (as) as.addEventListener('click', function () { admSave(false); });
     var ac = $('grAdmClear'); if (ac) ac.addEventListener('click', function () { admSave(true); });
@@ -607,24 +661,41 @@
     cfgLoad(false).then(function (changed) {
       if (S.cat !== openCat) return;
       if (changed && !S.touched) { S.cols = defaultCols(); S.fs = defaultFs(); paintCols(); paintFs(); refresh(); }
+      if (changed && !S.orientTouched) S.orient = defaultOrient();
+      if (changed && !S.bindTouched) S.bind = defaultBind();
+      if (changed) paintOrient();
+      if (changed && !S.sortTouched) { applyDefaultSort(); paintSort(); }
       paintAdm();
     });
   }
   function paintAdm() {
     var n = $('grAdmNote'); if (!n) return;
     var cfg = cfgOf();
+    var how = ' Set the columns, Sort by, PDF orientation, text size and Top / Left margin above, then Save as default (no orientation chosen = nobody gets one pre-selected).';
     n.textContent = CFG.nomig ? 'The server needs GATE_REPORT_DEFAULTS_MIGRATION.sql (run it in the Supabase SQL Editor).'
-      : cfg ? 'Fixed for everyone: ' + (cfg.cols || []).length + ' columns, PDF text ' + cfg.fs + (cfg.by ? ' · by ' + cfg.by : '') + (cfg.at ? ' · ' + fmt(cfg.at) : '') + '. Set the columns and text size above, then Save as default.'
-      : 'Built-in default is in use. Set the columns and text size above, then Save as default: this report opens with them for everyone.';
+      : cfg ? 'Fixed for everyone: ' + (cfg.cols || []).length + ' columns, PDF text ' + cfg.fs + ', Top / Left margin ' + defaultBind() + ' inch, ' + (defaultOrient() ? defaultOrient() + ' PDF' : 'PDF orientation not fixed') + ', ' + (defaultSortKey() ? 'sorted by ' + ((colsOf().filter(function (c) { return c.k === defaultSortKey(); })[0] || {}).h || '') + (defaultSortDir() === 'desc' ? ' Z-A' : ' A-Z') : 'default order') + (cfg.by ? ' · by ' + cfg.by : '') + (cfg.at ? ' · ' + fmt(cfg.at) : '') + '.' + how
+      : 'Built-in default is in use (margin ' + BIND_DEF + ' inch).' + how + ' This report then opens with them for everyone.';
   }
   function admSave(reset) {
     if (!isAdmin()) return;
     if (typeof gatePinAsk !== 'function' || typeof gateRpc !== 'function') return;
     if (navigator.onLine === false) return say('No internet: the default is saved on the server only', 'error');
-    var cat = S.cat, keys = chosenCols().map(function (c) { return c.k; }), fsz = S.fs, label = catLabel(cat);
+    var cat = S.cat, keys = chosenCols().map(function (c) { return c.k; }), fsz = S.fs, bnd = Math.round(Math.min(BIND_MAX, Math.max(BIND_MIN, +S.bind || BIND_DEF)) * 100) / 100, label = catLabel(cat);
+    var ori = S.orient === 'landscape' || S.orient === 'portrait' ? S.orient : '', skey = S.sortKey || '', sdir = skey ? S.sortDir : 'asc', skeyH = (colsOf().filter(function (c) { return c.k === skey; })[0] || {}).h || skey;
     if (!reset && !keys.length) return say('Choose at least one column', 'error');
-    gatePinAsk('Report Default · PIN Required', (reset ? 'go back to the built-in default of ' : 'save the default columns and text size of ') + label, async function (auth, pin) {
-      var r = await gateRpc('gate_report_cfg_save', { p_cat: cat, p_cols: reset ? null : keys, p_fs: reset ? null : fsz, p_pin: pin });
+    gatePinAsk('Report Default · PIN Required', (reset ? 'go back to the built-in default of ' : 'save the default columns, Sort by, PDF orientation, text size and Top / Left margin of ') + label, async function (auth, pin) {
+      var base = { p_cat: cat, p_cols: reset ? null : keys, p_fs: reset ? null : fsz, p_pin: pin };
+      var args = [   // newest server first; an older server (a missing function = NO_MIGRATION) is tried with what it knows
+        { lvl: '', a: { p_bind: reset ? null : bnd, p_sort_key: reset ? null : skey, p_sort_dir: reset ? null : sdir, p_orient: reset ? null : ori } },
+        { lvl: 'orient', a: { p_bind: reset ? null : bnd, p_sort_key: reset ? null : skey, p_sort_dir: reset ? null : sdir } },
+        { lvl: 'sort', a: { p_bind: reset ? null : bnd } },
+        { lvl: 'margin', a: {} }
+      ];
+      var r = null, older = '';
+      for (var ai = 0; ai < args.length; ai++) {
+        r = await gateRpc('gate_report_cfg_save', Object.assign({}, base, args[ai].a));
+        if (r.ok || r.error !== 'NO_MIGRATION') { older = r.ok ? args[ai].lvl : ''; break; }
+      }
       if (!r.ok) {
         say(r.error === 'NO_MIGRATION' ? 'The server needs GATE_REPORT_DEFAULTS_MIGRATION.sql (Admin)'
           : r.error === 'NOT_ALLOWED' ? 'Only an Admin login can fix a report default' : r.error === 'WRONG_PIN' ? 'Incorrect PIN!'
@@ -633,8 +704,11 @@
         return;
       }
       await cfgLoad(true);
-      if (S.cat === cat) { S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false; paintCols(); paintFs(); refresh(); paintAdm(); }
-      say(reset ? label + ': built-in default restored' : label + ': default saved (' + keys.length + ' columns, PDF text ' + fsz + ')', 'success');
+      if (S.cat === cat) { S.cols = defaultCols(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); paintAdm(); }
+      var MISS = { orient: 'the PDF orientation default needs GATE_REPORT_ORIENT_MIGRATION.sql', sort: 'the PDF orientation and Sort by defaults need GATE_REPORT_ORIENT_MIGRATION.sql and GATE_REPORT_SORT_MIGRATION.sql', margin: 'the margin, Sort by and PDF orientation defaults need GATE_REPORT_BIND_MIGRATION.sql, GATE_REPORT_SORT_MIGRATION.sql and GATE_REPORT_ORIENT_MIGRATION.sql' };
+      if (older && reset) say(label + ': built-in default restored', 'success');
+      else if (older) say(label + ': saved, but ' + MISS[older] + ' (Admin: run it in the Supabase SQL Editor)', 'info');
+      else say(reset ? label + ': built-in default restored' : label + ': default saved (' + keys.length + ' columns, PDF text ' + fsz + ', margin ' + bnd + ' inch, ' + (ori ? ori + ' PDF' : 'PDF orientation not fixed') + ', ' + (skey ? 'sorted by ' + skeyH + (sdir === 'desc' ? ' Z-A' : ' A-Z') : 'default order') + ')', 'success');
     });
   }
   function paintSeries() {
@@ -654,9 +728,17 @@
       + '<i class="fa-solid ' + (on ? 'fa-toggle-on' : 'fa-toggle-off') + ' text-2xl shrink-0"></i>';
   }
   function paintSort() {
-    var off = 'OFF: the report goes in the order of the Pass ID (PKG-0001, PKG-0002 ...)';
-    paintSwitch($('grSortPs'), S.sortPs, 'mt-2.5', 'Sort by ERP Packing Slip No. (PS-…) ascending',
-      'ON: smallest PS number first (a dispatch with several slips by its smallest)', off);
+    var sk = $('grSortKey'), sd = $('grSortDir'), nt = $('grSortNote');
+    if (sk) {
+      if (!colsOf().some(function (c) { return c.k === S.sortKey; })) S.sortKey = '';
+      sk.innerHTML = '<option value="">Default · Pass ID series order</option>' + colsOf().map(function (c) { return '<option value="' + esc(c.k) + '">' + esc(c.h) + '</option>'; }).join('');
+      sk.value = S.sortKey;
+    }
+    if (sd) {
+      sd.disabled = !S.sortKey; sd.classList.toggle('opacity-40', !S.sortKey);
+      sd.innerHTML = S.sortDir === 'desc' ? '<i class="fa-solid fa-arrow-down-wide-short mr-1.5"></i>Z → A · 9 → 0' : '<i class="fa-solid fa-arrow-up-short-wide mr-1.5"></i>A → Z · 0 → 9';
+    }
+    if (nt) nt.textContent = S.sortKey ? (S.sortDir === 'desc' ? 'descending' : 'ascending') : 'Pass ID, series by series';
   }
   function paintOrient() {
     [].forEach.call(document.querySelectorAll('#grBox [data-gr-or]'), function (b) {
@@ -817,7 +899,8 @@
         if (!list.length) { say('No ' + (S.cat === DO_NB ? 'Non-Bill (NB)' : 'Billed') + ' dispatch records in this range', 'info'); return; }
       }
       // every report goes by its Pass ID, series after series and each by its figure ascending (ALL = IN, INNB, OUT, PKG, VIS, DK); the PKG report may use the ERP Packing Slip No. instead
-      list = (isDo(S.cat) && S.sortPs) ? sortByPs(list) : S.cat === DO_NB ? sortBySeries(list, function (e) { return nbNoOf(e) || e.id; }) : isOutRep() ? sortBySeries(list, outNoOf) : sortBySeries(list);
+      // (the popup's "Sort by" column, when one is chosen, wins over that usual order)
+      list = sortByColumn(list) || (S.cat === DO_NB ? sortBySeries(list, function (e) { return nbNoOf(e) || e.id; }) : isOutRep() ? sortBySeries(list, outNoOf) : sortBySeries(list));
       var rows = matrix(list, cols);
       if (unread) say(unread + ' dispatch' + (unread === 1 ? '' : 'es') + ': the ERP packing slips could not be read (no internet?), so Party / Items / Qty come from what the gate entry kept.', 'info');
       if (kind === 'csv') { save(new Blob([makeCsv(cols, rows)], { type: 'text/csv;charset=utf-8' }), baseName('csv')); say('CSV downloaded (' + rows.length + ' records)', 'success'); }
@@ -853,5 +936,5 @@
     setTimeout(function () { window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank'); }, 700);
   }
 
-  window.GateReports = { _cols: function () { return colsOf(); }, _outGaps: outGaps, _outNoOf: outNoOf, _rowsFor: rowsFor, _cfg: CFG, _defaultCols: defaultCols, _defaultFs: defaultFs, _sortByPs: function (l) { return sortByPs(l); }, _sortBySeries: function (l) { return sortBySeries(l); }, _pickSeries: function (l) { return pickSeries(l); }, _partyOf: function (e) { CTX = buildCtx(); return partyOf(e); }, _exitOf: function (e) { CTX = buildCtx(); return exitOf(e); }, _guardParts: guardParts, paintMenu: paintMenu, open: openPopup, close: closePopup, _makePdf: makePdf, _dispInfo: function (e) { return dispInfo(e); }, _nbNoOf: nbNoOf, _pkgKind: pkgKind, _prefetch: prefetchDispatch, _state: S };
+  window.GateReports = { _cols: function () { return colsOf(); }, _outGaps: outGaps, _outNoOf: outNoOf, _rowsFor: rowsFor, _cfg: CFG, _defaultCols: defaultCols, _defaultFs: defaultFs, _sortByPs: function (l) { return sortByPs(l); }, _sortBySeries: function (l) { return sortBySeries(l); }, _sortByColumn: function (l) { return sortByColumn(l); }, _defaultBind: defaultBind, _defaultOrient: defaultOrient, _admSave: admSave, _defaultSort: function () { applyDefaultSort(); return S.sortKey + "|" + S.sortDir + "|" + S.sortPs; }, _pickSeries: function (l) { return pickSeries(l); }, _partyOf: function (e) { CTX = buildCtx(); return partyOf(e); }, _exitOf: function (e) { CTX = buildCtx(); return exitOf(e); }, _guardParts: guardParts, paintMenu: paintMenu, open: openPopup, close: closePopup, _makePdf: makePdf, _dispInfo: function (e) { return dispInfo(e); }, _nbNoOf: nbNoOf, _pkgKind: pkgKind, _prefetch: prefetchDispatch, _state: S };
 })();

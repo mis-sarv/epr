@@ -507,23 +507,104 @@
     z.querySelector('.lv-zoom-x').focus();
   }
 
+  /* ── APPROVE: the choices one after another, each in its own popup of big buttons (2026-12-12) ──────────────
+     Unloader (who uploads the photos) -> Unloading type (FOC free / Payable) -> Gate Out Required (Yes / No), only the ones that apply
+     to this entry (an Inward / Pending Returnable / Sample & Other; none for a visitor, Hydra, Dispatch or Early Out). Every answer is
+     compulsory and empty each time. Back goes one popup back, Cancel / Esc / a tap outside stops the whole Approve. The answers are then
+     shown on the PIN screen (with a Change link) and sent with the PIN exactly as before. */
+  var POP_CANCEL = { cancel: 1 }, POP_BACK = { back: 1 };
+  function popOpen(html) {
+    var z = document.createElement('div'); z.className = 'lv-pop'; z.innerHTML = '<div class="lv-pop-card" role="dialog" aria-modal="true">' + html + '</div>';
+    document.body.appendChild(z); void z.offsetWidth; z.classList.add('in');
+    return z;
+  }
+  function popShut(z) { z.style.pointerEvents = 'none'; z.classList.remove('in'); setTimeout(function () { z.remove(); }, 200); }
+  function popBusy(text) { var z = popOpen('<div class="lv-pop-msg">' + esc(text) + '</div>'); return function () { popShut(z); }; }
+  // cfg: {step, title, sub, options:[{v, label, sub, cls}], two, search, back, noCancel}; resolves the chosen v, POP_BACK or POP_CANCEL
+  function popChoose(cfg) {
+    return new Promise(function (resolve) {
+      var opts = cfg.options || [];
+      var z = popOpen((cfg.step ? '<div class="lv-pop-step">' + esc(cfg.step) + '</div>' : '') + '<h3 class="lv-pop-h">' + esc(cfg.title) + '</h3>'
+        + (cfg.sub ? '<p class="lv-pop-sub">' + esc(cfg.sub) + '</p>' : '')
+        + (cfg.search ? '<input class="lv-pop-q" type="search" placeholder="Search…" autocomplete="off" aria-label="Search">' : '')
+        + '<div class="lv-pop-list' + (cfg.two ? ' lv-pop-two' : '') + '">' + opts.map(function (o, i) {
+          return '<button type="button" class="lv-pop-btn ' + (o.cls || '') + '" data-i="' + i + '" data-hay="' + esc(((o.label || '') + ' ' + (o.sub || '')).toLowerCase()) + '">' + esc(o.label) + (o.sub ? '<small>' + esc(o.sub) + '</small>' : '') + '</button>';
+        }).join('') + '</div>'
+        + '<div class="lv-pop-foot">' + (cfg.back ? '<button type="button" class="ls-btn gray lv-pop-back">Back</button>' : '') + (cfg.noCancel ? '' : '<button type="button" class="ls-btn gray lv-pop-x">Cancel</button>') + '</div>');
+      var done = false;
+      function fin(v) { if (done) return; done = true; window.removeEventListener('keydown', key, true); popShut(z); resolve(v); }
+      function key(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fin(POP_CANCEL); } }
+      window.addEventListener('keydown', key, true);
+      z.addEventListener('click', function (e) { if (e.target === z && !cfg.noCancel) fin(POP_CANCEL); });
+      [].forEach.call(z.querySelectorAll('.lv-pop-btn'), function (b) { b.addEventListener('click', function () { fin(opts[+b.getAttribute('data-i')].v); }); });
+      var x = z.querySelector('.lv-pop-x'); if (x) x.addEventListener('click', function () { fin(POP_CANCEL); });
+      var bk = z.querySelector('.lv-pop-back'); if (bk) bk.addEventListener('click', function () { fin(POP_BACK); });
+      var q = z.querySelector('.lv-pop-q');
+      if (q) q.addEventListener('input', function () { var t = q.value.trim().toLowerCase(); [].forEach.call(z.querySelectorAll('.lv-pop-btn'), function (b) { b.style.display = !t || b.getAttribute('data-hay').indexOf(t) >= 0 ? '' : 'none'; }); });
+    });
+  }
+  // the answers of one Approve, or null when it was cancelled / cannot go on
+  async function approveWizard(v) {
+    var P = { hadUl: false, noUl: false, unl: '', unlName: '', unlSub: '', chg: '', hadOut: false, out: '' }, steps = [], list = null;
+    if (withUnloader(v) && !UL_NOMIG) {
+      var off = popBusy('Loading the Unloader users…'); list = await loadUnloaders(); off();
+      if (!SHEET || !DET) return null;
+      if (!list && !UL_NOMIG) { await popChoose({ title: 'The Unloader users could not be read', sub: 'Check the internet and press Approve again.', options: [{ v: 1, label: 'OK', cls: 'blue big' }], noCancel: true }); return null; }
+      if (list) { P.hadUl = true; if (!list.length) P.noUl = true; else steps.push('unl', 'chg'); }
+    }
+    if (withUnloader(v) && !OUT_NOMIG) { P.hadOut = true; steps.push('out'); }
+    var i = 0;
+    while (i < steps.length) {
+      var k = steps[i], cfg = { step: 'Step ' + (i + 1) + ' of ' + steps.length, back: i > 0 };
+      if (k === 'unl') {
+        cfg.title = 'Who will unload?'; cfg.sub = 'Choose the Unloader. This person uploads the Photos / Original Invoice.'; cfg.search = list.length > 7;
+        cfg.options = list.map(function (u) { return { v: String(u.id), label: u.name || '-', sub: [u.empCode, u.desig, u.dept].filter(Boolean).join(' · ') }; });
+      } else if (k === 'chg') {
+        cfg.title = 'Unloading: FOC or Payable?'; cfg.sub = 'FOC = free of cost. Payable = the Unloader is paid for this unloading.'; cfg.two = true;
+        cfg.options = [{ v: 'FOC', label: 'FOC', sub: 'Free, no payment', cls: 'big green' }, { v: 'PAYABLE', label: 'Payable', sub: 'Unloader is paid', cls: 'big blue' }];
+      } else {
+        cfg.title = 'Gate Out Required?'; cfg.sub = 'Does this vehicle / item go out through the gate?'; cfg.two = true;
+        cfg.options = [{ v: 'YES', label: 'Yes', sub: 'It goes out through the gate', cls: 'big green' }, { v: 'NO', label: 'No', sub: 'Nothing goes out', cls: 'big red' }];
+      }
+      var a = await popChoose(cfg);
+      if (a === POP_CANCEL || !SHEET || !DET) return null;
+      if (a === POP_BACK) { i = Math.max(0, i - 1); continue; }
+      if (k === 'unl') { P.unl = a; var u = list.filter(function (x) { return String(x.id) === a; })[0] || {}; P.unlName = u.name || ''; P.unlSub = [u.empCode, u.desig, u.dept].filter(Boolean).join(' · '); }
+      else if (k === 'chg') P.chg = a; else P.out = a;
+      i++;
+    }
+    return P;
+  }
+
   /* ── PIN step: Approve (PIN only) / Reject (reason + PIN) ───────────── */
   var autoT = null, sending = false;
-  function askPin(act) {
+  function askPin(act, pre) {
     if (!SHEET || !DET) return;
     var v = DET.row || {}, rej = act === 'REJECT';
-    // an Inward is approved together with the Unloader who will upload its Photos / Original Invoice
-    var withUl = !rej && withUnloader(v) && !UL_NOMIG;
-    var withOut = !rej && withUnloader(v) && !OUT_NOMIG;   // Gate Out Required ? (Yes / No), compulsory
+    // APPROVE of an Inward / Sample & Other: the choices first, one popup after another (approveWizard), then the PIN with the answers shown
+    if (!rej && !pre && withUnloader(v) && (!UL_NOMIG || !OUT_NOMIG)) {
+      var uid0 = DET.uid;
+      approveWizard(v).then(function (P) { if (P && SHEET && DET && DET.uid === uid0) askPin(act, P); });
+      return;
+    }
+    var withUl = !rej && !!pre && pre.hadUl, withOut = !rej && !!pre && pre.hadOut;
+    var sumRow = function (k, t) { return '<div><span>' + esc(k) + '</span><b>' + esc(t) + '</b></div>'; };
+    var pickHtml = '';
+    if (pre && (pre.hadUl || pre.hadOut)) {
+      pickHtml = '<div class="lv-sum">'
+        + (pre.hadUl ? (pre.noUl ? sumRow('Unloader', 'None (no login has the Unloader app)') : sumRow('Unloader', pre.unlName + (pre.unlSub ? ' · ' + pre.unlSub : '')) + sumRow('Unloading', CHG[pre.chg] || pre.chg)) : '')
+        + (pre.hadOut ? sumRow('Gate Out Required', pre.out === 'YES' ? 'Yes' : 'No') : '') + '</div>'
+        + '<button type="button" class="lv-sum-chg">Change these choices</button>'
+        // the values the send step reads (same classes as the old boxes)
+        + (pre.hadUl ? '<div class="lv-unlbox"' + (pre.noUl ? ' data-skip="1"' : '') + '>' + (pre.unl ? '<input type="hidden" class="lv-unl" value="' + esc(pre.unl) + '"><input type="hidden" class="lv-chg" value="' + esc(pre.chg) + '">' : '') + '</div>' : '')
+        + (pre.hadOut ? '<input type="hidden" class="lv-out" value="' + esc(pre.out) + '">' : '');
+    }
     SHEET.body.innerHTML = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' ' + esc(v.name || 'Visitor') + '</button></div>'
       + '<div class="ls-title">' + (rej ? 'Reject ' : 'Approve ') + (isEo(v) ? 'Early Out' : isHyd(v) ? 'Hydra / JCB' : isSmp(v) ? 'Sample / Other' : isInw(v) ? 'inward material' : isDsp(v) ? 'dispatch slip' : 'visitor') + '</div>'
       + '<p class="ls-sub">' + (isEo(v) ? (rej ? 'Write why the vehicle of ' + esc(v.name || '-') + ' must wait, then your PIN.' : 'Enter your PIN to let the vehicle of <b>' + esc(v.name || '-') + '</b> (' + esc(v.vehicle || '-') + ') go out before its Store entry.') :
       rej ? 'Write why ' + esc(v.name || 'the visitor') + ' is not allowed, then your PIN.' : 'Enter your PIN to let <b>' + esc(v.name || 'the visitor') + '</b> in. Your signature prints on ' + (isHyd(v) ? 'the Hydra / JCB pass' : isSmp(v) ? 'the Sample / Other inward pass' : isInw(v) ? 'the inward gate pass' : isDsp(v) ? 'the dispatch gate pass' : 'his Digital Visitor Pass') + '.') + '</p>'
       + (rej ? '<textarea class="lv-reason" placeholder="Reason (the gate sees it)" maxlength="300"></textarea>' : '')
-      // both compulsory (red *), both empty every time: chosen by hand on each approval
-      + (withUl ? '<div class="lv-sec">Choose the Unloader <span style="color:#ef4444;">*</span> · uploads the Photos / Original Invoice</div><div class="lv-unlbox"><p class="lv-unlmsg">Loading the Unloader users…</p></div>'
-        + '<div class="lv-chgbox" style="display:none"><div class="lv-sec">Unloading Type <span style="color:#ef4444;">*</span> · FOC (free) or Payable to the Unloader</div>' + chargeSelect('') + '</div>' : '')
-      + (withOut ? '<div class="lv-sec">Gate Out Required ? <span style="color:#ef4444;">*</span> · does this vehicle / item go out through the gate?</div>' + outSelect() : '')
+      + pickHtml
       + '<div class="lv-pinbox"><input class="lv-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="Your PIN" name="lv-approve-pin"></div>'
       + '<div class="lv-err" aria-live="polite"></div>'
       + '<div class="lv-acts"><button class="ls-btn gray lv-cancel">Cancel</button><button class="ls-btn ' + (rej ? 'red' : 'green') + ' lv-go">' + (rej ? 'Reject' : 'Approve') + '</button></div>';
@@ -543,20 +624,7 @@
     });
     pin.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(autoT); submit(act); } });
     setTimeout(function () { (reason || pin).focus(); }, 280);
-    if (q('.lv-out')) q('.lv-out').addEventListener('change', function () { var e = q('.lv-err'); if (e) e.textContent = ''; pin.focus(); });
-    if (withUl) {
-      loadUnloaders().then(function (list) {
-        var box = SHEET && SHEET.body.querySelector('.lv-unlbox');
-        if (!box) return;
-        if (!list) { box.innerHTML = UL_NOMIG ? '' : '<p class="lv-unlmsg">The Unloader users could not be read. Check the internet and open Approve again.</p>'; return; }
-        // nobody to assign: approved without one (the ERP then sends it to the Unloader Supervisor on Submit, as before)
-        if (!list.length) { box.dataset.skip = '1'; box.innerHTML = '<p class="lv-unlmsg">No login has the Unloader Supervisor app, so this is approved without an Unloader. Admin: switch it on (Admin Panel › Users › Apps) for the Unloaders.</p>'; return; }
-        box.innerHTML = unloaderSelect('');
-        box.querySelector('.lv-unl').addEventListener('change', function () { var e = q('.lv-err'); if (e) e.textContent = ''; if (q('.lv-chg') && !q('.lv-chg').value) q('.lv-chg').focus(); else pin.focus(); });
-        var cb = q('.lv-chgbox'); if (cb) cb.style.display = '';
-        if (q('.lv-chg')) q('.lv-chg').addEventListener('change', function () { var e = q('.lv-err'); if (e) e.textContent = ''; pin.focus(); });
-      });
-    }
+    if (q('.lv-sum-chg')) q('.lv-sum-chg').addEventListener('click', function () { clearTimeout(autoT); askPin(act); });
   }
   var ERR = {
     WRONG_PIN: 'Incorrect PIN', REASON_REQUIRED: 'Write the reason first', NOT_ALLOWED: 'Only the person he came to meet (or the Admin) can decide',

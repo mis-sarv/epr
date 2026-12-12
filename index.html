@@ -387,7 +387,7 @@
                         <select class="form-control" id="inwNatureOfInward">
                             <option value="Purchase">Purchase</option>
                             <option value="Repaired">Return</option>
-                            <option value="Transfer">Transfer</option>
+                            <option value="Transfer" hidden>Transfer</option>
                         </select>
                     </div>
                 </div>
@@ -4321,8 +4321,8 @@
      </section>
 
 
-<script src="series-cfg.js?v=20261212a"></script>
-<script src="store-core.js?v=20261212m"></script>
+<script src="series-cfg.js?v=20261212b"></script>
+<script src="store-core.js?v=20261212o"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
@@ -4450,7 +4450,8 @@
      sarvNavigateFromHome / activatePanel, which store-core.js declares, so it
      has to evaluate after that file. Remove this tag and the erp-shell.css
      <link> in <head> and the app is exactly the app it was before. -->
-<script src="erp-shell.js?v=20261207a"></script>
+<script src="store-intertransfer.js?v=20261212d"></script>
+<script src="erp-shell.js?v=20261213a"></script>
 <!-- Floating "← Apps" button. The file decides by itself whether to show it (not inside an iframe, and not without a single-login session). See app-back.js. -->
 <script src="app-back.js?v=20261203a"></script>
 <!-- PR → PO Follow-up › Download Report (window.PoFuReport, opened by store-core.js sarvPoFuReportOpen_) -->

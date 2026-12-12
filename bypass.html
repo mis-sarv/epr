@@ -154,7 +154,7 @@ const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == n
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
 let TAB = lsGet('bp_tab', 'IN'), STORE = lsGet('bp_store', 'STORE 2'), DAYS = Number(lsGet('bp_days', '7')) || 7, Q = '', CHIP = 'ALL';
-let ROWS = [], STEPS = [], ME = {}, GRANTS = [], LOG = [], LOADING = false, LOADED = {}, OPENKEY = null, ACT = null;
+let ROWS = [], POOL = [], STEPS = [], ME = {}, GRANTS = [], LOG = [], LOADING = false, LOADED = {}, OPENKEY = null, ACT = null;
 if (!['IN', 'OUT', 'GRANTS', 'RULES', 'LOG'].includes(TAB)) TAB = 'IN';
 
 const ERR = {
@@ -174,6 +174,7 @@ const ERR = {
   APPROVE_FIRST: 'The gate approval must be done first (complete "Gate approval").',
   NO_REQUEST: 'No request is waiting for this step. Use Waive instead, so the Store can go ahead.',
   NOT_INWARD: 'This is not an Inward gate entry.',
+  ALREADY_BOOKED_INP: 'A Store bill already has this number, so it cannot be freed.',
   CANCELLED: 'This record is cancelled.',
   DEBIT_PENDING: 'A Debit Note waits for the Party Consent. The Accountant must finish that first.',
   STOCK_SHORT: 'Not enough stock for this Issue, so it was not posted.',
@@ -207,6 +208,7 @@ async function rpc(fn, args){
     if (err === 'REASON_REQUIRED' && d.detail) msg = 'Write the reason, at least ' + d.detail + ' characters.';
     if (err === 'NOT_ALLOWED' && d.detail) msg = 'You are not allowed to do "' + d.detail + '". The Admin gives the right in the Rules tab.';
     if (err === 'APPROVE_FIRST' && d.detail) msg += ' (now ' + d.detail + ')';
+    if (err === 'ALREADY_BOOKED' && d.detail === 'INP') msg = ERR.ALREADY_BOOKED_INP;
     if (err === 'STOCK_SHORT' && Array.isArray(d.short)) msg += ' ' + d.short.map(s => (s.name || s.item || '') + (s.stock != null ? ' stock ' + s.stock : '') + (s.want != null ? ' < ' + s.want : '')).join('; ');
     const e = new Error(msg); e.code = err; e.data = d; throw e;
   }
@@ -245,6 +247,9 @@ function paintNotes(msg){
   let h = '';
   if (msg) h += '<div class="note bad">' + esc(msg) + '</div>';
   else if (STEPS.length && !STEPS.some(s => s.can)) h += '<div class="note warn">You can look at every pipeline here, but no step is allowed for your login yet. The Admin gives the right per step in the Rules tab.</div>';
+  // Store Inward Nos. given back by "cancel and free the number": the next entry takes the lowest of these first
+  const free = TAB === 'IN' ? POOL.filter(x => x.free) : [];
+  if (free.length) h += '<div class="note info"><b>Free Store Inward Nos. waiting for the next entry</b> (the lowest is given first): ' + free.slice().sort((a, b) => String(a.no).localeCompare(String(b.no), undefined, { numeric: true })).map(x => esc(x.no) + (x.by ? ' <span style="opacity:.7">(freed by ' + esc(x.by) + ')</span>' : '')).join(' · ') + '</div>';
   $('notes').innerHTML = h;
 }
 function paintAll(){ paintTabs(); paintBar(); paintMain(); }
@@ -255,7 +260,11 @@ async function load(manual){
   LOADING = true;
   try {
     if (!STEPS.length || manual) { const d = await rpc('bp_steps_me'); STEPS = d.steps || []; ME = d.me || {}; $('who').textContent = (ME.name || '') + (ME.isAdmin ? ' · Admin' : ''); }
-    if (TAB === 'IN' || TAB === 'OUT') { const d = await rpc('bp_list', { p_kind: TAB, p_store: STORE, p_days: DAYS }); ROWS = d.rows || []; }
+    if (TAB === 'IN' || TAB === 'OUT') {
+      const d = await rpc('bp_list', { p_kind: TAB, p_store: STORE, p_days: DAYS }); ROWS = d.rows || [];
+      POOL = [];
+      if (TAB === 'IN') { try { POOL = (await rpc('bp_inp_pool', { p_store: STORE })).rows || []; } catch (e) { POOL = []; } }   // an older server (no pool yet) just shows none
+    }
     else if (TAB === 'GRANTS') { LOADED.gall = !!($('gall') && $('gall').checked); const d = await rpc('bp_grants_list', { p_scope: LOADED.gall ? 'ALL' : 'ACTIVE' }); GRANTS = d.rows || []; }
     else if (TAB === 'LOG') { const d = await rpc('bp_log_list', { p_limit: 300, p_q: Q || null }); LOG = d.rows || []; }
     paintNotes(''); paintAll();
@@ -317,7 +326,7 @@ function paintSheet(){
   $('sheet').innerHTML = '<div class="sh-h"><div style="flex:1;min-width:0"><b>' + esc(r.title) + '</b><div class="csub">' + esc(r.sub || '') + '</div><div class="csub">' + esc(meta.join(' · ')) + '</div></div><button class="x" onclick="closeSheet()">✕</button></div>'
     + (r.steps || []).map((s, i) => {
       const mark = { done: '✓', wait: '…', hold: '!', rej: '✕', na: '–' }[s.state] || '';
-      const btn = s.canDo ? '<div style="margin-top:6px"><button class="btn acc" onclick="doStep(' + i + ')">' + (s.code === 'IN_UL_REASSIGN' ? 'Choose the Supervisor' : s.act === 'GRANT' ? 'Waive this step' : 'Complete this step') + '</button></div>' : '';
+      const btn = s.canDo ? '<div style="margin-top:6px"><button class="btn acc" onclick="doStep(' + i + ')">' + (s.code === 'IN_UL_REASSIGN' ? 'Choose the Supervisor' : s.code === 'IN_INP_RELEASE' ? 'Cancel and free this number' : s.act === 'GRANT' ? 'Waive this step' : 'Complete this step') + '</button></div>' : '';
       return '<div class="step"><div class="dot ' + esc(s.state) + '">' + mark + '</div><div class="sb"><b>' + esc(s.label) + '</b>' + (s.bypassed ? '<span class="bp">BYPASSED</span>' : '')
         + (s.by || s.at ? '<div class="m">' + esc([s.by, stamp(s.at)].filter(Boolean).join(' · ')) + '</div>' : '')
         + (s.note ? '<div class="m">' + esc(s.note) + '</div>' : '')
@@ -362,7 +371,8 @@ const HELP = {
   OUT_ISS_APPROVAL: 'The Issue is posted now (stock is checked again) and its PDF is made by the ERP.',
   IN_FB_APPROVAL: 'The Store may receive EVERY item of this PR, approved by the requester or not.',
   IN_PR_NO_PO: 'This PR is offered in the Store Inward PR list although its PO is not generated yet.',
-  IN_UL_REASSIGN: 'The Unloader Supervisor request of this Store Inward No. goes to the person you choose: a cancelled request is opened again, a waiting one is moved. Only that person sees it in the Unloader Supervisor app.'
+  IN_UL_REASSIGN: 'The Unloader Supervisor request of this Store Inward No. goes to the person you choose: a cancelled request is opened again, a waiting one is moved. Only that person sees it in the Unloader Supervisor app.',
+  IN_INP_RELEASE: 'For a number allotted to a wrong entry (for example an Inward that had to be an Inward NB). This Store Inward No. is CANCELLED and its number goes back to the pool of free numbers: the next entry of this series takes the LOWEST free number first (so this one again), before any new higher number. Requests still waiting for it (MD / Unloader Supervisor) are closed. It cannot be undone, and it is refused when a Store bill already has this number. Afterwards the Store makes the right entry again.'
 };
 function refCandidates(r){
   const out = new Set(), rf = r.refs || {};
@@ -398,6 +408,13 @@ async function doStep(i){
       extra: '<label class="fld"><span>Unloader Supervisor</span><select id="aTo"><option value="">— choose —</option>' + list.map(u => '<option value="' + esc(u.id) + '">' + esc(u.name + (u.emp ? ' (' + u.emp + ')' : '')) + '</option>').join('') + '</select></label>',
       run: ({ reason, pin }) => { const to = $('aTo').value; if (!to) throw new Error('Choose the Supervisor first.');
         return rpc('bp_step_apply', { p_pin: pin, p_step: 'IN_UL_REASSIGN', p_ref: { inpId: rf0.inpId }, p_reason: reason, p_extra: { toUid: to } }); } });
+    return;
+  }
+  if (s.code === 'IN_INP_RELEASE') {   // an allotment made for a wrong entry: cancel it and give the number back to the pool
+    const rf1 = r.refs || {};
+    askSheet({ title: 'Cancel ' + (rf1.inpNo || r.title) + ' and free the number', sub: r.title, back: 'card', minReason: min, confirm: 'Cancel it and free the number', done: 'Cancelled. The number is free for the next entry.',
+      intro: esc(HELP.IN_INP_RELEASE) + (s.note ? '<br><b>' + esc(s.note) + '</b>' : ''),
+      run: ({ reason, pin }) => rpc('bp_step_apply', { p_pin: pin, p_step: 'IN_INP_RELEASE', p_ref: { inpId: rf1.inpId }, p_reason: reason, p_extra: {} }) });
     return;
   }
   if (s.act === 'GRANT') {

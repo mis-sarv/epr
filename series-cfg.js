@@ -21,10 +21,14 @@
     { key: 'NB1',  grp: 'Store 1',  label: 'Inward NB (Store 1)',     tpl: 'NB/1/{FY}/',            kind: 'NB',      store: 'STORE 1', where: 'ERP Inward NB' },
     { key: 'OUT1', grp: 'Store 1',  label: 'Outward (Store 1)',       tpl: 'SIHF-I/OUT/{FY}/',      kind: 'OUTWARD', store: 'STORE 1', where: 'ERP Outward / Repair / Transfer' },
     { key: 'ISS1', grp: 'Store 1',  label: 'Issue (Store 1)',         tpl: 'SIHF-I/ISSUE/{FY}/',    kind: 'ISSUE',   store: 'STORE 1', where: 'ERP Issue, Issue Supervisor approval, By-Pass (sql/NUMBER_SERIES_ISSUE_SUPERVISOR_MIGRATION.sql)' },
+    { key: 'TGOUT1', grp: 'Store 1', label: 'Inter-Transfer Out (Store 1)', tpl: 'SIHF-I/TG/OUT/{FY}/',  kind: 'TGOUT', store: 'STORE 1', where: 'ERP Store Inter-Transfer: the Transfer sent from Store 1 (its Store Gate Pass No. at the gates)' },
+    { key: 'TGIN1',  grp: 'Store 1', label: 'Inter-Transfer In (Store 1)',  tpl: 'SIHF-I/TG/IN/{FY}/',   kind: 'TGIN',  store: 'STORE 1', where: 'ERP Store Inter-Transfer: the Transfer received into Store 1' },
     { key: 'IN2',  grp: 'Store 2',  label: 'Inward (Store 2)',        tpl: 'SIHF-II/{FY}/',         kind: 'INWARD',  store: 'STORE 2', where: 'ERP Material Inward, Store Inward No.' },
     { key: 'NB2',  grp: 'Store 2',  label: 'Inward NB (Store 2)',     tpl: 'NB/2/{FY}/',            kind: 'NB',      store: 'STORE 2', where: 'ERP Inward NB' },
     { key: 'OUT2', grp: 'Store 2',  label: 'Outward (Store 2)',       tpl: 'SIHF-II/OUT/{FY}/',     kind: 'OUTWARD', store: 'STORE 2', where: 'ERP Outward / Repair / Transfer' },
     { key: 'ISS2', grp: 'Store 2',  label: 'Issue (Store 2)',         tpl: 'SIHF-II/ISSUE/{FY}/',   kind: 'ISSUE',   store: 'STORE 2', where: 'ERP Issue, Issue Supervisor approval, By-Pass (sql/NUMBER_SERIES_ISSUE_SUPERVISOR_MIGRATION.sql)' },
+    { key: 'TGOUT2', grp: 'Store 2', label: 'Inter-Transfer Out (Store 2)', tpl: 'SIHF-II/TG/OUT/{FY}/', kind: 'TGOUT', store: 'STORE 2', where: 'ERP Store Inter-Transfer: the Transfer sent from Store 2 (its Store Gate Pass No. at the gates)' },
+    { key: 'TGIN2',  grp: 'Store 2', label: 'Inter-Transfer In (Store 2)',  tpl: 'SIHF-II/TG/IN/{FY}/',  kind: 'TGIN',  store: 'STORE 2', where: 'ERP Store Inter-Transfer: the Transfer received into Store 2' },
     { key: 'REQ',  grp: 'Purchase', label: 'Purchase Requirement (PR)', tpl: 'PR/{FY2}/',           kind: 'REQ',     store: null,      where: 'ERP PR, mobile PR, My Requests PR, Store Requests PR' },
     { key: 'PO',   grp: 'Purchase', label: 'Purchase Order (PO)',     tpl: 'PO/U-2/',               kind: 'PO',      store: null,      where: 'ERP PO Generation, mobile auto PO' },
     // ── Phase 2: numbered inside the database (server = true). pad = the digits they always had; needFy = the counter is per financial year,
@@ -85,7 +89,7 @@
   function def(key) { for (var i = 0; i < DEFS.length; i++) if (DEFS[i].key === key) return DEFS[i]; return null; }
   function keyOf(kind, store) {
     var n = store === 'STORE 1' ? '1' : '2';
-    var map = { INWARD: 'IN' + n, NB: 'NB' + n, OUTWARD: 'OUT' + n, ISSUE: 'ISS' + n, REQ: 'REQ', PO: 'PO' };
+    var map = { INWARD: 'IN' + n, NB: 'NB' + n, OUTWARD: 'OUT' + n, ISSUE: 'ISS' + n, TGOUT: 'TGOUT' + n, TGIN: 'TGIN' + n, REQ: 'REQ', PO: 'PO' };
     return map[kind] || null;
   }
   function one(key) {                   // the settings of one series: what is saved, else the old built-in

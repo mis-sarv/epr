@@ -183,6 +183,7 @@ table.tb{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
 .sc-bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.sc-bar .btn{width:auto;padding:11px 18px}
 .emp-res{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:.5px solid var(--sep);padding:9px 4px;font:inherit;color:inherit;cursor:pointer}
 .emp-res small{display:block;font-size:12px;color:var(--muted);margin-top:2px}.emp-res:active{background:var(--fill2)}
+.toks{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}.toks .mini-btn{font-weight:600}.msgprev{font-size:12px;color:var(--muted);margin-top:4px;white-space:pre-wrap}.msgprev.warn{color:var(--orange)}
 .whoinfo{grid-column:2/4;font-size:12px;color:var(--muted)}.whores{grid-column:1/-1;border-bottom:.5px solid var(--sep)}
 .fu-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
 .fu-btns .btn:disabled{opacity:.45;cursor:not-allowed}
@@ -247,7 +248,7 @@ textarea.inp{resize:vertical;display:block}
 <div class="toast" id="toast"></div>
 
 <script src="fms-flows-gate.js?v=20261211a"></script>
-<script src="fms-followup.js?v=20261211a"></script>
+<script src="fms-followup.js?v=20261212a"></script>
 <script src="fms-shutdown.js?v=20261210a"></script>
 <script src="fms-score.js?v=20261210a"></script>
 <script>
@@ -898,6 +899,18 @@ function openSettings(f) {
         + '<div class="whoinfo" data-wi="' + s.code + '"></div>') + '</div>'
       + (start ? '' : '<div class="whores" data-wr="' + s.code + '"></div>');
   }).join('');
+  /* FOLLOW-UP MESSAGE per step (fms-followup.js fuMessage): the template of WhatsApp / Notify, {words} filled from the record */
+  const sampleE = (S.flow === f && S.ev && S.ev[0]) || null, sampleR = sampleE ? sampleE.r : ((S.rows[f] && S.rows[f][0]) || {});
+  const cols = fuColumns(f, sampleR), msgs = o.msg || {}, known = new Set(FU_STD.map(x => x[0]).concat(cols.map(x => x[0])));
+  const chip = (k, tip) => '<button type="button" class="mini-btn" data-tok="' + esc(k) + '" title="' + esc(tip) + '">{' + esc(k) + '}</button>';
+  const msgBlock = '<div class="sec">Follow-up message · WhatsApp / Notify, per step</div><div class="card kv">'
+    + '<div style="padding:8px 0 4px;font-size:12px;color:var(--muted)">The message the Follow-up of a step starts with. Tap a {word} to put it where the cursor is: it is replaced by the data of the record when the message is made. Empty = the built-in message.</div>'
+    + '<div style="font-weight:700;font-size:12px;margin:6px 0 5px">Standard words</div><div class="toks">' + FU_STD.map(x => chip(x[0], x[1])).join('') + '</div>'
+    + '<div style="font-weight:700;font-size:12px;margin:6px 0 5px">Data columns of this FMS (the lines of its record)' + (sampleE ? '' : ' <span style="font-weight:500;color:var(--muted)">· open the FMS list once to see a sample value</span>') + '</div>'
+    + '<div class="toks">' + (cols.length ? cols.map(x => chip(x[0], x[1] + (x[2] && x[2] !== '-' ? ' · e.g. ' + x[2] : ''))).join('') : '<span style="font-size:12px;color:var(--muted)">none</span>') + '</div>'
+    + F.steps.map(st => '<div style="padding:10px 0;border-top:.5px solid var(--sep)"><div style="font-size:14px;font-weight:600;margin-bottom:5px">' + esc(st.label) + '</div>'
+      + '<textarea class="inp" data-msg="' + st.code + '" rows="2" maxlength="600" aria-label="Follow-up message of ' + esc(st.label) + '" placeholder="Built-in: {flow} {doc} ({party}) is waiting at &quot;{step}&quot;, planned {planned}. Please complete it. - {my_name}, Sarv India">' + esc(msgs[st.code] || '') + '</textarea>'
+      + '<div class="msgprev" data-mp="' + st.code + '"></div></div>').join('') + '</div>';
   const noOffice = !window.OfficeTime || !OfficeTime.ready || !(OfficeTime.cfg() || {}).applyFrom;
   const sh = openSheet('<div class="sh-h"><h3>' + esc(F.label) + ' settings</h3><button class="icon-btn" data-x aria-label="Close">' + X_ICON + '</button></div>'
     + '<div class="card kv"><label class="swt"><input type="checkbox" id="setOffice"' + (officeOn(f) ? ' checked' : '') + '>Count office time only</label>'
@@ -906,6 +919,7 @@ function openSettings(f) {
     + '<div class="sec">Steps · use, TAT hours, who is shown as "To do"</div><div class="card kv">' + rows + '</div>'
     + '<div style="font-size:12px;color:var(--muted);margin:8px 4px">Planned time = the previous step\'s actual time + these hours. A step switched off is not shown or counted. Where the record itself names a person (assigned Host, Purchaser…), that name is shown.'
     + (o.savedAt ? ' Last saved ' + esc(fmt(tim(o.savedAt))) + ' by ' + esc(o.savedBy || '-') + '.' : '') + '</div>'
+    + msgBlock
     + '<div class="sec">Your PIN</div><div class="card kv"><div class="r"><input class="inp" type="password" inputmode="numeric" id="tatPin" name="pin" autocomplete="off" placeholder="Admin PIN"></div></div>'
     + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px"><button class="btn gray" data-x>Cancel</button><button class="btn blue" id="tatSave">Save</button></div>');
   // "To do" name: pick the person from the Employee Master; the Emp Code + Contact No. are kept with the name
@@ -918,8 +932,27 @@ function openSettings(f) {
     i.addEventListener('input', () => { delete i.dataset.emp; delete i.dataset.mob; whoInfo(i); });   // a typed change drops the old match
     fuEmpPicker(i, sh.querySelector('[data-wr="' + code + '"]'), x => { i.value = x.name || ''; i.dataset.emp = x.emp || ''; i.dataset.mob = x.mobile || ''; whoInfo(i); });
   });
+  // the message boxes: a tapped {word} goes in at the cursor of the box last used; a preview with the first record / the words not known
+  let lastMsg = sh.querySelector('[data-msg]');
+  const mp = t => {
+    const code = t.getAttribute('data-msg'), el = sh.querySelector('[data-mp="' + code + '"]'); if (!el) return;
+    const v = t.value.trim(); if (!v) { el.textContent = ''; el.classList.remove('warn'); return; }
+    const bad = [...new Set([...v.matchAll(/\{\s*([A-Za-z0-9_]+)\s*\}/g)].map(m => m[1].toLowerCase()).filter(k => !known.has(k)))];
+    if (bad.length) { el.classList.add('warn'); el.textContent = 'Not a known word, it will be sent as typed: ' + bad.map(k => '{' + k + '}').join(' '); return; }
+    el.classList.remove('warn');
+    const st = sampleE && sampleE.steps.find(x => x.code === code);
+    el.textContent = st ? 'Example (' + F.title(sampleE.r) + '): ' + fuFill(v, fuTokens(f, sampleE, st, '')) : '';
+  };
+  sh.querySelectorAll('[data-msg]').forEach(t => { t.addEventListener('focus', () => { lastMsg = t; }); t.addEventListener('input', () => mp(t)); mp(t); });
+  sh.querySelectorAll('[data-tok]').forEach(b => b.addEventListener('click', () => {
+    const t = lastMsg; if (!t) return;
+    const a = t.selectionStart == null ? t.value.length : t.selectionStart, z = t.selectionEnd == null ? a : t.selectionEnd, w = '{' + b.getAttribute('data-tok') + '}';
+    if ((t.value.length + w.length - (z - a)) > 600) return toast('The message can have 600 characters at most', true);
+    t.value = t.value.slice(0, a) + w + t.value.slice(z); t.focus(); t.selectionStart = t.selectionEnd = a + w.length; mp(t);
+  }));
   sh.querySelector('#tatSave').addEventListener('click', async () => {
-    const cfg = { tat: {}, who: {}, whoc: {}, off: [], office: sh.querySelector('#setOffice').checked };
+    const cfg = { tat: {}, who: {}, whoc: {}, msg: {}, off: [], office: sh.querySelector('#setOffice').checked };
+    sh.querySelectorAll('[data-msg]').forEach(t => { const v = t.value.trim(); if (v) cfg.msg[t.getAttribute('data-msg')] = v; });
     sh.querySelectorAll('[data-tat]').forEach(i => { if (i.value !== '') cfg.tat[i.getAttribute('data-tat')] = Number(i.value); });
     sh.querySelectorAll('[data-who]').forEach(i => { const v = i.value.trim(), c = i.getAttribute('data-who'); if (v) { cfg.who[c] = v; if (i.dataset.emp || i.dataset.mob) cfg.whoc[c] = { name: v, emp: i.dataset.emp || '', mobile: i.dataset.mob || '' }; } });
     sh.querySelectorAll('[data-on]').forEach(i => { if (!i.checked) cfg.off.push(i.getAttribute('data-on')); });
