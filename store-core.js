@@ -7753,7 +7753,7 @@ const SARV_APP_KEYS=['HOME_ERP_APP','HOME_PR','HOME_PO','HOME_IN','HOME_IN_NB','
   'HOME_TRIMS','HOME_APPROVAL_APP','HOME_COMPLAINT_APP','HOME_PACKING','HOME_ORDER_FORM','HOME_SHEET_LINKS',
   'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_BYPASS',
   'HOME_YARN_UNLOADING','HOME_SOP_MASTER','HOME_CATALOG_MAKER','HOME_PRICE_LIST','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER',
-  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK'];
+  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK','HOME_STORE_TRANSFER'];
 function sarvAllowedApps_(){
   return SARV_APP_KEYS.filter(k=>sarvTabVisible(k));
 }
@@ -7865,7 +7865,7 @@ function sarvResetOrderFormFrame_(){
    session is revoked on the server (erp_app_logout), and that tab goes to its
    login screen on its next call. */
 function sarvResetAppFrames_(){
-  ['packingFrame','printingLotFrame','trimsFrame','sopFrame','fmsFrame','catalogFrame','priceListFrame'].forEach(id=>{
+  ['packingFrame','printingLotFrame','trimsFrame','sopFrame','fmsFrame','catalogFrame','priceListFrame','storeTransferFrame'].forEach(id=>{
     const fr=byId(id);if(!fr||!fr.getAttribute('src'))return;
     const vis=fr.closest('.main-panel,.tab-content');
     if(vis&&vis.style.display!=='none'){
@@ -7997,6 +7997,18 @@ function sarvNavigateFromHome(target){
       activatePanel('catalogPanel');
       const fr=byId('catalogFrame');
       if(fr&&!fr.getAttribute('src'))fr.setAttribute('src',fr.dataset.src||'catalog_maker.html');
+      break;
+    }
+    /* Store 1 / Store 2 › Store Inter-Transfer: store-transfer.html (its own mobile-look page, right HOME_STORE_TRANSFER). The store is passed in the #hash
+       (#store=STORE 1); another store than the one the frame shows = the page is told through the hash (it changes store without a reload). */
+    case 'STORE_TRANSFER': {
+      activatePanel('storeTransferPanel');
+      const fr=byId('storeTransferFrame');
+      if(fr){
+        const want='#store='+encodeURIComponent(sarvStore);
+        if(!fr.getAttribute('src'))fr.setAttribute('src',(fr.dataset.src||'store-transfer.html')+want);
+        else{try{if(fr.contentWindow.location.hash!==want)fr.contentWindow.location.hash=want;}catch(e){fr.setAttribute('src',(fr.dataset.src||'store-transfer.html')+want);}}
+      }
       break;
     }
     // Sales › Price List: price_list_generator.html. Same lazy iframe.
@@ -9662,9 +9674,9 @@ const SARV_APP_LABEL={HOME_PR:'Purchase Requirement',HOME_PO:'PO Generation',HOM
   HOME_TRACKER:'Item Tracker',HOME_MASTER:'Master Data',HOME_REPAIR:'Repair Tracker',HOME_PRODUCTION:'Production',
   HOME_PRINTING_LOT:'Printing Lot Card',HOME_TRIMS:'Trims Manager',
   HOME_APPROVAL_APP:'Approval App',HOME_COMPLAINT_APP:'Complaint App',HOME_PACKING:'Packing & Dispatch',
-  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock'};
+  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock',HOME_STORE_TRANSFER:'Store Inter-Transfer'};
 // Apps that open in their own file; their SSO runs on this access.
-const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1};
+const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1,HOME_STORE_TRANSFER:1};
 /* Buttons INSIDE an app that also get a per-user ON / OFF in the user
    form (below the apps). Read from SARV_TABS, so adding a TM_* row there
    is all it takes. */
@@ -9903,7 +9915,7 @@ function sarvUserAppsHtml_(u){
    What a row SHOWS is what Save will write: own value if decided, else what
    the roles ticked in the form give now. */
 const SARV_ACCESS_AREAS=[
-  {t:'ERP & Store',keys:['HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
+  {t:'ERP & Store',keys:['HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_STORE_TRANSFER','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
   {t:'Purchase & Approvals',keys:['HOME_PR','HOME_PO','HOME_APPROVAL_APP','HOME_MY_REQUESTS']},
   {t:'Supervisor apps',keys:['HOME_UNLOADER','HOME_ISSUER','HOME_BYPASS','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_YARN_UNLOADING','HOME_GATE1','HOME_GATE2']},
   {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES']},
@@ -22736,6 +22748,10 @@ window.addEventListener('DOMContentLoaded',()=>{
    /* Receive (the TG/IN Supplier Copy of an Inward NB, number /TG/IN/ or the flag): the same, 3 x 3 inch (76.2 mm), in its own TRANSFER RECEIVED DETAILS box that takes the
       place of the Freight / Totals boxes (a Transfer has no amounts). */
    const trOut=isOut&&!isRet&&sarvIsInterTransfer_(d), trIn=!isOut&&!isRet&&sarvIsInterTransfer_(d);
+   /* A Store Inter-Transfer prints "STORE 2  --->  STORE 1" (the giving store, then the receiving one) where the entry type
+      (OUTWARD / INWARD NB) stood, on the Supplier / Receiver Copy and the Account Copy alike (2026-12-13). */
+   const trFT=(trOut||trIn)?(()=>{const me=(d&&d.store)==='STORE 1'?'STORE 1':'STORE 2',oth=me==='STORE 1'?'STORE 2':'STORE 1',L=s=>(SARV_STORES[s]||SARV_STORES['STORE 2']).label.toUpperCase();return trOut?L(me)+'  --->  '+L(oth):L(oth)+'  --->  '+L(me);})():'';
+   const trNature=!isOut&&!isRet&&String((d&&d.natureOfInward)||'').trim().toUpperCase()==='TRANSFER';   // any Transfer Inward: no PO / Supplier / Party State / Invoice Date rows
    const QR_TR_MM=trIn?76.2:50.8, trQr=!!d.__gateQr&&(trOut||trIn);
    let qrW=0, bandH=13.2*K, barLeft=false;
    const gMode=d.__gateMode||'BOTH';
@@ -22745,7 +22761,7 @@ window.addEventListener('DOMContentLoaded',()=>{
        // room left of the heading: half of what the code / entry type lines leave free
        doc.setFont(undefined,'bold');
        doc.setFontSize(FS('head.code',15*K));const cW=doc.getTextWidth(TX('head.code',sarvStoreCode_(d&&d.store)));
-       doc.setFontSize(FS('head.type',9.5*K));const tW=doc.getTextWidth(String(d.entryType||(isOut?'OUTWARD':'INWARD')));
+       doc.setFontSize(FS('head.type',9.5*K));const tW=doc.getTextWidth(String(trFT||d.entryType||(isOut?'OUTWARD':'INWARD')));
        const room=Math.min(95,(w-Math.max(cW,tW))/2-5), need=(mods+20)*BAR_MOD;
        if(room>=need){
          const bw=Math.min(room,(mods+20)*0.34);
@@ -22777,8 +22793,8 @@ window.addEventListener('DOMContentLoaded',()=>{
    doc.setFont(undefined,'bold');
    R('head.code');fitFs(code,FS('head.code',15*K),headRoom);
    doc.text(code,x+w/2,hy+6*K,{align:'center'});
-   const et=d.entryType||(isOut?'OUTWARD':'INWARD');
-   const etColor=isOut?[124,58,237]:isRet?[2,132,199]:(/NB/i.test(et)?[220,38,38]:[21,128,61]);
+   const et=trFT||d.entryType||(isOut?'OUTWARD':'INWARD');
+   const etColor=trFT?[88,86,214]:isOut?[124,58,237]:isRet?[2,132,199]:(/NB/i.test(et)?[220,38,38]:[21,128,61]);
    R('head.type');fitFs(String(et),FS('head.type',9.5*K),headRoom); doc.setTextColor(etColor[0],etColor[1],etColor[2]);
    doc.text(String(et),x+w/2,hy+10.8*K,{align:'center'});
    doc.setTextColor(0,0,0);
@@ -22809,16 +22825,27 @@ window.addEventListener('DOMContentLoaded',()=>{
      rightPairs.push(['Issue Date:',d.issueDate?fmtDate_(d.issueDate):'-']);
      if(d.lotNo)rightPairs.push(['Lot No.:',d.lotNo]);
      rightPairs.push(['Nature:','ISSUE RETURN']);
+   } else if(trIn){
+     /* The RECEIVE bill of a Store Inter-Transfer: no Supplier Name / Party State / Invoice Date / PO Reference. Left column = the Transfer sent,
+        right column = this receipt, row by row: Invoice No. | Nature of Inward, Outward Date & Time | Inward Date & Time, Outward No. | Inward TF No. */
+     const pip=Array.isArray(d.transferPipeline)?d.transferPipeline:[];
+     const outAt=d.outwardAt||(pip[0]&&pip[0].at)||'', inAt=d.inwardAt||(pip[3]&&pip[3].at)||'';
+     leftPairs.push(['Invoice No.:',d.invoiceNum||'-']);
+     leftPairs.push(['Outward Date & Time:',outAt?pStamp(outAt):'-']);
+     leftPairs.push(['Outward No. (TF No.):',d.gatePass||'-']);
+     rightPairs.push(['Nature of Inward:',d.natureOfInward||'Transfer']);
+     rightPairs.push(['Inward Date & Time:',inAt?pStamp(inAt):fmtDate_(d.receivingDate)]);
+     rightPairs.push(['Inward TF No.:',d.inwardNo||'-']);
    } else if(!isOut){
      leftPairs.push(['Inward No:',d.inwardNo||'-']);
      leftPairs.push(['Receiving Date:',fmtDate_(d.receivingDate)]);
-     leftPairs.push(['Supplier Name:',d.supplier||'-']);
-     leftPairs.push(['Party State:',d.state||'-']);
+     if(!trNature){leftPairs.push(['Supplier Name:',d.supplier||'-']);
+     leftPairs.push(['Party State:',d.state||'-']);}
      if(d.machineName)leftPairs.push(['Machine:',d.machineName]);
      inwUnloadRows_(d,'left').forEach(p=>leftPairs.push(p));
      rightPairs.push(['Invoice Number:',d.invoiceNum||'-']);
-     rightPairs.push(['Invoice Date:',fmtDate_(d.invoiceDate)]);
-     inwRefRows_(d).forEach(p=>rightPairs.push(p));
+     if(!trNature){rightPairs.push(['Invoice Date:',fmtDate_(d.invoiceDate)]);
+     inwRefRows_(d).forEach(p=>rightPairs.push(p));}
      if(d.gatePass)rightPairs.push(['Gate Pass:',d.gatePass]);
      if(d.lotNo)rightPairs.push(['Lot No.:',d.lotNo]);
      if(d.natureOfInward)rightPairs.push(['Nature of Inward:',d.natureOfInward]);
@@ -22970,7 +22997,7 @@ window.addEventListener('DOMContentLoaded',()=>{
        body.push([
          (it.itemName||'-')+(it.itemDesc?'\n'+it.itemDesc:''),
          (it.make||'-')+(it.category?'\n'+it.category:''),
-         (it.machineName||'-')+(it.machineNo?' / '+it.machineNo:''),
+         (it.machineName?it.machineName+(it.machineNo?' / '+it.machineNo:''):(it.machineNo||'-')),   // no machine name = the number alone (a Transfer fabric line carries its LOT NO. here)
          pNum(it.qty)+' '+(it.qtyUom||''),
          nWt_(it.weight)+' '+(it.wUnit||'KGS')
        ]);
@@ -23400,7 +23427,8 @@ window.addEventListener('DOMContentLoaded',()=>{
      /* The gate code goes on the Supplier Copy of an Inward / NB and the Receiver Copy of an Outward only (no Issue,
         Issue Return or Account Copy): PDF Settings › Store › Gate code = Barcode + small QR / Barcode only / QR only
         (this store's own setting, SARV_PDF_STORE). A library that cannot load leaves its code out, never the PDF. */
-     if(variant==='SUPPLIER_ONE'&&(kind==='INWARD'||kind==='OUTWARD')&&!sarvIsIssueReturn_(d)){
+     /* A Store Inter-Transfer RECEIVE bill (the TG/IN Supplier Copy, 2026-12-12) carries NO gate code at all: no QR, no barcode. The QR of the SENDING bill is what both gates scan. */
+     if(variant==='SUPPLIER_ONE'&&(kind==='INWARD'||kind==='OUTWARD')&&!sarvIsIssueReturn_(d)&&!(kind==='INWARD'&&sarvIsInterTransfer_(d))){
        const gc=sarvPdfOpt_('store','gateCode');
        d.__gateMode=gc;
        // the QR is made for BAR too: it is printed when the barcode has no room / could not load (GATE CODE in drawStoreCopyNative_)
@@ -32710,7 +32738,7 @@ const SARV_FBM={
     filters:[{id:'fbm_fabUnit',k:'unit'},{id:'fbm_fabQuality',k:'fabric_quality'}],
     statusId:'fbm_fabStatus',
     pair:'BRAND',                 // ek doosre ke link chips / unlinked count
-    nameOf:r=>sarvFbmNumTxt_(r.fabric_name)+' · '+(r.unit||'-'),
+    nameOf:r=>sarvFbmFabKg_(r.fabric_name)+' · '+(r.unit||'-'),
     sub:'fabricMasterSub'
   },
   BRAND:{
@@ -32845,6 +32873,14 @@ function sarvFbmNumTxt_(v){
   if(!Number.isFinite(n))return String(v);
   return String(Math.round(n*1000)/1000);
 }
+/* FABRIC NAME is SHOWN with exactly 3 decimals (1.500, 2.200: the way the database holds it, numeric(10,3)); everywhere else a number keeps its short form. */
+function sarvFbmFabTxt_(v){
+  if(v===null||v===undefined||v==='')return '';
+  const n=Number(v);
+  return Number.isFinite(n)?n.toFixed(3):String(v);
+}
+/* ...and WRITTEN for the eye with the suffix KG (1.500 KG). Display only: values, filters, search, CSV and links keep the plain number. */
+const sarvFbmFabKg_=v=>{const t=sarvFbmFabTxt_(v);return t?t+' KG':'';};
 /* Fabric names are always compared rounded to 3 decimals; otherwise 2.2
    (from the form) and 2.2000000000000002 (from Excel) look like two
    different fabrics and the link breaks. */
@@ -32856,6 +32892,7 @@ const sarvFbmField_=(code,k)=>sarvFbmFieldsOf_(code).find(f=>f.k===k)||null;
 function sarvFbmFmt_(f,v){
   if(f.t==='tags')return (Array.isArray(v)?v:[]).join(', ');
   if(v===null||v===undefined||v==='')return '';
+  if(f.k==='fabric_name')return sarvFbmFabTxt_(v);
   if(f.t==='num'||f.t==='fab')return sarvFbmNumTxt_(v);
   return String(v);
 }
@@ -32985,7 +33022,7 @@ window.sarvFbmGotoBrands=async function(fabName){
   if(sel){
     const opt=[...sel.options].find(o=>sarvFbmNumKey_(o.value)===want);
     sel.value=opt?opt.value:'';
-    if(!opt&&srch)srch.value=sarvFbmNumTxt_(fabName);     // not in the fabric list; show it via search
+    if(!opt&&srch)srch.value=sarvFbmFabTxt_(fabName);     // not in the fabric list; show it via search
   }
   sarvFbmRender('BRAND');
 };
@@ -32994,7 +33031,7 @@ window.sarvFbmGotoFabric=async function(fabName){
   switchMasterSubTab('fabricMasterSub');
   await sarvFbmLoad('FABRIC');
   const srch=byId('fbm_fabSearch'),st=byId('fbm_fabStatus'),u=byId('fbm_fabUnit'),q=byId('fbm_fabQuality');
-  if(srch)srch.value=sarvFbmNumTxt_(fabName);
+  if(srch)srch.value=sarvFbmFabTxt_(fabName);
   if(st)st.value='';
   if(u)u.value='';
   if(q)q.value='';
@@ -33082,7 +33119,7 @@ function sarvFbmSyncFilters_(code){
     const keep=sel.value,first=sel.options[0]?sel.options[0].outerHTML:'<option value="">All</option>';
     sel.innerHTML=first
       +(ft.k==='fabric_name'?'<option value="__UNLINKED__">Unlinked only</option>':'')
-      +vals.map(v=>'<option value="'+escText(v)+'">'+escText(v)+'</option>').join('');
+      +vals.map(v=>'<option value="'+escText(v)+'">'+escText(ft.k==='fabric_name'?v+' KG':v)+'</option>').join('');
     if([...sel.options].some(o=>o.value===keep))sel.value=keep;
   });
 }
@@ -33209,7 +33246,7 @@ function sarvFbmRowHtml_(code,r,n){
   const inactive=r.is_active===false;
   let h='<tr'+(inactive?' class="fbm-inactive"':'')+'>'
     +'<td class="fbm-stick1">'+n+'</td>'
-    +'<td class="fbm-stick2">'+escText(sarvFbmFmt_(first,r[first.k])||'—')+'</td>';
+    +'<td class="fbm-stick2">'+escText((sarvFbmFmt_(first,r[first.k])+(first.k==='fabric_name'&&r[first.k]!=null&&r[first.k]!==''?' KG':''))||'—')+'</td>';   // the Fabric Master's first column IS the Fabric Name
   sarvFbmCfg_(code).groups.forEach(g=>{
     if(g.g==='rev'){
       if(!sarvFbmGroupOk_(code,'rev'))return;
@@ -33235,26 +33272,27 @@ function sarvFbmCellHtml_(code,r,f,g){
   // so centring a new column only needs `ctr:1` in the array.
   const ctr=f.ctr?' fbm-ctr':'';
   if(code==='BRAND'&&f.k==='fabric_name'){
-    const txt=sarvFbmNumTxt_(r.fabric_name);
+    const txt=sarvFbmFabTxt_(r.fabric_name);
     if(!txt)return '<td data-cg="'+g+'" class="fbm-na'+ctr+'">—</td>';
     const ok=!!sarvFbmFabricRow_(r.fabric_name);
     return '<td data-cg="'+g+'"'+(ctr?' class="'+ctr.trim()+'"':'')+'><button type="button" class="fbm-link'+(ok?'':' fbm-link-bad')+'" '
       +'onclick="sarvFbmGotoFabric(\''+escText(txt)+'\')" '
       +'title="'+(ok?'Open in the Fabric Master':'This fabric is not in the Fabric Master. Create it there first.')+'">'
-      +escText(txt)+(ok?'':'')+'</button></td>';
+      +escText(txt+' KG')+'</button></td>';
   }
   if(code==='FABRIC'&&f.k==='brands'){
     const bs=sarvFbmBrandsOfFabric_(r);
     if(!bs.length)return '<td data-cg="'+g+'" class="fbm-na">—</td>';
     const show=bs.slice(0,3),rest=bs.length-show.length;
     return '<td data-cg="'+g+'">'
-      +show.map(b=>'<button type="button" class="fbm-link" onclick="sarvFbmGotoBrands(\''+escText(sarvFbmNumTxt_(r.fabric_name))+'\')" '
+      +show.map(b=>'<button type="button" class="fbm-link" onclick="sarvFbmGotoBrands(\''+escText(sarvFbmFabTxt_(r.fabric_name))+'\')" '
         +'title="All brands of this fabric in the Brand Master">'+escText(b)+'</button>').join('')
-      +(rest>0?'<button type="button" class="fbm-link" onclick="sarvFbmGotoBrands(\''+escText(sarvFbmNumTxt_(r.fabric_name))+'\')" '
+      +(rest>0?'<button type="button" class="fbm-link" onclick="sarvFbmGotoBrands(\''+escText(sarvFbmFabTxt_(r.fabric_name))+'\')" '
         +'title="'+escText(bs.join(', '))+'">+'+rest+' more</button>':'')
       +'</td>';
   }
-  const v=sarvFbmFmt_(f,r[f.k]);
+  let v=sarvFbmFmt_(f,r[f.k]);
+  if(f.k==='fabric_name'&&v!=='')v+=' KG';   // Fabric Master: 1.500 KG
   const cls=((v===''?'fbm-na':'')+ctr).trim();
   // Long text (address, notes) is truncated in the table; the full text is
   // in the hover title, and the form always shows it in full.
@@ -33512,15 +33550,15 @@ function sarvFbmFieldHtml_(code,f,row){
   let ctl;
   if(f.t==='dd'||f.t==='fab'){
     const opts=f.t==='fab'?sarvFbmFabricOptions_():sarvDropdownList(f.dd);
-    const cur=f.t==='fab'?sarvFbmNumTxt_(v):(v===null||v===undefined?'':String(v));
+    const cur=f.t==='fab'?sarvFbmFabTxt_(v):(v===null||v===undefined?'':String(v));
     const has=opts.some(o=>String(o)===cur);
     ctl='<select id="'+id+'"'+(f.t==='fab'?' onchange="sarvFbmFormHints_()"':' onchange="sarvFbmShowIf_()"')+'>'
       +'<option value="">—</option>'
       /* A value already in the row but not in the list (old data, or removed
          from the dropdown) must not be lost, so an option is created for it,
          with a marker. */
-      +(cur&&!has?'<option value="'+escText(cur)+'" selected>'+escText(cur)+' (not in the list)</option>':'')
-      +opts.map(o=>'<option value="'+escText(o)+'"'+(String(o)===cur?' selected':'')+'>'+escText(o)+'</option>').join('')
+      +(cur&&!has?'<option value="'+escText(cur)+'" selected>'+escText(f.t==='fab'?cur+' KG':cur)+' (not in the list)</option>':'')
+      +opts.map(o=>'<option value="'+escText(o)+'"'+(String(o)===cur?' selected':'')+'>'+escText(f.t==='fab'?o+' KG':o)+'</option>').join('')
       +'</select>';
   }else if(f.t==='num'){
     ctl='<input type="number" id="'+id+'" step="'+(f.step||'any')+'" value="'+escText(sarvFbmNumTxt_(v))+'" '
@@ -33549,7 +33587,7 @@ function sarvFbmFieldHtml_(code,f,row){
    (sarvFbmFieldHtml_). */
 function sarvFbmFabricOptions_(){
   const rows=sarvFbmSt_('FABRIC').rows.filter(r=>r.is_active!==false);
-  const vals=[...new Set(rows.map(r=>sarvFbmNumTxt_(r.fabric_name)).filter(Boolean))];
+  const vals=[...new Set(rows.map(r=>sarvFbmFabTxt_(r.fabric_name)).filter(Boolean))];
   return vals.sort((a,b)=>Number(a)-Number(b));
 }
 
@@ -40338,7 +40376,7 @@ const SARV_APPDEF_APPS=[['HOME_ERP_APP','ERP'],['HOME_APPROVAL_APP','Approvals']
   ['HOME_ISSUE_BILL_CHECK','Issue Bill Check'],['HOME_YARN_UNLOADING','Yarn Unloading'],['HOME_GATE1','Gate-1 (Unit-1)'],['HOME_GATE2','Gate-2 (Unit-2)'],
   ['HOME_CATALOG_MAKER','Catalog Maker'],['HOME_EMISSION_LIVE','Stack Emission (Live)'],['HOME_SOLAR_LIVE','Solar Plant (Live)'],
   ['HOME_AMAZON_BARCODE','Amazon Barcode'],['HOME_WASTE_SALE','Waste Sale Entry'],['HOME_FMS_TRACKING','FMS-Tracking'],
-  ['HOME_DESIGN_FRAMES','Design Frames'],['HOME_WAREHOUSE_STOCK','Warehouse Stock']];
+  ['HOME_DESIGN_FRAMES','Design Frames'],['HOME_WAREHOUSE_STOCK','Warehouse Stock'],['HOME_STORE_TRANSFER','Store Inter-Transfer']];
 // what a self-signup gets today when no setting is saved (shown greyed in a column that is not set)
 const SARV_APPDEF_TODAY=['HOME_COMPLAINT_APP','HOME_MY_TASKS','HOME_MY_REQUESTS'];
 const AD_ALL='*|*|*';

@@ -99,8 +99,8 @@
       { label: 'Repair Challans', go: 'REPAIR' },
       { label: 'Print History / Reports', go: 'REPORTS' },
       /* Store 1 ⇄ Store 2, two steps: the giving store sends (TG/OUT no.), the receiving store receives (TG/IN no.), the gates track the
-         TG/OUT no. (store-intertransfer.js › sarvOpenStoreInterTransfer). Replaced the one-step Store Transfer. */
-      { label: 'Store Inter-Transfer', action: 'sarvOpenStoreInterTransfer', access: 'HOME_STORE_TRANSFER',
+         TG/OUT no. (its own page store-transfer.html + store-transfer-app.js, an iframe panel). Replaced the one-step Store Transfer and, on 2026-12-12, its popup. */
+      { label: 'Store Inter-Transfer', go: 'STORE_TRANSFER', access: 'HOME_STORE_TRANSFER',
         words: 'store inter transfer inter-transfer tg move stock store 1 store 2 shift send receive gate pass unit transfer' },
       { label: 'Material Requests' }, { label: 'Gate Processes' },
       { label: 'JWO Challans' },

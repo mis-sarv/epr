@@ -9332,8 +9332,25 @@
             showIosBanner(`${o.no || 'This document'} is of ${st}: it goes through ${GATE_OTHER_NAME} (${GATE_OTHER_UNIT}), not this gate.`, 'error');
             return true;
         }
+        /* A Store Transfer bill of the OTHER store read here = the vehicle ARRIVING (2026-12-12): the same QR works at both gates. At the sending gate it opens
+           Send to Unit-X; at the receiving gate it finds what the other gate sent (by the Store Gate Pass No. = transferRef) and opens its Receive form. */
+        async function gateScanTransferArrival(o) {
+            const no = String(o.no || '').trim();
+            showIosBanner(`Transfer ${no}: looking for it among what ${GATE_OTHER_NAME} sent...`, 'info');
+            let r = 'none';
+            try { r = await GateLink.receiveByRef(no); } catch (e) { r = 'none'; }
+            if (r === 'opened') showIosBanner(`Transfer ${no} from ${GATE_OTHER_UNIT}: take the arrival photo and Receive`, 'success');
+            else if (r === 'done') showIosBanner(`Transfer ${no} has already been received here`, 'info');
+            else if (r === 'offline') showIosBanner(`Transfer ${no}: no internet to read what ${GATE_OTHER_NAME} sent. Try again when the net is back.`, 'error');
+            else showIosBanner(`Transfer ${no} has not been sent by ${GATE_OTHER_NAME} yet (or it is not synced). ${GATE_OTHER_NAME} must press Send to ${GATE_UNIT} first; then scan again.`, 'error');
+        }
+        const gateIsTransferQr = o => !!o && (isTransferPass({ party: o.p }) || /^TRANSFER$/i.test(String(o.nat || '').trim()));
         async function gateScanStoreOut(o) {
             const no = String(o.no || '').trim();
+            if (no && gateIsTransferQr(o)) {
+                const st = String(o.st || '').toUpperCase().trim();
+                if (st && st !== GATE_STORE && typeof GateLink !== 'undefined' && GateLink.receiveByRef) return gateScanTransferArrival(o);
+            }
             if (!no || gateWrongStore(o)) return;
             if (usedPassNos().has(no)) {
                 const ge = gateEntries.find(e => (e.category === 'OUTWARD' || e.category === 'TRANSFER OUT') && (e.passNo === no || (e.host || '').indexOf('Store Pass: ' + no) >= 0));
@@ -9736,7 +9753,7 @@
         })();
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
-    <script src="gate-link.js?v=20261212a"></script>
+    <script src="gate-link.js?v=20261212b"></script>
     <script src="gate-reports.js?v=20261212i"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>

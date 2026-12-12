@@ -1,3 +1,4 @@
+/* NOT LOADED any more (2026-12-12): Store Inter-Transfer is the page store-transfer.html + store-transfer-app.js (same logic, mobile iOS-look page; the ERP sidebar opens it in an iframe, the launcher tile HOME_STORE_TRANSFER opens it full screen). Kept only as a reference of the old popup. */
 /* ══════════════════════════════════════════════════════════════════════════
    STORE INTER-TRANSFER   (2026-12-12; replaces the one-step "Store Transfer" of store-core.js)
    ──────────────────────────────────────────────────────────────────────────

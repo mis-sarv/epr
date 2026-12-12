@@ -254,6 +254,24 @@
       try { openPassModal(e.id); } catch (er) {}
     });
   }
+  /* The QR of a Store Transfer bill (Store X Receiver Copy) read at the RECEIVING gate (2026-12-12): the bill's number is the Store Gate Pass No. the sending gate
+     saved as transferRef, so the matching row of what the other gate sent is found by it and its Receive form opens at once.
+     Answers 'opened' (Receive form open), 'done' (already received here, its pass is shown), 'offline', or 'none' (the other gate has not sent it yet / not synced). */
+  async function receiveByRef(no) {
+    var k = String(no || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    if (!k) return 'none';
+    var norm = function (v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toUpperCase(); };
+    var got = gateEntries.find(function (e) { return e.category === 'TRANSFER IN' && !e.deleted_at && norm(e.transferRef) === k; });
+    if (got) { try { openPassModal(got.id); } catch (er) {} return 'done'; }
+    if (!online()) return 'offline';
+    var guardN = 0; while (INC.busy && guardN++ < 40) await new Promise(function (ok) { setTimeout(ok, 100); });
+    await loadIncoming(true);
+    var x = INC.rows.find(function (r) { return r.kind === 'TRANSFER' && norm((r.data || {}).transferRef) === k; });
+    if (!x) return 'none';
+    openSheet('Receive ' + ((x.data || {}).id || ''), null);
+    receiveForm(x);
+    return 'opened';
+  }
   function sentList() {
     SHEET.view = 'sent'; setTitle('Sent to ' + GATE_OTHER_UNIT + ' (7 days)', transferMenu);
     var rows = INC.sent;
@@ -591,5 +609,5 @@
   setInterval(function () { if (document.visibilityState !== 'hidden') loadIncoming(true); }, POLL_MS);
   window.addEventListener('online', function () { setTimeout(function () { loadIncoming(true); }, 1500); });
 
-  window.GateLink = { openTransfer: openTransfer, openIncoming: openIncoming, openGoTo: openGoTo, moveVisitor: moveVisitor, watchVehicle: watchVehicle, refresh: function () { return loadIncoming(true); } };
+  window.GateLink = { openTransfer: openTransfer, openIncoming: openIncoming, openGoTo: openGoTo, moveVisitor: moveVisitor, watchVehicle: watchVehicle, refresh: function () { return loadIncoming(true); }, receiveByRef: receiveByRef };
 })();
