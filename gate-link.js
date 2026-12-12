@@ -21,8 +21,8 @@
              Pass Photo), Item Photo compulsory, Vehicle No / Driver / Remarks
              -> entry TRANSFER OUT (passNo = transferRef), status OUT,
              toGate = the other gate.
-      Arriving  the other gate's TRANSFER OUT to here -> Receive: Inward No. of
-             this gate's series, photo at arrival (compulsory) -> entry
+      Arriving  the other gate's TRANSFER OUT to here -> Receive: Receive No. (series
+             RCV, its own, Admin > Number Series) of this gate, photo at arrival (compulsory) -> entry
              TRANSFER IN (linkUid = the sent one), status IN (the vehicle is
              inside; Mark Out later from its pass as usual).
       Sent   this gate's transfers with Received / Not received yet.
@@ -171,7 +171,7 @@
         + '<i class="fa-solid fa-chevron-right text-' + color + '-500 text-xs"></i></button>';
     };
     SHEET.body.innerHTML = stateNote()
-      + card('send', 'fa-truck-arrow-right', 'purple', 'Send to ' + GATE_OTHER_UNIT, 'Against a Store Gate Pass No.: Outward No., item photo', 0)
+      + card('send', 'fa-truck-arrow-right', 'purple', 'Send to ' + GATE_OTHER_UNIT, 'Against a Store Gate Pass No.: Transfer No., item photo', 0)
       + card('arriving', 'fa-truck-ramp-box', 'emerald', 'Arriving from ' + GATE_OTHER_UNIT, arr.length ? arr.length + ' sent by ' + GATE_OTHER_NAME + ', not received yet' : 'Nothing on the way', arr.length)
       + card('sent', 'fa-list-check', 'blue', 'Sent (7 days)', sent.length ? sent.filter(function (x) { return x.receivedId; }).length + ' of ' + sent.length + ' received by ' + GATE_OTHER_NAME : 'Nothing sent', 0);
     SHEET.body.querySelectorAll('[data-gl-go]').forEach(function (b) {
@@ -223,21 +223,21 @@
     SHEET.view = 'receive'; setTitle('Receive ' + (d.id || ''), function () { arrivingList('TRANSFER'); });
     var ph = {};
     SHEET.body.innerHTML = rowCard(x, false)
-      + '<div><label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Inward No <span class="normal-case text-emerald-600">· Auto</span></label>'
+      + '<div><label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Receive No <span class="normal-case text-emerald-600">· Auto</span></label>'
       + '<input id="glRcNo" readonly tabindex="-1" placeholder="Getting next no..." class="w-full px-3.5 py-3 bg-gray-100 border border-gray-200 rounded-xl text-sm font-mono font-bold text-gray-900 cursor-not-allowed"></div>'
       + photoInput('veh', 'Vehicle / Material Photo at Arrival')
       + field('glRcRemarks', 'Remarks', 'e.g. All 40 rolls received')
       + btn('data-gl-save="1"', '<i class="fa-solid fa-check"></i> Receive In at ' + esc(GATE_UNIT), 'bg-emerald-600 text-white');
     wirePhotos(ph);
     fillThumbs();
-    gateNextNo('IN', false).then(function (r) { var b = $('glRcNo'); if (b) b.value = r.no; });
+    gateNextNo('RCV', false).then(function (r) { var b = $('glRcNo'); if (b) b.value = r.no; });
     var saving = false;
     SHEET.body.querySelector('[data-gl-save]').addEventListener('click', async function () {
       if (saving) return;
       if (!ph.veh) return showIosBanner('Take the photo at arrival', 'error');
       saving = true;
-      var no; try { no = await gateTakeNo('IN', 'glRcNo'); } finally { saving = false; }
-      if (!no) return showIosBanner('Could not make the Inward No. Check the internet and try again', 'error');
+      var no; try { no = await gateTakeNo('RCV', 'glRcNo'); } finally { saving = false; }
+      if (!no) return showIosBanner('Could not make the Receive No. Check the internet and try again', 'error');
       var rem = $('glRcRemarks').value.trim(), now = new Date().toISOString();
       var e = {
         id: no, category: 'TRANSFER IN', fromGate: x.gate, linkUid: x.uid, linkId: d.id,

@@ -33410,6 +33410,11 @@ function sarvFbmOpenForm_(code,mode,id){
    :mode==='EDIT'?'Fixing a mistake: REV <b>'+curRev+'</b> stays the same, but the old snapshot goes into the history.'
    :'New version: REV <b>'+curRev+'</b> → <b>'+(curRev+1)+'</b>. The old REV stays safe in the history.';
   byId('fbm_formSaveBtn').innerHTML=mode==='REVISE'?'Save as REV '+(curRev+1):'Save';
+  // NEW BRAND by anyone but the Admin = a request (sarvBrandReqSend_), said on the form
+  if(code==='BRAND'&&mode==='NEW'&&sarvBrandNeedsApproval_()){
+    byId('fbm_formSub').innerHTML='Sent to the <b>Admin for approval</b>. The Brand is added to the Brand Master only after it is approved (launcher › Brand Requests).';
+    byId('fbm_formSaveBtn').innerHTML='Send for Approval';
+  }
   byId('fbm_formNote').innerHTML=mode==='REVISE'
     ?'A Reason is required; it is what shows in the history.'
     :'<b>'+escText(cfg.keyCols.map(k=>sarvFbmField_(code,k).l).join(' + '))+'</b> cannot be duplicated.';
@@ -33667,6 +33672,16 @@ window.sarvFbmSaveForm=async function(){
   const btn=byId('fbm_formSaveBtn'),old=btn?btn.innerHTML:'';
   if(btn){btn.disabled=true;btn.innerHTML='Saving...';}
   try{
+    if(mode==='NEW'&&code==='BRAND'&&sarvBrandNeedsApproval_()){
+      /* A NEW Brand by anyone but the Admin is only REQUESTED (same flow as packing.html › Brand Master); the Admin
+         approves it on the launcher and the SERVER adds the row. A server without the SQL (nomig) saves as before. */
+      const sent=await sarvBrandReqSend_(vals);
+      if(sent.mode==='sent'){
+        sarvFbmCloseForm();
+        return showToast('"'+vals.item_code+'" sent to the Admin for approval. It is added to the Brand Master once approved.');
+      }
+      if(sent.mode!=='nomig')return showToast(sent.msg||'The request was not sent','error');
+    }
     if(mode==='NEW'){
       const ins=Object.assign({},vals,{is_active:true,rev_no:1,created_by:sarvFbmActor_(),updated_by:sarvFbmActor_()});
       const {data,error}=await sarvFbmWrite_(cfg,b=>SB.from(cfg.table).insert(b).select().maybeSingle(),ins);
@@ -33700,6 +33715,48 @@ window.sarvFbmSaveForm=async function(){
     else dbError(e);
   }finally{if(btn){btn.disabled=false;btn.innerHTML=old;}}
 };
+
+/* ── NEW BRAND needs the Admin's approval (2026-12-12) ──
+   Same flow as packing.html › Brand Master and order-form.html › Add New Brand Item: the Admin saves at once, everybody
+   else sends a request (qual_req_create, table quality_add_requests); the Admin decides on launcher.html (tile Brand
+   Requests, launcher-qualreq.js) and the SERVER adds the Brand row (sql/QUALITY_ADD_APPROVAL_MIGRATION.sql). A column
+   added to the Brand Master must also go into the SQL qual_fields_ / qual_insert_ and quality-fields.js. Edit / Revise,
+   the CSV import (own right MASTER_IMPORT) and Copy are unchanged. */
+function sarvBrandNeedsApproval_(){ return !isAdmin(); }
+const SARV_BRQ_ERR={
+  ALREADY_IN_MASTER:'is already in the Brand Master.',ALREADY_REQUESTED:'already has a request waiting for the Admin.',
+  BAD_STD_PCS:'SLAVE PACKING STANDARD QUANTITY must be a whole number, 1 or more.',NAME_REQUIRED:'ITEM CODE is required.',
+  NAME_TOO_LONG:'The Item Code is too long (150 characters at most).',NO_SESSION:'Your session ended. Log in again.'
+};
+/* vals = the form values (item_code, packing_pcs, every other Brand column) → {mode:'sent'} | {mode:'nomig'} | {mode:'error', msg} */
+async function sarvBrandReqSend_(vals){
+  const std=Number(vals.packing_pcs);
+  if(!std||std<1||std!==Math.floor(std))return {mode:'error',msg:SARV_BRQ_ERR.BAD_STD_PCS+' (needed to send a new Brand for approval)'};
+  const fields={};
+  Object.keys(vals).forEach(k=>{
+    if(k==='item_code'||k==='packing_pcs')return;
+    const v=vals[k];
+    if(v===null||v===undefined||v===''||typeof v==='object')return;
+    fields[k]=String(v);
+  });
+  try{
+    const r=await SB.rpc('qual_req_create',{p_token:srsToken_(),p_quality:vals.item_code,p_std_pcs:std,p_fields:fields});
+    if(r.error){
+      if(sarvRpcMissing_(r.error,'qual_req_create'))return {mode:'nomig'};
+      return {mode:'error',msg:r.error.message||String(r.error)};
+    }
+    const d=r.data||{};
+    if(d.success===false){
+      if(d.error==='REQUIRED'||d.error==='BAD_NUMBER'){
+        let l=d.field;try{l=sarvFbmField_('BRAND',d.field).l;}catch(e){}
+        return {mode:'error',msg:l+(d.error==='REQUIRED'?' is required.':' must be a number.')};
+      }
+      const by=d.error==='ALREADY_REQUESTED'&&d.by?' (sent by '+d.by+')':'';
+      return {mode:'error',code:d.error,msg:(d.error==='ALREADY_IN_MASTER'||d.error==='ALREADY_REQUESTED'?'"'+vals.item_code+'" ':'')+(SARV_BRQ_ERR[d.error]||d.error)+by};
+    }
+    return {mode:'sent'};
+  }catch(e){return {mode:'error',msg:e.message||String(e)};}
+}
 
 /* Writes a master row: a column the database does NOT have yet (migration not
    run, e.g. "Could not find the 'outer_box_bora_2' column") is left out and the

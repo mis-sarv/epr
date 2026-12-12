@@ -40,6 +40,8 @@
     ['OUT', 'OUT · Outward', 'fa-truck-fast', 'orange'],
     ['PKG', 'PKG · Dispatch Packing', 'fa-truck-ramp-box', 'teal'],
     ['PKGNB', 'PKG-NB · Dispatch Packing (Non-Bill)', 'fa-truck-ramp-box', 'amber'],
+    ['TRN', 'TRN · Transfer Send', 'fa-truck-arrow-right', 'purple'],
+    ['RCV', 'RCV · Transfer Receive', 'fa-truck-ramp-box', 'emerald'],
     ['VIS', 'VIS · Visitor', 'fa-user-tie', 'emerald'],
     ['DK', 'DK · Dharam Kanta', 'fa-weight-scale', 'cyan']
   ];
@@ -141,8 +143,8 @@
      The prefixes are read from the page's GATE_SERIES (so a format the Admin changed in Number Series, and the G1- of Gate-1,
      are followed); the old random visitor numbers (VIS-1234) come right after VSN; any other number (Hydra, Employee ...) goes
      after them by its text; equal numbers keep the date-time order. */
-  var SERIES_ORDER = ['IN', 'INNB', 'OUT', 'PKG', 'PKGNB', 'VIS', 'DK'];
-  var SERIES_DEF = { IN: 'IN-', INNB: 'IN-NB-', OUT: 'OUT-', PKG: 'PKG-', PKGNB: 'PKG-NB-', VIS: 'VSN-', DK: 'DK-' };
+  var SERIES_ORDER = ['IN', 'INNB', 'OUT', 'PKG', 'PKGNB', 'VIS', 'DK', 'TRN', 'RCV'];   // TRN / RCV = the Transfer No. / Receive No. of Unit Transfer (2026-12-12)
+  var SERIES_DEF = { IN: 'IN-', INNB: 'IN-NB-', OUT: 'OUT-', PKG: 'PKG-', PKGNB: 'PKG-NB-', VIS: 'VSN-', DK: 'DK-', TRN: 'TRN-', RCV: 'RCV-' };
   function seriesList() {
     var live = null; try { live = typeof GATE_SERIES !== 'undefined' ? GATE_SERIES : null; } catch (x) { live = null; }
     var pfx = '', list = [];
@@ -160,7 +162,7 @@
     return { r: 10, n: 0, s: s };
   }
   // the series an entry belongs to: its Pass ID prefix, else (an id with no series number) its category's own series; '' = none
-  var SERIES_BY_CAT = { 'INWARD': 'IN', 'SAMPLE / OTHER': 'IN', 'OUTWARD': 'OUT', 'TRANSFER OUT': 'OUT', 'DISPATCH PACKING': 'PKG', 'VISITOR': 'VIS', 'DHARAM KANTA': 'DK' };
+  var SERIES_BY_CAT = { 'INWARD': 'IN', 'SAMPLE / OTHER': 'IN', 'OUTWARD': 'OUT', 'TRANSFER OUT': 'TRN', 'TRANSFER IN': 'RCV', 'DISPATCH PACKING': 'PKG', 'VISITOR': 'VIS', 'DHARAM KANTA': 'DK' };
   function seriesOf(e) {
     var k = seriesKey(e.id, seriesList());
     if (k.r === 10) return SERIES_BY_CAT[e.category] || '';
@@ -199,7 +201,7 @@
   }
   /* ALL popup: pick ONE number series (IN, INNB, OUT, PKG, VIS, DK) or ALL (every series, one after another). Either way
      the file is in ascending order of the series and of the figure (sortBySeries). A picked series keeps only its own numbers. */
-  var SERIES_CHIPS = [['ALL', 'ALL'], ['IN', 'IN'], ['INNB', 'INNB'], ['OUT', 'OUT'], ['PKG', 'PKG'], ['PKGNB', 'PKG-NB'], ['VIS', 'VIS'], ['DK', 'DK']];
+  var SERIES_CHIPS = [['ALL', 'ALL'], ['IN', 'IN'], ['INNB', 'INNB'], ['OUT', 'OUT'], ['PKG', 'PKG'], ['PKGNB', 'PKG-NB'], ['VIS', 'VIS'], ['DK', 'DK'], ['TRN', 'TRN'], ['RCV', 'RCV']];
   function pickSeries(list) {
     if (S.cat !== ALL || S.series === 'ALL') return list;
     if (S.series === 'OUT') return list.filter(inOut);

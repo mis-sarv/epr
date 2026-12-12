@@ -364,9 +364,9 @@
     return [
       { title: lab(from) + ' · Outward', no: o.document_no, at: o.created_at, state: cx ? 'bad' : 'done',
         lines: some([cx ? 'CANCELLED' : '', 'Sent by ' + (o.receiver_name || '-'), 'Invoice No. ' + (o.gate_pass_no || '-') + (o.cnt && o.cnt.n ? ' · ' + o.cnt.n + ' item' + (o.cnt.n === 1 ? '' : 's') : '')]) },
-      { title: gn(fg) + ' · Gate Out', no: out ? out.no : '', at: out ? out.at : '', state: out ? 'done' : (cx || rec ? 'later' : 'wait'),
+      { title: gn(fg) + ' · Gate Transfer No.', no: out ? out.no : '', at: out ? out.at : '', state: out ? 'done' : (cx || rec ? 'later' : 'wait'),
         lines: out ? some([out.guard ? 'Guard ' + out.guard : '', out.vehicle && out.vehicle !== 'N/A' ? 'Vehicle ' + out.vehicle : '', out.driver ? 'Driver / Person ' + out.driver : '']) : (cx ? [] : rec ? ['Not recorded at the gate'] : ['Waiting for ' + gn(fg) + ' to send it out']) },
-      { title: gn(tg) + ' · Gate In', no: arrived ? arrived.no : '', at: arrived ? arrived.inTime : '', state: arrived ? 'done' : (out && !rec ? 'wait' : 'later'),
+      { title: gn(tg) + ' · Gate Receive No.', no: arrived ? arrived.no : '', at: arrived ? arrived.inTime : '', state: arrived ? 'done' : (out && !rec ? 'wait' : 'later'),
         lines: arrived ? some([arrived.guard ? 'Guard ' + arrived.guard : '', arrived.vehicle && arrived.vehicle !== 'N/A' ? 'Vehicle ' + arrived.vehicle : '']) : (rec ? ['Not recorded at the gate'] : out ? ['On the way: not taken in at ' + gn(tg) + ' yet'] : []) },
       { title: lab(to) + ' · Inward (TG / IN)', no: rec ? rec.document_no : '', at: rec ? (rec.created_at || rec.receiving_date) : '', state: rec ? 'done' : (arrived && !cx ? 'now' : 'later'),
         lines: rec ? some([by ? 'Received by ' + by[1].trim() : '']) : (arrived && !cx ? ['Gate-in is done: this store can receive it now'] : (cx ? [] : ['Receive opens after the gate-in'])) }
@@ -469,9 +469,9 @@
     var some = function (list) { return list.filter(function (x) { return x; }); };
     return [
       { title: lab(from) + ' · Outward No.', no: o.document_no, at: o.created_at || '', lines: some(['Sent by ' + (o.receiver_name || '-'), 'Invoice No. ' + (o.gate_pass_no || '-') + (o.cnt && o.cnt.n ? ' · ' + o.cnt.n + ' item' + (o.cnt.n === 1 ? '' : 's') : '')]) },
-      out ? { title: gn(fg) + ' · Gate Out No.', no: out.no || '', at: out.at || '', lines: some([out.guard ? 'Guard ' + out.guard : '', out.vehicle && out.vehicle !== 'N/A' ? 'Vehicle ' + out.vehicle : '', out.driver ? 'Driver / Person ' + out.driver : '']) }
+      out ? { title: gn(fg) + ' · Gate Transfer No.', no: out.no || '', at: out.at || '', lines: some([out.guard ? 'Guard ' + out.guard : '', out.vehicle && out.vehicle !== 'N/A' ? 'Vehicle ' + out.vehicle : '', out.driver ? 'Driver / Person ' + out.driver : '']) }
           : { title: gn(fg) + ' · Gate Out', no: '', at: '', ok: false, lines: ['Not recorded at the gate'] },
-      inn ? { title: gn(tg) + ' · Gate In No.', no: inn.no || '', at: inn.inTime || '', lines: some([inn.guard ? 'Guard ' + inn.guard : '', inn.vehicle && inn.vehicle !== 'N/A' ? 'Vehicle ' + inn.vehicle : '']) }
+      inn ? { title: gn(tg) + ' · Gate Receive No.', no: inn.no || '', at: inn.inTime || '', lines: some([inn.guard ? 'Guard ' + inn.guard : '', inn.vehicle && inn.vehicle !== 'N/A' ? 'Vehicle ' + inn.vehicle : '']) }
           : { title: gn(tg) + ' · Gate In', no: '', at: '', ok: false, lines: ['Not recorded at the gate'] },
       { title: lab(me) + ' · Inward No.', no: no, at: new Date().toISOString(), lines: some(['Received by ' + empLabel(emp), 'Entry signed by ' + ((sign && sign.name) || '-')]) }
     ];

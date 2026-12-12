@@ -164,7 +164,7 @@
 <script src="ios-dialog.js?v=20261126a"></script>
 <!-- QR scanner (Scan QR at the bottom of the menu): reads the slips / store copies / gate passes, see sarv-qr.js -->
 <script src="sarv-qr.js?v=20261123a"></script>
-<link rel="stylesheet" href="tw/gate_2.css?v=b9490fea" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/gate_2.css?v=0b9e09a9" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-gray-900 antialiased select-none">
 
@@ -682,7 +682,7 @@
                     <!-- Outward No Input -->
                     <div>
                         <div class="flex items-center justify-between mb-1">
-                            <label class="block text-[11px] font-bold text-gray-400 uppercase">Outward No *</label>
+                            <label id="outStoreNoLabel" class="block text-[11px] font-bold text-gray-400 uppercase">Outward No *</label>
                             <span id="outStoreOutwardNoHint" class="text-[10px] font-semibold text-orange-600">Auto · next serial</span>
                         </div>
                         <input type="text" id="outStoreOutwardNo" readonly tabindex="-1" placeholder="Getting next no..." class="w-full px-3.5 py-3 bg-gray-100 border border-gray-200 rounded-xl text-sm font-mono font-bold uppercase text-gray-900 cursor-not-allowed select-none focus:outline-none">
@@ -759,7 +759,7 @@
                             <span class="text-[11px] font-bold text-purple-700 uppercase">Send To</span>
                             <span id="outTrTo" class="text-sm font-extrabold text-purple-800">-</span>
                         </div>
-                        <div class="grid grid-cols-2 gap-3">
+                        <div id="outTrVehRow" class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle No</label>
                                 <input type="text" id="outTrVehicle" list="gateVehicleList" autocomplete="off" placeholder="Blank = by hand" style="text-transform:uppercase" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white">
@@ -2203,6 +2203,17 @@
                     <p id="settingDkExpiryNote" class="text-[10px] font-semibold text-cyan-900/80"></p>
                 </div>
 
+                <!-- 2B2. Transfer pass window (Admin only; sql/GATE_TRANSFER_WINDOW_MIGRATION.sql) -->
+                <div id="trWinBox" class="hidden bg-purple-50/70 p-3.5 rounded-2xl border border-purple-200/80 space-y-2">
+                    <span class="block text-xs font-bold text-purple-900"><i class="fa-solid fa-truck-arrow-right text-purple-600 mr-1.5"></i>Transfer Pass Window (Hours)</span>
+                    <p class="text-[11px] text-purple-800/80 leading-snug">Send to Unit-X (and a scanned Store Outward QR of a Unit Transfer) accepts a Transfer pass made in the last this-many hours, whatever the date. 0 = today's passes only. Other Store Outward numbers stay "today only".</p>
+                    <div class="flex gap-2">
+                        <input type="number" id="settingTrWin" min="0" max="720" step="1" inputmode="numeric" placeholder="Hours (0 = today only)" class="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs font-mono font-bold focus:outline-none">
+                        <button onclick="trWinSave()" class="ios-btn px-4 py-2 bg-purple-700 text-white font-bold text-xs rounded-xl">Save</button>
+                    </div>
+                    <p id="settingTrWinNote" class="text-[10px] font-semibold text-purple-900/80"></p>
+                </div>
+
                 <!-- 2C. Visitor Types (Admin only; sql/GATE_VISITOR_TYPES_MIGRATION.sql) -->
                 <div id="visTypesBox" class="hidden bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-200/80 space-y-2">
                     <span class="block text-xs font-bold text-emerald-900"><i class="fa-solid fa-user-tag text-emerald-600 mr-1.5"></i>Visitor Types (New Visitor Pass)</span>
@@ -2427,7 +2438,8 @@
            passes are random VIS-1234). Hydra numbers are not a typed series and stay as
            they were (genGateId). Keep GATE_SERIES = gate_series_prefix_(). */
         // INNB = the Inward NB No. (IN-NB-0001), its own series beside IN (sql/GATE_INWARD_NB_SERIES_MIGRATION.sql)
-        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', PKGNB: GATE_PFX + 'PKG-NB-', DK: GATE_PFX + 'DK-', VIS: GATE_PFX + 'VSN-' };
+        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', PKGNB: GATE_PFX + 'PKG-NB-', DK: GATE_PFX + 'DK-', VIS: GATE_PFX + 'VSN-', TRN: GATE_PFX + 'TRN-', RCV: GATE_PFX + 'RCV-' };
+        // TRN = the Transfer No. of Unit Transfer › Send to Unit-X, RCV = the Receive No. of Arriving › Receive (sql/GATE_TRANSFER_SERIES_MIGRATION.sql); both can be changed in ERP › Admin Panel › Number Series
         // the server's series name (= gate_series_prefix_): Gate-2 IN / OUT ..., Gate-1 G1IN / G1OUT ...
         const gateSeriesName = s => (GATE_ID === 'G1' ? 'G1' : '') + s;
         let gateSeriesOn = null;   // false = the server has no gate_next_no yet
@@ -2436,7 +2448,7 @@
            first number of each series are the Admin's saved setting. gate_series_cfg_get gives them for this gate; the last answer is kept on the phone
            (gate2_series_cfg_v1) so an offline phone numbers the same way. Until the first answer the built-in text above / 4 digits are used (the old numbers).
            A number is asked ONLY after the setting is known (gateSeriesCfgEnsure): a phone must not send its minimum figure counted under an old prefix. */
-        const GATE_PAD = { IN: 4, INNB: 4, OUT: 4, PKG: 4, PKGNB: 4, DK: 4, VIS: 4 }, GATE_START = { IN: 1, INNB: 1, OUT: 1, PKG: 1, PKGNB: 1, DK: 1, VIS: 1 };
+        const GATE_PAD = { IN: 4, INNB: 4, OUT: 4, PKG: 4, PKGNB: 4, DK: 4, VIS: 4, TRN: 4, RCV: 4 }, GATE_START = { IN: 1, INNB: 1, OUT: 1, PKG: 1, PKGNB: 1, DK: 1, VIS: 1, TRN: 1, RCV: 1 };
         function gateSeriesCfgApply(m) {
             if (!m) return;
             Object.keys(GATE_SERIES).forEach(k => {
@@ -2695,6 +2707,7 @@
                 inwApLoad(true);   // the Inward Whom to Approve list (ERP Dropdown Master) with the other lists
                 gateLoadInactiveVehicles();   // Packing › Vehicles › Deactivate: out of the vehicle lists
                 writeLS(GATE_MASTERS_KEY, m);
+                trWinLoad(true);   // the Transfer pass window (the Admin's hours)
                 GATE_SYNC = { state: 'ok', err: '' };
                 if (manual) showIosBanner(m.errors.length ? 'ERP lists refreshed (could not read: ' + m.errors.join(', ') + ')' : 'ERP lists refreshed', m.errors.length ? 'info' : 'success');
             } else {
@@ -3234,6 +3247,36 @@
             visRefreshUi();
         }
 
+        /* TRANSFER PASS WINDOW (2026-12-12, sql/GATE_TRANSFER_WINDOW_MIGRATION.sql): the Admin's "Transfer pass window (hours)" (System Settings). With N > 0 a
+           Unit Transfer pass (Store Outward to SARV INDIA ... UNIT-I / UNIT-II) is offered in Send to Unit-X, and accepted from a QR scan, while its Store Outward was
+           made within the last N hours, whatever the date; every other pass stays "today only". N = 0, or a server without the SQL = today only, as before.
+           gate_tr_passes gives the hours and the passes of this gate's store (kept in gate2_trwin_v1 for offline); refreshed with the ERP lists, when the Send form
+           opens and when a scanned pass is not in it. */
+        var GATE_TR;
+        GATE_TR = GATE_TR || readLS('gate1_trwin_v1', null) || { hours: 0, rows: [], at: 0, server: false };
+        function trWinHours() { return GATE_TR && GATE_TR.server ? Math.max(0, Number(GATE_TR.hours) || 0) : 0; }
+        function trWinRows() {
+            const h = trWinHours(); if (!h) return [];
+            const t0 = Date.now() - h * 3600 * 1000;
+            return (GATE_TR.rows || []).filter(p => (Date.parse(p.at) || 0) >= t0);
+        }
+        const trWinFind = no => trWinRows().find(p => p.no === no) || null;
+        function trWinStartYmd() { const d = new Date(Date.now() - trWinHours() * 3600 * 1000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+        async function trWinLoad(force) {
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) return GATE_TR;
+            if (!force && Date.now() - (GATE_TR.at || 0) < 2 * 60000) return GATE_TR;
+            if (trWinLoad.busy) return trWinLoad.busy;
+            trWinLoad.busy = gateRpc('gate_tr_passes', gateArgs({}), { soft: true }).then(r => {
+                trWinLoad.busy = null;
+                if (r.ok && r.data) {
+                    GATE_TR = { hours: Math.max(0, Number(r.data.hours) || 0), rows: r.data.rows || [], at: Date.now(), server: true };
+                    writeLS('gate1_trwin_v1', GATE_TR);
+                } else if (r.error === 'NO_MIGRATION') GATE_TR = { hours: 0, rows: [], at: Date.now(), server: false, nomig: true };
+                return GATE_TR;
+            });
+            return trWinLoad.busy;
+        }
+
         // ── Store Gate Passes: the ERP's outward documents (last 30 days) + passes made on this device ──
         function usedPassNos() {
             const used = new Set();
@@ -3246,7 +3289,7 @@
         }
         function getStorePass(code) {
             if (storeGatePassesDB[code]) return storeGatePassesDB[code];
-            const p = (GATE_MASTERS.passes || []).find(x => x.no === code);
+            const p = (GATE_MASTERS.passes || []).find(x => x.no === code) || trWinFind(code);
             return p ? { party: p.party || '', item: p.item || '', qty: p.qty || '', date: p.date || '', nature: p.nature || '', receiver: p.receiver || '' } : null;
         }
         // not yet checked out at the gate: ERP passes (newest first), then the local ones
@@ -3255,9 +3298,15 @@
         const localYmd = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
         const passYmd = v => String(v || '').slice(0, 10);
         function storePassCodes() {
-            const used = usedPassNos(), seen = new Set(), out = [], td = localYmd();
-            (GATE_MASTERS.passes || []).forEach(p => { if (p.no && passYmd(p.date) === td && !used.has(p.no) && !seen.has(p.no)) { seen.add(p.no); out.push(p.no); } });
-            Object.keys(storeGatePassesDB).forEach(c => { if (!seen.has(c) && passYmd(storeGatePassesDB[c].date) === td && !used.has(c)) { seen.add(c); out.push(c); } });
+            const used = usedPassNos(), seen = new Set(), out = [], td = localYmd(), win = trWinHours(), w0 = win ? trWinStartYmd() : '';
+            // with the Admin's hours window a Unit Transfer pass comes from the window below, not from the "today" rule
+            const trWin = p => win && isTransferPass(p);
+            (GATE_MASTERS.passes || []).forEach(p => { if (p.no && !trWin(p) && passYmd(p.date) === td && !used.has(p.no) && !seen.has(p.no)) { seen.add(p.no); out.push(p.no); } });
+            Object.keys(storeGatePassesDB).forEach(c => {
+                const sp = storeGatePassesDB[c], day = passYmd(sp.date);
+                if (!seen.has(c) && !used.has(c) && (trWin(sp) ? day >= w0 : day === td)) { seen.add(c); out.push(c); }
+            });
+            trWinRows().forEach(p => { if (p.no && !used.has(p.no) && !seen.has(p.no)) { seen.add(p.no); out.push(p.no); } });
             return out;
         }
         /* A unit transfer = a Store Outward whose PARTY is our own other unit (SARV INDIA HOME FURNISHING UNIT-I /
@@ -3954,7 +4003,7 @@
                 document.getElementById('formOutwardStore').reset();
                 if (GATE_COMBOS.storePassSelect) GATE_COMBOS.storePassSelect.set('', true);
                 outStoreApplyMode();
-                gateFillNo('OUT', 'outStoreOutwardNo', 'outStoreOutwardNoHint');
+                gateFillNo(OUT_STORE_TR ? 'TRN' : 'OUT', 'outStoreOutwardNo', 'outStoreOutwardNoHint');   // Send to Unit-X has its own Transfer No. series
                 document.getElementById('storeFetchedBox').classList.add('hidden');
                 document.getElementById('storeBillBox').classList.add('hidden');
                 document.getElementById('outItemLabel').textContent = 'Mandatory Photo';
@@ -4529,7 +4578,7 @@
            stays compulsory; Vehicle No / Driver / Remarks added. It saves a TRANSFER OUT entry (toGate = the other gate),
            which the other gate sees under Unit Transfer > Arriving. */
         let OUT_STORE_TR = false, OUT_STORE_TR_NEXT = false;
-        function gateOpenTransferOut() { OUT_STORE_TR_NEXT = true; showView('outwardStoreForm'); }
+        function gateOpenTransferOut() { OUT_STORE_TR_NEXT = true; showView('outwardStoreForm'); trWinLoad(true).then(() => { try { refreshMasterDropdowns(); } catch (e) { } }); }
         function outStoreBack() {
             if (!OUT_STORE_TR) return showView('outwardMenu');
             showView('actionMenu');
@@ -4538,8 +4587,11 @@
         function outStoreApplyMode() {
             const tr = OUT_STORE_TR;
             document.getElementById('outStoreTitle').textContent = tr ? 'Send to ' + GATE_OTHER_UNIT : 'Out From Store';
+            { const nl = document.getElementById('outStoreNoLabel'); if (nl) nl.textContent = tr ? 'Transfer No *' : 'Outward No *'; }
             document.getElementById('outTrTo').textContent = GATE_OTHER_UNIT + ' (' + GATE_OTHER_NAME + ')';
             document.getElementById('outTrToRow').classList.toggle('hidden', !tr);
+            /* Vehicle No / Driver / Person are asked only on Out From Store: the Send to Unit-X form has neither (the entry then reads vehicle N/A, 'Store Transfer') */
+            { const vr = document.getElementById('outTrVehRow'); if (vr) vr.classList.toggle('hidden', tr); if (tr) { ['outTrVehicle', 'outTrDriver'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); } }
             document.getElementById('outStorePassNote').textContent = tr
                 ? "Only today's Store Outward numbers to Sarv India Home Furnishing Unit-I / Unit-II (not yet out). Party, item, qty and the Store Bill come from the pass."
                 : "Only today's Store Outward numbers (not yet checked out here). A pass to Sarv India Unit-I / Unit-II goes out from TRANSFER › Send.";
@@ -4691,18 +4743,18 @@
             const passNo = document.getElementById('storePassSelect').value;
             const data = getStorePass(passNo);
             if (!data) return;
-            // Everything checked: now TAKE the Outward No. (and the Store Bill, if it is still on its way)
+            // Everything checked: now TAKE the Outward No. (a Unit Transfer takes its own Transfer No., series TRN) (and the Store Bill, if it is still on its way)
             gateSaving.OUT = true;
             let customOutwardNo, bill = null;
-            try { [customOutwardNo, bill] = await Promise.all([gateTakeNo('OUT', 'outStoreOutwardNo'), storeBillForSave(passNo)]); } finally { gateSaving.OUT = false; }
+            try { [customOutwardNo, bill] = await Promise.all([gateTakeNo(OUT_STORE_TR ? 'TRN' : 'OUT', 'outStoreOutwardNo'), storeBillForSave(passNo)]); } finally { gateSaving.OUT = false; }
             const billNote = bill ? 'Store Bill ✓' : 'Store Bill not found';
-            if (!customOutwardNo) return showIosBanner('Could not make the Outward No. Check the internet and try again', 'error');
+            if (!customOutwardNo) return showIosBanner('Could not make the ' + (OUT_STORE_TR ? 'Transfer' : 'Outward') + ' No. Check the internet and try again', 'error');
 
             if (OUT_STORE_TR) {
                 const val = id => (document.getElementById(id).value || '').trim();
                 const veh = val('outTrVehicle').toUpperCase(), drv = val('outTrDriver'), rem = val('outTrRemarks'), now = new Date().toISOString();
                 const tr = {
-                    id: customOutwardNo, outwardNo: customOutwardNo, category: 'TRANSFER OUT', toGate: GATE_OTHER,
+                    id: customOutwardNo, transferNo: customOutwardNo, category: 'TRANSFER OUT', toGate: GATE_OTHER,   // the Transfer No. is the Pass ID; no Outward No. (the OUT series is not used)
                     passNo: passNo, transferRef: passNo, party: data.party,
                     name: 'To ' + GATE_OTHER_UNIT, mobile: drv || 'Store Transfer', vehicle: veh || 'N/A',
                     host: `Transfer to ${GATE_OTHER_UNIT} | Store Pass: ${passNo} | Qty: ${data.qty}${drv ? ' | ' + drv : ''}`,
@@ -9290,11 +9342,25 @@
                 return;
             }
             const td = localYmd();
-            const known = (GATE_MASTERS.passes || []).find(p => p.no === no);
-            const day = passYmd(known ? known.date : o.d);
-            if (day && day !== td) {
-                showIosBanner(`Outward ${no} is dated ${scanDmy(day)}: only today's Store Outward can go out here.`, 'error');
-                return;
+            let known = (GATE_MASTERS.passes || []).find(p => p.no === no);
+            const win = trWinHours();
+            // a Unit Transfer pass with the Admin's hours window: judged by when its Store Outward was made, not by the date
+            if (win && isTransferPass(known || trWinFind(no) || { party: o.p })) {
+                let row = trWinFind(no);
+                if (!row && GATE_USER && !GATE_OFFLINE && navigator.onLine !== false) { await trWinLoad(true); row = trWinFind(no); }
+                if (!row) {
+                    const day0 = passYmd(known ? known.date : o.d);
+                    if (day0 && day0 < trWinStartYmd()) {
+                        showIosBanner(`Outward ${no} is dated ${scanDmy(day0)}: a Transfer pass is accepted only for the last ${win} hours (set by the Admin).`, 'error');
+                        return;
+                    }
+                }
+            } else {
+                const day = passYmd(known ? known.date : o.d);
+                if (day && day !== td) {
+                    showIosBanner(`Outward ${no} is dated ${scanDmy(day)}: only today's Store Outward can go out here.`, 'error');
+                    return;
+                }
             }
             if (storePassCodes().indexOf(no) < 0 && !known && GATE_USER && !GATE_OFFLINE && navigator.onLine !== false) {
                 await gateLoadMasters(false);   // made a minute ago: the list on the phone is older
@@ -9352,6 +9418,7 @@
             document.getElementById('settingsModal').classList.remove('hidden');
             dkExpiryPaint();
             if (gateIsAdmin()) dkCfgLoad(true).then(dkExpiryPaint);
+            trWinPaint(); if (gateIsAdmin()) trWinLoad(true).then(trWinPaint);
             VT_DRAFT = null; visTypesPaintAdmin(); if (gateIsAdmin()) visTypesLoad(true);
             { const ab = document.getElementById('gateAuditBox'); if (ab) { ab.classList.toggle('hidden', !gateIsAdmin()); const ao = document.getElementById('gateAuditOut'); if (ao) ao.innerHTML = ''; } }
         }
@@ -9363,6 +9430,30 @@
             if (inp && document.activeElement !== inp) inp.value = String(h);
             if (note) note.textContent = DK_CFG && DK_CFG.nomig ? 'The server needs GATE_DK_EXIT_EXPIRY_MIGRATION.sql (run it in the Supabase SQL Editor).'
                 : (h ? 'Now: expires after ' + h + ' h.' : 'Now: slips never expire.') + (DK_CFG && DK_CFG.updatedBy ? ' Last saved by ' + DK_CFG.updatedBy + (DK_CFG.updatedAt ? ' · ' + formatDateTimeShort(DK_CFG.updatedAt) : '') + '.' : '');
+        }
+        function trWinPaint() {
+            const box = document.getElementById('trWinBox'); if (!box) return;
+            const on = gateIsAdmin(); box.classList.toggle('hidden', !on); if (!on) return;
+            const inp = document.getElementById('settingTrWin'), note = document.getElementById('settingTrWinNote'), h = trWinHours();
+            if (inp && document.activeElement !== inp) inp.value = String(h);
+            if (note) note.textContent = GATE_TR && GATE_TR.nomig ? 'The server needs GATE_TRANSFER_WINDOW_MIGRATION.sql (run it in the Supabase SQL Editor).'
+                : (h ? 'Now: Transfer passes of the last ' + h + ' h (' + trWinRows().length + ' offered now).' : 'Now: today\'s Transfer passes only.');
+        }
+        function trWinSave() {
+            const raw = (document.getElementById('settingTrWin') || {}).value, v = Math.round(Number(raw));
+            if (raw === '' || !isFinite(v) || v < 0 || v > 720) { showIosBanner('Enter whole hours from 0 to 720 (0 = today only)', 'error'); return; }
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) { showIosBanner('No internet: the window is saved on the server only', 'error'); return; }
+            gatePinAsk('Transfer Window · PIN Required', 'save the Transfer pass window', async (auth, pin) => {
+                const r = await gateRpc('gate_tr_cfg_save', { p_hours: v, p_pin: pin });
+                if (!r.ok) {
+                    showIosBanner(r.error === 'NO_MIGRATION' ? 'The server needs GATE_TRANSFER_WINDOW_MIGRATION.sql (Admin)'
+                        : r.error === 'NOT_ALLOWED' ? 'Only an Admin login can save the window' : r.error === 'WRONG_PIN' ? 'Incorrect PIN!'
+                        : r.error === 'BAD_HOURS' ? 'Hours must be 0 to 720' : 'Not saved: ' + (r.detail || r.error), 'error');
+                    return;
+                }
+                await trWinLoad(true); trWinPaint(); try { refreshMasterDropdowns(); } catch (e) { }
+                showIosBanner(v ? 'Transfer passes of the last ' + v + ' hours are offered now' : 'Transfer passes: today only', 'success');
+            });
         }
         function dkExpirySave() {
             const raw = (document.getElementById('settingDkExpiry') || {}).value, v = Math.round(Number(raw));
@@ -9645,8 +9736,8 @@
         })();
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
-    <script src="gate-link.js?v=20261202a"></script>
-    <script src="gate-reports.js?v=20261212h"></script>
+    <script src="gate-link.js?v=20261212a"></script>
+    <script src="gate-reports.js?v=20261212i"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>

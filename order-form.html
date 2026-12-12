@@ -3672,6 +3672,30 @@ let brTargetProd_=null;
      REVISE new version; REV +1, with reason  (Feature Access: BRAND_REVISE)
    EDIT / REVISE go from saveNewBrand() to brSaveExisting_(). */
 let BR_MODE={mode:'NEW',base:null};
+/* NEW / COPY brand by anyone but the ERP Admin = a REQUEST (2026-12-12), the same flow as packing.html › Brand Master:
+   the Admin saves at once (the old path below); everybody else sends it with qual_req_create, the Admin approves on
+   launcher.html (tile Brand Requests, launcher-qualreq.js) and the SERVER adds the Brand row. Who is the Admin is
+   decided by the server (qual_req_inbox → isAdmin, the ERP session token), not by this page's Order Form role.
+   A server without sql/QUALITY_ADD_APPROVAL_MIGRATION.sql (noMig) keeps the old direct save. The server needs a
+   Slave Packing Standard Quantity (>= 1) for a request; qual_fields_ / quality-fields.js hold the same field list. */
+const BRQ={isAdmin:null,noMig:false,at:0};
+function brqToken_(){ try{ return localStorage.getItem('sarv_sso_token')||''; }catch(e){ return ''; } }
+async function brqProbe_(force){
+  if(!force && BRQ.isAdmin!==null && Date.now()-BRQ.at<300000) return BRQ;
+  try{
+    const r=await SB.rpc('qual_req_inbox',{p_token:brqToken_()});
+    if(r.error){
+      if(r.error.code==='PGRST202'||r.error.code==='42883'||/qual_req_inbox/i.test(r.error.message||'')){ BRQ.noMig=true; BRQ.isAdmin=null; }
+    }else if(r.data&&r.data.success){ BRQ.isAdmin=!!r.data.isAdmin; BRQ.noMig=false; BRQ.at=Date.now(); }
+  }catch(e){ /* unknown: saveNewBrand asks the user to try again */ }
+  return BRQ;
+}
+const brqNeeds_=()=>BRQ.isAdmin===false && !BRQ.noMig;
+const BRQ_ERR={
+  ALREADY_IN_MASTER:'is already in the Brand Master.',ALREADY_REQUESTED:'already has a request waiting for the Admin.',
+  BAD_STD_PCS:'Slave Packing Standard Quantity must be a whole number, 1 or more.',NAME_REQUIRED:'Item Code is required.',
+  NAME_TOO_LONG:'The Item Code is too long (150 characters at most).',NO_SESSION:'Your session ended. Open the app again from the launcher.'
+};
 const BR_MODE_UI={
   NEW:   {t:'Add New Brand Item', btn:'Save Brand Item'},
   COPY:  {t:'Copy as New Brand Item', btn:'Save Copy'},
@@ -3720,6 +3744,13 @@ async function openNewBrand(prodId,mode,row){
   nmBusy_('nbrSaveBtn',false,ui.btn);
   document.getElementById('newBrandModal').classList.add('open');
   setTimeout(()=>{ if(codeEl && !codeEl.readOnly) codeEl.focus(); },60);
+  // Not the Admin: the form says it is sent for approval (the answer comes a moment after the form opens)
+  if(mode==='NEW'||mode==='COPY') brqProbe_().then(()=>{
+    if(!brqNeeds_()||BR_MODE.mode!==mode) return;
+    const d=document.getElementById('nbrDesc'), b=document.getElementById('nbrSaveBtn');
+    if(d) d.innerHTML='<b>Sent to the Admin for approval.</b> The brand is added to the Brand Master (and the Item Code list) only after it is approved on the launcher (Brand Requests). <b>Slave Packing Standard Quantity</b> is needed.';
+    if(b&&!b.disabled) b.textContent='Send for Approval';
+  });
   // The fabric list is filled later; by then the form is already open, and
   // this field is required-but-free-text, so there is no reason to wait.
   try{
@@ -4259,7 +4290,24 @@ async function saveNewBrand(){
       +'. Pick it from the Item Code dropdown above.');
     return;
   }
+  // Who may save at once: the Admin only; everybody else sends a request (see BRQ above)
   nmBusy_('nbrSaveBtn',true,'Save Brand Item');
+  const pr=await brqProbe_(true);
+  if(pr.isAdmin===null&&!pr.noMig){
+    nmErr_('nbrError','Could not check whether this brand needs the Admin\'s approval (internet?). Nothing was saved. Try again.');
+    nmBusy_('nbrSaveBtn',false,BR_MODE_UI[BR_MODE.mode].btn);
+    return;
+  }
+  const asReq=brqNeeds_();
+  if(asReq){
+    const std=Number(get('packing_pcs'));
+    if(!std||std<1||std!==Math.floor(std)){
+      nmErr_('nbrError','Slave Packing Standard Quantity must be a whole number, 1 or more (needed to send a new brand for approval).');
+      document.getElementById(brFieldId_('packing_pcs'))?.focus();
+      nmBusy_('nbrSaveBtn',false,'Send for Approval');
+      return;
+    }
+  }
   try{
     const vals={};
     BR_FORM_FIELDS.forEach(f=>{
@@ -4274,6 +4322,32 @@ async function saveNewBrand(){
       }
     });
     vals.item_code=code;
+    if(asReq){
+      const fields={};
+      Object.keys(vals).forEach(k=>{
+        if(k==='item_code'||k==='packing_pcs') return;
+        const v=vals[k];
+        if(v===null||v===undefined||v==='') return;
+        fields[k]=String(v);
+      });
+      const r=await SB.rpc('qual_req_create',{p_token:brqToken_(),p_quality:code,p_std_pcs:Number(vals.packing_pcs),p_fields:fields});
+      let msg='';
+      if(r.error) msg=r.error.message||String(r.error);
+      else if(!r.data||r.data.success===false){
+        const d=r.data||{};
+        if(d.error==='REQUIRED'||d.error==='BAD_NUMBER'){
+          const f=BR_FORM_FIELDS.find(x=>x.k===d.field);
+          msg=(f?f.l:d.field)+(d.error==='REQUIRED'?' is required.':' must be a number.');
+        }else{
+          msg=(d.error==='ALREADY_IN_MASTER'||d.error==='ALREADY_REQUESTED'?'"'+code+'" ':'')+(BRQ_ERR[d.error]||d.error||'Not sent')
+              +(d.error==='ALREADY_REQUESTED'&&d.by?' (sent by '+d.by+')':'');
+        }
+      }
+      if(msg){ nmErr_('nbrError',msg); nmBusy_('nbrSaveBtn',false,'Send for Approval'); return; }
+      closeNewBrand();
+      toast('"'+code+'" sent to the Admin for approval. It is added to the Brand Master once approved.');
+      return;
+    }
     const row=await nmInsert_('brand_master',vals);
     await nmArchive_('BRAND',row);
     BRAND_MASTER_ROWS.push(row);
@@ -4321,7 +4395,7 @@ async function saveNewBrand(){
     nmErr_('nbrError',(e.message||String(e))
       +(/permission|row-level|policy/i.test(e.message||'')
         ? ': no permission to write to the Brand Master. Add it from ERP › Master Data › Brand Master.' : ''));
-    nmBusy_('nbrSaveBtn',false,'Save Brand Item');
+    nmBusy_('nbrSaveBtn',false,asReq?'Send for Approval':'Save Brand Item');
   }
 }
 
