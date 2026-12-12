@@ -912,6 +912,9 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
    the popup says so and saves nothing. */
 const SARV_IR_TYPE='ISSUE RETURN';
 const SIR_DAYS=3;          // = sir_days_() on the server (shown only; the server decides)
+/* A Store Inter-Transfer bill (store-intertransfer.js): the flag the Send / Receive form sets, or - for a PDF made again from the saved record - Nature Transfer + the
+   note "Inter-Transfer ..." those forms write. Never the text of the number: the Admin can change the series (TG -> TF ...). */
+function sarvIsInterTransfer_(d){return !!d&&(!!d.interTransfer||(/transfer/i.test(String(d.natureOfDispatch||d.natureOfInward||''))&&/^\s*inter-transfer\b/i.test(String(d.remarks||''))));}
 function sarvIsIssueReturn_(d){return String((d&&(d.entryType||d.entry_type))||'').trim().toUpperCase()===SARV_IR_TYPE;}
 const SIR_ERR={
   NO_TOKEN:'You are not logged in. Open the ERP from the launcher.',
@@ -20485,7 +20488,7 @@ window.cancelStoreRecord=async function(kind,id,no){
     }
     if(returned)return showToast(''+escText(no)+' cannot be cancelled: a Repair Return inward has already been made against this outward. Cancel that inward first.','error');
     // STORE INTER-TRANSFER: a Transfer already received by the other store (its TG / IN entry) would be left with no sender
-    if(/\/TG\/OUT\//i.test(String(no||''))){
+    if(String(h.data.nature_of_dispatch||'')==='Transfer'&&/inter-transfer/i.test(String(h.data.notes||''))){
       const t1=await SB.from('inward_entries').select('document_no,notes').eq('gate_pass_no',no);
       const tl=(!t1.error?(t1.data||[]):[]).filter(e=>!isStoreRecordCancelled_(e.notes));
       if(tl.length)return showToast(''+escText(no)+' cannot be cancelled: the other store has already received it as '+tl.map(e=>escText(e.document_no)).join(', ')+'. Cancel that entry first.','error');
@@ -22727,6 +22730,13 @@ window.addEventListener('DOMContentLoaded',()=>{
       (QR_MM). QR = only the QR (QR_MM). BOTH = the QR top-left + the barcode strip under the band (below).
       The band grows to the code's height; the heading stays centred and clear of it. */
    const QR_MM=26, BAR_MOD=0.25, BAR_H=12;
+   /* STORE INTER-TRANSFER (store-intertransfer.js): the Receiver Copy of a TG/OUT bill carries its gate QR INSIDE the RECEIVER DETAILS box, on the right,
+      2 x 2 inch (50.8 mm), instead of the small QR in the heading band (the barcode of the Gate code setting stays where it is). Known by the flag the
+      Send form sets or by the number (TG/OUT), so a rebuilt PDF (Make PDF / Rebuild) looks the same. */
+   /* Receive (the TG/IN Supplier Copy of an Inward NB, number /TG/IN/ or the flag): the same, 3 x 3 inch (76.2 mm), in its own TRANSFER RECEIVED DETAILS box that takes the
+      place of the Freight / Totals boxes (a Transfer has no amounts). */
+   const trOut=isOut&&!isRet&&sarvIsInterTransfer_(d), trIn=!isOut&&!isRet&&sarvIsInterTransfer_(d);
+   const QR_TR_MM=trIn?76.2:50.8, trQr=!!d.__gateQr&&(trOut||trIn);
    let qrW=0, bandH=13.2*K, barLeft=false;
    const gMode=d.__gateMode||'BOTH';
    if(gMode==='BAR'&&d.__gateBar&&window.SarvQR&&SarvQR.barModules&&SarvQR.drawBarcodePdf){
@@ -22747,7 +22757,7 @@ window.addEventListener('DOMContentLoaded',()=>{
        }
      }
    }
-   if(!barLeft&&d.__gateQr&&window.SarvQR&&SarvQR.drawPdf(doc,d.__gateQr,x,y,QR_MM)){
+   if(!barLeft&&!trQr&&d.__gateQr&&window.SarvQR&&SarvQR.drawPdf(doc,d.__gateQr,x,y,QR_MM)){
      qrW=QR_MM+2; bandH=Math.max(bandH,QR_MM+1.2);
    }
    const hy=y+(bandH-13.2*K)/2;   // the heading's own top, centred in the band
@@ -22823,7 +22833,8 @@ window.addEventListener('DOMContentLoaded',()=>{
      leftPairs.push([kind==='ISSUE'?'Issue No:':'Outward No:',d.outwardNo||'-']);
      leftPairs.push(['Date:',fmtDate_(d.date)]);
      leftPairs.push(['Nature of Dispatch:',d.natureOfDispatch||'-']);
-     if(d.gatePass)leftPairs.push(['Gate Pass:',d.gatePass]);
+     // a Store Inter-Transfer (TG/OUT) keeps its Invoice No. in the gate pass column and prints it as "Invoice No:"
+     if(d.gatePass)leftPairs.push([sarvIsInterTransfer_(d)?'Invoice No:':'Gate Pass:',d.gatePass]);
      if(d.lotNo)leftPairs.push(['Lot No.:',d.lotNo]);
      // Same block the HTML copy prints, from the same function.
      trimsLotRows_(d).forEach(p=>leftPairs.push(p));
@@ -23118,6 +23129,54 @@ window.addEventListener('DOMContentLoaded',()=>{
      let ry2=yy+rtfs*0.55+2+rlh*0.8;
      R('box.line');doc.setFontSize(rfs);rl.forEach((a,i)=>{doc.__orig=rk[i];doc.text(a,x+2,ry2);ry2+=a.length*rlh;});
      yy=yy+boxH+2;
+   } else if(trIn){
+     /* Store Inter-Transfer received: who it came from, against which Transfer / Invoice, who received it, the gate QR (3 x 3 inch) on the right and, under the
+        details on the left, the PIPELINE of this Transfer drawn vertically: Store X (Out no.) -> Gate X (gate out no.) -> Gate Y (gate in no.) -> Store Y (In no.),
+        each with its time stamp and details (d.transferPipeline, made by the Receive form from the Transfer's own records). */
+     const rfs=FS('box.line',7.5*K), rlh=rfs*0.52, rtfs=FS('box.receiver',7.5*K), rTitle=TX('box.receiver','TRANSFER RECEIVED DETAILS');
+     doc.setFontSize(rfs); doc.setFont(undefined,'normal');
+     const rk=['Received From:','Against Transfer No.:','Invoice No.:','Received By:','Designation:','Department:'];
+     const rv=[d.supplier,d.gatePass,d.invoiceNum,d.receivedBy,d.receivedDesignation,d.receivedDepartment];
+     const qrRoom=trQr?QR_TR_MM+3:0;
+     const rl=rv.map((v,i)=>doc.splitTextToSize(LB(rk[i])+' '+(v||'-'),w-4-qrRoom));
+     // the pipeline: smaller text, one node per step
+     const pipe=Array.isArray(d.transferPipeline)?d.transferPipeline:[], pfs=rfs*0.86, plh=pfs*0.5, pw=Math.max(30,w-4-qrRoom-8);
+     const pn=pipe.map(n=>{
+       doc.setFontSize(pfs); doc.setFont(undefined,'bold');
+       const head=doc.splitTextToSize(String(n.title||'')+(n.no?'  '+n.no:''),pw);
+       doc.setFont(undefined,'normal');
+       const body=[n.at?pStamp(n.at):''].concat(n.lines||[]).filter(Boolean).reduce((s,t)=>s.concat(doc.splitTextToSize(String(t),pw)),[]);
+       return {head,body,ok:n.ok!==false,h:(head.length+body.length)*plh+2.2};
+     });
+     const pipeH=pn.length?(rlh*1.5+pn.reduce((s,q)=>s+q.h,0)+1):0;
+     const boxH=Math.max(rtfs*0.55+2+rl.reduce((s,a)=>s+a.length,0)*rlh+1.4+pipeH, qrRoom);
+     yy=roomWithTail(yy,boxH+2);
+     doc.setDrawColor(203,213,225); doc.setLineWidth(0.2);
+     doc.rect(x,yy,w,boxH);
+     R('box.receiver');doc.setFontSize(rtfs); doc.setFont(undefined,'bold'); doc.setTextColor(13,92,83);
+     fitFs(rTitle,rtfs,w-4-qrRoom);doc.text(rTitle,x+2,yy+rtfs*0.42+1.2);
+     doc.setFont(undefined,'normal'); doc.setTextColor(0,0,0);
+     let ry2=yy+rtfs*0.55+2+rlh*0.8;
+     R('box.line');doc.setFontSize(rfs);rl.forEach((a,i)=>{doc.__orig=rk[i];doc.text(a,x+2,ry2);ry2+=a.length*rlh;});
+     if(pn.length){
+       doc.setFontSize(pfs); doc.setFont(undefined,'bold'); doc.setTextColor(13,92,83);
+       doc.text('TRANSFER PIPELINE',x+2,ry2+rlh*0.6); doc.setTextColor(0,0,0);
+       let py=ry2+rlh*1.5+0.6;
+       pn.forEach((q,i)=>{
+         const cx=x+4.4, top=py;
+         if(i<pn.length-1){doc.setDrawColor(100,116,139);doc.setLineWidth(0.3);doc.line(cx,top+1.3,cx,top+q.h+1.3);}   // the vertical line to the next step
+         doc.setFillColor(q.ok?13:148,q.ok?92:163,q.ok?83:184);doc.circle(cx,top+1.1,1.1,'F');
+         doc.setFontSize(pfs);doc.setFont(undefined,'bold');doc.setTextColor(0,0,0);
+         let ty=top+plh*0.8; q.head.forEach(t=>{doc.text(t,x+8.5,ty);ty+=plh;});
+         doc.setFont(undefined,'normal');doc.setTextColor(51,65,85);
+         q.body.forEach(t=>{doc.text(t,x+8.5,ty);ty+=plh;});
+         doc.setTextColor(0,0,0);
+         py+=q.h;
+       });
+       doc.setDrawColor(203,213,225);doc.setLineWidth(0.2);
+     }
+     if(trQr&&window.SarvQR)SarvQR.drawPdf(doc,d.__gateQr,x+w-QR_TR_MM-1.5,yy+(boxH-QR_TR_MM)/2,QR_TR_MM);   // 3 x 3 inch, right side of the box
+     yy=yy+boxH+2;
    } else if(!isOut&&!showSec.freight){/* Freight / Totals switched off in PDF Settings */}
    else if(!isOut){
      const boxW=halfW, bfs=FS('box.line',7*K), blh=bfs*0.52, hfs=FS('box.freight',7.5*K);
@@ -23162,8 +23221,8 @@ window.addEventListener('DOMContentLoaded',()=>{
      const rfs=FS('box.line',7.5*K), rlh=rfs*0.52, rtfs=FS('box.receiver',7.5*K), rTitle=TX('box.receiver','RECEIVER DETAILS');
      doc.setFontSize(rfs); doc.setFont(undefined,'normal');
      const rk=['Receiver Name:','Designation:','Department:'];
-     const rl=[d.receiverName,d.designation,d.department].map((v,i)=>doc.splitTextToSize(LB(rk[i])+' '+(v||'-'),w-4));
-     const boxH=rtfs*0.55+2+rl.reduce((s,a)=>s+a.length,0)*rlh+1.4;
+     const rl=[d.receiverName,d.designation,d.department].map((v,i)=>doc.splitTextToSize(LB(rk[i])+' '+(v||'-'),w-4-(trQr?QR_TR_MM+3:0)));
+     const boxH=Math.max(rtfs*0.55+2+rl.reduce((s,a)=>s+a.length,0)*rlh+1.4, trQr?QR_TR_MM+3:0);
      yy=roomWithTail(yy,boxH+2);
      doc.setDrawColor(203,213,225); doc.setLineWidth(0.2);
      doc.rect(x,yy,w,boxH);
@@ -23172,6 +23231,7 @@ window.addEventListener('DOMContentLoaded',()=>{
      doc.setFont(undefined,'normal'); doc.setTextColor(0,0,0);
      let ry2=yy+rtfs*0.55+2+rlh*0.8;
      R('box.line');doc.setFontSize(rfs);rl.forEach((a,i)=>{doc.__orig=rk[i];doc.text(a,x+2,ry2);ry2+=a.length*rlh;});
+     if(trQr&&window.SarvQR)SarvQR.drawPdf(doc,d.__gateQr,x+w-QR_TR_MM-1.5,yy+(boxH-QR_TR_MM)/2,QR_TR_MM);   // 2 x 2 inch, right side of the box
      yy=yy+boxH+2;
    }
    // Remarks: as many lines as fit here, the rest on the next page of this copy.
@@ -37063,7 +37123,7 @@ function inwGateInfo_(){
    form by itself once it turns ready (inwGateRefresh_). Never on an edit or with an MD-approved draft on the form. */
 var sarvInwGateFill=null;
 /* A visitor's Visitor Type for the Gate Entry list: the type's own name (Admin's list in the gates' System Settings, sql/GATE_VISITOR_TYPES_MIGRATION.sql) + FOC when it is a free-of-cost type; an older row = Working */
-function inwVisLabel_(r){const t=String((r&&r.visTypeLabel)||(r&&r.visitorType&&r.visitorType!=='WORKING'?String(r.visitorType).replace(/_/g,' ').toLowerCase().replace(/w/g,c=>c.toUpperCase()):'')||'Working');return t+((r&&String(r.visFoc)==='true')?' (FOC)':'');}
+function inwVisLabel_(r){const t=String((r&&r.visTypeLabel)||(r&&r.visitorType&&r.visitorType!=='WORKING'?String(r.visitorType).replace(/_/g,' ').toLowerCase().replace(/\bw/g,c=>c.toUpperCase()):'')||'Working');return t+((r&&String(r.visFoc)==='true')?' (FOC)':'');}
 function inwGateReady_(r){ return !!r&&/ready for store entry/i.test(inwGateStepTxt_(r)); }
 async function inwGateClearFill_(newNo){
   const F=sarvInwGateFill;

@@ -483,7 +483,7 @@ const S = {
 };
 /* TRANSFER (Store Inter-Transfer, 2026-12-12): an entry of the TG number series (SIHF-I/TG/OUT|IN/..., SIHF-II/TG/...) or any entry whose Nature is Transfer (the older one-step Store Transfer);
    the Transfer chip shows both the TG / OUT (sent) and the TG / IN (received) entries, whatever their type (Outward / Inward NB) */
-const isTransfer = (no, nature) => /\/TG\/(OUT|IN)\//i.test(String(no || '')) || String(nature || '').trim().toLowerCase() === 'transfer';
+const isTransfer = (no, nature) => /\/T[A-Z]\/(OUT|IN)\//i.test(String(no || '')) || String(nature || '').trim().toLowerCase() === 'transfer';
 const typeOk = x => S.type === 'ALL' || (S.type === 'TRANSFER' ? !!x.tg : x.type === S.type);
 const TYPE_LOOK = { 'INWARD':['IN','#0a84ff'], 'INWARD NB':['NB','#ff3b30'], 'OUTWARD':['OUT','#34c759'], 'ISSUE':['ISS','#af52de'] };
 const ERR = {
