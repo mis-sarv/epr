@@ -1694,6 +1694,11 @@ function applyCategoryPurchaser(category){
    ticked without Ctrl/Cmd-clicking, and the list is narrowed to whatever
    Supplier Name holds. The chosen PO numbers live here, not in the DOM. */
 let sarvSelectedPoNos=[];
+let sarvPick_=null;   // the open PICKER POPUP (end of this file)
+/* ITEM-WISE (2026-12-14): the popup can tick single ITEMS of a PO / PR / Repair Outward. SARV_PICK_LINES[kind][docNo] = Set of line ids to load; no entry = every line.
+   The loaders (loadPoIntoInward / loadPrsIntoInward / loadRepairOutwardIntoInward) call sarvPickLineKeep_; setSelected*Nos() (a gate Fetch Data, a draft, a clear) drops it. */
+const SARV_PICK_LINES={PO:{},PR:{},REPAIR:{}};
+function sarvPickLineKeep_(kind,docNo,lineId){const m=SARV_PICK_LINES[kind],st=m&&m[String(docNo||'')];return !st||st.has(String(lineId));}
 function getSelectedPoNos(){return [...sarvSelectedPoNos]}
 // POs on offer: open ones, narrowed to the typed supplier. A blank supplier
 // applies no filter, so the full open list is still reachable. With a Gate Entry
@@ -1738,6 +1743,7 @@ function renderPoNumberPanel(){
     }).join('');
   }
   inwDraftBindPanel_(panel);
+  if(sarvPick_&&sarvPick_.kind==='PO')try{sarvPick_.refresh();}catch(e){}   // the open popup follows the list
   panel.querySelectorAll('.sarv-po-opt').forEach(cb=>{
     cb.addEventListener('change',()=>{
       /* A loaded MD-approved draft owns the PO link — re-ticking would rebuild
@@ -1998,15 +2004,16 @@ async function loadPrDropdown_(){
   );
   // Only the PRs this store receives: its own + ticked categories (prpoVisibleIn_).
   if(candidates.length){
-    const itemsBy={};
+    const itemsBy={},linesBy={};
     try{
       const ids=candidates.map(p=>p.id);
       for(let i=0;i<ids.length;i+=200){
-        const lq=await SB.from('purchase_requirement_lines').select('requirement_id,item_id').in('requirement_id',ids.slice(i,i+200));
+        const lq=await SB.from('purchase_requirement_lines').select('id,requirement_id,item_id,requested_qty').in('requirement_id',ids.slice(i,i+200));
         if(lq.error)throw lq.error;
-        (lq.data||[]).forEach(l=>{(itemsBy[l.requirement_id]=itemsBy[l.requirement_id]||[]).push(l.item_id);});
+        (lq.data||[]).forEach(l=>{(itemsBy[l.requirement_id]=itemsBy[l.requirement_id]||[]).push(l.item_id);(linesBy[l.requirement_id]=linesBy[l.requirement_id]||[]).push({id:l.id,itemId:l.item_id,sub:'Required '+nNum_(l.requested_qty)});});
       }
     }catch(e){console.warn('[SARV] PR item lookup for the store filter skipped:',e.message||e);}
+    candidates.forEach(p=>{p.__itemIds=(itemsBy[p.id]||[]).filter(Boolean);p.__lines=linesBy[p.id]||[];});   // the PICKER POPUP's Item Name filter
     candidates=await prpoFilterForStore_(candidates,p=>(itemsBy[p.id]||[]).filter(Boolean));
   }
   /* A PR whose every item has already come in full has nothing left to
@@ -2113,6 +2120,7 @@ function renderPrNumberPanel(){
       loadPrsIntoInward().catch(dbError);
     });
   });
+  if(sarvPick_&&sarvPick_.kind==='PR')try{sarvPick_.refresh();}catch(e){}
   updatePrNumberBtnText();
 }
 function updatePrNumberBtnText(){
@@ -2121,14 +2129,15 @@ function updatePrNumberBtnText(){
     :(sarvSelectedPrNos.length===1?sarvSelectedPrNos[0]:sarvSelectedPrNos.length+' PRs selected');
 }
 function setSelectedPrNos(list){
+  SARV_PICK_LINES.PR={};
   sarvSelectedPrNos=[...new Set((list||[]).filter(Boolean))];
   renderPrNumberPanel();
 }
 function togglePrNumberPanel(show){
   const panel=byId('prNumberPanel');if(!panel)return;
-  const open=(show==null)?panel.style.display==='none':show;
-  if(open)renderPrNumberPanel();
-  panel.style.display=open?'block':'none';
+  const open=(show==null)?!(sarvPick_&&sarvPick_.kind==='PR'):show;   // opens the PICKER POPUP (end of this file); the old dropdown panel stays hidden
+  if(open){renderPrNumberPanel();sarvPickPr_();}else sarvPickClose_('PR');
+  panel.style.display='none';
 }
 function renderInwPrDetails_(prs,lineCount){
   const box=byId('inwardPoDetails');
@@ -2632,6 +2641,7 @@ async function loadPrsIntoInward(){
     if(sarvFbr.newFlow.has(String(pr.req_no||'').trim().toUpperCase())){
       fbrRows.filter(r=>r.reqNo===pr.req_no).forEach(r=>{
         const line=lines.find(l=>String(l.id)===String(r.lineId));if(!line)return;
+        if(!sarvPickLineKeep_('PR',pr.req_no,line.id))return;   // ITEM-WISE
         addNewRow();const tr=tb?.lastElementChild;if(!tr)return;
         total++;
         const it=itemOf(line);
@@ -2662,6 +2672,7 @@ async function loadPrsIntoInward(){
       return;
     }
     lines.forEach((line,i)=>{
+      if(!sarvPickLineKeep_('PR',pr.req_no,line.id))return;   // ITEM-WISE: only the items ticked in the popup (`i` still counts every line)
       // FIELD BOY: only the items the requester approved (fbApproval_). `i`
       // still counts every line, so snap.items[i] below stays paired right.
       if(prIsFieldBoy_(pr)&&!fbLineApproved_(pr,line.id)){notApproved++;return;}
@@ -2799,14 +2810,15 @@ async function fbInwardBlock_(){
     :'';
 }
 function setSelectedPoNos(list){
+  SARV_PICK_LINES.PO={};
   sarvSelectedPoNos=[...new Set((list||[]).filter(Boolean))];
   renderPoNumberPanel();
 }
 function togglePoNumberPanel(show){
   const panel=byId('poNumberPanel');if(!panel)return;
-  const open=(show==null)?panel.style.display==='none':show;
-  if(open)renderPoNumberPanel();
-  panel.style.display=open?'block':'none';
+  const open=(show==null)?!(sarvPick_&&sarvPick_.kind==='PO'):show;   // opens the PICKER POPUP (end of this file); the old dropdown panel stays hidden
+  if(open){renderPoNumberPanel();sarvPickPo_();}else sarvPickClose_('PO');
+  panel.style.display='none';
 }
 /* ── Which POs the Inward picker offers: decided on each line's Bill Basis ──
    The saved status alone is not enough. It is re-graded on Bill Basis only
@@ -2852,6 +2864,8 @@ async function inwOpenPosByBasis_(all){
     const ut=poUnitTotals_(ls);
     po.__pendTxt=ut.owed;
     po.__itemIds=ls.map(l=>l.item_id).filter(Boolean);   // for the store filter (prpoVisibleIn_)
+    po.__itemNames=ls.map(l=>l.item_name).filter(Boolean);   // the PICKER POPUP's Item Name filter
+    po.__lines=ls.map(l=>({id:l.id,itemId:l.item_id,name:l.item_name||'',sub:'Order '+nNum_(l.ordered_qty)+' · Pending '+nNum_(Math.max(0,pNum(l.ordered_qty)-pNum(l.received_qty)))+' '+(l.uom||'')}));   // ITEM-WISE picking
     out.push(po);
   });
   // Best-effort and not awaited: the picker must not wait on the write-back.
@@ -2988,7 +3002,7 @@ async function loadPoIntoInward(poNo){
   const q=await SB.from('purchase_order_lines').select('*').in('purchase_order_id',pos.map(p=>p.id)).order('line_no');
   if(q.error){showToast('PO lines could not be loaded: '+q.error.message,'error');return}
   const poById={};pos.forEach(p=>{poById[p.id]=p});
-  const lines=q.data||[],tb=byId('itemTableBody');if(tb)tb.innerHTML='';
+  const lines=(q.data||[]).filter(l=>sarvPickLineKeep_('PO',poById[l.purchase_order_id]?.po_no,l.id)),tb=byId('itemTableBody');if(tb)tb.innerHTML='';   // ITEM-WISE: only the items ticked in the popup
   // Item Description and Category come from the Item Master and NOWHERE else.
   // Both boxes are disabled and read "Auto from Master", so whatever they show
   // is taken as the master's word. The PO line's own item_description is a copy
@@ -3722,17 +3736,19 @@ function renderRepairOutwardPanel(){
       loadRepairOutwardIntoInward().catch(dbError);
     });
   });
+  if(sarvPick_&&sarvPick_.kind==='REPAIR')try{sarvPick_.refresh();}catch(e){}
   updateRepairOutwardBtnText();
 }
 function setSelectedRepairOutNos(list){
+  SARV_PICK_LINES.REPAIR={};
   sarvSelectedRepairOutNos=[...new Set((list||[]).filter(Boolean))];
   renderRepairOutwardPanel();
 }
 function toggleRepairOutwardPanel(show){
   const panel=byId('repairOutwardPanel');if(!panel)return;
-  const open=(show==null)?panel.style.display==='none':show;
-  if(open)renderRepairOutwardPanel();
-  panel.style.display=open?'block':'none';
+  const open=(show==null)?!(sarvPick_&&sarvPick_.kind==='REPAIR'):show;   // opens the PICKER POPUP (end of this file); the old dropdown panel stays hidden
+  if(open){renderRepairOutwardPanel();sarvPickRepair_();}else sarvPickClose_('REPAIR');
+  panel.style.display='none';
 }
 /* The Repair Outward list is read by several callers at about the same time (the Nature change, the list-cache refresh, a gate Fetch Data).
    Until 2026-12-12 each one emptied sarvRepairOutwardCatalog first and filled it again after its queries, so a second load running
@@ -3765,8 +3781,8 @@ async function loadRepairOutwardDropdown_(){
   if(!outwards.length){sarvRepairOutwardCatalog=[];return;}
   const outIds=outwards.map(o=>o.id);
   const olq=await SB.from('outward_lines').select('*').in('outward_id',outIds);
-  const sentByOut={};
-  (olq.data||[]).forEach(l=>{sentByOut[l.outward_id]=(sentByOut[l.outward_id]||0)+pNum(l.qty)});
+  const sentByOut={},idsByOut={},linesByOut={};
+  (olq.data||[]).forEach(l=>{sentByOut[l.outward_id]=(sentByOut[l.outward_id]||0)+pNum(l.qty);if(l.item_id)(idsByOut[l.outward_id]=idsByOut[l.outward_id]||[]).push(l.item_id);(linesByOut[l.outward_id]=linesByOut[l.outward_id]||[]).push({id:l.id,itemId:l.item_id,name:l.item_name||'',sub:'Sent '+nNum_(l.qty)+' '+(l.uom||'')});});
   const docNos=outwards.map(o=>o.document_no);
   const iq=await SB.from('inward_entries').select('id,document_no,gate_pass_no').eq('nature_of_inward','Repaired').in('gate_pass_no',docNos);
   const inwardEntriesByDoc={};
@@ -3779,7 +3795,7 @@ async function loadRepairOutwardDropdown_(){
     const sent=sentByOut[o.id]||0;
     const received=recv.byDoc[o.document_no]||0;
     const thisEntry=!!(ed&&ed.nos.includes(o.document_no));
-    return {...o,sent,received,balance:Math.max(0,sent-received),receivedDocs:recv.docsByOut[o.document_no]||[],thisEntry};
+    return {...o,sent,received,balance:Math.max(0,sent-received),receivedDocs:recv.docsByOut[o.document_no]||[],thisEntry,__itemIds:idsByOut[o.id]||[],__lines:linesByOut[o.id]||[]};
   }).filter(o=>o.balance>0||o.thisEntry);
   // the edited Return's own outward(s) first, ticked once (no reload of the saved item rows)
   if(ed){
@@ -3959,6 +3975,7 @@ async function loadRepairOutwardIntoInward(){
   if(tb)tb.innerHTML='';
   lines.forEach(line=>{
     const o=outById[line.outward_id];if(!o)return;
+    if(!sarvPickLineKeep_('REPAIR',o.document_no,line.id))return;   // ITEM-WISE: only the items ticked in the popup
     addNewRow();const tr=tb?.lastElementChild;if(!tr)return;
     const it=line.items||{};
     const prior=alreadyByItem[String(o.document_no).trim().toUpperCase()+'|'+String(line.item_id||'')]||{qty:0,weight:0};
@@ -40630,4 +40647,275 @@ function adCss_(){
    +'#ap_adPane .ad-acts button.x{border-color:#cbd5e1;background:#fff;color:#64748b;}'
    +'@media (max-width:820px){#ap_adPane .ad-tbl .ad-first{min-width:130px;max-width:140px;}#ap_adPane .ad-tbl .ad-all{position:static;}#ap_adPane .ad-rowacts{float:none;display:flex;margin-top:2px;}}';
   document.head.appendChild(s);
+}
+
+
+/* ══ PICKER POPUP: PO Number / PR Number / Repair Outward No. (2026-12-14) ═══════════════════════════════════════════════════════════════
+   The three Inward pickers used to be a small checkbox dropdown under the box. They now open a proper dialog: a table of every offer
+   (No., Party, Items, Date, Status / balance) with filters (Search = every word anywhere, Party Name, Item Name, Status, Department, From /
+   To date), tick one or several rows (the ticks stay while the filters change), then "Select (n)" puts them on the form. The form is
+   loaded ONCE per Select (the dropdown loaded it at every tick). The old hidden panels stay, only to keep their code paths working:
+   togglePoNumberPanel / togglePrNumberPanel / toggleRepairOutwardPanel now open / close this dialog, so every caller (a refused Submit that
+   opens the PR list, a draft that closes the PO list) keeps working. */
+function sarvPickCss_(){
+  if(byId('spkCss'))return;
+  const s=document.createElement('style');s.id='spkCss';
+  s.textContent='#spkOv{position:fixed;inset:0;z-index:2000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px;}'
+  +'#spkOv .spk{background:#fff;color:#0f172a;border-radius:14px;width:min(1020px,100%);max-height:92vh;display:flex;flex-direction:column;box-shadow:0 24px 70px rgba(0,0,0,.4);overflow:hidden;font-size:13px;}'
+  +'#spkOv .spk-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid #e2e8f0;background:#f8fafc;}'
+  +'#spkOv .spk-h b{font-size:15px;}#spkOv .spk-h small{color:#64748b;font-weight:600;margin-left:8px;}'
+  +'#spkOv .spk-x{border:0;background:#e2e8f0;border-radius:50%;width:30px;height:30px;font-size:16px;cursor:pointer;color:#334155;}'
+  +'#spkOv .spk-top{padding:8px 16px 0;}'
+  +'#spkOv .spk-f{display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px;border-bottom:1px solid #e2e8f0;}'
+  +'#spkOv .spk-f label,#spkOv .spk-f .spk-fl{display:flex;flex-direction:column;gap:2px;font-size:10.5px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.3px;flex:1 1 150px;min-width:130px;}'
+  +'#spkOv .spk-f input,#spkOv .spk-f select{height:34px;border:1px solid #cbd5e1;border-radius:8px;padding:0 9px;font-size:13px;font-weight:600;color:#0f172a;background:#fff;text-transform:none;letter-spacing:0;min-width:0;}'
+  +'#spkOv .spk-f .spk-q{flex:2 1 220px;}'
+  +'#spkOv .spk-f .spk-reset{align-self:flex-end;height:34px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:0 12px;font-weight:700;color:#475569;cursor:pointer;}'
+  +'#spkOv .spk-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 16px;background:#f1f5f9;font-size:12px;font-weight:700;color:#475569;flex-wrap:wrap;}'
+  +'#spkOv .spk-bar button{border:1px solid #cbd5e1;background:#fff;border-radius:7px;padding:3px 10px;font-size:11.5px;font-weight:700;color:#1d4ed8;cursor:pointer;margin-left:6px;}'
+  +'#spkOv .spk-list{overflow:auto;flex:1;min-height:120px;-webkit-overflow-scrolling:touch;}'
+  +'#spkOv table{border-collapse:collapse;width:100%;font-size:12.5px;}'
+  +'#spkOv th{position:sticky;top:0;background:#e2e8f0;text-align:left;padding:7px 9px;font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:#475569;z-index:1;}'
+  +'#spkOv td{padding:7px 9px;border-bottom:1px solid #eef2f7;vertical-align:top;}'
+  +'#spkOv tr.spk-r{cursor:pointer;}#spkOv tr.spk-r:hover{background:#f8fafc;}#spkOv tr.spk-r.on{background:#dbeafe;}'
+  +'#spkOv .spk-no{font-weight:800;white-space:nowrap;}#spkOv .spk-sub{color:#64748b;font-size:11px;font-weight:600;}'
+  +'#spkOv .spk-it{max-width:300px;color:#334155;}'
+  +'#spkOv .spk-pill{display:inline-block;border-radius:9px;padding:1px 8px;font-size:10.5px;font-weight:800;background:#fef3c7;color:#92400e;margin:1px 3px 1px 0;white-space:nowrap;}'
+  +'#spkOv .spk-pill.g{background:#dcfce7;color:#15803d;}#spkOv .spk-pill.b{background:#e0f2fe;color:#0369a1;}'
+  +'#spkOv .spk-ibtn{height:34px;border:1px solid #cbd5e1;border-radius:8px;padding:0 9px;font-size:13px;font-weight:700;color:#0f172a;background:#fff;text-align:left;cursor:pointer;text-transform:none;letter-spacing:0;}'
+  +'#spkOv .spk-ibtn.on{border-color:#1d4ed8;background:#eff6ff;color:#1d4ed8;}'
+  +'#spkOv .spk-ipanel{position:absolute;z-index:5;top:100%;left:0;margin-top:3px;width:290px;max-width:86vw;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.25);padding:8px;text-transform:none;letter-spacing:0;}'
+  +'#spkOv .spk-ipanel input[type=search]{width:100%;margin-bottom:6px;}'
+  +'#spkOv #spkItemL{max-height:230px;overflow:auto;}'
+  +'#spkOv .spk-il{flex-direction:row !important;align-items:center;gap:8px !important;padding:5px 4px;border-radius:6px;font-size:12.5px !important;font-weight:600 !important;color:#0f172a !important;text-transform:none !important;cursor:pointer;flex:none !important;min-width:0 !important;}'
+  +'#spkOv .spk-il:hover{background:#f1f5f9;}#spkOv .spk-il span{flex:1;min-width:0;}#spkOv .spk-il em{font-style:normal;color:#64748b;font-size:11px;font-weight:700;}'
+  +'#spkOv .spk-inone{margin-top:6px;text-align:right;}#spkOv .spk-inone button{border:1px solid #cbd5e1;background:#fff;border-radius:7px;padding:3px 10px;font-size:11.5px;font-weight:700;color:#1d4ed8;cursor:pointer;}'
+  +'#spkOv .spk-more{color:#1d4ed8;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;text-decoration:underline;}#spkOv .spk-itn{padding:1px 0;}'
+  +'#spkOv .spk-li{display:flex;align-items:flex-start;gap:7px;padding:3px 4px;border-radius:6px;cursor:pointer;}#spkOv .spk-li:hover{background:#e0f2fe;}#spkOv .spk-li small{display:block;color:#64748b;font-size:10.5px;font-weight:600;}#spkOv .spk-li input{margin-top:2px;}'
+  +'#spkOv .spk-empty{padding:34px 16px;text-align:center;color:#94a3b8;font-weight:600;}'
+  +'#spkOv .spk-ft{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:11px 16px;border-top:1px solid #e2e8f0;background:#f8fafc;}'
+  +'#spkOv .spk-ft button{height:38px;border-radius:9px;padding:0 18px;font-weight:800;font-size:13px;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#334155;}'
+  +'#spkOv .spk-ft button.p{background:#1d4ed8;border-color:#1d4ed8;color:#fff;}#spkOv .spk-ft button:disabled{opacity:.45;cursor:not-allowed;}'
+  +'@media (max-width:700px){#spkOv{padding:0;align-items:flex-end;}#spkOv .spk{border-radius:16px 16px 0 0;max-height:94vh;}#spkOv .spk-it{max-width:150px;}}';
+  document.head.appendChild(s);
+}
+function sarvPickClose_(kind){
+  if(!sarvPick_||(kind&&sarvPick_.kind!==kind))return;
+  document.removeEventListener('keydown',sarvPick_.keyFn,true);
+  sarvPick_.ov.remove();sarvPick_=null;
+}
+// item names of a list of Item Master ids, from the cache the form already holds
+function sarvPickItemNames_(ids,extra){
+  const by={};(sarvItemCatalog||[]).forEach(i=>{by[String(i.id)]=i.name;});
+  const out=[];(ids||[]).forEach(id=>{const n=by[String(id)];if(n)out.push(String(n).trim());});
+  (extra||[]).forEach(n=>{if(n)out.push(String(n).trim());});
+  return [...new Set(out.filter(Boolean))];
+}
+const sarvPickDmy_=d=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||''));return m?m[3]+'/'+m[2]+'/'+m[1]:String(d||'');};
+/* cfg: {kind, title, sub, multi, rowsFn() -> [{key, party, items[], date, status, dept, info(html), sub(text)}], selected[], filters[],
+         labels{party, dept, no}, topHtml(), onTop(box), note, onApply(keys, prevKeys)} */
+function sarvPickOpen_(cfg){
+  sarvPickClose_();sarvPickCss_();
+  const st={sel:new Set(cfg.selected||[]),ls:new Map(Object.entries(cfg.lineSel||{}).map(([k,a])=>[k,new Set(a.map(String))])),q:'',party:'',items:new Set(),iq:'',iopen:false,exp:new Set(),status:'',dept:'',from:'',to:''};
+  const L=Object.assign({no:'No.',party:'Party Name',dept:'Department',item:'Item Name',status:'Status'},cfg.labels||{});
+  const ov=document.createElement('div');ov.id='spkOv';
+  ov.innerHTML='<div class="spk" role="dialog" aria-modal="true"><div class="spk-h"><div><b>'+escText(cfg.title)+'</b><small>'+escText(cfg.sub||'')+'</small></div><button type="button" class="spk-x" aria-label="Close">&times;</button></div>'
+    +'<div class="spk-top" id="spkTop"></div><div class="spk-f" id="spkF" data-native-dd="1"></div><div class="spk-bar"><span id="spkCnt"></span><span>'+(cfg.multi?'<button type="button" id="spkAll">Tick all shown</button>':'')+'<button type="button" id="spkClr">Clear ticks</button></span></div>'
+    +'<div class="spk-list" id="spkList"></div><div class="spk-ft"><button type="button" id="spkCancel">Cancel</button><button type="button" class="p" id="spkOk">Select</button></div></div>';
+  // the document's own "click anywhere closes the dropdown" handlers must not see a click inside this dialog
+  ov.addEventListener('click',e=>{e.stopPropagation();if(e.target===ov)return sarvPickClose_(cfg.kind);
+    if(st.iopen&&!(e.target.closest&&e.target.closest('#spkItemPanel,#spkItemBtn'))){st.iopen=false;const pn=ov.querySelector('#spkItemPanel');if(pn)pn.style.display='none';}});
+  document.body.appendChild(ov);
+  let rows=[];
+  const keyFn=e=>{if(e.key==='Escape'){e.stopPropagation();sarvPickClose_(cfg.kind);}};
+  document.addEventListener('keydown',keyFn,true);
+  sarvPick_={kind:cfg.kind,ov,keyFn,refresh:()=>{build();}};
+  const F=cfg.filters||['q'];
+  function distinct(f){return [...new Set(rows.map(f).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b)));}
+  function build(){
+    rows=cfg.rowsFn();
+    rows.forEach(r=>{(r.lines||[]).forEach(l=>{if(!l.name)l.name=sarvPickItemNames_([l.itemId])[0]||'(item)';});});
+    const top=ov.querySelector('#spkTop');
+    top.innerHTML=(cfg.note?'<div style="background:#fef9c3;border:1px solid #fde68a;color:#854d0e;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;margin-bottom:8px;">'+cfg.note+'</div>':'')+(cfg.topHtml?cfg.topHtml():'');
+    if(cfg.onTop)cfg.onTop(top);
+    const f=ov.querySelector('#spkF');
+    const opt=(arr,v)=>'<option value="">All</option>'+arr.map(x=>'<option value="'+escText(x)+'"'+(x===v?' selected':'')+'>'+escText(x)+'</option>').join('');
+    const itemNames=[...new Set(rows.flatMap(r=>r.items||[]))].sort();
+    f.innerHTML=(F.includes('q')?'<label class="spk-q">Search<input type="search" id="spkQ" autocomplete="off" placeholder="Any word: number, party, item ..." value="'+escText(st.q)+'"></label>':'')
+      +(F.includes('party')?'<label>'+escText(L.party)+'<select id="spkParty">'+opt(distinct(r=>r.party),st.party)+'</select></label>':'')
+      +(F.includes('item')?'<div class="spk-fl" style="position:relative;">'+escText(L.item)+'<button type="button" id="spkItemBtn" class="spk-ibtn"></button><div id="spkItemPanel" class="spk-ipanel" style="display:none;"></div></div>':'')
+      +(F.includes('status')?'<label>'+escText(L.status)+'<select id="spkStatus">'+opt(distinct(r=>r.status),st.status)+'</select></label>':'')
+      +(F.includes('dept')?'<label>'+escText(L.dept)+'<select id="spkDept">'+opt(distinct(r=>r.dept),st.dept)+'</select></label>':'')
+      +(F.includes('date')?'<label>From date<input type="date" id="spkFrom" value="'+escText(st.from)+'"></label><label>To date<input type="date" id="spkTo" value="'+escText(st.to)+'"></label>':'')
+      +'<button type="button" class="spk-reset" id="spkReset">Reset filters</button>';
+    const bind=(id,k,ev)=>{const e=f.querySelector('#'+id);if(e)e.addEventListener(ev||'input',()=>{st[k]=e.value;draw();});};
+    bind('spkQ','q');bind('spkParty','party','change');bind('spkItem','item');bind('spkStatus','status','change');bind('spkDept','dept','change');bind('spkFrom','from','change');bind('spkTo','to','change');bind('spkFrom','from','input');bind('spkTo','to','input');
+    f.querySelector('#spkReset').addEventListener('click',()=>{st.q=st.party=st.status=st.dept=st.from=st.to='';st.items=new Set();st.iq='';build();});
+    const ib=f.querySelector('#spkItemBtn');
+    if(ib){
+      ib.addEventListener('click',e=>{e.preventDefault();st.iopen=!st.iopen;itemPanel(itemNames);});
+      f.querySelector('#spkItemPanel').addEventListener('click',e=>{
+        const c=e.target.closest&&e.target.closest('[data-in]');
+        if(c){const n=c.getAttribute('data-in');if(st.items.has(n))st.items.delete(n);else st.items.add(n);itemPanel(itemNames,true);draw();}
+        else if(e.target.id==='spkItemNone'){st.items=new Set();itemPanel(itemNames,true);draw();}
+      });
+      itemPanel(itemNames);
+    }
+    draw();
+  }
+  // the ITEMS toggle: a button that opens a checklist of every item on offer (with a search box and how many rows have it); tick one or several
+  function itemPanel(names,keep){
+    const b=ov.querySelector('#spkItemBtn'),pn=ov.querySelector('#spkItemPanel');if(!b||!pn)return;
+    b.textContent=st.items.size?st.items.size+' item'+(st.items.size>1?'s':'')+' ticked':'All items';
+    b.classList.toggle('on',st.items.size>0);
+    pn.style.display=st.iopen?'block':'none';
+    if(!st.iopen)return;
+    const cnt={};rows.forEach(r=>(r.items||[]).forEach(n=>{cnt[n]=(cnt[n]||0)+1;}));
+    const q=st.iq;
+    const list=names.filter(n=>!q||sarvSearchMatch([n],q));
+    if(!keep||!pn.querySelector('#spkItemQ')){
+      pn.innerHTML='<input type="search" id="spkItemQ" placeholder="Search item ..." autocomplete="off" value="'+escText(q)+'"><div id="spkItemL"></div><div class="spk-inone"><button type="button" id="spkItemNone">Clear items</button></div>';
+      pn.querySelector('#spkItemQ').addEventListener('input',e=>{st.iq=e.target.value;itemPanel(names,true);});
+    }
+    pn.querySelector('#spkItemL').innerHTML=list.length?list.map(n=>'<div class="spk-il" data-in="'+escText(n)+'"><input type="checkbox" '+(st.items.has(n)?'checked':'')+' style="pointer-events:none;"><span>'+escText(n)+'</span><em>'+cnt[n]+'</em></div>').join(''):'<div class="spk-empty" style="padding:12px;">No item matches.</div>';
+  }
+  const shown=()=>rows.filter(r=>{
+    if(st.party&&r.party!==st.party)return false;
+    if(st.status&&r.status!==st.status)return false;
+    if(st.dept&&r.dept!==st.dept)return false;
+    if(st.items.size&&!(r.items||[]).some(n=>st.items.has(n)))return false;
+    const d=String(r.date||'').slice(0,10);
+    if(st.from&&(!d||d<st.from))return false;
+    if(st.to&&(!d||d>st.to))return false;
+    if(st.q&&!sarvSearchMatch([r.key,r.party,(r.items||[]).join(' '),r.status,r.dept,r.date,r.sub||''],st.q))return false;
+    return true;
+  });
+  function draw(){
+    const list=shown(),box=ov.querySelector('#spkList');
+    // keep a tick for a row that no longer exists (an outdated key is dropped on Select)
+    if(!list.length){box.innerHTML='<div class="spk-empty">'+escText(rows.length?'Nothing matches these filters.':(cfg.emptyText||'Nothing to pick.'))+'</div>';}
+    else{
+      box.innerHTML='<table><thead><tr><th style="width:34px;"></th><th>'+escText(L.no)+'</th><th>'+escText(L.party)+'</th><th>'+escText(L.item)+'</th><th>Date</th><th>'+escText(cfg.infoHead||'Status / Pending')+'</th></tr></thead><tbody>'
+      +list.map(r=>{
+        const on=st.sel.has(r.key),its=(r.items||[]);
+        const open=st.exp.has(r.key),lns=r.lines||[],lset=st.ls.get(r.key);
+        const lnOn=l=>on&&(!lset||lset.has(String(l.id)));
+        const itTxt=lns.length>1?(open
+            ?lns.map(l=>'<div class="spk-li" data-k="'+escText(r.key)+'" data-l="'+escText(String(l.id))+'"><input type="checkbox" '+(lnOn(l)?'checked':'')+' style="pointer-events:none;"><span>'+escText(l.name)+(l.sub?'<small>'+escText(l.sub)+'</small>':'')+'</span></div>').join('')+'<a class="spk-more" data-more="'+escText(r.key)+'">&#9652; close items</a>'
+            :escText(its.slice(0,3).join(', '))+(its.length>3?' <span class="spk-sub">+'+(its.length-3)+' more</span>':'')+' <a class="spk-more" data-more="'+escText(r.key)+'">&#9662; choose items ('+lns.length+')</a>')
+          :!its.length?'<span class="spk-sub">-</span>':open?its.map(n=>'<div class="spk-itn">'+escText(n)+'</div>').join('')+(its.length>3?'<a class="spk-more" data-more="'+escText(r.key)+'">show less</a>':'')
+          :escText(its.slice(0,3).join(', '))+(its.length>3?' <a class="spk-more" data-more="'+escText(r.key)+'">+'+(its.length-3)+' more</a>':'');
+        return '<tr class="spk-r'+(on?' on':'')+'" data-k="'+escText(r.key)+'"><td><input type="'+(cfg.multi?'checkbox':'radio')+'" '+(on?'checked':'')+' style="pointer-events:none;width:16px;height:16px;"></td>'
+          +'<td class="spk-no">'+escText(r.key)+'</td><td>'+escText(r.party||'-')+(r.sub?'<div class="spk-sub">'+escText(r.sub)+'</div>':'')+'</td>'
+          +'<td class="spk-it" title="'+escText(its.join(', '))+'">'+itTxt+'</td><td style="white-space:nowrap;">'+escText(sarvPickDmy_(r.date)||'-')+'</td>'
+          +'<td>'+(r.status?'<span class="spk-pill b">'+escText(r.status)+'</span>':'')+(on&&lset&&lns.length?'<span class="spk-pill g">'+lset.size+' of '+lns.length+' items</span>':'')+(r.info||'')+'</td></tr>';
+      }).join('')+'</tbody></table>';
+    }
+    cnt();
+  }
+  function cnt(){
+    const list=shown();
+    const part=[...st.ls.keys()].filter(k=>st.sel.has(k)).length;
+    ov.querySelector('#spkCnt').textContent='Showing '+list.length+' of '+rows.length+' · '+st.sel.size+' ticked'+(part?' ('+part+' item-wise)':'');
+    const ok=ov.querySelector('#spkOk');ok.textContent=cfg.multi?'Select ('+st.sel.size+')':'Select';
+    ok.disabled=false;
+  }
+  ov.querySelector('#spkList').addEventListener('click',e=>{
+    const li=e.target.closest&&e.target.closest('.spk-li');   // ITEM-WISE: tick / untick one item of a document
+    if(li){
+      const k=li.getAttribute('data-k'),id=li.getAttribute('data-l'),r=rows.find(x=>x.key===k);
+      if(r){
+        const all=(r.lines||[]).map(l=>String(l.id));
+        const cur=st.sel.has(k)?new Set(st.ls.get(k)||all):new Set();
+        if(cur.has(id))cur.delete(id);else cur.add(id);
+        if(!cur.size){st.sel.delete(k);st.ls.delete(k);}
+        else{if(!cfg.multi){st.sel=new Set();}st.sel.add(k);if(cur.size===all.length)st.ls.delete(k);else st.ls.set(k,cur);}
+        draw();
+      }
+      return;
+    }
+    const mo=e.target.closest&&e.target.closest('[data-more]');   // "+n more" opens / closes the item list of a row, it does not tick the row
+    if(mo){const k=mo.getAttribute('data-more');if(st.exp.has(k))st.exp.delete(k);else st.exp.add(k);draw();return;}
+    const tr=e.target.closest&&e.target.closest('tr[data-k]');if(!tr)return;
+    const k=tr.getAttribute('data-k');
+    if(cfg.multi){if(st.sel.has(k))st.sel.delete(k);else st.sel.add(k);}
+    else{st.sel=new Set(st.sel.has(k)?[]:[k]);}
+    st.ls.delete(k);   // ticking / unticking the whole document = every item
+    draw();
+  });
+  ov.querySelector('.spk-x').addEventListener('click',()=>sarvPickClose_(cfg.kind));
+  ov.querySelector('#spkCancel').addEventListener('click',()=>sarvPickClose_(cfg.kind));
+  ov.querySelector('#spkClr').addEventListener('click',()=>{st.sel=new Set();st.ls=new Map();draw();});
+  const all=ov.querySelector('#spkAll');if(all)all.addEventListener('click',()=>{shown().forEach(r=>{st.sel.add(r.key);st.ls.delete(r.key);});draw();});
+  ov.querySelector('#spkOk').addEventListener('click',()=>{
+    const valid=new Set(rows.map(r=>r.key));
+    const keys=rows.map(r=>r.key).filter(k=>st.sel.has(k)&&valid.has(k));
+    const ls={};keys.forEach(k=>{const v=st.ls.get(k);if(v&&v.size)ls[k]=[...v].sort();});
+    const sig=o=>JSON.stringify(Object.keys(o).sort().map(k=>[k,[...o[k]].map(String).sort()]));
+    const lc=sig(ls)!==sig(cfg.lineSel||{});
+    sarvPickClose_(cfg.kind);
+    cfg.onApply(keys,cfg.selected||[],ls,lc);
+  });
+  build();
+  setTimeout(()=>{ov.querySelector('#spkQ')?.focus();},60);
+}
+// SARV_PICK_LINES <-> the popup's {docNo:[lineIds]}
+const sarvPickLinesOf_=kind=>Object.fromEntries(Object.entries(SARV_PICK_LINES[kind]||{}).map(([k,v])=>[k,[...v]]));
+function sarvPickLinesSet_(kind,ls){SARV_PICK_LINES[kind]=Object.fromEntries(Object.entries(ls||{}).map(([k,a])=>[k,new Set(a.map(String))]));}
+const sarvPickSame_=(a,b)=>[...(a||[])].sort().join('|')===[...(b||[])].sort().join('|');
+function sarvPickPo_(){
+  const sup=(inwGateParty_()||(byId('supplierName')?.value||'')).trim();
+  sarvPickOpen_({kind:'PO',title:'Select PO Number',sub:'tick one or more POs',multi:true,selected:[...sarvSelectedPoNos],
+    lineSel:sarvPickLinesOf_('PO'),filters:['q','party','item','status','date'],labels:{party:'Vendor / Party Name'},infoHead:'Status / Pending',
+    emptyText:sup?'No open PO found for "'+sup+'".':'There are no open POs.',
+    note:sup?'Only POs of <b>'+escText(sup)+'</b> are offered (the Supplier Name / Gate Entry decides). Clear the Supplier Name to see every vendor.':'',
+    rowsFn:()=>{
+      const dp=inwDraftPoNoSet_();
+      return poOptionsForSupplier().map(po=>({key:po.po_no,party:po.vendor_name||'Vendor',items:sarvPickItemNames_(po.__itemIds,po.__itemNames),lines:po.__lines||[],date:po.po_date||'',status:po.status||'Generated',
+        info:(po.__pendTxt?'<span class="spk-pill" title="Still pending on this PO, by Bill Basis">Pending: '+escText(po.__pendTxt)+'</span>':'')
+          +(dp.has(String(po.po_no||'').trim().toUpperCase())?'<span class="spk-pill g" title="An MD-approved draft is saved on this PO; load it from the top of this list">APPROVED DRAFT</span>':'')}));
+    },
+    topHtml:()=>inwDraftListHtml_(),
+    onTop:box=>inwDraftBindPanel_(box),
+    onApply:(keys,prev,ls,lc)=>{
+      if(sarvInwDraftActive)return showToast(''+INW_DRAFT_PICKER_TITLE,'warn');
+      sarvSelectedPoNos=[...new Set(keys)];
+      sarvPickLinesSet_('PO',ls);
+      updatePoNumberBtnText();
+      if(!sarvPickSame_(keys,prev)||lc)loadPoIntoInward().catch(dbError);
+    }});
+}
+function sarvPickPr_(){
+  sarvPickOpen_({kind:'PR',title:'Select PR Number',sub:'Field Boy requirements with approved material still to arrive',multi:true,selected:[...sarvSelectedPrNos],
+    lineSel:sarvPickLinesOf_('PR'),filters:['q','party','dept','item','status','date'],labels:{party:'Requested By',dept:'Department'},infoHead:'Status / Pending',
+    emptyText:'No Field Boy PR has approved material still to arrive. Only items the requester has approved can be received; fully received PRs are not shown.',
+    rowsFn:()=>sarvPrCatalog.map(p=>{
+      const pend=sarvPrPending[p.req_no];
+      return {key:p.req_no,party:p.requested_by||p.purchaser_name||'',sub:p.purchaser_name&&p.requested_by&&p.purchaser_name!==p.requested_by?'Purchaser: '+p.purchaser_name:'',dept:p.department||'',
+        items:sarvPickItemNames_(p.__itemIds),lines:p.__lines||[],date:p.request_date||'',status:p.status||'Pending',
+        info:(pend&&!pend.unknown&&pend.items)?'<span class="spk-pill">'+pend.items+' approved item · '+escText(nNum_(pend.qty))+' pending</span>':''};
+    }),
+    onApply:(keys,prev,ls,lc)=>{
+      if(sarvInwDraftActive)return showToast(''+INW_DRAFT_PICKER_TITLE,'warn');
+      sarvSelectedPrNos=[...new Set(keys)];
+      sarvPickLinesSet_('PR',ls);
+      const b=byId('prNumberBtn');if(b&&sarvSelectedPrNos.length){b.style.border='';b.style.background='';}
+      updatePrNumberBtnText();
+      if(!sarvPickSame_(keys,prev)||lc)loadPrsIntoInward().catch(dbError);
+    }});
+}
+function sarvPickRepair_(){
+  const multi=sarvRepairLineLinkSupported===true;
+  sarvPickOpen_({kind:'REPAIR',title:'Select Repair Outward No.',sub:multi?'tick one or more, same party only':'single selection',multi,selected:[...sarvSelectedRepairOutNos],
+    lineSel:sarvPickLinesOf_('REPAIR'),filters:['q','party','item','date'],labels:{party:'Party Name',no:'Outward No.'},infoHead:'Balance',
+    emptyText:'There are no pending / partial repair outwards.',
+    rowsFn:()=>(sarvRepairOutwardCatalog||[]).map(o=>({key:o.document_no,party:o.party_name||'Party',items:sarvPickItemNames_(o.__itemIds),lines:o.__lines||[],date:o.outward_date||'',status:'',
+      info:'<span class="spk-pill">Balance: '+escText(nNum_(o.balance))+(pNum(o.received)>0?' (Partial)':'')+'</span>'+(o.thisEntry?'<span class="spk-pill g">this entry</span>':''),
+      sub:pNum(o.sent)?'Sent: '+nNum_(o.sent):''})),
+    onApply:(keys,prev,ls,lc)=>{
+      sarvSelectedRepairOutNos=[...new Set(keys)];
+      sarvPickLinesSet_('REPAIR',ls);
+      updateRepairOutwardBtnText();
+      if(!sarvPickSame_(keys,prev)||lc)loadRepairOutwardIntoInward().catch(dbError);
+    }});
 }
