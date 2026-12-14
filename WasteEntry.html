@@ -126,6 +126,24 @@
                     <i data-ic="receipt" class="text-indigo-500"></i> Bill Details
                 </h3>
                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                    <!-- ENTRY TYPE (2026-12-14): BILL or NB, compulsory and not pre-chosen. Each has its OWN Slip No. series per Unit and financial year:
+                         BILL = WS-1/2026-27/0001, NB = WS-NB-1/2026-27/0001 (sql/WASTE_ENTRY_TYPE_MIGRATION.sql; formats in Admin Panel > Number Series) -->
+                    <div class="sm:col-span-1">
+                        <label for="entryType" class="block text-sm font-medium text-slate-700 mb-1">Entry Type <span class="text-red-500">*</span></label>
+                        <select id="entryType" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white">
+                            <option value="" disabled selected>Select Entry Type</option>
+                            <option value="BILL">BILL</option>
+                            <option value="NB">NB</option>
+                        </select>
+                    </div>
+                    <div class="sm:col-span-1">
+                        <label for="unit" class="block text-sm font-medium text-slate-700 mb-1">Unit</label>
+                        <select id="unit" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white">
+                            <option value="" disabled selected>Select Unit</option>
+                            <option value="Unit 1">Unit 1</option>
+                            <option value="Unit 2">Unit 2</option>
+                        </select>
+                    </div>
                     <div class="sm:col-span-1">
                         <label for="slipNo" class="block text-sm font-medium text-slate-700 mb-1">Slip No <span class="text-xs font-normal text-slate-400">(auto)</span></label>
                         <input type="text" id="slipNo" readonly tabindex="-1" class="w-full px-3 py-2 border border-slate-200 rounded-lg bg-slate-100 text-slate-700 font-semibold outline-none cursor-not-allowed" placeholder="Given on Submit">
@@ -137,14 +155,6 @@
                         <datalist id="partyDataList"></datalist>
                     </div>
                     <div class="sm:col-span-1">
-                        <label for="unit" class="block text-sm font-medium text-slate-700 mb-1">Unit</label>
-                        <select id="unit" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-white">
-                            <option value="" disabled selected>Select Unit</option>
-                            <option value="Unit 1">Unit 1</option>
-                            <option value="Unit 2">Unit 2</option>
-                        </select>
-                    </div>
-                    <div class="sm:col-span-1 md:col-span-2">
                         <label for="date" class="block text-sm font-medium text-slate-700 mb-1">Date</label>
                         <input type="date" id="date" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-shadow">
                     </div>
@@ -861,26 +871,31 @@
         }
         $('dkVehicle').addEventListener('change', () => { vehHint(); saveDraft(); });
         $('unit').addEventListener('change', () => { paintVehicles(); paintNextNo(); saveDraft(); loadNextNo(); });
+        $('entryType').addEventListener('change', () => { paintNextNo(); saveDraft(); });
         $('date').addEventListener('change', () => { clearTimeout(loadNextNo.t); loadNextNo.t = setTimeout(loadNextNo, 300); });
 
         // ── SLIP NO (server series): the box shows the next number, Submit never sends one ──
         // NEXT = the server's next number of BOTH units for the form's date ({ 'Unit 1': 'WS-1/2026-27/0001', ... }).
-        let NEXT = { units: {}, fy: '' }, NEXT_NO = '';
+        // NEXT.units = the BILL series, NEXT.unitsNb = the NB series (a server without sql/WASTE_ENTRY_TYPE_MIGRATION.sql sends no unitsNb: NB is then refused on Submit)
+        let NEXT = { units: {}, unitsNb: null, fy: '' }, NEXT_NO = '';
         function paintNextNo() {
-            const u = $('unit').value;
-            NEXT_NO = (u && NEXT.units && NEXT.units[u]) || '';
+            const u = $('unit').value, t = $('entryType').value;
+            const map = t === 'NB' ? NEXT.unitsNb : NEXT.units;
+            NEXT_NO = (t && u && map && map[u]) || '';
             $('slipNo').value = NEXT_NO;
-            $('slipHint').textContent = !u ? 'Choose the Unit: Unit 1 = WS-1/' + (NEXT.fy || 'FY') + '/…, Unit 2 = WS-2/' + (NEXT.fy || 'FY') + '/…'
-                : NEXT_NO ? 'Next number of ' + u + ' (FY ' + (NEXT.fy || '') + '); the server gives the final one on Submit.'
+            $('slipHint').textContent = !t ? 'Choose the Entry Type: BILL and NB each have their own Slip No. series.'
+                : !u ? (t === 'NB' ? 'Choose the Unit: Unit 1 = WS-NB-1/' : 'Choose the Unit: Unit 1 = WS-1/') + (NEXT.fy || 'FY') + (t === 'NB' ? '/…, Unit 2 = WS-NB-2/' : '/…, Unit 2 = WS-2/') + (NEXT.fy || 'FY') + '/…'
+                : t === 'NB' && !NEXT.unitsNb ? 'The server needs sql/WASTE_ENTRY_TYPE_MIGRATION.sql before NB entries can be saved (Admin).'
+                : NEXT_NO ? 'Next ' + t + ' number of ' + u + ' (FY ' + (NEXT.fy || '') + '); the server gives the final one on Submit.'
                 : 'Given by the server on Submit.';
         }
         async function loadNextNo() {
             try {
                 const d = await rpc('ws_next_no', { p_unit: $('unit').value || null, p_date: $('date').value || null });
-                NEXT = { units: d.units || {}, fy: d.fy || '' };
+                NEXT = { units: d.units || {}, unitsNb: d.unitsNb || null, fy: d.fy || '' };
             } catch (e) {
                 // a server still on the first version knows only ws_next_no(p_token) (one series): show that one
-                if (e.missing) { try { const o = await rpc('ws_next_no'); NEXT = { units: { 'Unit 1': o.no, 'Unit 2': o.no }, fy: '' }; } catch (e2) { if (e2.missing) setNoMig(true); } }
+                if (e.missing) { try { const o = await rpc('ws_next_no'); NEXT = { units: { 'Unit 1': o.no, 'Unit 2': o.no }, unitsNb: null, fy: '' }; } catch (e2) { if (e2.missing) setNoMig(true); } }
             }
             paintNextNo();
         }
@@ -966,7 +981,7 @@
         // --- Draft (the form survives a reload; per user) ---
         function saveDraft() {
             if (!ME) return;
-            const draft = { dkVehicle: $('dkVehicle').value, partyName: $('partyName').value, unit: $('unit').value, date: $('date').value,
+            const draft = { dkVehicle: $('dkVehicle').value, partyName: $('partyName').value, unit: $('unit').value, entryType: $('entryType').value, date: $('date').value,
                 remarks: $('remarks').value, prevPending: summary.prevPending.value, items, gatePassBase64 };
             // A photo can be too big for the phone's storage: keep the rest of the form then.
             if (!lsSet(lsDraft(), draft)) lsSet(lsDraft(), Object.assign({}, draft, { gatePassBase64: null }));
@@ -980,6 +995,7 @@
             if (!draft) return;
             $('partyName').value = draft.partyName || '';
             $('unit').value = draft.unit || '';
+            $('entryType').value = draft.entryType || '';
             if (draft.date) $('date').value = draft.date;
             $('remarks').value = draft.remarks || '';
             setVehicle(draft.dkVehicle || '');
@@ -1090,8 +1106,10 @@
             if (!gatePassBase64) return showMessage("Kirpya Gate Pass ki photo attach karein (Mandatory).");
             const partyName = $('partyName').value.trim();
             const unit = $('unit').value;
+            const entryType = $('entryType').value;
             const date = $('date').value;
             const remarks = $('remarks').value.trim();
+            if (!entryType) return showMessage("Please choose the Entry Type (BILL or NB).");
             if (!partyName || !unit) return showMessage("Please fill in Party Name and Unit details.");
             const dkv = $('dkVehicle').value, veh = vehOf(dkv);
             if (!dkv) return showMessage("Choose the Vehicle weighed at the Dharam Kanta (or NO VEHICLE).");
@@ -1108,7 +1126,7 @@
             const pay = await askPay(billTotals(items, pending).total, date);
             if (!pay) return;
             const lines = items.map(i => Object.assign(cleanLine(i), lineOf(i)));
-            const bill = { id: uuid(), slipNo: '', date, unit,
+            const bill = { id: uuid(), slipNo: '', date, unit, entryType,
                 dkSlip: dkv === NO_VEH ? '' : dkv, noVehicle: dkv === NO_VEH, vehicle: veh ? veh.vehicle : '', dkGate: veh ? veh.gate : '', party: $('partyName').value, remarks: remarks.toUpperCase(), pending,
                 items: lines, totals: billTotals(items, pending), photo: gatePassBase64, queuedAt: Date.now(), payStatus: pay.status, payDue: pay.due || '' };
             const box = outbox(); box.push(bill);
@@ -1154,7 +1172,7 @@
         window.outboxLoad = function (id) {
             const b = outbox().find(x => x.id === id); if (!b) return;
             if (items.length && !confirm('The form has data. Replace it with the bill of ' + b.party + '?')) return;
-            $('partyName').value = b.party; $('unit').value = b.unit; $('date').value = b.date;
+            $('partyName').value = b.party; $('unit').value = b.unit; $('entryType').value = b.entryType || ''; $('date').value = b.date;
             $('remarks').value = b.remarks || ''; summary.prevPending.value = String(b.pending || 0);
             items = (b.items || []).map(l => ({ name: l.name, qty: l.qty, type: l.uom, baseRate: l.baseRate, gstRate: l.gstRate, gstPercent: l.gstPercent,
                 calculations: calculateItemData(l.qty, l.baseRate, l.gstRate, l.gstPercent) }));
@@ -1196,7 +1214,7 @@
                 if (b.err) continue;   // refused: waits for the user (Load into form / Retry / Discard)
                 try {
                     const d = await rpc('ws_sale_save', {
-                        p_sale: { id: b.id, slipNo: b.slipNo || '', dkSlip: b.dkSlip || '', noVehicle: !!b.noVehicle, payStatus: b.payStatus || 'PENDING', payDue: b.payDue || null, date: b.date, unit: b.unit, party: b.party, remarks: b.remarks, pending: b.pending, items: b.items.map(cleanLine) },
+                        p_sale: { id: b.id, slipNo: b.slipNo || '', entryType: b.entryType || 'BILL', dkSlip: b.dkSlip || '', noVehicle: !!b.noVehicle, payStatus: b.payStatus || 'PENDING', payDue: b.payDue || null, date: b.date, unit: b.unit, party: b.party, remarks: b.remarks, pending: b.pending, items: b.items.map(cleanLine) },
                         p_photo: b.photo });
                     setOutbox(outbox().filter(x => x.id !== b.id));
                     if (d.row) mergeRows([d.row]);
@@ -1266,13 +1284,13 @@
             const dkv = $('dkVehicle').value, veh = vehOf(dkv);
             return Object.assign({ slipNo: NEXT_NO ? NEXT_NO + ' (provisional)' : 'Given on Submit', dkSlip: veh ? veh.slip : '', vehicle: veh ? veh.vehicle : '',
                 dkGate: veh ? veh.gate : '', noVehicle: dkv === NO_VEH, party: $('partyName').value, date: $('date').value,
-                unit: $('unit').value, remarks: $('remarks').value, items: items.map(lineOf) }, t);
+                unit: $('unit').value, entryType: $('entryType').value, remarks: $('remarks').value, items: items.map(lineOf) }, t);
         };
         window.shareWhatsApp = function (b) {
             if (!b || !(b.items || []).length) return showMessage("Please add items to share the bill.");
             let text = `*SARV INDIA - Waste Sale Bill*\n`;
             text += `--------------------------------\n`;
-            text += `Slip No: ${b.slipNo || 'N/A'}\nParty: ${b.party || 'Customer'}\nDate: ${dmy(b.date)}\n${b.dkSlip || b.noVehicle ? 'Vehicle: ' + vehTxt(b) + '\n' : ''}\n`;
+            text += `Slip No: ${b.slipNo || 'N/A'}${b.entryType === 'NB' ? ' (NB)' : ''}\nParty: ${b.party || 'Customer'}\nDate: ${dmy(b.date)}\n${b.dkSlip || b.noVehicle ? 'Vehicle: ' + vehTxt(b) + '\n' : ''}\n`;
             text += `*Items Added:*\n`;
             b.items.map(lineOf).forEach((item, index) => {
                 text += `${index + 1}. ${item.name} (${fmtQty(item.qty)} ${item.uom}) - ${formatMoney(item.amountWithTcs)}\n`;
@@ -1303,7 +1321,7 @@
                     </div>
                     <div class="flex justify-between mb-4 text-sm">
                         <div>
-                            <p><span class="font-bold">Slip No:</span> ${esc(b.slipNo || 'N/A')}</p>
+                            <p><span class="font-bold">Slip No:</span> ${esc(b.slipNo || 'N/A')}${b.entryType ? ' · ' + esc(b.entryType) : ''}</p>
                             <p><span class="font-bold">Party Name:</span> ${esc(b.party || 'N/A')}</p>
                             ${b.dkSlip || b.noVehicle ? `<p><span class="font-bold">Vehicle:</span> ${esc(vehTxt(b))}</p>` : ''}
                             ${b.remarks ? `<p><span class="font-bold">Remarks:</span> ${esc(b.remarks)}</p>` : ''}
@@ -1339,7 +1357,7 @@
 
         // --- Clear form ---
         function clearForm() {
-            $('partyName').value = ''; $('unit').value = ''; $('date').value = localToday(); $('remarks').value = ''; setVehicle(''); paintNextNo();
+            $('partyName').value = ''; $('unit').value = ''; $('entryType').value = ''; $('date').value = localToday(); $('remarks').value = ''; setVehicle(''); paintNextNo();
             $('itemName').value = ''; $('itemType').value = 'KG';
             inputs.qty.value = ''; inputs.baseRate.value = ''; inputs.gstRate.value = ''; inputs.gstPercent.value = '0';
             summary.prevPending.value = '0';
@@ -1485,7 +1503,7 @@
         window.showBill = function (b) {
             VIEW_BILL = b;
             $('slipBillView').classList.remove('hidden');
-            $('viewSlipNo').textContent = slipTxt(b);
+            $('viewSlipNo').textContent = slipTxt(b) + (b.entryType === 'NB' ? '  (NB)' : '');
             $('viewVehicle').textContent = vehTxt(b);
             $('viewPay').textContent = b.payStatus ? payTxt(b) + (b.payRemark ? ' · ' + b.payRemark : '') : '-';
             $('viewPay').className = 'font-semibold break-words ' + (PAY_CLS[b.payStatus] || 'text-slate-700');

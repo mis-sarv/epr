@@ -3112,23 +3112,58 @@ function appendPoInfoRow(tr,tb){
 }
 /* What an item row hands poStripParts_ — gathered in one place so the live
    on-screen strip is fed exactly the same figures the printed sub-row is. */
+/* SAME LINE IN SEVERAL ROWS OF ONE BILL (2026-12-14): a Field Boy PR bought in rounds comes into ONE store bill as one row per round (PR/26-27/1243, RACK PLATE:
+   15 + 46 against Required 60), a PO line or a Repair Outward item can be split the same way. Each row's strip used to measure only itself against what had
+   come in BEFORE the bill (Pending 45 and Pending 14: wrong, 61 of 60 came). Now a row's "already received" also counts the rows ABOVE it in the same bill that
+   carry the same line (PO line / PR + item / Repair Outward + item), so the figures run on: row 1 Received 15, Pending 45; row 2 Received 61, Pending 0, Excess 1.
+   inwStripCarryDom_ is the screen's reading, inwCarryRows_ the data's (rowDataInward, so the print, the approvals and the saved bill agree). */
+function inwStripKey_(o){
+  if(o.poLineId)return 'PO|'+o.poLineId;
+  if(o.prNo&&o.itemId)return 'PR|'+String(o.prNo).trim().toUpperCase()+'|'+o.itemId;
+  if(o.repairOutNo&&o.itemId)return 'RO|'+String(o.repairOutNo).trim().toUpperCase()+'|'+o.itemId;
+  return '';
+}
+const inwStripKeyOfTr_=tr=>inwStripKey_({poLineId:tr.dataset.poLineId,prNo:tr.dataset.reqNo,itemId:tr.dataset.itemId,repairOutNo:tr.dataset.repairOutNo});
+function inwStripCarryDom_(tr){
+  const key=inwStripKeyOfTr_(tr);let q=0,w=0;
+  if(!key)return {q,w};
+  for(let r=tr.previousElementSibling;r;r=r.previousElementSibling){
+    if(r.classList.contains('po-info-row'))continue;
+    if(inwStripKeyOfTr_(r)===key){q+=pNum(r.querySelector('.qty-field')?.value);w+=pNum(r.querySelector('.weight-field')?.value);}
+  }
+  return {q,w};
+}
+function inwCarryRows_(rows){
+  const acc={};
+  return rows.map(x=>{
+    const k=inwStripKey_(x);
+    if(!k)return x;
+    const c=acc[k]||(acc[k]={q:0,w:0});
+    const out=(c.q||c.w)?{...x,poReceivedQty:pNum(x.poReceivedQty)+c.q,poReceivedWeight:pNum(x.poReceivedWeight)+c.w,
+      prReceivedQty:pNum(x.prReceivedQty)+c.q,prReceivedWeight:pNum(x.prReceivedWeight)+c.w,
+      repairReceivedQty:pNum(x.repairReceivedQty)+c.q,repairReceivedWeight:pNum(x.repairReceivedWeight)+c.w}:x;
+    c.q+=pNum(x.qty);c.w+=pNum(x.weight);
+    return out;
+  });
+}
 function poStripInputFromRow_(tr){
+  const cy=inwStripCarryDom_(tr);   // the same line in the rows above (see above)
   return {
     poNo:tr.dataset.poNo||'',
-    poOrderedQty:tr.dataset.poOrderedQty, poReceivedQty:tr.dataset.poReceivedQty,
-    poOrderedWeight:tr.dataset.poOrderedWeight, poReceivedWeight:tr.dataset.poReceivedWeight,
+    poOrderedQty:tr.dataset.poOrderedQty, poReceivedQty:pNum(tr.dataset.poReceivedQty)+cy.q,
+    poOrderedWeight:tr.dataset.poOrderedWeight, poReceivedWeight:pNum(tr.dataset.poReceivedWeight)+cy.w,
     // The PR side of the same row. Only one of the two is ever filled — the PR
     // picker is hidden the moment a PO is ticked — so docStripParts_ can simply
     // try PO first and fall through to PR.
     prNo:tr.dataset.reqNo||'',
-    prRequiredQty:tr.dataset.prRequiredQty, prReceivedQty:tr.dataset.prReceivedQty,
-    prRequiredWeight:tr.dataset.prRequiredWeight, prReceivedWeight:tr.dataset.prReceivedWeight,
+    prRequiredQty:tr.dataset.prRequiredQty, prReceivedQty:pNum(tr.dataset.prReceivedQty)+cy.q,
+    prRequiredWeight:tr.dataset.prRequiredWeight, prReceivedWeight:pNum(tr.dataset.prReceivedWeight)+cy.w,
     // The Repair-Return side: which outward this item went out on, how much
     // went out ON THIS LINE, and how much of it has already come back. Set by
     // loadRepairOutwardIntoInward / loadInwardForEdit.
     repairOutNo:tr.dataset.repairOutNo||'',
-    repairOutQty:tr.dataset.repairOutQty, repairReceivedQty:tr.dataset.repairReceivedQty,
-    repairOutWeight:tr.dataset.repairOutWeight, repairReceivedWeight:tr.dataset.repairReceivedWeight,
+    repairOutQty:tr.dataset.repairOutQty, repairReceivedQty:pNum(tr.dataset.repairReceivedQty)+cy.q,
+    repairOutWeight:tr.dataset.repairOutWeight, repairReceivedWeight:pNum(tr.dataset.repairReceivedWeight)+cy.w,
     // The PO's agreed price and the rate being entered — docStripRateNote_
     // compares the two, so the live strip can warn about an over-rate before
     // Submit instead of only the printed copy recording it afterwards.
@@ -26240,7 +26275,8 @@ let PR_TEAL=[13,92,83];
    flushPdfLinkQueue_().catch(e=>console.warn('[SARV PDF] link queue flush skipped:',e.message||e));
    return artifact;
  }
- function rowDataInward(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:r.querySelector('.item-desc')?.value||'',make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY', poLineId:r.dataset.poLineId||'',prLineId:r.dataset.prLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',fbRoundId:r.dataset.fbRoundId||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||'',savedRate:r.dataset.savedRate})).filter(x=>x.name&&x.qty>0).map(x=>{
+ function rowDataInward(){return inwCarryRows_(rowDataInwardRaw_())}   // a line split over several rows of the bill: later rows carry what the rows above brought (inwCarryRows_)
+ function rowDataInwardRaw_(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:r.querySelector('.item-desc')?.value||'',make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY', poLineId:r.dataset.poLineId||'',prLineId:r.dataset.prLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',fbRoundId:r.dataset.fbRoundId||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||'',savedRate:r.dataset.savedRate})).filter(x=>x.name&&x.qty>0).map(x=>{
     /* The saved record and the PDF must match the entry form's Final Amount to
        the paisa, so nothing is pre-rounded here. `.rate-field` only ever holds
        the net rate rounded to 2dp for display, and pRound() clipped each line

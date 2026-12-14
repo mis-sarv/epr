@@ -43,10 +43,14 @@
     ['TRN', 'TRN · Transfer Send', 'fa-truck-arrow-right', 'purple'],
     ['RCV', 'RCV · Transfer Receive', 'fa-truck-ramp-box', 'emerald'],
     ['VIS', 'VIS · Visitor', 'fa-user-tie', 'emerald'],
-    ['DK', 'DK · Dharam Kanta', 'fa-weight-scale', 'cyan']
+    ['DK', 'DK · Dharam Kanta', 'fa-weight-scale', 'cyan'],
+    ['WSG', 'WSG · Out From Waste Entry', 'fa-recycle', 'orange'],
+    ['WSGNB', 'WSG-NB · Out From Waste Entry (NB)', 'fa-recycle', 'amber'],   // the Non-Bill (Entry Type NB) waste bills only; a tempo with both kinds is in both reports
+    //  2026-12-14: the gate's Out From Waste Entry slips (own series; the Dispatch Outward columns, the waste bills as items)
   ];
-  var ALL = 'ALL', DO = 'PKG', DO_NB = 'PKGNB';   // DO = the report that uses the Dispatch Outward columns + the PS sort; DO_NB = the same for the Non-Bill (NB) slips
-  function isDo(c) { return c === DO || c === DO_NB; }
+  var ALL = 'ALL', DO = 'PKG', DO_NB = 'PKGNB', DO_WS = 'WSG', DO_WSNB = 'WSGNB';   // DO = the report that uses the Dispatch Outward columns + the PS sort; DO_NB = the same for the Non-Bill (NB) slips
+  function isDo(c) { return c === DO || c === DO_NB || c === DO_WS || c === DO_WSNB; }
+  function isWs(c) { return c === DO_WS || c === DO_WSNB; }   // the two Out From Waste Entry reports (WSG = BILL waste bills, WSG-NB = NB waste bills)
   // every column: key, heading, value of one entry. The first eight are the default
   var COLS = [
     { k: 'id', h: 'Pass ID', on: 1, v: function (e) { return isOutRep() && e.category === 'DISPATCH PACKING' ? (outNoOf(e) || e.id) : e.id; } },   // in the OUT report a Dispatch Packing entry shows its OUT-n here
@@ -92,6 +96,13 @@
   }
   // the PKG-NB number of a dispatch: its own PKG-NB-n id, or the nbNo a Mixed one took; '' = none (a Billed one, or an older NB one still on its PKG- number)
   function nbNoOf(e) { return e.nbNo || (seriesOf(e) === 'PKGNB' ? e.id : ''); }
+  /* WSG / WSG-NB (2026-12-14): like PKG / PKG-NB, the two reports are told apart by what is on the tempo: the Waste Sale bills' ENTRY TYPE (BILL / NB).
+     'BILL' = only BILL bills (or none known, an older entry), 'NB' = only NB bills, 'MIX' = both on the tempo (it is in both reports and each shows its own bills). */
+  function wasteBillsOf(e) { var d = (DL[dkOf(e)] || {}).data || null; return d && d.waste && d.waste.length ? d.waste : (Array.isArray(e.wasteBills) ? e.wasteBills : []); }
+  function wasteKind(e) {
+    var l = wasteBillsOf(e), nb = l.filter(function (b) { return String(b.entryType || 'BILL').toUpperCase() === 'NB'; }).length;
+    return !nb ? 'BILL' : nb === l.length ? 'NB' : 'MIX';
+  }
   function dispInfo(e) {
     var id = dkOf(e), d = (DL[id] || {}).data || null, slips = (d && d.slips) || [], waste = (d && d.waste) || [], wb = Array.isArray(e.wasteBills) ? e.wasteBills : [];
     var want = kindWant(), ls0 = Array.isArray(e.loadedSlips) ? e.loadedSlips : [];
@@ -103,6 +114,11 @@
       slips = slips.filter(function (s) { return keep(s.slipNo); });
       if (want === 'NB') { waste = []; wb = []; }
     }
+    var wantW = S.cat === DO_WSNB ? 'NB' : S.cat === DO_WS ? 'BILL' : '', wsplit = false;
+    if (wantW && wasteKind(e) === 'MIX') {   // a tempo with BILL and NB waste bills: this report keeps its own kind
+      var mine = function (b) { return String(b.entryType || 'BILL').toUpperCase() === wantW; };
+      waste = waste.filter(mine); wb = wb.filter(mine); wsplit = true;
+    }
     var parties = uniq([split && d ? '' : e.erpParty].concat(slips.map(function (s) { return s.party; }), waste.map(function (w) { return w.party; }), wb.map(function (b) { return b.party; })));
     if (!parties.length) parties = uniq([partyClean(e.name, e.vehicle)]);
     var items = [];
@@ -112,17 +128,19 @@
     var packs = slips.reduce(function (a, s) { return a + (num(s.packs) || 0); }, 0), pcs = slips.reduce(function (a, s) { return a + (num(s.pcs) || 0); }, 0), wq = {};
     waste.forEach(function (w) { (w.items || []).forEach(function (i) { var u = String(i.uom || '').toUpperCase(); wq[u] = (wq[u] || 0) + (num(i.qty) || 0); }); });
     var qty = []; if (packs) qty.push(String(packs));
-    if (!qty.length && !waste.length && wb.length) { var wk = wb.reduce(function (a, b) { return a + (num(b.kg) || 0); }, 0); if (wk) qty.push(+wk.toFixed(3) + ' KG'); }   // slips not readable: what the entry kept Object.keys(wq).forEach(function (u) { if (wq[u]) qty.push(+wq[u].toFixed(3) + (u ? ' ' + u : '')); });
+    if (!qty.length && !waste.length && wb.length) { var wk = wb.reduce(function (a, b) { return a + (num(b.kg) || 0); }, 0); if (wk) qty.push(+wk.toFixed(3) + ' KG'); }   // slips not readable: what the entry kept
+    Object.keys(wq).forEach(function (u) { if (wq[u]) qty.push(+wq[u].toFixed(3) + (u ? ' ' + u : '')); });   // waste bills: their quantities per unit (KG / PCS / LTR)
     var tw = e.slipTotalWt != null && e.slipTotalWt !== '' ? e.slipTotalWt : (d && d.weight != null ? d.weight : null);   // what the approval used, else what the ERP says now
     if (split && d) {   // a mixed tempo: this report's own slips (+ waste in PKG) are all it weighs; the approval's figure covers both kinds
       tw = slips.reduce(function (a, s) { return a + (num(s.weight) || 0); }, 0) + waste.reduce(function (a, w) { return a + (num(w.kg) || 0); }, 0);
       tw = +tw.toFixed(2);
     }
+    if (wsplit) { tw = +(waste.reduce(function (a, w) { return a + (num(w.kg) || 0); }, 0) + wb.reduce(function (a, b) { return a + (num(b.kg) || 0); }, 0)).toFixed(2); }   // the bills of this kind only
     var base = ls0.length ? (split ? ls0.filter(keep) : ls0) : [];
     if (!base.length) base = slips.map(function (s) { return s.slipNo; });
     var erp = uniq(base.concat(waste.map(function (w) { return w.slipNo; })));
     if (S.sortPs) { erp.sort(function (a, b) { return psCmp(psKey(a), psKey(b)); }); otherNos.sort(function (a, b) { return psCmp(psKey(a), psKey(b)); }); }   // the sort switch also puts the numbers inside the cell in ascending order
-    return { dk: id, parties: parties, items: uniq(items), qty: qty.join(' + '), pcs: pcs || '', weight: tw, erp: erp, other: otherNos, mixed: split };
+    return { dk: id, wmixed: wsplit, types: uniq(waste.map(function (w) { return w.entryType; }).concat(wb.map(function (b) { return b.entryType; }))), bills: waste.length || wb.length, parties: parties, items: uniq(items), qty: qty.join(' + '), pcs: pcs || '', weight: tw, erp: erp, other: otherNos, mixed: split };
   }
   /* ERP Packing Slip No. order: every number is read as series + figures ("PS-3288" = PS, 3288); a dispatch with several slips counts
      by its smallest; one without any slip (waste, none read) goes last; equal numbers keep the date-time order. */
@@ -143,8 +161,8 @@
      The prefixes are read from the page's GATE_SERIES (so a format the Admin changed in Number Series, and the G1- of Gate-1,
      are followed); the old random visitor numbers (VIS-1234) come right after VSN; any other number (Hydra, Employee ...) goes
      after them by its text; equal numbers keep the date-time order. */
-  var SERIES_ORDER = ['IN', 'INNB', 'OUT', 'PKG', 'PKGNB', 'VIS', 'DK', 'TRN', 'RCV'];   // TRN / RCV = the Transfer No. / Receive No. of Unit Transfer (2026-12-12)
-  var SERIES_DEF = { IN: 'IN-', INNB: 'IN-NB-', OUT: 'OUT-', PKG: 'PKG-', PKGNB: 'PKG-NB-', VIS: 'VSN-', DK: 'DK-', TRN: 'TRN-', RCV: 'RCV-' };
+  var SERIES_ORDER = ['IN', 'INNB', 'OUT', 'PKG', 'PKGNB', 'VIS', 'DK', 'TRN', 'RCV', 'WSG'];   // TRN / RCV = the Transfer No. / Receive No. of Unit Transfer (2026-12-12)
+  var SERIES_DEF = { IN: 'IN-', INNB: 'IN-NB-', OUT: 'OUT-', PKG: 'PKG-', PKGNB: 'PKG-NB-', VIS: 'VSN-', DK: 'DK-', TRN: 'TRN-', RCV: 'RCV-', WSG: 'WSG-' };
   function seriesList() {
     var live = null; try { live = typeof GATE_SERIES !== 'undefined' ? GATE_SERIES : null; } catch (x) { live = null; }
     var pfx = '', list = [];
@@ -201,7 +219,7 @@
   }
   /* ALL popup: pick ONE number series (IN, INNB, OUT, PKG, VIS, DK) or ALL (every series, one after another). Either way
      the file is in ascending order of the series and of the figure (sortBySeries). A picked series keeps only its own numbers. */
-  var SERIES_CHIPS = [['ALL', 'ALL'], ['IN', 'IN'], ['INNB', 'INNB'], ['OUT', 'OUT'], ['PKG', 'PKG'], ['PKGNB', 'PKG-NB'], ['VIS', 'VIS'], ['DK', 'DK'], ['TRN', 'TRN'], ['RCV', 'RCV']];
+  var SERIES_CHIPS = [['ALL', 'ALL'], ['IN', 'IN'], ['INNB', 'INNB'], ['OUT', 'OUT'], ['PKG', 'PKG'], ['PKGNB', 'PKG-NB'], ['VIS', 'VIS'], ['DK', 'DK'], ['TRN', 'TRN'], ['RCV', 'RCV'], ['WSG', 'WSG']];
   function pickSeries(list) {
     if (S.cat !== ALL || S.series === 'ALL') return list;
     if (S.series === 'OUT') return list.filter(inOut);
@@ -245,8 +263,27 @@
     });
     return o;
   })();
+  /* WSG report: the Dispatch Outward columns, the number columns named for a waste slip (Gate Waste Out No., Waste Sale Slip No(s).) */
+  /* WSG report (2026-12-14), the Waste Sale twin of the PKG-NB report: one row per Out From Waste Entry slip (Pass ID WSG-n). The Dispatch Outward
+     columns, with the number columns named for a waste slip, the Waste Sale slip number(s) and their ENTRY TYPE (BILL / NB, from the waste bills
+     on the Dharam Kanta slip), the party / items / quantities (KG, PCS, LTR) of the waste bills, the weighment and the approval. Packing-only
+     columns (Outward No. of old slips, Total Pcs) are left out. */
+  function wsCols(nb) {
+    var o = [];
+    DCOLS.forEach(function (c) {
+      if (c.k === 'outwardNo' || c.k === 'pcs') return;
+      if (c.k === 'pkg') { o.push({ k: 'pkg', h: 'Gate Waste Out No. (WSG)', on: 1, v: c.v }); if (nb) o.push({ k: 'wmix', h: 'Waste Bills on the tempo', on: 1, v: function (e) { return dispInfo(e).wmixed ? 'Mixed (BILL + NB)' : 'NB only'; } }); }
+      else if (c.k === 'erpSlips') {
+        o.push({ k: 'erpSlips', h: nb ? 'Waste Sale NB Slip No(s).' : 'Waste Sale Slip No(s).', on: 1, v: c.v });
+        o.push({ k: 'wtype', h: 'Waste Entry Type (BILL / NB)', on: nb ? 0 : 1, v: function (e) { return dispInfo(e).types.join(' + '); } });
+        o.push({ k: 'wbills', h: 'No. of Waste Bills', v: function (e) { return dispInfo(e).bills || ''; } });
+      } else o.push(c);
+    });
+    return o;
+  }
+  var WSCOLS = wsCols(false), WSNBCOLS = wsCols(true);
   // the columns of the open category
-  function colsOf() { return S.cat === DO ? DCOLS : S.cat === DO_NB ? NBCOLS : S.cat === 'OUT' ? OUTCOLS : COLS; }
+  function colsOf() { return S.cat === DO_WSNB ? WSNBCOLS : S.cat === DO_WS ? WSCOLS : S.cat === DO ? DCOLS : S.cat === DO_NB ? NBCOLS : S.cat === 'OUT' ? OUTCOLS : COLS; }
   // read the ERP slips behind the entries once (4 at a time); returns how many Dharam Kanta slips could not be read
   var TRIED = {};   // quiet background reads: a slip that could not be read is not asked again for a minute
   async function prefetchDispatch(list, quiet) {
@@ -401,8 +438,9 @@
   function rowsFor(cat, from, to, anyKind) {
     return entries().filter(function (e) {
       if (!e) return false;
-      if (cat !== ALL && (cat === 'OUT' ? !inOut(e) : (cat === DO_NB ? (seriesOf(e) !== DO && seriesOf(e) !== DO_NB) : seriesOf(e) !== cat))) return false;
-      if (isDo(cat) && !anyKind) { var pk = pkgKind(e); if (cat === DO_NB ? pk === 'PS' : pk === 'NB') return false; }   // PKG = Billed (and Mixed), PKG-NB = Non-Bill (and Mixed)
+      if (cat !== ALL && (cat === 'OUT' ? !inOut(e) : (cat === DO_WSNB ? seriesOf(e) !== DO_WS : cat === DO_NB ? (seriesOf(e) !== DO && seriesOf(e) !== DO_NB) : seriesOf(e) !== cat))) return false;
+      if (isWs(cat) && !anyKind && seriesOf(e) === DO_WS) { var wk = wasteKind(e); if (cat === DO_WSNB ? wk === 'BILL' : wk === 'NB') return false; }   // WSG = BILL (and mixed) waste bills, WSG-NB = NB (and mixed)
+      if ((cat === DO || cat === DO_NB) && !anyKind) { var pk = pkgKind(e); if (cat === DO_NB ? pk === 'PS' : pk === 'NB') return false; }   // PKG = Billed (and Mixed), PKG-NB = Non-Bill (and Mixed)
       var d = dayOf(e); return d && d >= from && d <= to;
     }).sort(function (a, b) { return new Date(a.inTime || 0) - new Date(b.inTime || 0); });
   }
@@ -985,7 +1023,7 @@
         var all = rowsFor(S.cat, S.from, S.to, true);
         try { unread = await prefetchDispatch(all); } catch (x) { unread = all.length; }
         list = rowsFor(S.cat, S.from, S.to);
-        if (!list.length) { say('No ' + (S.cat === DO_NB ? 'Non-Bill (NB)' : 'Billed') + ' dispatch records in this range', 'info'); return; }
+        if (!list.length) { say('No ' + (S.cat === DO_NB ? 'Non-Bill (NB)' : S.cat === DO_WSNB ? 'Out From Waste Entry (NB)' : S.cat === DO_WS ? 'Out From Waste Entry (BILL)' : 'Billed') + ' dispatch records in this range', 'info'); return; }
       }
       // every report goes by its Pass ID, series after series and each by its figure ascending (ALL = IN, INNB, OUT, PKG, VIS, DK); the PKG report may use the ERP Packing Slip No. instead
       // (the popup's "Sort by" column, when one is chosen, wins over that usual order)

@@ -649,6 +649,21 @@
                         <span class="flex items-center gap-2"><span id="dspOutBadge" class="hidden min-w-[22px] h-5 px-1.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold flex items-center justify-center"></span><i class="fa-solid fa-chevron-right text-indigo-600"></i></span>
                     </button>
 
+                    <!-- OUT FROM WASTE ENTRY (2026-12-14): a vehicle loaded with Waste Sale bills goes out here, with its own WSG- number series
+                         (the same weighment, photos and weight-band approval as Out From Dispatch; DISP_MODE 'WASTE') -->
+                    <button onclick="showView('wasteMenu')" class="ios-btn w-full p-4 bg-amber-500/10 border border-amber-500/25 rounded-2xl flex items-center justify-between">
+                        <div class="flex items-center gap-3.5">
+                            <div class="w-11 h-11 rounded-xl bg-amber-600 text-white flex items-center justify-center text-lg shadow-sm">
+                                <i class="fa-solid fa-recycle"></i>
+                            </div>
+                            <div class="text-left">
+                                <h3 class="text-sm font-extrabold text-gray-900">OUT FROM WASTE ENTRY</h3>
+                                <p class="text-[11px] text-gray-500">Waste Sale bills &amp; Weighment · WSG No.</p>
+                            </div>
+                        </div>
+                        <i class="fa-solid fa-chevron-right text-amber-600"></i>
+                    </button>
+
                     <!-- (2026-11-27) no SAMPLE / OTHER RETURN button here any more: a returnable Sample & Other item
                          goes back from Inward Material › Inward Status (Return · Outward on its card) -->
 
@@ -804,10 +819,10 @@
             <!-- VIEW 4B: OUT FROM DISPATCH (PACKING SLIP FORM) -->
             <div id="view-outwardDispatchForm" class="view-section bg-white rounded-[24px] p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] ios-sheet">
                 <div class="flex items-center justify-between pb-3.5 mb-4 border-b border-gray-100">
-                    <button onclick="showView('dispatchMenu')" class="ios-btn flex items-center gap-1 text-blue-600 font-semibold text-sm">
+                    <button onclick="dispBack()" class="ios-btn flex items-center gap-1 text-blue-600 font-semibold text-sm">
                         <i class="fa-solid fa-chevron-left"></i> Back
                     </button>
-                    <h2 class="text-[16px] font-bold text-gray-900">Dispatch Packing Slip</h2>
+                    <h2 id="dispFormTitle" class="text-[16px] font-bold text-gray-900">Dispatch Packing Slip</h2>
                     <span class="w-10"></span>
                 </div>
 
@@ -823,7 +838,7 @@
                     <div class="bg-gradient-to-r from-indigo-50 to-blue-50 p-3.5 rounded-2xl border border-indigo-100 flex items-center justify-between flex-wrap gap-y-1">
                         <div>
                             <span class="block text-[10px] font-bold text-indigo-500 uppercase">Auto-Generated Slip</span>
-                            <span class="text-xs font-semibold text-gray-700">Packing Slip No:</span>
+                            <span id="dispNoCaption" class="text-xs font-semibold text-gray-700">Packing Slip No:</span>
                         </div>
                         <span id="autoPackingSlipNo" class="font-mono text-sm font-extrabold bg-white text-indigo-700 px-3 py-1.5 rounded-xl shadow-sm border border-indigo-100">PKG-0000</span>
                         <span id="autoPackingSlipKind" class="basis-full text-[10.5px] font-bold text-amber-700 text-right"></span>
@@ -928,7 +943,7 @@
                     <span class="w-10"></span>
                 </div>
                 <div class="space-y-3">
-                    <button onclick="showView('outwardDispatchForm')" class="ios-btn w-full flex items-center gap-3.5 p-4 bg-indigo-500/10 border border-indigo-500/20 rounded-[20px] text-left">
+                    <button onclick="openDispForm('PACKING')" class="ios-btn w-full flex items-center gap-3.5 p-4 bg-indigo-500/10 border border-indigo-500/20 rounded-[20px] text-left">
                         <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center text-xl shadow-md shadow-indigo-500/30 shrink-0"><i class="fa-solid fa-truck-ramp-box"></i></div>
                         <div class="min-w-0 flex-1">
                             <span class="block text-[13px] font-extrabold text-indigo-800 uppercase tracking-wide">Dispatch Packing Slip</span>
@@ -965,10 +980,47 @@
                 </div>
             </div>
 
+            <!-- VIEW 4C-2: OUT FROM WASTE ENTRY MENU (2026-12-14): the Waste Out Slip (the dispatch form in waste mode, WSG- number), the pending approvals
+                 (the same list and rules as Out From Dispatch) and the Dharam Kanta slips of waste vehicles waiting to go out -->
+            <div id="view-wasteMenu" class="view-section bg-white rounded-[24px] p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] ios-sheet">
+                <div class="flex items-center justify-between pb-3.5 mb-4 border-b border-gray-100">
+                    <button onclick="showView('outwardMenu')" class="ios-btn flex items-center gap-1 text-blue-600 font-semibold text-sm">
+                        <i class="fa-solid fa-chevron-left"></i> Back
+                    </button>
+                    <h2 class="text-[16px] font-bold text-gray-900">Out From Waste Entry</h2>
+                    <span class="w-10"></span>
+                </div>
+                <div class="space-y-3">
+                    <button onclick="openDispForm('WASTE')" class="ios-btn w-full flex items-center gap-3.5 p-4 bg-amber-500/10 border border-amber-500/25 rounded-[20px] text-left">
+                        <div class="w-12 h-12 rounded-2xl bg-amber-600 text-white flex items-center justify-center text-xl shadow-md shadow-amber-500/30 shrink-0"><i class="fa-solid fa-recycle"></i></div>
+                        <div class="min-w-0 flex-1">
+                            <span class="block text-[13px] font-extrabold text-amber-800 uppercase tracking-wide">Waste Out Slip</span>
+                            <span class="block text-[11px] font-semibold text-amber-700/80">Dharam Kanta slip, Waste bills, Gross / Net Wt, photos · WSG No.</span>
+                        </div>
+                        <i class="fa-solid fa-chevron-right text-amber-600 text-xs"></i>
+                    </button>
+                    <button onclick="showView('dispatchPending')" class="ios-btn w-full flex items-center gap-3.5 p-4 bg-orange-500/10 border border-orange-500/25 rounded-[20px] text-left">
+                        <div class="w-12 h-12 rounded-2xl bg-orange-500 text-white flex items-center justify-center text-xl shadow-md shadow-orange-500/30 shrink-0"><i class="fa-solid fa-user-clock"></i></div>
+                        <div class="min-w-0 flex-1">
+                            <span class="block text-[13px] font-extrabold text-orange-800 uppercase tracking-wide">Pending Approval</span>
+                            <span class="block text-[11px] font-semibold text-orange-700/80">Slips sent for approval · Done with your PIN</span>
+                        </div>
+                        <i class="fa-solid fa-chevron-right text-orange-500 text-xs"></i>
+                    </button>
+                </div>
+                <div class="mt-5">
+                    <div class="flex items-center justify-between px-1 mb-2">
+                        <span class="text-[11px] font-extrabold text-amber-700 uppercase tracking-wider">Waste vehicles · Dharam Kanta slip, Waste Out pending</span>
+                        <span id="wasteMenuDkCount" class="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">0</span>
+                    </div>
+                    <div id="wasteMenuDkList" class="space-y-2"></div>
+                </div>
+            </div>
+
             <!-- VIEW 4D: DISPATCH PENDING APPROVAL (waiting / approved -> Done with PIN / rejected -> Close with PIN) -->
             <div id="view-dispatchPending" class="view-section bg-white rounded-[24px] p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] ios-sheet">
                 <div class="flex items-center justify-between pb-3.5 mb-3 border-b border-gray-100">
-                    <button onclick="showView('dispatchMenu')" class="ios-btn flex items-center gap-1 text-blue-600 font-semibold text-sm">
+                    <button onclick="showView(DISP_HOME)" class="ios-btn flex items-center gap-1 text-blue-600 font-semibold text-sm">
                         <i class="fa-solid fa-chevron-left"></i> Back
                     </button>
                     <h2 class="text-[16px] font-bold text-gray-900">Dispatch Pending Approval</h2>
@@ -1543,7 +1595,7 @@
                     <h2 class="text-[16px] font-bold text-gray-900">Reports</h2>
                     <span class="w-10"></span>
                 </div>
-                <p class="text-[11.5px] font-semibold text-gray-500 mb-3 leading-snug">Pick a number series (IN, INNB, OUT, PKG, VIS, DK or ALL) to download its register as CSV, Excel or PDF, or to send it on WhatsApp. <span id="grAccessNote" class="text-indigo-700 font-bold"></span></p>
+                <p class="text-[11.5px] font-semibold text-gray-500 mb-3 leading-snug">Pick a number series (IN, INNB, OUT, PKG, WSG, VIS, DK or ALL) to download its register as CSV, Excel or PDF, or to send it on WhatsApp. <span id="grAccessNote" class="text-indigo-700 font-bold"></span></p>
                 <div id="grCatList" class="space-y-2.5"></div>
             </div>
 
@@ -2442,7 +2494,7 @@
            passes are random VIS-1234). Hydra numbers are not a typed series and stay as
            they were (genGateId). Keep GATE_SERIES = gate_series_prefix_(). */
         // INNB = the Inward NB No. (IN-NB-0001), its own series beside IN (sql/GATE_INWARD_NB_SERIES_MIGRATION.sql)
-        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', PKGNB: GATE_PFX + 'PKG-NB-', DK: GATE_PFX + 'DK-', VIS: GATE_PFX + 'VSN-', TRN: GATE_PFX + 'TRN-', RCV: GATE_PFX + 'RCV-' };
+        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', PKGNB: GATE_PFX + 'PKG-NB-', WSG: GATE_PFX + 'WSG-', DK: GATE_PFX + 'DK-', VIS: GATE_PFX + 'VSN-', TRN: GATE_PFX + 'TRN-', RCV: GATE_PFX + 'RCV-' };
         // TRN = the Transfer No. of Unit Transfer › Send to Unit-X, RCV = the Receive No. of Arriving › Receive (sql/GATE_TRANSFER_SERIES_MIGRATION.sql); both can be changed in ERP › Admin Panel › Number Series
         // the server's series name (= gate_series_prefix_): Gate-2 IN / OUT ..., Gate-1 G1IN / G1OUT ...
         const gateSeriesName = s => (GATE_ID === 'G1' ? 'G1' : '') + s;
@@ -2452,7 +2504,7 @@
            first number of each series are the Admin's saved setting. gate_series_cfg_get gives them for this gate; the last answer is kept on the phone
            (gate2_series_cfg_v1) so an offline phone numbers the same way. Until the first answer the built-in text above / 4 digits are used (the old numbers).
            A number is asked ONLY after the setting is known (gateSeriesCfgEnsure): a phone must not send its minimum figure counted under an old prefix. */
-        const GATE_PAD = { IN: 4, INNB: 4, OUT: 4, PKG: 4, PKGNB: 4, DK: 4, VIS: 4, TRN: 4, RCV: 4 }, GATE_START = { IN: 1, INNB: 1, OUT: 1, PKG: 1, PKGNB: 1, DK: 1, VIS: 1, TRN: 1, RCV: 1 };
+        const GATE_PAD = { IN: 4, INNB: 4, OUT: 4, PKG: 4, PKGNB: 4, WSG: 4, DK: 4, VIS: 4, TRN: 4, RCV: 4 }, GATE_START = { IN: 1, INNB: 1, OUT: 1, PKG: 1, PKGNB: 1, WSG: 1, DK: 1, VIS: 1, TRN: 1, RCV: 1 };
         function gateSeriesCfgApply(m) {
             if (!m) return;
             Object.keys(GATE_SERIES).forEach(k => {
@@ -3409,6 +3461,7 @@
             ['inw_pend', 'fa-user-clock', 'orange', () => 'Inward approval pending', 'इनवर्ड मंजूरी बाकी – देखें / अनलोडिंग दें', 'Inward › Inward Status', 'IN MATERIAL PENDING', 'unloading allow status', gsGo('inwardPending')],
             ['inw_out', 'fa-truck-ramp-box', 'emerald', () => 'Inward gaadi bahar karna (khali gaadi)', 'माल उतारने के बाद गाड़ी बाहर करें', 'Inward › Inward Status', 'IN MATERIAL VEHICLE OUT EXISTING', 'unload khali empty status', gsGo('inwardExisting')],
             ['out_store', 'fa-warehouse', 'orange', () => 'Store se maal bahar · Out From Store', 'स्टोर से माल बाहर – गेट पास से', 'Outward › Out From Store', 'OUT MATERIAL STORE', 'gate pass outward bill', gsGo('outwardStoreForm')],
+            ['out_waste', 'fa-recycle', 'orange', () => 'Waste gaadi bahar · Waste out slip', 'वेस्ट / कबाड़ वाली गाड़ी बाहर – वेस्ट आउट स्लिप', 'Outward › Out From Waste Entry', 'OUT WASTE VEHICLE MATERIAL', 'waste scrap kabad kachra wsg weighment', gsGo('wasteMenu')],
             ['out_disp', 'fa-truck-fast', 'orange', () => 'Dispatch gaadi bahar · Packing slip', 'डिस्पैच / पैकिंग स्लिप वाली गाड़ी बाहर', 'Outward › Out From Dispatch', 'OUT DISPATCH VEHICLE MATERIAL', 'packing slip tempo', gsGo('outwardDispatchForm')],
             ['vis_new', 'fa-user-plus', 'emerald', () => 'Naya visitor andar · Visitor entry', 'नया विज़िटर – पास बनाएं, मंजूरी भेजें', 'Visitor › New Visitor Entry', 'VISITOR NEW IN', 'pass photo mobile milne', gsGo('visitorForm')],
             ['vis_pend', 'fa-user-clock', 'orange', () => 'Visitor approval pending', 'विज़िटर की मंजूरी बाकी – देखें', 'Visitor › Approval Pending', 'VISITOR PENDING', 'approve done pass', gsGo('visitorPending')],
@@ -3960,6 +4013,7 @@
                 'view-outwardStoreForm',
                 'view-outwardDispatchForm',
                 'view-dispatchMenu',
+                'view-wasteMenu',
                 'view-dispatchPending',
                 'view-dispatchRules',
                 'view-visitorMenu',
@@ -4040,7 +4094,8 @@
             // Approval Pending is checked every few seconds while it is open (the host may approve any moment)
             visPollStop();
             // 6C DISPATCH APPROVAL: the menu (Rules for the Admin only), the pending list (polled like the others), the rules editor
-            if (viewId === 'dispatchMenu') { dispCfgLoad(false).then(dspRefreshUi); dspRefreshUi(); }
+            if (viewId === 'dispatchMenu') { DISP_HOME = 'dispatchMenu'; dispCfgLoad(false).then(dspRefreshUi); dspRefreshUi(); }
+            if (viewId === 'wasteMenu') { DISP_HOME = 'wasteMenu'; try { if (typeof DK_LOADED === 'object' && DK_LOADED) Object.keys(DK_LOADED).forEach(k => { DK_LOADED[k].at = 0; }); renderDkPending(); } catch (e) { } dispCfgLoad(false).then(dspRefreshUi); }
             if (viewId === 'dispatchPending') { renderDispatchPending(); visPollStart(); }
             if (viewId === 'dispatchRules') { if (!gateIsAdmin()) { showView('dispatchMenu'); showIosBanner('Approval Rules: Admin only', 'error'); return; } dispRulesOpen(); }
             if (viewId === 'visitorPending') { renderVisitorPending(); visPollStart(); }
@@ -4831,9 +4886,34 @@
             return 0;
         }
 
+        /* OUT FROM WASTE ENTRY (2026-12-14): the Dispatch Packing Slip form also serves a vehicle loaded with Waste Sale bills. DISP_MODE 'WASTE' =
+           the entry's number comes from its OWN series WSG- (Gate-1: G1-WSG-, taken at Submit like PKG-), no PS / NB split; the list offers only
+           the Dharam Kanta slips of waste vehicles (allotted to Waste Others, or an older slip with waste bills only on its tempo); a packing
+           vehicle never appears here and a waste vehicle never in Out From Dispatch. EVERYTHING ELSE IS THE SAME: category DISPATCH PACKING (so the
+           weight-band approval, its launcher request, Pending Approval, the Dharam Kanta pending rule and the ERP / FMS readers keep working),
+           weighment, the two photos, edit of a rejected slip. The entry carries dispKind 'WASTE' and mobile "Waste Slip: WSG-n". */
+        var DISP_MODE = 'PACKING', DISP_HOME = 'dispatchMenu';   // the menu the form / the pending list go back to
+        function openDispForm(mode) { DISP_MODE = mode === 'WASTE' ? 'WASTE' : 'PACKING'; showView('outwardDispatchForm'); }
+        function dispBack() { showView(DISP_MODE === 'WASTE' ? 'wasteMenu' : 'dispatchMenu'); }   // the form's Back; the pending list goes back to DISP_HOME (the menu it was opened from)
+        function dispModePaint_() {
+            const w = DISP_MODE === 'WASTE', set = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+            set('dispFormTitle', w ? 'Out From Waste Entry' : 'Dispatch Packing Slip');
+            set('dispNoCaption', w ? 'Waste Out Slip No:' : 'Packing Slip No:');
+            set('autoPackingSlipKind', w ? 'Own series: ' + GATE_SERIES.WSG + 'n' : '');
+            const dk = document.getElementById('dispDkSlipNo'); if (dk) dk.placeholder = w ? 'Choose the Dharam Kanta Slip of the waste vehicle' : 'Choose the saved Dharam Kanta Slip';
+        }
+        // a pending Dharam Kanta slip of a WASTE vehicle: allotted to Waste Others, or (an older slip with no allotment) only waste bills on its tempo
+        function dkIsWasteSlip(d) {
+            if (!d) return false;
+            if (d.allotFor === 'WASTE') return true;
+            if (d.allotFor === 'PACKING') return false;
+            const ld = DK_LOADED && DK_LOADED[d.id];
+            return !!(ld && ld.ok && (ld.ws || 0) > 0 && !(ld.pk || 0));
+        }
         function initDispatchPackingSlipForm() {
             const form = document.getElementById('formOutwardDispatch');
             form.reset();
+            dispModePaint_();   // Dispatch Packing Slip or Out From Waste Entry (DISP_MODE)
             matchedDispatchDkEntry = null;
             tempPhotos.dispVehicle = null;
             tempPhotos.dispDk = null;
@@ -4889,7 +4969,7 @@
             // only a vehicle with a packing slip (or waste bill) on it (dkDispState, the button's own rule)
             const dk = getAllDharamKantaSlips().find(x => x.id === slipId), s = dk ? dkDispState(dk) : { on: true };
             if (!s.on) { showIosBanner(slipId + ': ' + s.why, 'info'); return; }
-            showView('outwardDispatchForm');
+            openDispForm(dkIsWasteSlip(dk) ? 'WASTE' : 'PACKING');
             selectDispatchDkChip(slipId);
             showIosBanner('Dharam Kanta slip ' + slipId + ' chosen: weigh the loaded vehicle and enter the Gross', 'info');
         }
@@ -4901,7 +4981,8 @@
             const pend = dkAwaitingDispatch();
             try { dkLoadedRefresh(pend); } catch (e) { }   // reads the loaded state of the ones not read yet
             const forced = DISP_DK_FORCE ? getAllDharamKantaSlips().filter(x => x.id === DISP_DK_FORCE && !pend.some(p => p.id === x.id)) : [];
-            return pend.filter(d => d.id === DISP_DK_FORCE || dkDispState(d).on).concat(forced).map(x => {
+            const wantWaste = DISP_MODE === 'WASTE';   // Out From Waste Entry offers the waste vehicles only, Out From Dispatch the packing ones
+            return pend.filter(d => d.id === DISP_DK_FORCE || (dkDispState(d).on && dkIsWasteSlip(d) === wantWaste)).concat(forced).map(x => {
                 const ld = DK_LOADED && DK_LOADED[x.id];
                 return { value: x.id, sub: [x.vehicle, 'Tare ' + parseTareFromDkEntry(x) + ' Kg', ld && ld.n ? dkLoadedTxt(ld) + ' loaded' : ''].filter(Boolean).join(' · ') };
             });
@@ -5028,6 +5109,12 @@
 
             // the number depends on the slips on the tempo (PS / NB / Mixed): never submit while they are still being read
             if (DISP_LOAD.state === 'loading' && !dispEditEntry_()) { showIosBanner('The packing slips of this tempo are still being read. Wait a moment and press Submit again.', 'info'); return; }
+            // Out From Waste Entry carries Waste Sale bills, Out From Dispatch packing slips: a vehicle read as the other kind is sent to the right button
+            if (!dispEditEntry_() && DISP_LOAD.state === 'ok' && DISP_LOAD.data) {
+                const nW = (DISP_LOAD.data.waste || []).length, nS = (DISP_LOAD.data.slips || []).length;
+                if (DISP_MODE === 'WASTE' && !nW) { showIosBanner('No Waste Sale bill is loaded on this Dharam Kanta slip. Choose the waste vehicle, or use Out From Dispatch for a packing vehicle.', 'error'); return; }
+                if (DISP_MODE !== 'WASTE' && nW && !nS) { showIosBanner('This vehicle carries Waste Sale bills only: use Outward › Out From Waste Entry.', 'error'); return; }
+            }
 
             // 6C DISPATCH APPROVAL: the band of the weight difference (6D: Net − loaded slips; no slip data = the Net Wt);
             // a group = one person of it (none in the group / offline list = the Admin decides). The server works it out again.
@@ -5045,7 +5132,8 @@
             gateSaving.DISP = true;
             const nbKind = dispNbKind_(); let nbNo = '';
             try {
-                if (nbKind === 'NB') generatedPackingSlipNo = await gateTakeNo('PKGNB');   // a Non-Bill only tempo: PKG-NB-0001, the PKG- series is not used
+                if (DISP_MODE === 'WASTE') generatedPackingSlipNo = await gateTakeNo('WSG');   // its own series: WSG-0001 (the PKG- numbers are not used)
+                else if (nbKind === 'NB') generatedPackingSlipNo = await gateTakeNo('PKGNB');   // a Non-Bill only tempo: PKG-NB-0001, the PKG- series is not used
                 else { generatedPackingSlipNo = await gateTakeNo('PKG'); if (nbKind === 'MIX') nbNo = await gateTakeNo('PKGNB'); }   // Mixed (PS + NB): its PKG- number and ALSO a PKG-NB- number
                 document.getElementById('autoPackingSlipNo').textContent = generatedPackingSlipNo + (nbNo ? ' + ' + nbNo : '');
             } finally { gateSaving.DISP = false; }
@@ -5060,15 +5148,16 @@
                 id: generatedPackingSlipNo,
                 category: 'DISPATCH PACKING',
                 name: `Vehicle: ${vehicleNo}`,
-                mobile: `Packing Slip: ${generatedPackingSlipNo}` + (nbNo ? ` · NB: ${nbNo}` : ''),
-                packingKind: nbKind, nbNo: nbNo || undefined,   // PS / NB / MIX as read from the loaded slips when it was submitted
+                mobile: DISP_MODE === 'WASTE' ? `Waste Slip: ${generatedPackingSlipNo}` : `Packing Slip: ${generatedPackingSlipNo}` + (nbNo ? ` · NB: ${nbNo}` : ''),
+                dispKind: DISP_MODE === 'WASTE' ? 'WASTE' : undefined,   // Out From Waste Entry (WSG- number)
+                packingKind: DISP_MODE === 'WASTE' ? undefined : nbKind, nbNo: nbNo || undefined,   // PS / NB / MIX as read from the loaded slips when it was submitted
                 vehicle: vehicleNo,
                 grossWeight: +gross.toFixed(2), tareWeight: +tare.toFixed(2), netWeight: netNum,   // the server reads netWeight (approval rule)
                 // 6D: what the page saw; the server's own Grand Total decides the approval
                 slipTotalWt: wb.loaded, wtDiff: wb.diff, apBasis: wb.kind, loadedSlips: wb.slips,
                 // Waste Sale bills on this Dharam Kanta slip (shown in place of packing slips): kept on the entry
                 wasteBills: DISP_LOAD.state === 'ok' && DISP_LOAD.data && (DISP_LOAD.data.waste || []).length
-                    ? DISP_LOAD.data.waste.map(b => ({ slipNo: b.slipNo, party: b.party, kg: b.kg, items: (b.items || []).map(i => i.name + ' ' + i.qty + ' ' + (i.uom || '')).join(', ') })) : undefined,
+                    ? DISP_LOAD.data.waste.map(b => ({ slipNo: b.slipNo, party: b.party, kg: b.kg, entryType: b.entryType || 'BILL', items: (b.items || []).map(i => i.name + ' ' + i.qty + ' ' + (i.uom || '')).join(', ') })) : undefined,
                 approvalStatus: needAp ? 'APPROVAL PENDING' : 'NOT NEEDED',
                 needApproval: needAp,
                 apGroup: apGroup, apRule: { from: apRule.from, to: apRule.to == null ? null : apRule.to, approver: apGroup },
@@ -5114,7 +5203,7 @@
                 showView('dispatchPending');
                 showIosBanner(`${generatedPackingSlipNo}: approval request sent to all ${grpTxt}`, 'info');
             } else {
-                showView('dispatchMenu');
+                showView(DISP_MODE === 'WASTE' ? 'wasteMenu' : 'dispatchMenu');
                 showIosBanner(`${generatedPackingSlipNo} saved · ${apGroup === 'NONE' ? 'no approval needed' : 'approval not set up on the server'}`, 'success');
                 openPassModal(newDispatchEntry.id);
             }
@@ -5224,6 +5313,7 @@
            nbNo). The kind is read from the slip number (the gate has no Packing Type column): keep gateIsNbSlip = isNbNo in gate-reports.js. */
         function gateIsNbSlip(no) { return /^NB(?![A-Z])[ ._-]*[0-9]/i.test(String(no == null ? '' : no).trim()); }
         function dispNbKind_() {
+            if (DISP_MODE === 'WASTE') return 'PS';   // a waste slip has no PS / NB split
             const d = DISP_LOAD.state === 'ok' ? DISP_LOAD.data : null; if (!d) return 'PS';
             const nos = (d.slips || []).map(x => x.slipNo), nb = nos.filter(gateIsNbSlip).length, other = nos.length - nb + (d.waste || []).length;
             return !nb ? 'PS' : other ? 'MIX' : 'NB';
@@ -5231,6 +5321,13 @@
         let dispNoSeq_ = 0;
         async function dispNoPaint_() {
             const box = document.getElementById('autoPackingSlipNo'); if (!box || dispEditEntry_()) return;
+            if (DISP_MODE === 'WASTE') {   // its own series: WSG-0001
+                const seq0 = ++dispNoSeq_, w = await gateNextNo('WSG', false);
+                if (seq0 !== dispNoSeq_ || dispEditEntry_()) return;
+                generatedPackingSlipNo = w.no; box.textContent = w.no;
+                const h0 = document.getElementById('autoPackingSlipKind'); if (h0) h0.textContent = 'Own series: ' + GATE_SERIES.WSG + 'n';
+                return;
+            }
             const seq = ++dispNoSeq_, kind = dispNbKind_();
             const a = kind === 'NB' ? null : await gateNextNo('PKG', false), b = kind === 'PS' ? null : await gateNextNo('PKGNB', false);
             if (seq !== dispNoSeq_ || dispEditEntry_()) return;
@@ -5394,7 +5491,7 @@
             if (!dk || !getAllDharamKantaSlips().some(d => d.id === dk)) { showIosBanner('The Dharam Kanta slip of ' + e.id + ' is not on this phone (deleted?): it cannot be edited, Close it instead', 'error'); return; }
             try { await gateEnsurePhotos(e); } catch (x) { }      // the saved photos, when this phone dropped them
             DISP_EDIT = { uid, auth };
-            showView('outwardDispatchForm');                        // → initDispatchPackingSlipForm in edit mode
+            DISP_MODE = (e.dispKind === 'WASTE' || /^(G1-)?WSG-/i.test(String(e.id))) ? 'WASTE' : 'PACKING'; showView('outwardDispatchForm');                        // → initDispatchPackingSlipForm in edit mode
             selectDispatchDkChip(dk);                               // Tare, vehicle and the loaded slips of that trip
             const g = document.getElementById('dispGrossWeight');
             g.value = Number(e.grossWeight) ? Number(e.grossWeight).toFixed(2) : '';
@@ -5440,7 +5537,7 @@
             const a = visApr(e) || {}, wb = o.wb, gross = o.gross, tare = o.tare, net = o.netNum.toFixed(2);
             const dk = (/DK: ([^ |]+)/.exec(e.host || '') || [])[1] || (matchedDispatchDkEntry && matchedDispatchDkEntry.id) || '';
             const waste = DISP_LOAD.state === 'ok' && DISP_LOAD.data && (DISP_LOAD.data.waste || []).length
-                ? DISP_LOAD.data.waste.map(b => ({ slipNo: b.slipNo, party: b.party, kg: b.kg, items: (b.items || []).map(i => i.name + ' ' + i.qty + ' ' + (i.uom || '')).join(', ') })) : undefined;
+                ? DISP_LOAD.data.waste.map(b => ({ slipNo: b.slipNo, party: b.party, kg: b.kg, entryType: b.entryType || 'BILL', items: (b.items || []).map(i => i.name + ' ' + i.qty + ' ' + (i.uom || '')).join(', ') })) : undefined;
             const log = { at: new Date().toISOString(), by: DISP_EDIT.auth.by, empCode: DISP_EDIT.auth.empCode, via: DISP_EDIT.auth.via, remark,
                 rejectedBy: a.decidedBy || a.host || '', rejectReason: a.remarks || '', rejectedAt: a.decidedAt || null,
                 prevGross: e.grossWeight, gross: +gross.toFixed(2), prevDiff: e.wtDiff == null ? null : e.wtDiff, diff: wb.diff };
@@ -5468,13 +5565,37 @@
             tempPhotos.dispVehicle = null; tempPhotos.dispDk = null; matchedDispatchDkEntry = null;
             DISP_EDIT = null; dispScanSet(null); dispLoadFor(''); dispApPaint(); dispEditPaint();
             dispResultCard(o.needAp, e.id);   // DISPATCH RESULT: red = wait for the approval again, green = may go
-            showView(o.needAp ? 'dispatchPending' : 'dispatchMenu');
+            showView(o.needAp ? 'dispatchPending' : (DISP_MODE === 'WASTE' ? 'wasteMenu' : 'dispatchMenu'));
             if (!o.needAp) openPassModal(e.id);
             renderDispatchPending(); dspRefreshUi();
         }
 
         // badges of the Out From Dispatch button + the menu; the Rules button only for the Admin
+        /* AUTO OUT ON APPROVAL (2026-12-14): a Dispatch / Waste Out slip that was sent for approval goes OUT by itself the moment the approver APPROVES
+           (Out From Dispatch and Out From Waste Entry share this list): no Done + PIN any more. The Out time is the APPROVED time (the approval's
+           decidedAt), not the time this phone noticed it, so a slip approved a while ago and still in the list also gets its real time. The entry gets
+           the same fields a Done + a Mark Out would have written: dispDoneAt, status OUT, outTime, outGuard 'AUTO (approved)', outAuto. Only an entry the
+           server knows (_syncedAt) with an APPROVED answer; a REJECTED slip still waits for Close (PIN) or Edit, and a server without the approval
+           system (DISP_NOMIG / VIS_NOMIG) keeps the manual Done. Run from dspRefreshUi, which every pull / poll / change passes through. */
+        let DISP_AUTO_BUSY = false;
+        function dispAutoOut() {
+            if (DISP_AUTO_BUSY) return;
+            DISP_AUTO_BUSY = true;
+            try {
+                gateEntries.filter(e => isDspPending(e) && e._syncedAt && visAprStatus(e) === 'APPROVED').forEach(e => {
+                    if (!isDspPending(e)) return;
+                    const a = visApr(e) || {}, t = a.decidedAt && !isNaN(new Date(a.decidedAt).getTime()) ? new Date(a.decidedAt).toISOString() : new Date().toISOString();
+                    e.dispDoneAt = t;
+                    e.dispDoneBy = { by: 'AUTO (approved)', via: 'AUTO', at: t, approvedBy: a.decidedBy || a.host || '' };
+                    e.approvalStatus = 'APPROVED';
+                    e.status = 'OUT'; e.outTime = t; e.outGuard = 'AUTO (approved)'; e.outAuto = true;
+                    touchEntry(e);
+                    showIosBanner(`${e.id}: approved, vehicle is out (${formatDateTimeShort(t)})`, 'success');
+                });
+            } finally { DISP_AUTO_BUSY = false; }
+        }
         function dspRefreshUi() {
+            if (!(VIS_NOMIG || DISP_NOMIG)) dispAutoOut();   // approved = out, no Done + PIN
             const pend = gateEntries.filter(isDspPending), ready = pend.filter(e => visAprStatus(e) === 'APPROVED').length;
             const set = (bid, n, txt) => { const b = document.getElementById(bid); if (b) { b.textContent = txt || n; b.classList.toggle('hidden', !n); } };
             set('dspPendBadge', pend.length); set('dspOutBadge', pend.length, ready ? ready + ' OK' : '');
@@ -6777,7 +6898,7 @@
             document.getElementById('dkPendingCount').textContent = rows.length;
             const mList = document.getElementById('dispMenuDkList'), mCnt = document.getElementById('dispMenuDkCount');
             const fmt = iso => { try { return new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
-            list.innerHTML = rows.map(d => {
+            const rowHtml = d => {
                 const gross = Number(d.grossWeight) || 0, ld = DK_LOADED[d.id], n = loadedOf(d), isExp = exp(d), left = dkExpiryLeftMin(d, now);
                 return `<div class="flex flex-wrap items-center gap-2 ${isExp ? 'bg-gray-100 border border-gray-300' : n ? 'bg-emerald-50 border-2 border-emerald-400' : 'bg-amber-50/70 border border-amber-200'} rounded-2xl px-3 py-2.5">
                     <button type="button" onclick="openPassModal('${esc(d.id)}')" class="ios-btn flex-1 text-left" style="min-width:140px">
@@ -6789,18 +6910,23 @@
                             : left != null ? `<span class="mt-1 inline-flex items-center gap-1 text-[10px] font-extrabold ${left <= 60 ? 'text-red-700 bg-red-100' : 'text-gray-600 bg-gray-100'} px-2 py-0.5 rounded-full"><i class="fa-regular fa-hourglass-half"></i> Expires in ${dkLeftTxt(left)}</span>` : ''}
                     </button>
                     ${(() => { const s = dkDispState(d); return s.on
-                        ? `<button type="button" onclick="dkGoDispatch('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white flex items-center gap-1" title="${esc(s.why || 'Open the Dispatch Packing Slip form with this slip')}"><i class="fa-solid fa-truck-fast"></i> Dispatch Slip</button>`
+                        ? `<button type="button" onclick="dkGoDispatch('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white flex items-center gap-1" title="${esc(s.why || 'Open the Dispatch Packing Slip form with this slip')}"><i class="fa-solid fa-truck-fast"></i> ${dkIsWasteSlip(d) ? 'Waste Out Slip' : 'Dispatch Slip'}</button>`
                         : `<button type="button" disabled aria-disabled="true" class="shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-gray-200 text-gray-400 flex items-center gap-1 cursor-not-allowed" title="${esc(s.why)}"><i class="fa-solid fa-truck-fast"></i> ${esc(s.label)}</button>`
                           + (s.notLoaded || s.expired ? `<button type="button" onclick="dkExitOpen('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-white border border-red-300 text-red-700 flex items-center gap-1" title="Exit: the vehicle left without loading anything"><i class="fa-solid fa-right-from-bracket"></i> Exit</button>` : '')
                           + (s.notLoaded ? `<button type="button" onclick="dkChangeAllot('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-white border border-cyan-300 text-cyan-800 flex items-center gap-1" title="Change: Vehicle allot for Packing or Waste Sale (nothing is loaded on it yet)"><i class="fa-solid fa-right-left"></i> Change</button>`
                             + `<button type="button" onclick="dkEditOpen('${esc(d.id)}')" class="ios-btn shrink-0 text-[10.5px] font-extrabold px-2.5 py-1.5 rounded-xl bg-white border border-indigo-300 text-indigo-700 flex items-center gap-1" title="Edit this Dharam Kanta slip (nothing is loaded on it yet)"><i class="fa-solid fa-pen"></i> Edit</button>` : ''); })()}
                     ${admin ? `<button type="button" onclick="confirmDeleteEntry('${esc(d.id)}')" class="ios-btn w-7 h-7 bg-red-50 text-red-500 rounded-lg text-[11px] flex items-center justify-center shrink-0" title="Delete this slip (PIN)"><i class="fa-solid fa-trash"></i></button>` : ''}
                 </div>`;
-            }).join('');
-            // the same rows in Out From Dispatch (an empty list says so there, the Dharam Kanta form hides it)
-            if (mList) mList.innerHTML = rows.length ? list.innerHTML
-                : '<p class="text-[11px] font-semibold text-gray-400 bg-gray-50 border border-gray-200 rounded-2xl px-3 py-3 text-center">No Dharam Kanta slip is waiting for its Dispatch Packing Slip. Weigh the empty vehicle in Dharam Kanta first.</p>';
-            if (mCnt) mCnt.textContent = rows.length;
+            };
+            list.innerHTML = rows.map(rowHtml).join('');
+            // the same rows in Out From Dispatch (packing vehicles) and Out From Waste Entry (waste vehicles); an empty list says so there, the Dharam Kanta form hides it
+            const pRows = rows.filter(d => !dkIsWasteSlip(d)), wRows = rows.filter(dkIsWasteSlip);
+            const emptyP = t => '<p class="text-[11px] font-semibold text-gray-400 bg-gray-50 border border-gray-200 rounded-2xl px-3 py-3 text-center">' + t + '</p>';
+            if (mList) mList.innerHTML = pRows.length ? pRows.map(rowHtml).join('') : emptyP('No Dharam Kanta slip is waiting for its Dispatch Packing Slip. Weigh the empty vehicle in Dharam Kanta first.');
+            if (mCnt) mCnt.textContent = pRows.length;
+            const wList = document.getElementById('wasteMenuDkList'), wCnt = document.getElementById('wasteMenuDkCount');
+            if (wList) wList.innerHTML = wRows.length ? wRows.map(rowHtml).join('') : emptyP('No waste vehicle is waiting. Weigh the empty vehicle in Dharam Kanta with Vehicle allot for: Waste Others, then make its Waste Sale bill.');
+            if (wCnt) wCnt.textContent = wRows.length;
         }
 
         /* DK ALLOT (2026-11-26): "Vehicle allot for Packing or Waste Sale ?" is compulsory on a new Dharam Kanta slip and
@@ -9501,7 +9627,7 @@
                 if (isSmpPending(e)) { showView('samplePending'); return say('waiting for approval / Done'); }
                 if (isSmpReturnOpen(e)) { smpOpenReturn(e.id); return say('return it with the item photo'); }
             } else if (e.category === 'DHARAM KANTA' && dkAwaitingDispatch().some(d => d.id === e.id)) {
-                showView('outwardDispatchForm'); selectDispatchDkChip(e.id);
+                openDispForm(dkIsWasteSlip(e) ? 'WASTE' : 'PACKING'); selectDispatchDkChip(e.id);
                 return say('Dharam Kanta slip picked: weigh Gross and take the photo');
             }
             openPassModal(e.id);
@@ -9527,7 +9653,7 @@
             const k = dkVehKey(o.veh);
             const dk = k ? dkAwaitingDispatch().find(d => dkVehKey(d.vehicle) === k) : null;
             if (dk) {
-                showView('outwardDispatchForm');
+                openDispForm('PACKING');
                 selectDispatchDkChip(dk.id);
                 dispScanSet(o);
                 showIosBanner(`Slip ${o.no}: Dharam Kanta ${dk.id} picked. Weigh Gross + take the photo.`, 'success');
@@ -9540,7 +9666,7 @@
                 showView('dharamKantaForm');
                 const vb = document.getElementById('dkVehicleNo'); if (vb && o.veh) { vb.value = dkVehOnly(o.veh); dkVehicleCheck(); dkVehPhotoAuto(true); }
             } else if (pick === 'disp') {
-                showView('outwardDispatchForm');
+                openDispForm('PACKING');
                 dispScanSet(o);
             }
         }
@@ -9564,7 +9690,7 @@
             if (disp.length) { openPassModal(disp[0].id); showIosBanner(`${info}: already out (${disp[0].id}).`, 'info'); return; }
             const k = dkVehKey(veh), dk = k ? dkAwaitingDispatch().find(d => dkVehKey(d.vehicle) === k) : null;
             if (dk) {
-                showView('outwardDispatchForm'); selectDispatchDkChip(dk.id);
+                openDispForm('PACKING'); selectDispatchDkChip(dk.id);
                 showIosBanner(`${info}: no Dispatch Packing entry yet. Dharam Kanta ${dk.id} picked: weigh the Gross + take the photo.`, 'info');
                 return;
             }
@@ -10002,7 +10128,7 @@
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
     <script src="gate-link.js?v=20261212b"></script>
-    <script src="gate-reports.js?v=20261214a"></script>
+    <script src="gate-reports.js?v=20261214c"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>
