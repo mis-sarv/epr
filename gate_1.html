@@ -164,7 +164,7 @@
 <script src="ios-dialog.js?v=20261126a"></script>
 <!-- QR scanner (Scan QR at the bottom of the menu): reads the slips / store copies / gate passes, see sarv-qr.js -->
 <script src="sarv-qr.js?v=20261123a"></script>
-<link rel="stylesheet" href="tw/gate_2.css?v=0b9e09a9" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/gate_2.css?v=b90c8551" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-gray-900 antialiased select-none">
 
@@ -7382,13 +7382,14 @@
         }
         // badges of the tile / menu + whichever Inward list is open (called from visRefreshUi)
         function inwRefreshUi() {
+            inwAutoAllow();   // approved = unloading allowed, no button to press
             const pend = gateEntries.filter(isInwPending), inside = gateEntries.filter(isInwInside);
             const ready = pend.filter(e => visAprStatus(e) === 'APPROVED').length;
             const set = (id, n) => { const b = document.getElementById(id); if (b) { b.textContent = n; b.classList.toggle('hidden', !n); } };
             const sPend = gateEntries.filter(isSmpPending), sRet = gateEntries.filter(isSmpReturnPending);
             set('inwInsideBadge', pend.length + inside.length + sPend.length + sRet.length);   // INWARD STATUS = waiting for approval + inside + Sample & Other
             const sub = document.getElementById('inwPendSub');
-            if (sub) sub.textContent = ready ? `${ready} approved: press Allow Unloading`
+            if (sub) sub.textContent = ready ? `${ready} approved: unloading allowed`
                 : pend.length || inside.length || sPend.length || sRet.length ? [pend.length ? pend.length + ' waiting for approval' : '', inside.length ? inside.length + ' inside' : '',
                     sPend.length || sRet.length ? (sPend.length + sRet.length) + ' Sample / Other' : ''].filter(Boolean).join(' · ')
                 : 'Approval status, Allow Unloading and Out: one list';
@@ -7467,6 +7468,28 @@
             touchEntry(e);
             showView('inwardExisting');
             showIosBanner(`${e.id}: approved, unloading allowed`, 'success');
+        }
+
+        /* AUTO ALLOW UNLOADING (2026-12-14): the guard no longer presses Allow Unloading. The moment an Inward's approval is APPROVED (the
+           decision arrives with the 5-second sync / poll, or at once on opening Inward Status) the entry gets the same fields the button
+           wrote (inDoneAt, inDoneBy, inStage INSIDE) and moves to "Inside · unloading". Only for an entry the server knows (_syncedAt) with an
+           APPROVED answer; a server without the approval system (hydNoApproval) keeps the manual button, and Send Back is unchanged. Run from
+           inwRefreshUi, which every pull / poll / change passes through. */
+        let INW_AUTO_BUSY = false;
+        function inwAutoAllow() {
+            if (INW_AUTO_BUSY) return;
+            INW_AUTO_BUSY = true;
+            try {
+                const list = gateEntries.filter(e => isInwPending(e) && e._syncedAt && visAprStatus(e) === 'APPROVED');
+                list.forEach(e => {
+                    if (!isInwPending(e)) return;
+                    e.inDoneAt = new Date().toISOString();
+                    e.inDoneBy = 'AUTO (approved)';
+                    e.inStage = 'INSIDE';
+                    touchEntry(e);
+                    showIosBanner(`${e.id}: approved, unloading allowed automatically`, 'success');
+                });
+            } finally { INW_AUTO_BUSY = false; }
         }
 
         // Pending / rejected and the vehicle goes back: closed with a reason (status OUT, so the server drops the request)
@@ -9754,7 +9777,7 @@
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
     <script src="gate-link.js?v=20261212b"></script>
-    <script src="gate-reports.js?v=20261212i"></script>
+    <script src="gate-reports.js?v=20261214a"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>

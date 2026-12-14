@@ -101,6 +101,21 @@
     if (ST.items.length) return;
     ST.items = (await fetchAllRows('items', '*', 'name')).filter(function (i) { return i.is_active !== false; });
   }
+  /* MACHINE NO. (2026-12-14): an item that is not a fabric may carry the machine it goes for, OPTIONAL, picked from the Machine Master (the
+     sending store's unit: Store 1 = Unit-1, Store 2 = Unit-2; a machine with no unit is offered too). Saved on the line as machine_name +
+     machine_no; the bill's Machine column prints "NAME / NO.". A fabric item has its LOT NO. there instead (the bill's column then reads Lot No.). */
+  var mchOf = function (m) { return { name: String(m.machine_name || '').trim(), no: String(m.machine_no || '').trim() }; };
+  var mchLab = function (m) { return m ? (m.no ? m.name + ' | ' + m.no : m.name) : ''; };
+  async function loadMachines() {
+    var unit = ST.store === 'STORE 1' ? 'Unit-1' : ST.store === 'STORE 2' ? 'Unit-2' : '';
+    if (ST.machUnit === unit && ST.machines) return;
+    var q = await SB.from('machines').select('machine_name,machine_no,unit,is_active').order('machine_name');
+    if (q.error) throw q.error;
+    var seen = {};
+    ST.machines = (q.data || []).filter(function (m) { return m && m.is_active !== false && String(m.machine_name || '').trim() && (!m.unit || !unit || m.unit === unit); })
+      .map(mchOf).filter(function (m) { var k = mchLab(m).toLowerCase(); if (seen[k]) return false; seen[k] = 1; return true; });
+    ST.machUnit = unit;
+  }
   async function loadEmps() {
     if (ST.emps.length) return;
     var list = (typeof sarvEmployeeCatalog !== 'undefined' && sarvEmployeeCatalog.length) ? sarvEmployeeCatalog : await fetchAllRows('employees', '*', 'emp_code');
@@ -177,7 +192,7 @@
     var rows = d.rows.map(function (r, i) {
       var have = pNum(ST.stock[r.it.id]), all = d.rows.reduce(function (a, x) { return a + (x.it.id === r.it.id ? pNum(x.qty) : 0); }, 0), after = have - all;
       return '<button type="button" class="item" data-edit="' + i + '"><span class="qty">' + esc(nNum_(r.qty)) + ' ' + esc(r.it.uom || '') + '</span><b>' + esc(r.it.name) + '</b>'
-        + '<div class="sub">' + esc(itemSub2(r.it)) + (r.fab ? ' · Lot ' + esc(r.lot) : '') + (r.wt > 0 ? ' · Wt ' + esc(nNum_(r.wt)) + ' ' + esc(r.wu) : '') + '</div>'
+        + '<div class="sub">' + esc(itemSub2(r.it)) + (r.fab ? ' · Lot ' + esc(r.lot) : '') + (!r.fab && r.mach ? ' · Machine ' + esc(mchLab(r.mach)) : '') + (r.wt > 0 ? ' · Wt ' + esc(nNum_(r.wt)) + ' ' + esc(r.wu) : '') + '</div>'
         + (ST.stockOk ? '<div class="stk">Stock in ' + esc(lab(from)) + ': <b>' + esc(nNum_(have)) + '</b> → after this entry: <b class="' + (after < 0 ? 'neg' : '') + '">' + esc(nNum_(+after.toFixed(4))) + '</b></div>' : '') + '</button>';
     }).join('');
     $('view').innerHTML =
@@ -325,22 +340,30 @@
     draw();
   }
   function itemSheet(idx) {
-    var d = ST.d, cur = idx >= 0 ? Object.assign({}, d.rows[idx]) : { it: null, qty: '', wt: '', wu: 'KGS', fab: false, lot: '' };
+    var d = ST.d, cur = idx >= 0 ? Object.assign({}, d.rows[idx]) : { it: null, qty: '', wt: '', wu: 'KGS', fab: false, lot: '', mach: null };
     function draw(rec) {
       var it = cur.it, have = it ? pNum(ST.stock[it.id]) : 0, q = pNum(cur.qty);
       rec.body.innerHTML = '<div class="grp" style="margin-top:8px">'
         + '<button type="button" class="row req" id="iPick"><span class="l">Item</span><span class="v ' + (it ? 'set' : '') + '">' + (it ? esc(it.name) : 'Choose') + '</span><span class="chev">›</span></button>'
         + (it ? '<div class="row stack"><div class="hint">' + esc(itemSub2(it)) + '</div>' + (ST.stockOk ? '<div class="stk">Stock in ' + esc(lab(ST.store)) + ': <b>' + esc(nNum_(have)) + '</b> ' + esc(it.uom || '') + (q > 0 ? ' → after this entry: <b class="' + (have - q < 0 ? 'neg' : '') + '">' + esc(nNum_(+(have - q).toFixed(4))) + '</b>' : '') + '</div>' : '') + '</div>' : '')
         + (cur.fab ? '<label class="row req"><span class="l">Lot No.</span><input class="v" id="iLot" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="Required" value="' + esc(cur.lot) + '"></label>' : '')
+        + (it && !cur.fab ? '<button type="button" class="row" id="iMach"><span class="l">Machine No.</span><span class="v ' + (cur.mach ? 'set' : '') + '">' + (cur.mach ? esc(mchLab(cur.mach)) : 'Optional') + '</span><span class="chev">›</span></button>' : '')
         + '<label class="row req"><span class="l">Qty' + (it && it.uom ? ' (' + esc(it.uom) + ')' : '') + '</span><input class="v" id="iQty" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="' + esc(cur.qty) + '"></label>'
         + '<label class="row"><span class="l">Weight</span><input class="v" id="iWt" type="number" inputmode="decimal" min="0" step="any" placeholder="Optional" value="' + esc(cur.wt) + '"></label>'
         + '<div class="row"><span class="l">Weight unit</span><span class="v" style="display:flex;justify-content:flex-end"><span class="seg" style="margin:0;width:190px">' + WUNITS.map(function (u) { return '<button type="button" data-wu="' + u + '" class="' + (u === cur.wu ? 'on' : '') + '">' + u + '</button>'; }).join('') + '</span></span></div></div>'
         + '<div class="err" id="iErr"></div>'
         + (idx >= 0 ? '<button type="button" class="btn red" id="iDel">Remove this item</button>' : '');
       rec.body.querySelector('#iPick').addEventListener('click', function () {
-        chooseItem(function (r) { cur.it = r.i; cur.fab = !!r.fab; if (!cur.fab) cur.lot = ''; draw(rec); setTimeout(function () { var q2 = rec.body.querySelector(cur.fab ? '#iLot' : '#iQty'); if (q2) q2.focus(); }, 80); });
+        chooseItem(function (r) { cur.it = r.i; cur.fab = !!r.fab; if (!cur.fab) cur.lot = ''; else cur.mach = null; draw(rec); setTimeout(function () { var q2 = rec.body.querySelector(cur.fab ? '#iLot' : '#iQty'); if (q2) q2.focus(); }, 80); });
       });
       var lot = rec.body.querySelector('#iLot'); if (lot) lot.addEventListener('input', function (e) { cur.lot = e.target.value.toUpperCase(); });
+      var mb = rec.body.querySelector('#iMach');
+      if (mb) mb.addEventListener('click', function () {   // optional: a machine of the Machine Master (the sending unit's), or none
+        loadMachines().then(function () {
+          var rows = [{ t: 'No machine', s: 'Leave the Machine No. empty', k: '', m: null }].concat((ST.machines || []).map(function (m) { return { t: mchLab(m), s: '', k: m.name + ' ' + m.no, m: m }; }));
+          pickSheet('Machine No.', rows, function (r) { cur.mach = r.m; draw(rec); }, 'Search machine name or no.');
+        }).catch(function (e) { toast('The Machine Master could not be read: ' + esc(e.message || e), 'error'); });
+      });
       rec.body.querySelector('#iQty').addEventListener('input', function (e) { cur.qty = e.target.value; if (it) draw2(rec); });
       rec.body.querySelector('#iWt').addEventListener('input', function (e) { cur.wt = e.target.value; });
       [].forEach.call(rec.body.querySelectorAll('[data-wu]'), function (b) { b.addEventListener('click', function () { cur.wu = b.getAttribute('data-wu'); [].forEach.call(rec.body.querySelectorAll('[data-wu]'), function (x) { x.classList.toggle('on', x === b); }); }); });
@@ -354,7 +377,7 @@
         if (cur.fab && !String(cur.lot || '').trim()) return say('Enter the Lot No. of ' + cur.it.name + ' (compulsory for a fabric).');
         if (!(pNum(cur.qty) > 0)) return say('Enter the qty of ' + cur.it.name + '.');
         if (pNum(cur.wt) < 0) return say('The weight cannot be negative.');
-        var row = { it: cur.it, qty: String(cur.qty), wt: cur.wt, wu: cur.wu, fab: !!cur.fab, lot: cur.fab ? String(cur.lot).trim().toUpperCase() : '' };
+        var row = { it: cur.it, qty: String(cur.qty), wt: cur.wt, wu: cur.wu, fab: !!cur.fab, lot: cur.fab ? String(cur.lot).trim().toUpperCase() : '', mach: !cur.fab && cur.mach ? cur.mach : null };
         if (idx >= 0) d.rows[idx] = row; else d.rows.push(row);
         closeSheet(r); paintSend();
       }
@@ -370,8 +393,9 @@
     d.rows.forEach(function (r) {
       var qty = pNum(r.qty), wt = pNum(r.wt), wu = r.wu || 'KGS', lot = r.fab ? String(r.lot || '').trim().toUpperCase() : '';
       if (r.fab && !lot) { bad = bad || ('Enter the Lot No. of ' + r.it.name + '.'); return; }
-      var wk = r.it.id + '|' + lot;   // a fabric of two lots = two lines (the lot goes on the bill)
-      var cur = want.get(wk) || { it: r.it, qty: 0, wt: 0, wu: wu, lot: lot };
+      var mach = !r.fab && r.mach ? r.mach : null;
+      var wk = r.it.id + '|' + lot + '|' + (mach ? mchLab(mach).toUpperCase() : '');   // a fabric of two lots (or an item for two machines) = two lines
+      var cur = want.get(wk) || { it: r.it, qty: 0, wt: 0, wu: wu, lot: lot, mach: mach };
       if (wt > 0 && cur.wt > 0 && cur.wu !== wu) { bad = bad || (r.it.name + ' is in two rows with different weight units: use one unit.'); return; }
       if (wt > 0 && !(cur.wt > 0)) cur.wu = wu;
       cur.qty += qty; cur.wt += wt; want.set(wk, cur);
@@ -402,13 +426,13 @@
       var note = 'Inter-Transfer ' + lab(from) + ' → ' + lab(to) + (d.rem ? ' · ' + d.rem : '') + ' · by ' + (sign.name || '') + ' · receiver ' + empLabel(emp);
       var head = { entry_type: 'OUTWARD', outward_date: d.date, party_name: party(to), location: loc(to), receiver_name: emp.person_name, receiver_emp_code: emp.emp_code, receiver_designation: emp.designation || null, receiver_department: emp.department || null, transport: d.veh || null, notes: note,
         nature_of_dispatch: 'Transfer', gate_pass_no: d.inv, store: from };
-      var lines = items.map(function (x) { var l = { item_id: x.it.id, qty: x.qty, uom: x.it.uom || null }; if (x.lot) l.machine_no = x.lot; if (x.wt > 0) { l.weight = x.wt; l.weight_unit = x.wu; } return l; });
+      var lines = items.map(function (x) { var l = { item_id: x.it.id, qty: x.qty, uom: x.it.uom || null }; if (x.lot) l.machine_no = x.lot; else if (x.mach) { l.machine_name = x.mach.name; if (x.mach.no) l.machine_no = x.mach.no; } if (x.wt > 0) { l.weight = x.wt; l.weight_unit = x.wu; } return l; });
       var saved = await sarvAtomicSave_('store_outward_save', KEY_OUT, null, SARV_DOC_NO_CFG.TGOUT.prefix(from), head, lines);
       var no = saved.no, id = saved.row.id;
       sarvSaveKeyDrop_(KEY_OUT);
       var pdfs = null, dd = { outwardNo: no, entryType: 'OUTWARD', date: d.date, natureOfDispatch: 'Transfer', partyName: party(to), location: loc(to), targetReturnDate: '', transport: d.veh,
         gatePass: d.inv, lotNo: '', interTransfer: true, receiverName: emp.person_name, designation: emp.designation || '', department: emp.department || '', remarks: d.rem, trimsLot: null, issuer: null, store: from };
-      var rows = items.map(function (x) { return { itemName: x.it.name, itemDesc: x.it.description || '', make: x.it.make || '', category: x.it.category || '', machineName: '', machineNo: x.lot || '', qty: x.qty, qtyUom: x.it.uom || '', weight: x.wt > 0 ? x.wt : 0, wUnit: x.wt > 0 ? x.wu : '', itemId: x.it.id, issueLotNo: '', trimsSheetOrder: '' }; });
+      var rows = items.map(function (x) { return { itemName: x.it.name, itemDesc: x.it.description || '', make: x.it.make || '', category: x.it.category || '', machineName: x.lot ? '' : (x.mach ? x.mach.name : ''), machineNo: x.lot || (x.mach ? x.mach.no : ''), lotLine: !!x.lot, qty: x.qty, qtyUom: x.it.uom || '', weight: x.wt > 0 ? x.wt : 0, wUnit: x.wt > 0 ? x.wu : '', itemId: x.it.id, issueLotNo: '', trimsSheetOrder: '' }; });
       try { sarvPendingStoreSign = sign; pdfs = await generateStorePdfs('OUTWARD', dd, rows, id, null, { images: [] }); }
       catch (e) { console.warn('[SARV] Inter-Transfer PDF:', e); toast('Transfer ' + esc(no) + ' is saved, but its PDF could not be built: ' + esc(e.message || e) + '. Use ERP › Print History › Make PDF.', 'warn'); }
       if (!pdfs || !pdfs.SINGLE || !pdfs.SINGLE.blob) toast('Transfer ' + esc(no) + ' is saved, but its Store Bill PDF was not built. Open it in ERP › Print History and press Make PDF (the gate looks for this PDF).', 'warn');
@@ -527,10 +551,12 @@
     var o = ST.pend.find(function (r) { return String(r.id) === String(id); }); if (!o) return;
     var g0 = ST.gate[keyOf(o)];
     if (!g0 || g0.transit) return toast(esc(o.document_no) + ' has not reached the last step: it can be received only after the gate-in is recorded.', 'warn');
-    var lq = await SB.from('outward_lines').select('item_id,qty,uom,weight,weight_unit,machine_no,items(*)').eq('outward_id', o.id).order('id');
+    var lq = await SB.from('outward_lines').select('item_id,qty,uom,weight,weight_unit,machine_no,machine_name,items(*)').eq('outward_id', o.id).order('id');
     if (lq.error || !(lq.data || []).length) return toast('The items of ' + esc(o.document_no) + ' could not be read.', 'error');
     var map = new Map();
-    lq.data.forEach(function (l) { var c = map.get(l.item_id); if (c) { c.qty += pNum(l.qty); c.weight += pNum(l.weight); if (l.machine_no && c.lot.indexOf(l.machine_no) < 0) c.lot.push(l.machine_no); } else map.set(l.item_id, { item_id: l.item_id, lot: l.machine_no ? [l.machine_no] : [], qty: pNum(l.qty), weight: pNum(l.weight), wu: l.weight_unit || 'KGS', uom: l.uom || (l.items && l.items.uom) || '', it: l.items || {} }); });
+    lq.data.forEach(function (l) {
+      var fabL = /FABRIC/i.test(String((l.items && l.items.category) || '')), tx = fabL ? String(l.machine_no || '') : mchLab({ name: String(l.machine_name || '').trim(), no: String(l.machine_no || '').trim() }).replace(/^ | /, '');   // a fabric line carries its Lot No., another item the machine
+      var c = map.get(l.item_id); if (c) { c.qty += pNum(l.qty); c.weight += pNum(l.weight); if (tx && c.lot.indexOf(tx) < 0) c.lot.push(tx); } else map.set(l.item_id, { item_id: l.item_id, fabL: fabL, lot: tx ? [tx] : [], qty: pNum(l.qty), weight: pNum(l.weight), wu: l.weight_unit || 'KGS', uom: l.uom || (l.items && l.items.uom) || '', it: l.items || {} }); });
     var lines = Array.from(map.values()).map(function (l) { return Object.assign(l, { rq: String(l.qty), rw: l.weight > 0 ? String(l.weight) : '', ru: l.wu }); });
     ST.sel = { o: o, lines: lines, emp: null, date: today(), rem: '' };
     recvSheet();
@@ -547,7 +573,7 @@
         + '<div class="row"><span class="l">Receiving Date</span><span class="v set" id="rDate">' + esc(STAMP(today() + 'T00:00:00').slice(0, 10)) + ' (today)</span></div>'
         + '<button type="button" class="row req" id="rWho2"><span class="l">Received by</span><span class="v ' + (S.emp ? 'set' : '') + '">' + (S.emp ? esc(empLabel(S.emp)) : 'Choose') + '</span><span class="chev">›</span></button></div>'
         + '<div class="sec">Items</div><div class="grp">' + S.lines.map(function (l, i) {
-          return '<div class="item"><b>' + esc(l.it.name || '') + '</b><div class="sub">' + esc(itemSub2(l.it)) + '</div>' + (l.lot && l.lot.length ? '<div class="sub">Lot: <b>' + esc(l.lot.join(', ')) + '</b></div>' : '') + '<div class="sub">Sent: <b>' + esc(nNum_(l.qty)) + ' ' + esc(l.uom) + '</b>' + (l.weight > 0 ? ' · ' + esc(nNum_(l.weight) + ' ' + l.wu) : '') + '</div>'
+          return '<div class="item"><b>' + esc(l.it.name || '') + '</b><div class="sub">' + esc(itemSub2(l.it)) + '</div>' + (l.lot && l.lot.length ? '<div class="sub">' + (l.fabL ? 'Lot' : 'Machine') + ': <b>' + esc(l.lot.join(', ')) + '</b></div>' : '') + '<div class="sub">Sent: <b>' + esc(nNum_(l.qty)) + ' ' + esc(l.uom) + '</b>' + (l.weight > 0 ? ' · ' + esc(nNum_(l.weight) + ' ' + l.wu) : '') + '</div>'
             + '<div style="display:flex;gap:8px;margin-top:8px"><label style="flex:1"><span class="hint">Received qty</span><input data-rq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(l.rq) + '" style="width:100%;background:var(--fill);border:0;border-radius:9px;padding:9px 10px;outline:0"></label>'
             + '<label style="flex:1"><span class="hint">Received weight</span><input data-rw="' + i + '" type="number" inputmode="decimal" min="0" step="any" placeholder="Optional" value="' + esc(l.rw) + '" style="width:100%;background:var(--fill);border:0;border-radius:9px;padding:9px 10px;outline:0"></label>'
             + '<label style="width:78px"><span class="hint">Unit</span><select data-ru="' + i + '" style="width:100%;background:var(--fill);border:0;border-radius:9px;padding:9px 6px;outline:0">' + WUNITS.map(function (u) { return '<option' + (u === l.ru ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></label></div></div>';

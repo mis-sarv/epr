@@ -1936,11 +1936,14 @@ function inwPrFieldOn_(){
   return !sarvSelectedPoNos.length;
 }
 var sarvInwSavedNoRef=false;   // the record open for edit was saved with neither a PO nor a PR
+/* EXPENSE (2026-12-14): a PO / PR is compulsory for a PURCHASE receipt only. With Nature of Inward = Expense (an expense bill: freight, repair, service ...)
+   no PO Number and no PR Number is asked, and nothing is checked at Submit; Return and Transfer never needed one either. */
+function inwPoNeeded_(){return String(byId('inwNatureOfInward')?.value||'Purchase').trim().toLowerCase()==='purchase';}
 function inwPrRequired_(){
   /* An older receipt saved without both could never be updated again: the Update asked for a PR it never had (and any
      PR ticked to get past it would be the wrong one). New receipts are as before. */
   if(sarvEditingInwardId&&sarvInwSavedNoRef)return false;
-  return inwPrFieldOn_() && (byId('inwNatureOfInward')?.value||'Purchase')==='Purchase';
+  return inwPrFieldOn_() && inwPoNeeded_();
 }
 function lookupPr_(no){
   const n=String(no||'').trim().toUpperCase();
@@ -1968,6 +1971,9 @@ function syncInwPrField(){
   }
   const star=byId('inwPrNoStar');
   if(star)star.style.display=inwPrRequired_()?'':'none';
+  // PO Number ★: compulsory (a PO, or else a PR) on a Purchase only; Nature of Inward = Expense / Return / Transfer needs neither (2026-12-14)
+  const poStar=byId('inwPoStar');
+  if(poStar)poStar.style.display=inwPoNeeded_()?'':'none';
   btn.title=inwPrRequired_()
     ?'At least one PR must be selected to receive Without PO'
     :'Optional: tick to link this receipt to a PR';
@@ -8330,6 +8336,7 @@ const SARV_NATURE_META={
     {v:'Purchase', l:'Purchase', c:'#0369a1', note:'Material bought from a supplier'},
     {v:'Repaired', l:'Return',   c:'#b45309', note:'Material returned after repair'},
     {v:'Transfer', l:'Transfer', c:'#6d28d9', note:'Stock received from another unit'},
+    {v:'Expense',  l:'Expense',  c:'#be123c', note:'Expense bill: no PO / PR needed'},
   ],
   outward:[
     {v:'Non-Returnable', l:'Non-Returnable', c:'#0f766e', note:'Will not come back'},
@@ -16916,7 +16923,7 @@ const SARV_DROPDOWNS=[
    /* "Repaired" has the screen label "Return": the value goes to the database,
       the label is only displayed. That is why the two are kept separate. */
    labels:{'Repaired':'Return'},
-   def:['Purchase','Repaired','Transfer']},
+   def:['Purchase','Repaired','Transfer','Expense']},
   {key:'erp_natureOfDispatch',label:'Nature of Dispatch (Outward)',
    hint:'Outward\'s "Nature of Dispatch". Note: removing "Repair" means dispatches won\'t go to the Repair Tracker. ISSUE\'s own locked nature is not affected.',
    where:'#outNatureOfDispatch (OUTWARD)',
@@ -22991,13 +22998,18 @@ window.addEventListener('DOMContentLoaded',()=>{
      const totQty=realIt.reduce((s,x)=>s+pNum(x.qty),0),totWt=realIt.reduce((s,x)=>s+pNum(x.weight),0),totAmt=items.reduce((s,x)=>s+pNum(x.total),0);
      foot=[['TOTAL — '+realIt.length+' item(s)',String(totQty),nWt_(totWt),'','','',nNumX_(totAmt)]];
    } else {
-     head=[['Item Name / Description','Make / Category','Machine','Qty','Weight']];
+     /* A Store Inter-Transfer (2026-12-14): a FABRIC line carries its LOT NO. in the machine_no column, so that line's value is a Lot No. (flag
+        lotLine from the Send form; a PDF made again from the record has no flag, so a fabric item with no machine name counts the same).
+        The column heading follows: all lines lot = "Lot No.", all machine = "Machine", a mix = "Lot No. / Machine". Any other bill: "Machine". */
+     const trLot=sarvIsInterTransfer_(d)?(it=>it.lotLine===true||(it.lotLine==null&&/FABRIC/i.test(String(it.category||''))&&!it.machineName&&!!it.machineNo)):(()=>false);
+     const nLot=items.filter(trLot).length;
+     head=[['Item Name / Description','Make / Category',nLot?(nLot===items.length?'Lot No.':'Lot No. / Machine'):'Machine','Qty','Weight']];
      body=[];
      items.forEach(it=>{
        body.push([
          (it.itemName||'-')+(it.itemDesc?'\n'+it.itemDesc:''),
          (it.make||'-')+(it.category?'\n'+it.category:''),
-         (it.machineName?it.machineName+(it.machineNo?' / '+it.machineNo:''):(it.machineNo||'-')),   // no machine name = the number alone (a Transfer fabric line carries its LOT NO. here)
+         (it.machineName?it.machineName+(it.machineNo?' / '+it.machineNo:''):(it.machineNo||'-')),   // no machine name = the number alone (a Transfer fabric line: its Lot No.)
          pNum(it.qty)+' '+(it.qtyUom||''),
          nWt_(it.weight)+' '+(it.wUnit||'KGS')
        ]);

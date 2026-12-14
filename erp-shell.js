@@ -67,45 +67,56 @@
      (store-core.js › sarvSetItemMasterStore), with the same rights as the
      Item Master itself. Labels stay the same in both menus, so Quick Nav
      lists each leaf twice, once under each store. */
+  /* GROUPS (2026-12-14): the leaves are filed under headings so a user finds them at once: DAILY, INWARD (IN), OUTWARD (OUT), ISSUE,
+     TRANSFER, STOCK & TRACKING, REPORTS, then the screens not built yet. `group` is only a heading shown by renderNav() when it changes
+     from one leaf to the next, so a group's leaves must stay next to each other here. Labels / routes / rights are unchanged. */
   function storeLeaves(store) {
     return [
+      // DAILY
       // The Store Incharge's daily task list (store-mytasks.js).
-      { label: 'My Day (Daily Tasks)', action: 'wfOpenMyDay', access: 'HOME_MYDAY',
+      { group: 'Daily', label: 'My Day (Daily Tasks)', action: 'wfOpenMyDay', access: 'HOME_MYDAY',
         words: 'my day daily tasks today pending work checklist todo' },
-      { label: 'Store Dashboard' },
-      { label: 'Material Inward', go: 'IN' },
-      { label: 'Inward (NB) — Non-Billable', go: 'IN_NB' },
+      { group: 'Daily', label: 'Store Dashboard' },
+      // INWARD (IN)
+      { group: 'Inward (IN)', label: 'Material Inward', go: 'IN' },
+      { group: 'Inward (IN)', label: 'Inward (NB) — Non-Billable', go: 'IN_NB' },
       /* Every Gate Entry No. of this store on one kanban board, Fetch Data straight into the Inward form
          (store-core.js › sarvOpenGateBoard, GATE ENTRY BOARD). Same right as Material Inward. */
-      { label: 'Gate Entry Board', action: 'sarvOpenGateBoard', access: 'HOME_IN',
+      { group: 'Inward (IN)', label: 'Gate Entry Board', action: 'sarvOpenGateBoard', access: 'HOME_IN',
         words: 'gate entry board kanban inward fetch data pending return challan store inward no unloading gate 1 gate 2' },
-      { label: 'Material Outward', go: 'OUT' },
-      { label: 'Issue', go: 'ISSUE' },
+      // OUTWARD (OUT)
+      { group: 'Outward (OUT)', label: 'Material Outward', go: 'OUT' },
+      { group: 'Outward (OUT)', label: 'Repair Challans', go: 'REPAIR' },
+      // ISSUE
+      { group: 'Issue', label: 'Issue', go: 'ISSUE' },
       /* Unused material of an Issue of the last 3 days back into this store's
          stock, saved as an ISSUE RETURN inward (store-core.js ›
          sarvOpenIssueReturn, sql/ISSUE_RETURN_MIGRATION.sql). */
-      { label: 'Issue Return', action: 'sarvOpenIssueReturn', access: 'HOME_ISSUE_RETURN',
+      { group: 'Issue', label: 'Issue Return', action: 'sarvOpenIssueReturn', access: 'HOME_ISSUE_RETURN',
         words: 'issue return returned back unused excess material stock add back wapas' },
-      { label: 'Item Stock', go: 'MASTER', sub: 'itemMasterSub', tab: 'MD_ITEM', itemStock: true,
+      // TRANSFER
+      /* Store 1 ⇄ Store 2, two steps: the giving store sends (TG/OUT no.), the receiving store receives (TG/IN no.), the gates track the
+         TG/OUT no. (its own page store-transfer.html + store-transfer-app.js, an iframe panel). Replaced the one-step Store Transfer and, on 2026-12-12, its popup. */
+      { group: 'Transfer', label: 'Store Inter-Transfer', go: 'STORE_TRANSFER', access: 'HOME_STORE_TRANSFER',
+        words: 'store inter transfer inter-transfer tg move stock store 1 store 2 shift send receive gate pass unit transfer' },
+      // STOCK & TRACKING
+      { group: 'Stock & Tracking', label: 'Item Stock', go: 'MASTER', sub: 'itemMasterSub', tab: 'MD_ITEM', itemStock: true,
         words: 'item stock balance closing stock in out store wise' },
-      { label: 'Item Tracker', go: 'TRACKER' },
+      { group: 'Stock & Tracking', label: 'Item Tracker', go: 'TRACKER' },
       /* The item × date matrix that otherwise opens only from Item Tracker ›
          Stock Ledger. It is a full-screen overlay (#consOverlay) at body
          level, so it opens straight from here (store-core.js ›
          openConsumptionTracker). Same access row as Item Tracker: it reads
          the same entries, so whoever may see one may see the other. */
-      { label: 'Consumption Tracker', action: 'openConsumptionTracker', access: 'HOME_TRACKER',
+      { group: 'Stock & Tracking', label: 'Consumption Tracker', action: 'openConsumptionTracker', access: 'HOME_TRACKER',
         words: 'consumption tracker matrix item date daily usage issue stock movement report' },
-      { label: 'Repair Challans', go: 'REPAIR' },
-      { label: 'Print History / Reports', go: 'REPORTS' },
-      /* Store 1 ⇄ Store 2, two steps: the giving store sends (TG/OUT no.), the receiving store receives (TG/IN no.), the gates track the
-         TG/OUT no. (its own page store-transfer.html + store-transfer-app.js, an iframe panel). Replaced the one-step Store Transfer and, on 2026-12-12, its popup. */
-      { label: 'Store Inter-Transfer', go: 'STORE_TRANSFER', access: 'HOME_STORE_TRANSFER',
-        words: 'store inter transfer inter-transfer tg move stock store 1 store 2 shift send receive gate pass unit transfer' },
-      { label: 'Material Requests' }, { label: 'Gate Processes' },
-      { label: 'JWO Challans' },
-      { label: 'Supplier ASNs' }, { label: 'Traceability Reports' },
-      { label: 'Store Configs' }
+      // REPORTS
+      { group: 'Reports', label: 'Print History / Reports', go: 'REPORTS' },
+      // NOT BUILT YET
+      { group: 'More (coming soon)', label: 'Material Requests' }, { group: 'More (coming soon)', label: 'Gate Processes' },
+      { group: 'More (coming soon)', label: 'JWO Challans' },
+      { group: 'More (coming soon)', label: 'Supplier ASNs' }, { group: 'More (coming soon)', label: 'Traceability Reports' },
+      { group: 'More (coming soon)', label: 'Store Configs' }
     ].map(l => Object.assign({ store: store }, l));
   }
 
@@ -625,9 +636,14 @@
 
       if (mod.dashboard) return;
       html += '<div class="erp-sub' + (isOpen ? ' open' : '') + '" data-sub="' + mod.key + '">';
+      let lastGroup = '';
       listLeaves.forEach(leaf => {
         const live = leafLive(leaf);
-        html += '<button type="button" class="erp-subitem' +
+        // a heading where the group changes (Store 1 / Store 2: Inward, Outward, Issue, Transfer ...); modules without groups show none
+        const gcls = leaf.group ? ' g-' + leaf.group.toLowerCase().replace(/[^a-z]+/g, '') : '';   // g-inwardin, g-outwardout, g-issue ... (the colour of the group, erp-shell.css)
+        if (leaf.group && leaf.group !== lastGroup) html += '<div class="erp-subhead' + gcls + '">' + esc(leaf.group) + '</div>';
+        lastGroup = leaf.group || '';
+        html += '<button type="button" class="erp-subitem' + (leaf.group ? ' grouped' + gcls : '') +
           (current === mod.key && currentLeaf === leaf.label ? ' active' : '') +
           '" data-mod="' + mod.key + '" data-leaf="' + esc(leaf.label) + '">' +
           '<span class="erp-label">' + esc(leaf.label) + '</span>' +

@@ -273,7 +273,7 @@
   };
   var MAX_ROWS = 20, FS_MIN = 8, FS_MAX = 16, FS_DEF = 10, BIND_DEF = 1.25, BIND_MIN = 0.5, BIND_MAX = 2.5, MM_IN = 25.4;
 
-  var S = { cat: ALL, from: '', to: '', cols: {}, fs: FS_DEF, orient: '', bind: BIND_DEF, sortPs: false, sortKey: '', sortDir: 'asc', sortTouched: false, orientTouched: false, series: 'ALL', touched: false, bindTouched: false, busy: false };
+  var S = { cat: ALL, from: '', to: '', cols: {}, order: [], fs: FS_DEF, orient: '', bind: BIND_DEF, sortPs: false, sortKey: '', sortDir: 'asc', sortTouched: false, orientTouched: false, series: 'ALL', touched: false, bindTouched: false, busy: false };
 
   /* SORT BY COLUMN (2026-12-12): the popup's "Sort by" box lists every column of the report (shown or not) and a direction button.
      Empty = the usual order (Pass ID series, each by its figure ascending). A date / time column goes by the date, a figure column
@@ -406,7 +406,86 @@
       var d = dayOf(e); return d && d >= from && d <= to;
     }).sort(function (a, b) { return new Date(a.inTime || 0) - new Date(b.inTime || 0); });
   }
-  function chosenCols() { return colsOf().filter(function (c) { return S.cols[c.k]; }); }
+  /* COLUMN ORDER (2026-12-14): the columns of a file stand in the order the person arranged them (1st, 2nd, 3rd ...), not only in the
+     built-in order. S.order = column keys in the wanted order (a key not listed follows after the listed ones in the built-in
+     order). The Admin's "Save as default" saves the SELECTED columns in this order (gate_report_cfg.cols is a jsonb array, so the
+     server keeps the order; no SQL change) and every popup opens with it; the person can arrange again for one download. */
+  function orderedCols() {
+    var all = colsOf(), by = {}, out = [], seen = {};
+    all.forEach(function (c) { by[c.k] = c; });
+    (S.order || []).forEach(function (k) { if (by[k] && !seen[k]) { seen[k] = 1; out.push(by[k]); } });
+    all.forEach(function (c) { if (!seen[c.k]) out.push(c); });
+    return out;
+  }
+  function chosenCols() { return orderedCols().filter(function (c) { return S.cols[c.k]; }); }
+  // the Admin's saved order of this report ([] = the built-in order)
+  function defaultOrder() {
+    var cfg = cfgOf(), valid = {}, any = false;
+    if (!(cfg && cfg.cols && cfg.cols.length)) return [];
+    colsOf().forEach(function (c) { valid[c.k] = 1; });
+    var keys = cfg.cols.map(String).filter(function (k) { return valid[k]; });
+    return keys.length ? keys : [];
+  }
+  // the selected columns in the wanted order first, then the rest
+  function setOrder(keys) {
+    var rest = orderedCols().filter(function (c) { return !S.cols[c.k]; }).map(function (c) { return c.k; });
+    S.order = keys.concat(rest);
+    S.touched = true;
+  }
+  function moveCol(k, dir) {
+    var keys = chosenCols().map(function (c) { return c.k; }), i = keys.indexOf(k), j = i + dir;
+    if (i < 0 || j < 0 || j >= keys.length) return;
+    keys.splice(j, 0, keys.splice(i, 1)[0]);
+    setOrder(keys); paintOrder();
+  }
+  function paintOrder() {
+    var h = $('grOrdList'); if (!h) return;
+    var cs = chosenCols();
+    h.innerHTML = cs.map(function (c, i) {
+      return '<div class="gr-ord flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-2 py-1.5" data-gr-k="' + esc(c.k) + '">'
+        + '<span class="gr-grip w-7 h-7 shrink-0 flex items-center justify-center text-gray-400 text-[15px] font-extrabold" style="touch-action:none;cursor:grab" title="Hold and drag">&#8801;</span>'
+        + '<span class="w-6 shrink-0 text-center text-[11px] font-extrabold text-blue-600">' + (i + 1) + '</span>'
+        + '<span class="min-w-0 flex-1 truncate text-[12px] font-bold text-gray-700">' + esc(c.h) + '</span>'
+        + '<button type="button" data-gr-mv="-1" class="ios-btn w-7 h-7 rounded-lg bg-gray-100 text-gray-600 text-[11px] font-extrabold' + (i === 0 ? ' opacity-30' : '') + '" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>&#9650;</button>'
+        + '<button type="button" data-gr-mv="1" class="ios-btn w-7 h-7 rounded-lg bg-gray-100 text-gray-600 text-[11px] font-extrabold' + (i === cs.length - 1 ? ' opacity-30' : '') + '" aria-label="Move down"' + (i === cs.length - 1 ? ' disabled' : '') + '>&#9660;</button></div>';
+    }).join('');
+  }
+  // arrow buttons + hold-and-drag on the grip (mouse and finger), wired once on the static list box
+  function wireOrder() {
+    var list = $('grOrdList'); if (!list) return;
+    var drag = null;
+    list.addEventListener('click', function (ev) {
+      var b = ev.target.closest && ev.target.closest('[data-gr-mv]'); if (!b || b.disabled) return;
+      var row = b.closest('.gr-ord'); if (row) moveCol(row.getAttribute('data-gr-k'), +b.getAttribute('data-gr-mv'));
+    });
+    list.addEventListener('pointerdown', function (ev) {
+      var g = ev.target.closest && ev.target.closest('.gr-grip'); if (!g) return;
+      var row = g.closest('.gr-ord'); if (!row) return;
+      ev.preventDefault();
+      drag = row; row.classList.add('opacity-60', 'ring-2', 'ring-blue-300');
+      try { g.setPointerCapture(ev.pointerId); } catch (e) { }
+    });
+    list.addEventListener('pointermove', function (ev) {
+      if (!drag) return;
+      var rows = [].slice.call(list.querySelectorAll('.gr-ord'));
+      for (var i = 0; i < rows.length; i++) {
+        var r = rows[i]; if (r === drag) continue;
+        var b = r.getBoundingClientRect();
+        if (ev.clientY >= b.top && ev.clientY <= b.bottom) {
+          if (drag.compareDocumentPosition(r) & 4) list.insertBefore(drag, r.nextSibling); else list.insertBefore(drag, r);
+          break;
+        }
+      }
+    });
+    function drop() {
+      if (!drag) return;
+      drag = null;
+      var keys = [].map.call(list.querySelectorAll('.gr-ord'), function (r) { return r.getAttribute('data-gr-k'); });
+      setOrder(keys); paintOrder();
+    }
+    list.addEventListener('pointerup', drop);
+    list.addEventListener('pointercancel', drop);
+  }
   function cell(c, e) { var v = ''; try { v = c.v(e); } catch (x) { v = ''; } return String(v == null ? '' : v).replace(/\s*[\r\n]+\s*/g, ' ').trim(); }
   /* The register keeps the guard as one text "NAME (SHIFT)". In the PDF that column is shown as TWO: Guard Name and Shift
      (CSV / Excel keep the single Guard column). A guard without brackets has a name and an empty shift. */
@@ -596,7 +675,7 @@
   function closePopup() { var m = $('grModal'); if (m) m.classList.add('hidden'); }
   function openPopup(cat) {
     var L = limits();
-    S.cat = cat; S.series = 'ALL'; S.fs = FS_DEF; S.orient = defaultOrient(); S.orientTouched = false; S.bind = defaultBind(); S.cols = defaultCols(); S.fs = defaultFs(); S.touched = false; S.bindTouched = false; applyDefaultSort();
+    S.cat = cat; S.series = 'ALL'; S.fs = FS_DEF; S.orient = defaultOrient(); S.orientTouched = false; S.bind = defaultBind(); S.cols = defaultCols(); S.order = defaultOrder(); S.fs = defaultFs(); S.touched = false; S.bindTouched = false; applyDefaultSort();
     S.from = S.to = yesterday();   // both dates open on the previous day (2026-12-12); the person can still change them
     var m = ensureModal(); m.classList.remove('hidden');
     $('grBox').innerHTML =
@@ -610,6 +689,8 @@
       + '<p id="grCount" class="text-[12px] font-bold text-gray-700 mt-2.5"></p><p id="grWarn" class="text-[11px] font-semibold text-amber-700 hidden"></p><p id="grGap" class="text-[11px] font-bold text-red-600 mt-1 hidden leading-snug"></p>'
       + '<div class="mt-3"><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-gray-400 uppercase">Columns (tap to add / remove)</span>'
       + '<button type="button" id="grColDef" class="text-[11px] font-bold text-blue-600">Reset</button></div><div id="grCols" class="flex flex-wrap gap-1.5"></div></div>'
+      + '<details id="grOrdBox" class="mt-2.5 bg-gray-50 border border-gray-100 rounded-2xl px-3 py-2.5"><summary class="cursor-pointer text-[11px] font-bold text-gray-500 uppercase">Arrange column order (1st, 2nd, 3rd ...)</summary>'
+      + '<p class="text-[10.5px] font-semibold text-gray-400 mt-1.5">Hold &#8801; and drag a column, or use &#9650; &#9660;. The file follows this order.</p><div id="grOrdList" class="mt-2 flex flex-col gap-1"></div></details>'
       + (cat === ALL
         ? '<div class="mt-3.5"><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-gray-400 uppercase">Number series (ascending)</span><span class="text-[10.5px] font-semibold text-gray-400">IN · IN-NB · OUT · PKG · VSN · DK</span></div><div id="grSeries" class="flex flex-wrap gap-1.5"></div></div>'
         : '')
@@ -646,7 +727,7 @@
     f.addEventListener('change', function () { S.from = f.value || today(); if (!t.value || t.value < S.from) { t.value = S.from; S.to = S.from; } refresh(); });
     t.addEventListener('change', function () { S.to = t.value || S.from; refresh(); });
     $('grClose').addEventListener('click', closePopup);
-    $('grColDef').addEventListener('click', function () { S.cols = defaultCols(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); });
+    $('grColDef').addEventListener('click', function () { S.cols = defaultCols(); S.order = defaultOrder(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); });
     $('grFsMinus').addEventListener('click', function () { S.fs = Math.max(FS_MIN, S.fs - 1); S.touched = true; paintFs(); });
     $('grFsPlus').addEventListener('click', function () { S.fs = Math.min(FS_MAX, S.fs + 1); S.touched = true; paintFs(); });
     [].forEach.call($('grBox').querySelectorAll('[data-gr-do]'), function (b) { b.addEventListener('click', function () { run(b.getAttribute('data-gr-do')); }); });
@@ -658,11 +739,12 @@
     var sh = $('grSeries'); if (sh) sh.addEventListener('click', function (ev) { var b = ev.target.closest && ev.target.closest('[data-gr-ser]'); if (!b) return; S.series = b.getAttribute('data-gr-ser'); paintSeries(); refresh(); });
     var as = $('grAdmSave'); if (as) as.addEventListener('click', function () { admSave(false); });
     var ac = $('grAdmClear'); if (ac) ac.addEventListener('click', function () { admSave(true); });
+    wireOrder();
     paintCols(); paintFs(); paintOrient(); paintSort(); paintSeries(); paintAdm(); refresh();
     var openCat = cat;   // pick up a default the Admin changed on another phone (never over what this person has already tapped)
     cfgLoad(false).then(function (changed) {
       if (S.cat !== openCat) return;
-      if (changed && !S.touched) { S.cols = defaultCols(); S.fs = defaultFs(); paintCols(); paintFs(); refresh(); }
+      if (changed && !S.touched) { S.cols = defaultCols(); S.order = defaultOrder(); S.fs = defaultFs(); paintCols(); paintFs(); refresh(); }
       if (changed && !S.orientTouched) S.orient = defaultOrient();
       if (changed && !S.bindTouched) S.bind = defaultBind();
       if (changed) paintOrient();
@@ -673,7 +755,7 @@
   function paintAdm() {
     var n = $('grAdmNote'); if (!n) return;
     var cfg = cfgOf();
-    var how = ' Set the columns, Sort by, PDF orientation, text size and Top / Left margin above, then Save as default (no orientation chosen = nobody gets one pre-selected).';
+    var how = ' Set the columns (and arrange their order 1st, 2nd, 3rd ...), Sort by, PDF orientation, text size and Top / Left margin above, then Save as default (no orientation chosen = nobody gets one pre-selected).';
     n.textContent = CFG.nomig ? 'The server needs GATE_REPORT_DEFAULTS_MIGRATION.sql (run it in the Supabase SQL Editor).'
       : cfg ? 'Fixed for everyone: ' + (cfg.cols || []).length + ' columns, PDF text ' + cfg.fs + ', Top / Left margin ' + defaultBind() + ' inch, ' + (defaultOrient() ? defaultOrient() + ' PDF' : 'PDF orientation not fixed') + ', ' + (defaultSortKey() ? 'sorted by ' + ((colsOf().filter(function (c) { return c.k === defaultSortKey(); })[0] || {}).h || '') + (defaultSortDir() === 'desc' ? ' Z-A' : ' A-Z') : 'default order') + (cfg.by ? ' · by ' + cfg.by : '') + (cfg.at ? ' · ' + fmt(cfg.at) : '') + '.' + how
       : 'Built-in default is in use (margin ' + BIND_DEF + ' inch).' + how + ' This report then opens with them for everyone.';
@@ -685,7 +767,7 @@
     var cat = S.cat, keys = chosenCols().map(function (c) { return c.k; }), fsz = S.fs, bnd = Math.round(Math.min(BIND_MAX, Math.max(BIND_MIN, +S.bind || BIND_DEF)) * 100) / 100, label = catLabel(cat);
     var ori = S.orient === 'landscape' || S.orient === 'portrait' ? S.orient : '', skey = S.sortKey || '', sdir = skey ? S.sortDir : 'asc', skeyH = (colsOf().filter(function (c) { return c.k === skey; })[0] || {}).h || skey;
     if (!reset && !keys.length) return say('Choose at least one column', 'error');
-    gatePinAsk('Report Default · PIN Required', (reset ? 'go back to the built-in default of ' : 'save the default columns, Sort by, PDF orientation, text size and Top / Left margin of ') + label, async function (auth, pin) {
+    gatePinAsk('Report Default · PIN Required', (reset ? 'go back to the built-in default of ' : 'save the default columns (in the arranged order), Sort by, PDF orientation, text size and Top / Left margin of ') + label, async function (auth, pin) {
       var base = { p_cat: cat, p_cols: reset ? null : keys, p_fs: reset ? null : fsz, p_pin: pin };
       var args = [   // newest server first; an older server (a missing function = NO_MIGRATION) is tried with what it knows
         { lvl: '', a: { p_bind: reset ? null : bnd, p_sort_key: reset ? null : skey, p_sort_dir: reset ? null : sdir, p_orient: reset ? null : ori } },
@@ -706,7 +788,7 @@
         return;
       }
       await cfgLoad(true);
-      if (S.cat === cat) { S.cols = defaultCols(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); paintAdm(); }
+      if (S.cat === cat) { S.cols = defaultCols(); S.order = defaultOrder(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); paintAdm(); }
       var MISS = { orient: 'the PDF orientation default needs GATE_REPORT_ORIENT_MIGRATION.sql', sort: 'the PDF orientation and Sort by defaults need GATE_REPORT_ORIENT_MIGRATION.sql and GATE_REPORT_SORT_MIGRATION.sql', margin: 'the margin, Sort by and PDF orientation defaults need GATE_REPORT_BIND_MIGRATION.sql, GATE_REPORT_SORT_MIGRATION.sql and GATE_REPORT_ORIENT_MIGRATION.sql' };
       if (older && reset) say(label + ': built-in default restored', 'success');
       else if (older) say(label + ': saved, but ' + MISS[older] + ' (Admin: run it in the Supabase SQL Editor)', 'info');
@@ -765,9 +847,14 @@
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-gr-col');
         if (S.cols[k] && chosenCols().length <= 1) { say('At least one column must stay selected', 'error'); return; }
-        S.cols[k] = !S.cols[k]; S.touched = true; paintCols(); refresh();
+        // a column switched on joins at the END of the order (arrange it below); switched off it leaves the order
+        var keys = chosenCols().map(function (c) { return c.k; });
+        S.cols[k] = !S.cols[k];
+        if (S.cols[k]) keys.push(k); else keys = keys.filter(function (x) { return x !== k; });
+        setOrder(keys); paintCols(); refresh();
       });
     });
+    paintOrder();
   }
   function refresh() {
     var r = clampRange();

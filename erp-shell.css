@@ -102,6 +102,32 @@
 
 #erpShell .erp-sub { display: none; background: rgba(0,0,0,.14); padding: 2px 0 4px; }
 #erpShell .erp-sub.open { display: block; }
+/* GROUP HEADINGS of the Store menu (2026-12-14): a coloured band + bar per group (--gc = its colour, --gb = its soft background); the leaves under it are
+   indented further than the heading and carry the same colour as a thin line, so the hierarchy reads at a glance. */
+#erpShell .erp-subhead {
+  --gc: #94a3b8; --gb: rgba(148,163,184,.14);
+  margin: 6px 8px 2px 14px; padding: 5px 10px 5px 12px; border-radius: 6px; border-left: 4px solid var(--gc); background: var(--gb);
+  font-size: 10.5px; font-weight: 800; letter-spacing: .9px; text-transform: uppercase; color: var(--gc);
+}
+#erpShell .erp-sub > .erp-subhead:first-child { margin-top: 4px; }
+#erpShell .erp-subhead.g-daily          { --gc: #38bdf8; --gb: rgba(56,189,248,.14); }
+#erpShell .erp-subhead.g-inwardin       { --gc: #4ade80; --gb: rgba(74,222,128,.14); }
+#erpShell .erp-subhead.g-outwardout     { --gc: #fb923c; --gb: rgba(251,146,60,.15); }
+#erpShell .erp-subhead.g-issue          { --gc: #f472b6; --gb: rgba(244,114,182,.15); }
+#erpShell .erp-subhead.g-transfer       { --gc: #a78bfa; --gb: rgba(167,139,250,.16); }
+#erpShell .erp-subhead.g-stocktracking  { --gc: #22d3ee; --gb: rgba(34,211,238,.13); }
+#erpShell .erp-subhead.g-reports        { --gc: #facc15; --gb: rgba(250,204,21,.13); }
+#erpShell .erp-subhead.g-morecomingsoon { --gc: #64748b; --gb: rgba(100,116,139,.18); }
+/* the leaves of a group: more space on the left than the heading (the heading starts at 14px, they start at 56px) + the group's colour line */
+#erpShell .erp-subitem.grouped { padding-left: 52px; margin-left: 14px; width: calc(100% - 14px); border-left: 2px solid var(--gl, transparent); }
+#erpShell .erp-subitem.grouped.g-daily          { --gl: rgba(56,189,248,.45); }
+#erpShell .erp-subitem.grouped.g-inwardin       { --gl: rgba(74,222,128,.45); }
+#erpShell .erp-subitem.grouped.g-outwardout     { --gl: rgba(251,146,60,.5); }
+#erpShell .erp-subitem.grouped.g-issue          { --gl: rgba(244,114,182,.5); }
+#erpShell .erp-subitem.grouped.g-transfer       { --gl: rgba(167,139,250,.5); }
+#erpShell .erp-subitem.grouped.g-stocktracking  { --gl: rgba(34,211,238,.45); }
+#erpShell .erp-subitem.grouped.g-reports        { --gl: rgba(250,204,21,.45); }
+#erpShell .erp-subitem.grouped.g-morecomingsoon { --gl: rgba(100,116,139,.5); }
 #erpShell .erp-subitem {
   display: flex; align-items: center; gap: 8px;
   width: 100%; padding: 7px 14px 7px 42px;

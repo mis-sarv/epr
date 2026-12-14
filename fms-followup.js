@@ -11,7 +11,7 @@
      - A promised date moves that step's planned time (evalRow reads S.fu), and shows on the row.
    The page's own helpers (S, FLOWS, rpc, esc, fmt, tim, dmy, toast, openSheet, closeSheet, showRow, paint, evalRow) are used
    only when a function RUNS, never while this file loads.
-   ════════════════════════════════════════════════════════════════════════════════════════════════ */
+   ═════════════════════════════════════════════════════════════════════════════ */
 const FU = { cands: [], sel: 0, e: null, code: '', busy: false };
 
 /* ── EMPLOYEE MASTER SEARCH (2026-12-11, sql/FMS_TRACKING_WHO_CONTACT_MIGRATION.sql, fmt_employee_search) ──
@@ -45,7 +45,15 @@ const fuSlug = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').re
 const FU_STD = [['flow', 'Name of this FMS'], ['doc', 'Number of the record (the bold title)'], ['details', 'The line under the title'], ['party', 'Party / machine'], ['step', 'Name of this step'],
   ['step_no', 'Position of this step'], ['planned', 'Planned time of this step'], ['delay', 'How late it is now (empty when not late)'], ['since', 'Since when it waits (previous step done)'],
   ['prev_step', 'Previous step'], ['todo', 'Who this step is stuck on'], ['person', 'The person chosen in the popup'], ['my_name', 'Your name'], ['today', 'Today'],
-  ['followups', 'Follow-ups already made on this step'], ['promised', 'Latest promised date']];
+  ['followups', 'Follow-ups already made on this step'], ['promised', 'Latest promised date'],
+  ['greeting', 'Good Morning / Good Afternoon / Good Evening, by the time now'], ['salutation', 'The greeting + the person\'s name, e.g. Good Morning, Ramesh']];
+/* DEFAULT MESSAGE (2026-12-14): a step with no template of its own starts with this grid (a "| label | value |" table that reads the same in
+   WhatsApp and in a push), a time-based salutation to the person it is sent to and the sender's name. A row whose value is empty is left out
+   (fuFill), so a step with no delay or no party shows no blank row. The Admin edits it per step in Settings › Follow-up message (that box
+   starts with this text; a box left at this text is not saved, so a later change of the default reaches every step that was not customised). */
+const FU_DEFAULT_TPL = '{salutation}\n\nFollow-up · {flow}\n\n| Record | {doc} |\n| Party | {party} |\n| Step | {step} |\n| Planned | {planned} |\n| Delay | {delay} |\n| Waiting since | {since} |\n| Follow-ups done | {followups} |\n\nPlease complete this step at the earliest.\nThank you,\n{my_name} · Sarv India';
+// Good Morning (before 12), Good Afternoon (12-4 pm), Good Evening (from 5 pm)
+function fuGreeting(d) { const h = (d || new Date()).getHours(); return h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening'; }
 // the data columns of a record: [token, label, value] from the lines of its row sheet (F.info)
 function fuColumns(flow, r) {
   const F = FLOWS[flow], out = [], seen = {};
@@ -62,21 +70,21 @@ function fuTokens(flow, e, s, person) {
   Object.assign(t, { flow: F.label, doc: F.title(r), details: F.sub ? F.sub(r) : '', party: party && party !== '-' ? party : '', step: s.label, step_no: String(idx + 1), planned: s.plan ? fmt(s.plan) : '',
     delay: s.over ? late(s.over) : '', since: since ? fmt(since) : '', prev_step: prev ? prev.label : '', todo: s.who || s.doer || '', person: person || '', my_name: (S.me && S.me.name) || '',
     today: p2(d.getDate()) + '-' + p2(d.getMonth() + 1) + '-' + d.getFullYear(), followups: String(s.fu ? s.fu.n : 0), promised: s.fu && s.fu.revised ? dmy(s.fu.revised) : '', next_step: nx ? nx.label : '' });
+  t.greeting = fuGreeting(d); t.salutation = t.greeting + (t.person ? ', ' + t.person : '');
   fuColumns(flow, r).forEach(c => { t[c[0]] = c[2]; });
   return t;
 }
 function fuFill(tpl, t) {
   return String(tpl || '').replace(/\{\s*([A-Za-z0-9_]+)\s*\}/g, (m, k) => { k = k.toLowerCase(); return k in t ? t[k] : m; })
-    .replace(/\(\s*\)/g, '').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
+    .replace(/\(\s*\)/g, '').replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n')
+    .replace(/^\|[^|\n]*\|[ ]*\|[ ]*(\n|$)/gm, '').replace(/\n{3,}/g, '\n\n').trim();   // a grid row with no value is left out
 }
 const fuTemplateOf = (flow, code) => { const o = (S.cfg && S.cfg.opts && S.cfg.opts[flow]) || {}; return (o.msg && o.msg[code]) || ''; };
 // the message the Follow-up popup starts with: the step's template filled with the record's data, else the built-in text
 function fuMessage(e, s, person) {
-  const F = FLOWS[S.flow], tpl = fuTemplateOf(S.flow, s.code);
-  if (tpl) return { text: fuFill(tpl, fuTokens(S.flow, e, s, person)), tpl: true };
-  const r = e.r;
-  return { tpl: false, text: F.label + ' ' + F.title(r) + (F.party(r) && F.party(r) !== '-' ? ' (' + F.party(r) + ')' : '') + ' is waiting at "' + s.label + '"' + (s.plan ? ', planned ' + fmt(s.plan) : '') + '. Please complete it.'
-    + (S.me && S.me.name ? ' - ' + S.me.name + ', Sarv India' : '') };
+  const tpl = fuTemplateOf(S.flow, s.code);
+  // the Admin's template of this step, else the default grid (FU_DEFAULT_TPL)
+  return { text: fuFill(tpl || FU_DEFAULT_TPL, fuTokens(S.flow, e, s, person)), tpl: true, own: !!tpl };
 }
 
 const fuKey = r => String(r && r.key != null ? r.key : r && r.id != null ? r.id : '');
@@ -164,7 +172,7 @@ function fuRender() {
     + '<div class="r"><input class="inp" id="fuMob" inputmode="tel" autocomplete="off" placeholder="Mobile number (10 digits)" value="' + esc(c.mobile || '') + '" aria-label="Mobile number"></div>'
     + '<div id="fuNoNum" style="font-size:12px;color:var(--orange);padding:0 0 8px">No number. Type one, or search the Employee Master by person name below.</div>'
     + '<div id="fuSrchBox"><div class="r"><input class="inp" id="fuSrch" autocomplete="off" placeholder="Search Employee Master: person name" aria-label="Search Employee Master"></div><div id="fuRes"></div></div></div>'
-    + '<div class="sec">Message (WhatsApp / Notify)' + (mm.tpl ? ' <span class="pill p-gray">from the template of this step</span>' : '') + '</div><textarea class="inp" id="fuMsg" rows="' + (mm.tpl ? 5 : 3) + '" maxlength="1000">' + esc(msg) + '</textarea>'
+    + '<div class="sec">Message (WhatsApp / Notify)' + (mm.tpl ? ' <span class="pill p-gray">' + (mm.own ? 'from the template of this step' : 'default message') + '</span>' : '') + '</div><textarea class="inp" id="fuMsg" rows="' + (mm.tpl ? 11 : 3) + '" maxlength="1000">' + esc(msg) + '</textarea>'
     + '<div class="sec">Remarks: what was said / agreed</div><textarea class="inp" id="fuRem" rows="2" maxlength="500" placeholder="e.g. will do by evening"></textarea>'
     + '<div class="sec">New promised date (optional)</div><input class="inp" type="date" id="fuDate" aria-label="Promised date" value="' + esc(s.fu && s.fu.revised ? String(s.fu.revised).slice(0, 10) : '') + '">'
     + '<div class="fu-btns"><button class="btn blue" data-fu-act="CALL">Call</button><button class="btn blue" data-fu-act="WHATSAPP">WhatsApp</button>'
