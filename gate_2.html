@@ -163,7 +163,7 @@
 <script src="ios-dialog.js?v=20261126a"></script>
 <!-- QR scanner (Scan QR at the bottom of the menu): reads the slips / store copies / gate passes, see sarv-qr.js -->
 <script src="sarv-qr.js?v=20261123a"></script>
-<link rel="stylesheet" href="tw/gate_2.css?v=b90c8551" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/gate_2.css?v=d93f5fd9" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-gray-900 antialiased select-none">
 
@@ -1790,6 +1790,10 @@
             <div class="p-4 bg-gray-50 flex gap-2.5 no-print shrink-0 border-t border-gray-100">
                 <button id="modalMarkOutBtn" onclick="" class="hidden ios-btn flex-1 py-3 rounded-2xl bg-amber-500 text-white font-bold text-xs shadow-md flex items-center justify-center gap-1.5">
                     <i class="fa-solid fa-right-from-bracket"></i> Mark Out
+                </button>
+                <!-- ADMIN ONLY (adminEditOpen): correct a submitted entry; shown by openPassModal for gateIsAdmin() -->
+                <button id="modalEditBtn" onclick="adminEditOpen()" class="hidden ios-btn px-3.5 py-3 rounded-2xl bg-indigo-600 text-white font-bold text-xs shadow-md flex items-center justify-center gap-1.5" title="Admin: edit this submitted entry">
+                    <i class="fa-solid fa-pen-to-square"></i> Edit
                 </button>
                 <button onclick="printGatePass()" class="ios-btn flex-1 py-3 rounded-2xl bg-blue-600 text-white font-bold text-xs shadow-md flex items-center justify-center gap-1.5">
                     <i class="fa-solid fa-print"></i> Print Pass
@@ -3619,9 +3623,9 @@
         }
 
         // Pending / Partially Received POs of a party, or the open PRs of a Field Boy
-        function refPickerRows() {
-            const type = (document.getElementById('inRefType') || {}).value || 'PO';
-            const party = (document.getElementById('inPartyName') || {}).value || '';
+        function refPickerRows(typeArg, partyArg) {   // typeArg / partyArg: the Admin edit form (adminEditOpen) asks for any type / party; no arguments = the Inward form's boxes
+            const type = typeArg || (document.getElementById('inRefType') || {}).value || 'PO';
+            const party = partyArg != null ? partyArg : ((document.getElementById('inPartyName') || {}).value || '');
             if (type === 'REPAIR') {   // 5B: the store's Repair Outwards still out (of the party, when one is chosen)
                 const rows = repairOpen();
                 return { type, party, rows: rows.map(r => ({ no: r.no, title: r.no, party: r.party,
@@ -7103,6 +7107,224 @@
             showIosBanner(`Slip ${e.id} updated${vehChanged ? ' (vehicle ' + from.vehicle + ' → ' + v.veh + ')' : ''}`, 'success');
         }
 
+        /* EDIT A SUBMITTED ENTRY, ADMIN ONLY (2026-12-14): the pass of ANY entry opened by an Admin login (gateIsAdmin) has an Edit button.
+           It opens a FULL-SCREEN ENTRY FORM laid out like that kind of entry's own form (AE_SPEC: the same labels - Party Name, Vehicle Number,
+           PO / PR Number, Whom to Meet ... - then an ATTACHMENTS section with every photo of the entry as it is stored: Bill Photo, Item Photo,
+           Vehicle Photo, Visitor Photo, Store Bill ...). Any text can be corrected and any attachment REPLACED (camera / gallery, as the upload
+           rules allow) or ADDED where the entry has none. A written reason (5+ letters) and the Admin's own ERP PIN (gatePinAsk) are compulsory;
+           the entry keeps editLog [{at, by, empCode, via, remark, changes:[{f, from, to}]}] + editNo (a photo change is logged as "photo changed",
+           never with the picture) and syncs like any change (touchEntry; a changed photo goes out with the push, fitted under GATE_PHOTO_MAX).
+           A Dharam Kanta slip and a Dispatch Packing entry are written by the page from weights / slips (their Vehicle, Details and Purpose are
+           read back by code), so those three are shown but locked; their attachments are open. Weights, approvals, status and the entry number
+           never change here. A photo cannot be REMOVED (the server keeps what it has, only a newer picture replaces it). A screen rule like
+           the other gate rules (the server does not look at roles). */
+        let AEDIT = null;
+        const AE_LOCKED_CATS = ['DHARAM KANTA', 'DISPATCH PACKING'];
+        // fields: [key, label, kind ('t' text, 'a' text area, 'n' number), locked-on-system-kinds]
+        const AE_SPEC = {
+            'INWARD': { fields: [['name', 'Party Name'], ['vehicle', 'Vehicle Number', 'u'], ['refNo', 'PO / PR / Repair Outward No.', 'ref'], ['host', 'Details / Ref'], ['purpose', 'Purpose', 'a']], photos: ['billPhoto', 'itemPhoto', 'vehiclePhoto', 'outPhoto'] },
+            'OUTWARD': { fields: [['name', 'Party Name'], ['passNo', 'Store Gate Pass No.'], ['items', 'Item'], ['qty', 'Qty'], ['vehicle', 'Vehicle No.', 'u'], ['driver', 'Driver'], ['remarks', 'Remarks'], ['host', 'Details / Ref'], ['purpose', 'Purpose', 'a']], photos: ['passPhoto', 'itemPhoto'] },
+            'TRANSFER OUT': { fields: [['passNo', 'Store Gate Pass No.'], ['items', 'Item'], ['qty', 'Qty'], ['vehicle', 'Vehicle No.', 'u'], ['driver', 'Driver'], ['remarks', 'Remarks'], ['host', 'Details / Ref'], ['purpose', 'Purpose', 'a']], photos: ['passPhoto', 'itemPhoto'] },
+            'VISITOR': { fields: [['name', 'Visitor Name'], ['mobile', 'Mobile'], ['vehicle', 'Vehicle Number', 'u'], ['host', 'Whom to Meet'], ['firm', 'Firm Name'], ['persons', 'No. of Persons', 'n'], ['purpose', 'Purpose', 'a']], photos: ['visitorPhoto', 'vehiclePhoto', 'outPhoto'] },
+            'HYDRA / JCB': { fields: [['name', 'Supplier Name'], ['vehicle', 'Vehicle Number', 'u'], ['host', 'Details / Ref'], ['purpose', 'Work / Purpose', 'a']], photos: ['inwardPhoto', 'stopPhoto', 'outPhoto'] },
+            'SAMPLE / OTHER': { fields: [['name', 'Supplier Name'], ['personName', 'Person'], ['mobile', 'Mobile'], ['vehicle', 'Vehicle Number', 'u'], ['host', 'Details / Ref'], ['purpose', 'Purpose', 'a']], photos: ['billPhoto', 'itemPhoto', 'vehiclePhoto', 'outPhoto'] },
+            'DHARAM KANTA': { fields: [['name', 'Vehicle No.'], ['vehicle', 'Vehicle Number', 'u', 1], ['host', 'Weights', 't', 1], ['purpose', 'Purpose', 'a', 1]], photos: ['vehiclePhoto', 'itemPhoto'] },
+            'DISPATCH PACKING': { fields: [['name', 'Name'], ['mobile', 'Packing Slip'], ['vehicle', 'Vehicle Number', 'u', 1], ['host', 'Dharam Kanta Slip', 't', 1], ['purpose', 'Purpose', 'a', 1]], photos: ['billPhoto', 'vehiclePhoto'] }
+        };
+        const AE_DEFAULT = { fields: [['name', 'Name / Party'], ['mobile', 'Mobile'], ['vehicle', 'Vehicle Number', 'u'], ['host', 'Details / Ref'], ['purpose', 'Purpose', 'a']], photos: [] };
+        function aePhLabel(e, f) {
+            return f === 'billPhoto' ? (isDispatch(e) ? 'Dharam Kanta Photo' : 'Bill Photo') : f === 'itemPhoto' ? 'Item Photo' : f === 'passPhoto' ? (e.passPdf ? 'Store Bill' : 'Gate Pass Photo')
+                : f === 'visitorPhoto' ? (e.category === 'EMPLOYEE' ? 'Employee Photo' : 'Visitor Photo') : f === 'vehiclePhoto' ? 'Vehicle Photo' : f === 'inwardPhoto' ? 'Hydra Inward Photo'
+                : f === 'stopPhoto' ? 'Work Complete Photo' : f === 'outPhoto' ? (isHydra(e) ? 'Hydra at Out' : isSample(e) ? 'Item at Return' : isVisitor(e) ? 'Visitor at Out' : 'Photo at Out') : f;
+        }
+        async function adminEditOpen() {
+            if (!gateIsAdmin()) { showIosBanner('Only an Admin login can edit a submitted entry', 'error'); return; }
+            const e = gateEntries.find(x => x.id === GATE_OPEN_PASS && !x.deleted_at);
+            if (!e) { showIosBanner('This entry is not on the phone any more', 'error'); return; }
+            try { await gateEnsurePhotos(e); } catch (x) { }   // an old entry keeps its photos on the server only: fetch them so they can be seen and replaced
+            AEDIT = { uid: e.uid, id: e.id, photos: {} };
+            closePassModal();
+            adminEditPaint(e);
+        }
+        function adminEditPaint(e) {
+            const spec = AE_SPEC[e.category] || AE_DEFAULT;
+            const inCls = 'w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200 rounded-xl text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white';
+            const field = ([k, label, kind, lock]) => {
+                if (kind === 'ref') {   // Ref Type + Ref No chosen from the same lists as the Inward form (PO / PR / Repair Outward)
+                    const r = aeRefOf(e);
+                    return '<div><label class="block text-[11px] font-bold text-gray-600 mb-1">' + esc(label) + ' <span class="text-red-600">*</span></label>'
+                        + '<div class="grid grid-cols-3 gap-2"><select id="ae_refType" onchange="document.getElementById(\'ae_refNo\').value = \'\'" class="' + inCls + '">'
+                        + [['PO', 'PO No'], ['PR', 'PR No'], ['REPAIR', 'Repair Outward']].map(o => '<option value="' + o[0] + '"' + (o[0] === r.type ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
+                        + '<input id="ae_refNo" type="text" readonly inputmode="none" value="' + esc(r.no) + '" placeholder="Tap to choose from the list" onclick="adminRefPick()" class="col-span-2 ' + inCls + ' cursor-pointer"></div>'
+                        + '<button type="button" onclick="adminRefPick()" class="ios-btn mt-1.5 text-[11px] font-extrabold text-blue-600 flex items-center gap-1"><i class="fa-solid fa-list-check"></i> Choose from the pending list</button></div>';
+                }
+                const v = e[k] == null ? '' : e[k], ro = !!lock;
+                const ctl = kind === 'a' ? '<textarea id="ae_' + k + '" rows="2" class="' + inCls + ' font-semibold"' + (ro ? ' readonly' : '') + '>' + esc(v) + '</textarea>'
+                    : '<input id="ae_' + k + '" type="text"' + (kind === 'n' ? ' inputmode="numeric"' : '') + ' value="' + esc(v) + '" class="' + inCls + (kind === 'u' ? ' uppercase' : '') + '"' + (ro ? ' readonly' : '') + '>';
+                return '<div><label class="block text-[11px] font-bold text-gray-600 mb-1">' + esc(label) + (ro ? ' <span class="text-gray-400 font-semibold">(fixed for this kind of entry)</span>' : '') + '</label>' + ctl + '</div>';
+            };
+            // a field this entry does not carry at all (no PO / PR No., no firm ...) is not offered
+            const OPT = ['firm', 'persons', 'personName', 'driver', 'remarks', 'passNo', 'items', 'qty'];
+            const fields = spec.fields.filter(f => !(e[f[0]] == null && OPT.includes(f[0])));
+            const rows = fields.map(field).join('')
+                + ((e.status === 'OUT' || e.outRemarks) ? field(['outRemarks', 'Out Remarks', 'a']) : '');
+            const phFields = [...new Set(spec.photos.concat(GATE_PHOTO_FIELDS.filter(f => photoOf(e, f))))];
+            const photos = phFields.map(f => {
+                const src = AEDIT.photos[f] || photoOf(e, f);
+                return '<div class="bg-white border border-gray-200 rounded-2xl p-2.5 text-center" data-aep="' + f + '">'
+                    + '<div class="h-32 flex items-center justify-center bg-gray-50 rounded-xl overflow-hidden mb-2">' + (src ? '<img id="aeImg_' + f + '" src="' + src + '" class="max-w-full max-h-full object-contain" alt="' + esc(aePhLabel(e, f)) + '">' : '<span id="aeImg_' + f + '" class="text-[11px] text-gray-400 font-semibold">No photo</span>') + '</div>'
+                    + '<p class="text-[10px] font-extrabold text-gray-500 uppercase leading-tight">' + esc(aePhLabel(e, f)) + '</p>'
+                    + '<p id="aeTag_' + f + '" class="text-[10px] font-bold text-emerald-600 h-3.5 mt-0.5">' + (AEDIT.photos[f] ? 'New photo (not saved yet)' : '') + '</p>'
+                    + '<label class="ios-btn mt-1 inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-extrabold cursor-pointer"><i class="fa-solid fa-camera"></i> ' + (src ? 'Replace' : 'Add') + ' photo'
+                    + '<input type="file" data-up="gate-admin-edit-' + f + '" accept="image/*" class="hidden" onchange="adminEditPhoto(this, \'' + f + '\')"></label></div>';
+            }).join('');
+            let o = document.getElementById('adminEditOv');
+            if (!o) { o = document.createElement('div'); o.id = 'adminEditOv'; o.className = 'fixed inset-0 z-40 bg-gray-100 overflow-y-auto'; document.body.appendChild(o); }
+            o.innerHTML = '<div class="max-w-xl mx-auto min-h-full flex flex-col">'
+                + '<div class="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-gray-200 px-4 py-3 flex items-center justify-between gap-3">'
+                + '<div class="min-w-0"><h3 class="text-[16px] font-extrabold text-gray-900 truncate">Edit Entry · Admin</h3><p class="text-[11px] font-semibold text-gray-500 truncate">' + esc(e.id) + ' · ' + esc(e.category) + (e.editNo ? ' · edited ' + e.editNo + ' time(s) before' : '') + '</p></div>'
+                + '<button type="button" onclick="adminEditClose()" class="ios-btn w-9 h-9 rounded-full bg-gray-100 text-gray-600 shrink-0"><i class="fa-solid fa-xmark"></i></button></div>'
+                + '<div class="p-4 space-y-4 flex-1">'
+                + '<div class="bg-white border border-gray-200 rounded-2xl p-4 space-y-3"><p class="text-[11px] font-extrabold text-indigo-600 uppercase tracking-wide">Entry details</p>' + rows + '</div>'
+                + '<div class="bg-white border border-gray-200 rounded-2xl p-4"><p class="text-[11px] font-extrabold text-indigo-600 uppercase tracking-wide mb-2.5">Attachments</p>'
+                + (photos ? '<div class="grid grid-cols-2 gap-2.5">' + photos + '</div>' : '<p class="text-[12px] text-gray-400 font-semibold">This kind of entry has no photos.</p>')
+                + '<p class="text-[10.5px] font-semibold text-gray-500 mt-2.5 leading-snug">Replace or add a picture with the camera or from the gallery. A picture is kept on the server until a newer one replaces it; it cannot be removed.</p></div>'
+                + '<div class="bg-white border border-gray-200 rounded-2xl p-4 space-y-2"><label class="block text-[11px] font-bold text-gray-600">Why is this entry edited? <span class="text-red-600">*</span></label>'
+                + '<textarea id="aeWhy" rows="2" placeholder="Reason (compulsory)" class="' + inCls + ' font-semibold"></textarea>'
+                + '<p class="text-[10.5px] font-semibold text-gray-500 leading-snug">Weights, approvals, status and the entry number are not changed here. Your ERP PIN is asked next; the change is logged on the entry.</p></div>'
+                + '</div>'
+                + '<div class="sticky bottom-0 bg-white border-t border-gray-200 p-3 flex gap-2.5">'
+                + '<button type="button" onclick="adminEditClose()" class="ios-btn flex-1 py-3 rounded-xl bg-gray-100 text-gray-700 text-sm font-bold">Cancel</button>'
+                + '<button type="button" onclick="adminEditSave()" class="ios-btn flex-[2] py-3 rounded-xl bg-indigo-600 text-white text-sm font-extrabold">Save changes</button></div></div>';
+        }
+        // the PO / PR / Repair reference of an Inward: refType + refNo, or (an older entry) read from its Details line "PO: PO-1 | STR-IN-0007"
+        function aeRefOf(e) {
+            if (e.refType || e.refNo) return { type: e.refType || 'PO', no: String(e.refNo || '') };
+            const m = /^(PO|PR|REPAIR)\s*:\s*([^|]*)/i.exec(String(e.host || ''));
+            return m ? { type: m[1].toUpperCase(), no: m[2].trim() } : { type: 'PO', no: '' };
+        }
+        /* The pending list of the chosen Ref Type, the same rows the Inward form's "Pending list" shows (refPickerRows): a PO of the party,
+           a Field Boy / ERP PR, a Repair Outward not back yet. "All parties" lifts the party filter. The numbers this entry carries now are
+           always listed (a PO that has since been received in full is not on the pending list any more). */
+        let AEREF = null;
+        function adminRefPick() {
+            const type = document.getElementById('ae_refType').value, cur = String(document.getElementById('ae_refNo').value || '').split(',').map(x => x.trim()).filter(Boolean);
+            AEREF = { type, pick: new Set(cur), all: false, q: '' };
+            let o = document.getElementById('adminRefOv');
+            if (!o) { o = document.createElement('div'); o.id = 'adminRefOv'; o.className = 'fixed inset-0 z-[45] flex items-end sm:items-center justify-center'; document.body.appendChild(o); }
+            adminRefPaint();
+        }
+        function adminRefRows() {
+            const party = AEREF.all ? '' : ((document.getElementById('ae_name') || {}).value || '');
+            const rows = refPickerRows(AEREF.type, party).rows.slice();
+            const have = new Set(rows.map(r => normKey(r.no)));
+            AEREF.pick.forEach(n => { if (!have.has(normKey(n))) rows.unshift({ no: n, title: n, line: 'On this entry now', badge: 'Current', cls: 'b-ok', party: '' }); });
+            const words = AEREF.q.toUpperCase().split(/\s+/).filter(Boolean);
+            return { party, rows: rows.filter(r => !words.length || words.every(w => (r.hay || (r.no + ' ' + r.line + ' ' + (r.party || ''))).toUpperCase().indexOf(w) >= 0)) };
+        }
+        function adminRefPaint() {
+            const o = document.getElementById('adminRefOv'); if (!o || !AEREF) return;
+            const { party, rows } = adminRefRows(), ttl = AEREF.type === 'REPAIR' ? 'Repair Outwards not back yet' : AEREF.type === 'PR' ? 'Pending PRs' : 'Pending POs';
+            o.innerHTML = '<div class="absolute inset-0 bg-black/40" onclick="adminRefClose()"></div>'
+                + '<div class="relative bg-white w-full sm:max-w-lg max-h-[88vh] flex flex-col rounded-t-[24px] sm:rounded-[24px] shadow-2xl">'
+                + '<div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-3"><div class="min-w-0"><h3 class="text-[15px] font-extrabold text-gray-900 truncate">' + esc(ttl) + (party ? ' · ' + esc(party) : '') + '</h3><p class="text-[11px] font-semibold text-gray-500">Tap one or more</p></div>'
+                + '<button type="button" onclick="adminRefClose()" class="ios-btn w-8 h-8 rounded-full bg-gray-100 text-gray-600 shrink-0"><i class="fa-solid fa-xmark"></i></button></div>'
+                + '<div class="px-4 pt-3 space-y-2"><input id="aeRefQ" type="search" autocomplete="off" placeholder="Search number, party, item ..." value="' + esc(AEREF.q) + '" oninput="AEREF.q = this.value; adminRefList()" class="w-full px-3.5 py-2.5 bg-gray-100/80 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none">'
+                + '<label class="flex items-center gap-2 text-[12px] font-bold text-gray-600"><input type="checkbox" ' + (AEREF.all ? 'checked' : '') + ' onchange="AEREF.all = this.checked; adminRefPaint()"> All parties (not only the Party Name on this entry)</label></div>'
+                + '<div id="aeRefList" class="p-3 space-y-1.5 overflow-y-auto flex-1"></div>'
+                + '<div class="p-3 border-t border-gray-100 flex gap-2.5"><button type="button" onclick="adminRefClose()" class="ios-btn flex-1 py-3 rounded-xl bg-gray-100 text-gray-700 text-sm font-bold">Cancel</button>'
+                + '<button type="button" id="aeRefUse" onclick="adminRefUse()" class="ios-btn flex-[2] py-3 rounded-xl bg-blue-600 text-white text-sm font-extrabold"></button></div></div>';
+            adminRefList();
+        }
+        function adminRefList() {
+            const box = document.getElementById('aeRefList'); if (!box || !AEREF) return;
+            const { rows } = adminRefRows();
+            box.innerHTML = rows.length ? rows.map(r => '<button type="button" class="ref-row' + (AEREF.pick.has(r.no) ? ' on' : '') + '" data-no="' + esc(r.no) + '" onclick="adminRefToggle(this)">'
+                + '<span class="chk"><i class="fa-solid fa-check"></i></span><span class="min-w-0 flex-1 text-left"><span class="t">' + esc(r.title) + '</span><span class="l">' + esc(r.line) + '</span></span>'
+                + '<span class="bdg ' + esc(r.cls || '') + '">' + esc(r.badge || '') + '</span></button>').join('')
+                : '<p class="text-center text-xs font-semibold text-gray-400 py-8 px-4">Nothing in the list' + (AEREF.all ? '' : ' for this party') + '. Tick "All parties", or check the ERP list has loaded (the refresh button at the top).</p>';
+            const u = document.getElementById('aeRefUse'); if (u) { u.textContent = AEREF.pick.size ? 'Use ' + AEREF.pick.size + ' selected' : 'Select a number'; u.disabled = !AEREF.pick.size; u.classList.toggle('opacity-50', !AEREF.pick.size); }
+        }
+        function adminRefToggle(btn) {
+            const no = btn.dataset.no;
+            if (AEREF.pick.has(no)) AEREF.pick.delete(no); else AEREF.pick.add(no);
+            btn.classList.toggle('on', AEREF.pick.has(no)); adminRefList();
+        }
+        function adminRefUse() {
+            if (!AEREF || !AEREF.pick.size) return;
+            if (AEREF.type === 'REPAIR') {   // like the form: one party only, and the Party Name follows the outward's party
+                const rows = refPickerRows('REPAIR', '').rows.filter(r => AEREF.pick.has(r.no)), parties = [...new Set(rows.map(r => normKey(r.party)))];
+                if (parties.length > 1) { showIosBanner('Choose Repair Outwards of ONE party only', 'error'); return; }
+                if (rows[0] && rows[0].party) { const n = document.getElementById('ae_name'); if (n) n.value = rows[0].party; }
+            }
+            document.getElementById('ae_refNo').value = [...AEREF.pick].join(', ');
+            adminRefClose();
+        }
+        function adminRefClose() { AEREF = null; const o = document.getElementById('adminRefOv'); if (o) o.remove(); }
+        async function adminEditPhoto(inp, f) {
+            const file = [...(inp.files || [])].find(x => /^image\//.test(x.type)); inp.value = '';
+            if (!file || !AEDIT) return;
+            let url;
+            try { url = await gateFitPhoto(await compressImageFile(file)); } catch (x) { showIosBanner('Could not process image', 'error'); return; }
+            AEDIT.photos[f] = url;
+            const el = document.getElementById('aeImg_' + f);
+            if (el) { const im = document.createElement('img'); im.id = 'aeImg_' + f; im.src = url; im.className = 'max-w-full max-h-full object-contain'; el.replaceWith(im); }
+            const t = document.getElementById('aeTag_' + f); if (t) t.textContent = 'New photo (not saved yet)';
+        }
+        function adminEditClose() {
+            const id = AEDIT && AEDIT.id; AEDIT = null;
+            const o = document.getElementById('adminEditOv'); if (o) o.remove();
+            if (id) openPassModal(id);
+        }
+        function adminEditSave() {
+            const e = AEDIT && gateEntries.find(x => x.uid === AEDIT.uid && !x.deleted_at);
+            if (!e) { showIosBanner('This entry is not on the phone any more', 'error'); const o = document.getElementById('adminEditOv'); if (o) o.remove(); AEDIT = null; return; }
+            const spec = AE_SPEC[e.category] || AE_DEFAULT;
+            const to = {};
+            [...document.querySelectorAll('#adminEditOv [id^="ae_"]')].forEach(el => {
+                const k = el.id.slice(3); if (el.readOnly && el.id !== 'ae_refNo') return;   // a locked field is skipped; the PO / PR No. box is read-only only because it is picked from the list
+                let v = el.value.trim(); if ((spec.fields.find(f => f[0] === k) || [])[2] === 'u') v = v.toUpperCase();
+                to[k] = v;
+            });
+            const why = (document.getElementById('aeWhy') || {}).value ? document.getElementById('aeWhy').value.trim() : '';
+            if (e.category === 'INWARD') {   // PO / PR / Repair Outward No.: a number of the list, or the one this entry already carries
+                const cur = aeRefOf(e), nos = String(to.refNo || '').split(',').map(x => x.trim()).filter(Boolean);
+                if (!nos.length) { showIosBanner('Choose the PO / PR / Repair Outward Number from the list', 'error'); return; }
+                if (to.refType !== cur.type || to.refNo !== cur.no) {
+                    const ok = new Set(refPickerRows(to.refType, '').rows.map(r => normKey(r.no))), old = new Set(cur.no.split(',').map(x => normKey(x.trim())));
+                    const bad = nos.filter(n => !ok.has(normKey(n)) && !(cur.type === to.refType && old.has(normKey(n))));
+                    if (bad.length) { showIosBanner((to.refType === 'REPAIR' ? 'Repair Outward ' : to.refType) + ' ' + bad.join(', ') + ' is not in the list. Choose from the list.', 'error'); return; }
+                    // the Details / Ref line follows ("PO: PO-1, PO-2 | STR-IN-0007") unless it was typed over by hand
+                    const hostEl = document.getElementById('ae_host');
+                    if (hostEl && !hostEl.readOnly && hostEl.value.trim() === String(e.host || '').trim() && e.storeRef) to.host = to.refType + ': ' + to.refNo + ' | ' + e.storeRef;
+                    to.inReturnable = to.refType === 'REPAIR' ? true : null;
+                }
+            }
+            if ('name' in to && !to.name && !['TRANSFER OUT'].includes(e.category)) { showIosBanner('Name / Party cannot be empty', 'error'); return; }
+            if ('persons' in to && to.persons !== '' && !(Number(to.persons) >= 1 && Number(to.persons) <= 99)) { showIosBanner('No. of Persons must be 1 to 99', 'error'); return; }
+            const nv = v => v == null ? '' : String(v);
+            const changes = Object.keys(to).filter(k => nv(e[k]) !== nv(to[k])).map(k => ({ f: k, from: e[k] == null ? '' : e[k], to: k === 'persons' && to[k] !== '' ? Number(to[k]) : to[k] }));
+            const phKeys = Object.keys(AEDIT.photos);
+            phKeys.forEach(f => changes.push({ f: 'photo:' + f, from: photoOf(e, f) ? 'old photo' : 'none', to: 'photo changed' }));
+            if (!changes.length) { showIosBanner('Nothing was changed', 'error'); return; }
+            if (why.length < 5) { document.getElementById('aeWhy').focus(); showIosBanner('Write why this entry is edited (at least 5 letters)', 'error'); return; }
+            const photos = Object.assign({}, AEDIT.photos);
+            gatePinAsk('Edit Entry · PIN Required', 'edit entry ' + e.id, auth => adminEditApply(e.uid, changes, photos, why, auth));
+        }
+        function adminEditApply(uid, changes, photos, why, auth) {
+            const e = gateEntries.find(x => x.uid === uid && !x.deleted_at);
+            if (!e) { showIosBanner('This entry is not on the phone any more', 'error'); return; }
+            changes.forEach(c => { if (!c.f.startsWith('photo:')) { if (c.f === 'inReturnable' && !c.to) delete e[c.f]; else e[c.f] = c.to; } });
+            Object.keys(photos).forEach(f => { e[f] = photos[f]; if (GATE_PHOTO_CACHE[e.uid]) GATE_PHOTO_CACHE[e.uid][f] = photos[f]; });
+            e.editLog = (Array.isArray(e.editLog) ? e.editLog : []).concat({ at: new Date().toISOString(), by: auth.by, empCode: auth.empCode, via: auth.via, remark: why, changes });
+            e.editNo = (Number(e.editNo) || 0) + 1;
+            touchEntry(e, Object.keys(photos).length > 0);
+            const o = document.getElementById('adminEditOv'); if (o) o.remove();
+            AEDIT = null;
+            showIosBanner('Entry ' + e.id + ' updated (' + changes.length + ' change' + (changes.length > 1 ? 's' : '') + ')', 'success');
+            openPassModal(e.id);
+        }
+
         /* RECENTLY DELETED (2026-12-09, Admin only, sql/GATE_DELETED_UNDO_MIGRATION.sql): the header button lists this gate's
            entries deleted in the last 2 / 7 / 30 days (gate_deleted_list); Restore (the Admin's own ERP PIN, gate_entry_restore)
            clears the delete AND moves updated_at, so every phone gets the entry back with its next 5-second sync. Needs the
@@ -8920,6 +9142,9 @@
                 markOutBtn.classList.add('hidden');
             }
 
+            // ADMIN EDIT: only an Admin login sees the Edit button of a submitted entry
+            const editBtn = document.getElementById('modalEditBtn');
+            if (editBtn) editBtn.classList.toggle('hidden', !(gateIsAdmin() && !entry.deleted_at));
             document.getElementById('passModal').classList.remove('hidden');
         }
 
