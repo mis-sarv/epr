@@ -413,6 +413,7 @@
 <link rel="stylesheet" href="ios-ui.css?v=20261118a">
 <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<link rel="stylesheet" href="workflow-deck.css?v=20261216c">
 <script src="ios-ui.js?v=20261118a" defer></script>
 <script src="ios-dropdown.js?v=20261203a" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
@@ -422,6 +423,7 @@
   <div class="logo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h12l4 4v12H4z"/><path d="M8 10l2 2 4-4M8 16h8"/></svg></div>
   <div class="tt"><b id="topTitle">My SOPs</b><small id="topSub">Loading…</small></div>
   <button class="hb" id="swBtn" hidden></button>
+  <button class="hb" id="flBtn" title="Workflow Slides: every workflow as an animated flow chart">Workflow Slides</button>
   <button class="hb icon" onclick="reload(true)" title="Refresh">↻</button>
   <button class="hb" id="meBtn" onclick="askLogout()" title="Log out of all apps" hidden>Log out</button>
 </header>
@@ -673,25 +675,29 @@ function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.display 
 
 /* ── Mode and header ─────────────────────────────────────────────────── */
 let MODE = 'my', ME = {}, MANAGE = false;
-function modeFromHash(){ return /^#master/i.test(location.hash) ? 'master' : 'my'; }
+function modeFromHash(){ return /^#master/i.test(location.hash) ? 'master' : /^#flows/i.test(location.hash) ? 'flows' : 'my'; }
 function paintHeader(){
-  $('topTitle').textContent = MODE === 'master' ? 'SOP Master' : 'My SOPs';
+  const TITLE = MODE === 'master' ? 'SOP Master' : MODE === 'flows' ? 'Workflow Slides' : 'My SOPs';
+  $('topTitle').textContent = TITLE;
   $('topSub').textContent = [ME.name, ME.designation].filter(Boolean).join(' · ') || ' ';
-  document.title = MODE === 'master' ? 'SOP Master' : 'My SOPs';
+  document.title = TITLE;
   const sw = $('swBtn');
-  // The way across: My SOPs ⇄ SOP Master (only for users who may edit).
-  sw.hidden = !(MODE === 'master' || MANAGE);
-  sw.textContent = MODE === 'master' ? 'My SOPs' : 'SOP Master';
-  sw.onclick = () => { location.hash = MODE === 'master' ? '' : 'master'; };
+  // The way across: My SOPs ⇄ SOP Master (only for users who may edit); from Workflow Slides everyone can go back to My SOPs.
+  sw.hidden = !(MODE === 'master' || MODE === 'flows' || MANAGE);
+  sw.textContent = MODE === 'my' ? 'SOP Master' : 'My SOPs';
+  sw.onclick = () => { location.hash = MODE === 'my' ? 'master' : ''; };
+  const fb = $('flBtn'); fb.hidden = MODE === 'flows'; fb.onclick = () => { location.hash = 'flows'; };
   // Inside the ERP the ERP's own logout applies; a second one here would confuse.
   $('meBtn').hidden = IN_FRAME;
 }
 window.addEventListener('hashchange', () => {
   const m = modeFromHash(); if (m === MODE) return;
   A_PEND.clear();
-  MODE = m; closePlayer(true); reload();
+  if (window.WorkflowDeck) WorkflowDeck.closeAll();
+  MODE = m; closePlayer(true); paintHeader(); reload();
 });
 function reload(manual){
+  if (MODE === 'flows') return window.WorkflowDeck ? WorkflowDeck.home(manual) : Promise.resolve();
   if (MODE !== 'master') return loadMy(manual);
   return MTAB === 'assign' ? loadAssign(manual) : loadMaster(manual);
 }
@@ -1637,15 +1643,20 @@ function askLogout(){
   finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
   // A newly assigned SOP shows up without a refresh; never while one is open.
   // Not while Assign ticks are waiting to be saved either: the reload would redraw over them.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !P && !ED && !A_PEND.size) reload(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !P && !ED && !A_PEND.size && MODE !== 'flows') reload(); });
   // Data sync every 5 s for My SOPs (the Master is an editor: it keeps the read on open / on return to the tab).
   // Never while an SOP is open or the search box has the cursor (the redraw would take the typing away).
   setInterval(() => {
     const a = document.activeElement, typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-    if (MODE !== 'master' && document.visibilityState === 'visible' && navigator.onLine !== false && !P && !ED && !typing) loadMy(false, true);
+    if (MODE === 'my' && document.visibilityState === 'visible' && navigator.onLine !== false && !P && !ED && !typing) loadMy(false, true);
   }, (window.sarvSyncMs ? sarvSyncMs('my_sops', 5000) : 5000));   // SYNC SPEED (Admin Panel › System Health), default 5 s
 })();
 </script>
+<!-- WORKFLOW SLIDES (#flows): animated flow-chart decks for meetings. Data = the catalog (workflow-catalog.js) + FMS Tracking read live
+     (fms-tracking.html#flow-bridge); decks on the server (sql/SOP_FLOW_DECK_MIGRATION.sql). -->
+<script src="workflow-catalog.js?v=20261216a"></script>
+<script src="workflow-deck.js?v=20261216c"></script>
+<script src="workflow-deck-ui.js?v=20261216c"></script>
 <!-- Floating "← Apps" button (hidden inside the ERP iframe and without a session). -->
 <script src="app-back.js?v=20261203a"></script>
 <!-- Yellow spotlight that follows the mouse (desktop only). See cursor-glow.js. -->

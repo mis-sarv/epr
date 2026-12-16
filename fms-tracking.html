@@ -247,7 +247,7 @@ textarea.inp{resize:vertical;display:block}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" style="display:none"></div>
 <div class="toast" id="toast"></div>
 
-<script src="fms-flows-gate.js?v=20261211a"></script>
+<script src="fms-flows-gate.js?v=20261216a"></script>
 <script src="fms-followup.js?v=20261214a"></script>
 <script src="fms-shutdown.js?v=20261210a"></script>
 <script src="fms-score.js?v=20261210a"></script>
@@ -1012,10 +1012,28 @@ function csv() {
   paint();
 })();
 
+/* FLOW BRIDGE (2026-12-16): the Workflow Slides (sop.html#flows, workflow-deck.js) load this page in a hidden frame as
+   fms-tracking.html#flow-bridge and ask for the steps of EVERY flow of this page, so a new FMS or a new step shows up in the
+   deck by itself. Answer = { type:'sarv-flow-meta', flows:[{ key, label, color, about, steps:[{ code, label, doer, tat }] }] }.
+   In that mode nothing is drawn or read from the database. */
+function flowMeta() {
+  const cs = getComputedStyle(document.documentElement);
+  const col = v => { const m = /var((--[w-]+))/.exec(v || ''); return m ? (cs.getPropertyValue(m[1]).trim() || '#0a84ff') : (v || '#0a84ff'); };
+  return FLOW_KEYS.map(k => { const f = FLOWS[k], t = TAT_DEF[k] || {};
+    return { key: k, label: f.label || k, color: col(f.color), about: f.about || '', noun: f.noun || '', noSkip: !!f.noSkip,
+      steps: (f.steps || []).map(st => ({ code: st.code, label: st.label || st.code, doer: st.doer || '', tat: t[st.code] == null ? null : t[st.code] })) }; });
+}
+window.addEventListener('message', ev => {
+  if (ev.data && ev.data.type === 'sarv-flow-meta?' && ev.source) { try { ev.source.postMessage({ type: 'sarv-flow-meta', flows: flowMeta() }, '*'); } catch (e) { } }
+});
 function saveUi() { lsSet({ view: S.view, unit: $('fUnit').value, sort: $('fSort').value }); }
 (async function boot() {
   try { await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'FMS Tracking' }); }
   finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
+  if (location.hash === '#flow-bridge') {   // the Workflow Slides ask for the flow definitions only
+    try { parent.postMessage({ type: 'sarv-flow-meta', flows: flowMeta() }, '*'); } catch (e) { }
+    return;
+  }
   const u = lsGet();
   S.view = u.view === 'table' ? 'table' : (window.innerWidth >= 1100 && !u.view ? 'table' : 'list');
   $('fUnit').value = u.unit || ''; $('fSort').value = u.sort || 'new';
