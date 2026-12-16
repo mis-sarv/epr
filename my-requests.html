@@ -162,6 +162,29 @@
   .err{color:var(--bad);font-size:12.5px;font-weight:700;margin-top:8px;min-height:1em}
   .spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px}
   @keyframes sp{to{transform:rotate(360deg)}}
+  /* CONFIRM = INSTANT (2026-12-16): the Confirmed state is shown at once, the save runs in the background (submitConfirm / confSend_). */
+  .oktoast{position:fixed;left:50%;top:12px;z-index:90;display:flex;align-items:center;gap:12px;min-width:250px;max-width:calc(100vw - 24px);background:#0f172a;color:#fff;border-radius:16px;padding:12px 16px 12px 12px;box-shadow:0 10px 30px rgba(15,23,42,.35);transform:translate(-50%,-140%);opacity:0;pointer-events:none;transition:transform .35s cubic-bezier(.2,.9,.3,1.2),opacity .25s}
+  .oktoast.show{transform:translate(-50%,0);opacity:1}
+  .oktoast .oti{flex:0 0 auto;width:38px;height:38px;border-radius:50%;background:var(--ok);display:flex;align-items:center;justify-content:center}
+  .oktoast.bad .oti{background:#f59e0b}
+  .oktoast .oti svg{width:22px;height:22px;stroke:#fff;stroke-width:3.2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+  .oktoast .oti path{stroke-dasharray:26;stroke-dashoffset:26}
+  .oktoast.show .oti path{animation:okdraw .45s .15s ease-out forwards}
+  .oktoast.show .oti{animation:okpop .4s cubic-bezier(.2,1.4,.4,1)}
+  @keyframes okdraw{to{stroke-dashoffset:0}}
+  @keyframes okpop{0%{transform:scale(.4)}100%{transform:scale(1)}}
+  .oktoast .otx{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .oktoast .otx b{font-size:15px;font-weight:800}
+  .oktoast .otx span{font-size:12px;font-weight:600;color:#cbd5e1}
+  .syncing{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:12px;font-weight:700;color:var(--mut)}
+  @media (prefers-reduced-motion:reduce){.oktoast,.oktoast.show .oti,.oktoast.show .oti path{animation:none;transition:none}.oktoast .oti path{stroke-dashoffset:0}}
+  /* Confirm sheet: opens with a slide, each tick-box shows its answer in colour */
+  .sheet.open .sbox{animation:sbup .28s cubic-bezier(.2,.9,.3,1)}
+  @keyframes sbup{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
+  #confirmSheet .chk{transition:background .15s,border-color .15s}
+  #confirmSheet .chk:has(input:checked){background:#f0fdf4;border-color:#86efac}
+  #confirmSheet .chk:not(:has(input:checked)){background:#fef2f2;border-color:#fca5a5}
+  #confirmSheet .cta .btn.pri{flex:1}
   .muted{color:var(--mut)}
   .lnk{color:var(--blue);font-weight:700;cursor:pointer;text-decoration:underline;background:none;border:0;padding:0;font-size:inherit}
   @media (max-width:480px){.hide-sm{display:none}}
@@ -403,7 +426,7 @@
     <div class="err" id="cfErr"></div>
     <div class="cta" style="margin-top:12px">
       <button class="btn ghost" onclick="closeSheet('confirmSheet')">Cancel</button>
-      <button class="btn pri" onclick="toPin()">Continue</button>
+      <button class="btn pri" onclick="toPin()">Next: enter PIN</button>
     </div>
   </div>
 </div>
@@ -421,6 +444,12 @@
       <button class="btn pri" id="pinBtn" onclick="pinSubmit()">Submit</button>
     </div>
   </div>
+</div>
+
+<!-- Instant "Confirmed" banner (the save continues in the background) -->
+<div class="oktoast" id="okToast" role="status" aria-live="polite">
+  <div class="oti"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+  <div class="otx"><b id="otT"></b><span id="otS"></span></div>
 </div>
 
 <!-- Message / photo -->
@@ -710,7 +739,7 @@ function renderList() {
   $('list').innerHTML = list.map(pr => {
     const st = STATE[pr.state] || { chip: 'c-mut', label: pr.state };
     const pct = receivedPct(pr), e = eta(pr), act = STATE[pr.state] && STATE[pr.state].tab === 'action';
-    const lab = pr.state === 'PARTIAL' && pct != null ? `Partly received · ${pct}%` : st.label;
+    const lab = (pr.state === 'PARTIAL' && pct != null ? `Partly received · ${pct}%` : st.label) + (CONF_PEND[pr.reqNo] ? ' · saving…' : '');
     const etaH = e && !['READY', 'CONFIRMED', 'ISSUE', 'REJECTED'].includes(pr.state)
       ? `<div class="eta ${e.d < new Date(new Date().toDateString()) ? 'late' : ''}">Expected by ${fDate(e.d)}${e.revised ? ` · vendor revised ${e.revised}×` : ''}${e.d < new Date(new Date().toDateString()) ? ' · overdue' : ''}</div>` : '';
     const fb = isFb(pr) || String(pr.purchaser || '').trim().toUpperCase() === 'FIELD BOY';
@@ -1101,7 +1130,7 @@ function actionBox(pr) {
   const live = (pr.pos || []).filter(LIVE);
   if (pr.state === 'READY') return `<div class="note n-warn"><b>Your material has arrived.</b> Please check it and confirm you received it (quality, quantity and a photo).<div class="cta" style="margin-top:10px"><span></span><button class="btn pri" onclick="openConfirm()">Confirm receipt</button></div></div>`;
   if (pr.state === 'ISSUE') { const c = (pr.confirmations || []).slice(-1)[0] || {}; return `<div class="note n-bad"><b>You reported a problem</b> on ${esc(fFull(parseAt(c.at)))}${c.remarks ? ': “' + esc(c.remarks) + '”' : ''}. When it is sorted out, confirm again.<div class="cta" style="margin-top:10px"><span></span><button class="btn pri" onclick="openConfirm()">Confirm again</button></div></div>`; }
-  if (pr.state === 'CONFIRMED') { const c = (pr.confirmations || []).slice(-1)[0] || {}; return `<div class="note n-ok"><b>Confirmed by you</b> on ${esc(fFull(parseAt(c.at)))}. Thank you.</div>`; }
+  if (pr.state === 'CONFIRMED') { const c = (pr.confirmations || []).slice(-1)[0] || {}; return `<div class="note n-ok"><b>Confirmed by you</b> on ${esc(fFull(parseAt(c.at)))}. Thank you.${CONF_PEND[pr.reqNo] ? '<span class="syncing"><span class="spin"></span> Saving…</span>' : ''}</div>`; }
   if (pr.state === 'PARTIAL') {
     const open = live.filter(p => !['Received', 'Closed (Short)'].includes(p.status));
     const pct = receivedPct(pr);
@@ -1206,7 +1235,7 @@ function openConfirm() {
   const pr = DATA.find(p => p.reqNo === OPEN); if (!pr) return;
   $('cfSub').textContent = pr.reqNo + ' · ' + (pr.items || []).map(i => i.item).filter(Boolean).slice(0, 3).join(', ');
   $('cfQuality').checked = true; $('cfQuantity').checked = true; $('cfRemarks').value = ''; $('cfErr').textContent = '';
-  PHOTO = null; $('cfPhoto').value = ''; $('cfPhotoImg').style.display = 'none'; $('cfPhotoTxt').style.display = '';
+  PHOTO = null; CONF_RETRY = null; $('cfPhoto').value = ''; $('cfPhotoImg').style.display = 'none'; $('cfPhotoTxt').style.display = '';
   issueUi(); openSheet('confirmSheet');
 }
 function issueUi() { const issue = !$('cfQuality').checked || !$('cfQuantity').checked; $('cfIssueNote').style.display = issue ? '' : 'none'; $('cfRemReq').style.display = issue ? '' : 'none'; }
@@ -1226,27 +1255,90 @@ function toPin() {
   closeSheet('confirmSheet'); $('pinIn').value = ''; $('pinErr').textContent = ''; openSheet('pinSheet'); setTimeout(() => $('pinIn').focus(), 50);
 }
 function pinSubmit() { return PIN_MODE === 'fbr' ? submitFbrDecision_() : PIN_MODE === 'fb' ? submitFbDecision() : PIN_MODE === 'pr' ? submitPr() : PIN_MODE === 'fbitem' ? submitFbItem() : submitConfirm(); }
-async function submitConfirm() {
+/* CONFIRM = INSTANT (2026-12-16). The requester presses Confirm and sees "Confirmed" at once; the photo upload, the
+   server save (mr_confirm_receipt) and the re-read all run in the background (confSend_), nobody waits.
+   CONF_PEND = confirmations still being saved (reqNo -> job). While one is saving the PR is drawn as Confirmed (also
+   after a 5-second sync, confOverlay_ in load()). If the server refuses it, the old state comes back and the user is
+   told why: a wrong PIN opens the PIN box again with the same answers and photo. */
+const CONF_PEND = {};
+let CONF_RETRY = null, OKT_TIMER = 0;
+function confToast_(ok, phase) {
+  const t = $('okToast'); clearTimeout(OKT_TIMER);
+  if (phase === 'hide') { t.classList.remove('show'); return; }
+  t.classList.toggle('bad', !ok);
+  $('otT').textContent = ok ? 'Confirmed' : 'Problem reported';
+  $('otS').innerHTML = phase === 'saving' ? '<span class="spin"></span> Saving in the background…'
+    : ok ? 'Saved · the Store can see it' : 'Saved · the Store will look into it';
+  t.classList.add('show');
+  if (phase === 'saved') OKT_TIMER = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function confShow_(reqNo) {   // redraw lists (and the open request, keeping its scroll place)
+  renderTabs(); renderList();
+  if (OPEN === reqNo && $('panel').classList.contains('open') && DATA.some(p => p.reqNo === reqNo)) { const y = $('panel').scrollTop; openDetail(reqNo); $('panel').scrollTop = y; }
+}
+function confOverlay_() {   // after a fresh read: PRs whose confirmation is still being saved stay Confirmed
+  Object.values(CONF_PEND).forEach(j => { const pr = DATA.find(p => p.reqNo === j.reqNo); if (pr) { pr.state = j.ok ? 'CONFIRMED' : 'ISSUE'; pr.confirmations = (j.was.confirmations || []).concat(j.local); } });
+}
+function submitConfirm() {
   const pin = $('pinIn').value.trim();
   if (!/^\d{4,8}$/.test(pin)) return $('pinErr').textContent = 'Enter your 4 to 8 digit PIN.';
-  const b = $('pinBtn'); b.disabled = true; b.innerHTML = '<span class="spin"></span> Submitting';
+  const reqNo = OPEN, pr = DATA.find(p => p.reqNo === reqNo);
+  if (!pr || CONF_PEND[reqNo]) return;
+  const r = CONF_RETRY && CONF_RETRY.reqNo === reqNo ? CONF_RETRY : null; CONF_RETRY = null;   // after a wrong PIN: the same answers
+  const qOk = r ? r.qOk : $('cfQuality').checked, nOk = r ? r.nOk : $('cfQuantity').checked, remarks = r ? r.remarks : $('cfRemarks').value.trim();
+  const photo = r ? r.photo : PHOTO;
+  // PHOTOS IN THE BUCKET: uploaded first (once: the job's `up` keeps the link over a wrong PIN), the link sent
+  const up = r ? r.up : (PHOTO_UP && PHOTO_UP.src === PHOTO ? PHOTO_UP : (PHOTO_UP = { src: PHOTO }));
+  const ok = qOk && nOk;
+  const local = { at: new Date().toISOString(), by: (ME && ME.name) || '', qualityOk: qOk, quantityOk: nOk, remarks, _local: true };
+  const job = { reqNo, pin, qOk, nOk, remarks, photo, up, ok, local, was: { state: pr.state, confirmations: pr.confirmations } };
+  CONF_PEND[reqNo] = job;
+  pr.state = ok ? 'CONFIRMED' : 'ISSUE'; pr.confirmations = (pr.confirmations || []).concat(local);
+  closeSheet('pinSheet'); $('pinIn').value = ''; $('pinErr').textContent = '';
+  try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {}
+  confToast_(ok, 'saving'); confShow_(reqNo);
+  confSend_(job);
+}
+async function confSend_(job) {
   const send = async list => {
-    const r = await rpc('mr_confirm_receipt', { p_pin: pin, p_req_no: OPEN, p_quality_ok: $('cfQuality').checked, p_quantity_ok: $('cfQuantity').checked, p_photo: list[0], p_remarks: $('cfRemarks').value.trim() });
+    const r = await rpc('mr_confirm_receipt', { p_pin: job.pin, p_req_no: job.reqNo, p_quality_ok: job.qOk, p_quantity_ok: job.nOk, p_photo: list[0], p_remarks: job.remarks });
     if (!r.ok && /PHOTO/.test(r.error || '') && window.sarvIsPhotoLink && sarvIsPhotoLink(list[0])) throw { code: r.error };   // sarvPhotoSend retries with the data URL
     return r;
   };
-  // PHOTOS IN THE BUCKET: uploaded first (once: PHOTO_UP keeps the link over a wrong PIN), the link sent
-  if (!PHOTO_UP || PHOTO_UP.src !== PHOTO) PHOTO_UP = { src: PHOTO };
-  const res = PHOTO && window.sarvPhotoSend ? await sarvPhotoSend([PHOTO_UP], 'mr_receipt_photos', send) : await send([PHOTO]);
-  b.disabled = false; b.textContent = 'Submit';
-  if (!res.ok) {
-    if (res.error === 'PIN_INVALID' || res.error === 'TOO_MANY_ATTEMPTS') { $('pinErr').innerHTML = errText(res); $('pinIn').value = ''; return; }
-    closeSheet('pinSheet'); return message('Not submitted', errText(res), true);
+  let res = { ok: false, error: 'NET' };
+  for (let n = 0; n < 4; n++) {   // a request that never reached the server (no network) is tried again; nothing else is
+    try { res = job.photo && window.sarvPhotoSend ? await sarvPhotoSend([job.up], 'mr_receipt_photos', send) : await send([job.photo]); }
+    catch (e) { res = { ok: false, error: 'NET', detail: e && e.message }; }
+    if (res.ok || res.error !== 'NET') break;
+    await new Promise(k => setTimeout(k, 2000 * (n + 1)));
   }
-  closeSheet('pinSheet');
-  const ok = res.data.outcome === 'OK', reqNo = OPEN;
-  await load(false); if (DATA.some(p => p.reqNo === reqNo)) openDetail(reqNo);
-  message(ok ? 'Thank you!' : 'Problem reported', ok ? 'Your confirmation is saved. The store can see it.' : 'Your report is saved. The store will look into it; confirm again when it is sorted out.', !ok);
+  // A write that timed out may still have been saved: look before saying it failed.
+  if (!res.ok && res.error === 'TIMEOUT') {
+    const chk = await rpc('mr_my_requests');
+    const p = chk.ok && (chk.data.requests || []).find(x => x.reqNo === job.reqNo);
+    if (p && (p.confirmations || []).length > (job.was.confirmations || []).length) res = { ok: true, data: { outcome: job.ok ? 'OK' : 'ISSUE' } };
+  }
+  if (!res.ok && res.error === 'ALREADY_CONFIRMED') res = { ok: true, data: { outcome: job.ok ? 'OK' : 'ISSUE' } };
+  delete CONF_PEND[job.reqNo];
+  if (res.ok) {
+    confToast_(job.ok, 'saved');
+    LOAD_SIG = ''; try { await load(false); } catch (e) {}
+    confShow_(job.reqNo);
+    return;
+  }
+  // Refused: the old state comes back, and the user is told why.
+  const pr = DATA.find(p => p.reqNo === job.reqNo);
+  if (pr) { pr.state = job.was.state; pr.confirmations = job.was.confirmations; }
+  confToast_(job.ok, 'hide');
+  if (res.error === 'PIN_INVALID' || res.error === 'TOO_MANY_ATTEMPTS') {
+    CONF_RETRY = job; PIN_MODE = 'confirm';
+    $('pinSub').textContent = 'Your own login PIN. It signs this confirmation in your name.';
+    openDetail(job.reqNo); $('pinIn').value = ''; $('pinErr').innerHTML = 'Not confirmed yet. ' + errText(res); openSheet('pinSheet'); setTimeout(() => $('pinIn').focus(), 50);
+    renderTabs(); renderList();
+    return;
+  }
+  confShow_(job.reqNo);
+  message('Not confirmed', errText(res) + '<br><br>Your confirmation was <b>not</b> saved. Please try again.', true);
 }
 async function viewPhoto(id) {
   message('Photo', '<span class="spin"></span>');
@@ -1685,6 +1777,7 @@ async function load(showSkel, auto) {
   LOAD_SIG = sig;
   $('banner').innerHTML = '';
   DATA = all;
+  confOverlay_();   // a confirmation still being saved stays "Confirmed"
   ME = res.data.me || null;
   FBDEC = { req: null, d: {} };   // fresh data, fresh choices (an item may have changed meanwhile)
   $('who').textContent = (res.data.me.name || '') + ' · ' + (res.data.me.empCode || '');
@@ -1708,7 +1801,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { ['msgSheet
   let autoBusy = false;
   setInterval(async () => {
     const a = document.activeElement, typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
-    if (autoBusy || document.visibilityState !== 'visible' || navigator.onLine === false || typing
+    if (autoBusy || Object.keys(CONF_PEND).length || document.visibilityState !== 'visible' || navigator.onLine === false || typing
       || document.querySelector('.panel.open, .sheet.open')) return;
     autoBusy = true;
     try { await load(false, true); } catch (e) { } finally { autoBusy = false; }

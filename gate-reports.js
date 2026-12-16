@@ -70,6 +70,55 @@
     { k: 'outRemarks', h: 'Out Remarks', v: function (e) { return e.outRemarks; } },
     { k: 'persons', h: 'No. of Persons', v: function (e) { return e.persons || ''; } }
   ];
+  /* STORE BILL NO. (2026-12-16): the number of the Store's own bill behind a gate entry, a column of the IN, INNB, OUT, TRN and RCV reports
+     (optional in the others). Outward / Transfer Out = the Store Gate Pass No. (the Store Outward number the guard picked, `passNo`);
+     Transfer In = the Store Outward number of the sender (`transferRef`); Inward / Sample & Other = the Store Inward number the ERP booked
+     against the gate entry, read from the server (`gate_inw_track`, the same answer the Inward Status pipeline shows) when a file is made
+     (a Store Inward No. that is taken but not booked yet shows "(not booked)"); a Visitor / Hydra with a Store entry = `storeEntryNo`.
+     Empty = no Store bill (yet). */
+  var TRK = {};   // entry uid -> { at, store }: the Store side of Inward entries (a booked one never changes, an open one is read again after a minute)
+  function isInwCat(e) { return e && (e.category === 'INWARD' || e.category === 'SAMPLE / OTHER'); }
+  function trkStoreOf(e) {
+    var t = e && e.uid ? ((typeof INW_TRK !== 'undefined' && INW_TRK && INW_TRK[e.uid]) || (TRK[e.uid] && TRK[e.uid].store ? { store: TRK[e.uid].store } : null)) : null;
+    return t && t.store ? t.store : null;
+  }
+  function storeBillOf(e) {
+    var c = e.category;
+    if (c === 'OUTWARD' || c === 'TRANSFER OUT') return String(e.passNo || e.transferRef || ((/Store Pass: ([^ |]+)/.exec(e.host || '') || [])[1]) || '').trim().toUpperCase();
+    if (c === 'TRANSFER IN') return String(e.transferRef || ((/Ref: ([^ |]+)/.exec(e.host || '') || [])[1]) || '').trim().toUpperCase();
+    if (isInwCat(e)) {
+      var s = trkStoreOf(e);
+      if (s && s.booked && s.no) return String(s.no).trim();
+      if (s && s.pending && s.pending.no) return String(s.pending.no).trim() + ' (not booked)';
+      return String(e.storeEntryNo || '').trim();
+    }
+    return String(e.storeEntryNo || '').trim();
+  }
+  // read the Store side of the Inward entries of a list (300 at a time); returns how many could not be read
+  async function prefetchStore(list) {
+    var need = list.filter(function (e) {
+      if (!isInwCat(e) || !e.uid || !e._syncedAt) return false;
+      var k = TRK[e.uid]; if (k && k.store && k.store.booked) return false;
+      return !(k && Date.now() - k.at < 60000);
+    }).map(function (e) { return e.uid; });
+    if (!need.length) return 0;
+    var off = typeof gateRpc !== 'function' || navigator.onLine === false || (typeof GATE_OFFLINE !== 'undefined' && GATE_OFFLINE);
+    if (off) return need.length;
+    say('Reading the Store bill numbers of ' + need.length + ' inward entr' + (need.length === 1 ? 'y' : 'ies') + '...', 'info');
+    var fail = 0;
+    for (var i = 0; i < need.length; i += 300) {
+      var chunk = need.slice(i, i + 300);
+      try {
+        var args = { p_uids: chunk };
+        if (typeof gateArgs === 'function') args = gateArgs(args);
+        var r = await gateRpc('gate_inw_track', args, { soft: true });
+        if (r && r.ok && r.data) { var rows = r.data.rows || {}; chunk.forEach(function (u) { TRK[u] = { at: Date.now(), store: (rows[u] && rows[u].store) || null }; }); }
+        else fail += chunk.length;
+      } catch (x) { fail += chunk.length; }
+    }
+    return fail;
+  }
+  COLS.splice(4, 0, { k: 'storeBill', h: 'Store Bill No.', v: function (e) { return storeBillOf(e); }, onCats: ['IN', 'INNB', 'OUT', 'TRN', 'RCV'] });   // right after Name / Party
   /* ── Dispatch Outward ───────────────────────────────────────────────── */
   var DL = {};   // Dharam Kanta slip id -> { at, data }: the ERP slips on that tempo (gate_dk_loaded), kept 10 minutes
   function dkOf(e) { var m = /DK: ([^ |]+)/.exec(e.host || ''); return m ? m[1] : ''; }
@@ -370,7 +419,7 @@
       if (any) return o;
       o = {};
     }
-    valid.forEach(function (c) { o[c.k] = !!c.on; });
+    valid.forEach(function (c) { o[c.k] = !!c.on || !!(c.onCats && c.onCats.indexOf(S.cat) >= 0); });
     return o;
   }
   function defaultFs() { var cfg = cfgOf(), f = cfg ? Math.round(+cfg.fs) : 0; return f >= FS_MIN && f <= FS_MAX ? f : FS_DEF; }
@@ -1028,7 +1077,10 @@
       // every report goes by its Pass ID, series after series and each by its figure ascending (ALL = IN, INNB, OUT, PKG, VIS, DK); the PKG report may use the ERP Packing Slip No. instead
       // (the popup's "Sort by" column, when one is chosen, wins over that usual order)
       list = sortByColumn(list) || (S.cat === DO_NB ? sortBySeries(list, function (e) { return nbNoOf(e) || e.id; }) : isOutRep() ? sortBySeries(list, outNoOf) : sortBySeries(list));
+      var noStore = 0;   // Store Bill No. of Inward entries comes from the server
+      if (cols.some(function (c) { return c.k === 'storeBill'; })) { try { noStore = await prefetchStore(list); } catch (x) { noStore = 1; } }
       var rows = matrix(list, cols);
+      if (noStore) say('Store Bill No. of some Inward entries could not be read (no internet?): those cells may be empty.', 'info');
       if (unread) say(unread + ' dispatch' + (unread === 1 ? '' : 'es') + ': the ERP packing slips could not be read (no internet?), so Party / Items / Qty come from what the gate entry kept.', 'info');
       if (kind === 'csv') { save(new Blob([makeCsv(cols, rows)], { type: 'text/csv;charset=utf-8' }), baseName('csv')); say('CSV downloaded (' + rows.length + ' records)', 'success'); }
       else if (kind === 'xlsx') {
