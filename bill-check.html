@@ -1065,7 +1065,7 @@ async function attGateIn(r, ctx){
   if (!d) return null;
   if (d._err) return { slides:[], empty:d._err };
   const list = (d.in || []).filter(p => isPhoto_(p.image));
-  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + gateWho_(d), by:gateGuard_(d, p.label), byWord:'Uploaded by guard', needBy:true })),
+  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + (/ · /.test(p.label) ? '' : gateWho_(d)), by:gateGuard_(d, p.label), byWord:'Uploaded by guard', needBy:true })),   // (a Transfer's sending-gate photo already names its own gate entry)
            empty:'Gate entry ' + String(ctx.rec.gate_entry_no || '') + ': no photo of it at In is on the server.' };
 }
 async function attGateOut(r, ctx){

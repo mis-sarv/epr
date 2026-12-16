@@ -139,7 +139,41 @@
     if (!seen['BY HAND']) list.push('BY HAND');
     ST.veh = list;
   }
-  function newDraft() { return { inv: '', date: today(), emp: null, veh: '', rem: '', rows: [] }; }
+  function newDraft() { return { inv: '', invAuto: false, date: today(), emp: null, veh: '', rem: '', rows: [] }; }
+  /* INVOICE NO. (2026-12-17): a Transfer with a FABRIC line takes the Invoice No. BY HAND (the fabric invoice numbers are their own series); any other Transfer gets
+     the NEXT SERIAL of this store's non-fabric Transfers filled in (the highest all-digit Invoice No. among its Transfers that have no fabric line, + 1; Store 1 and
+     Store 2 each count on their own), and it can be edited. d.invAuto = the box still holds the number we filled; typing makes it the user's own. Adding a
+     fabric line takes our number out again; removing the last fabric line puts the serial back (only into an empty / auto box). */
+  var hasFabRow = function (d) { return d.rows.some(function (r) { return r.fab; }); };
+  async function invLoad() {
+    var store = ST.store;
+    if (ST.invNext && ST.invNext.store === store && Date.now() - ST.invNext.at < 20000) return ST.invNext;
+    var q = await SB.from('outward_entries').select('gate_pass_no,outward_lines(items(category))').eq('store', store).eq('nature_of_dispatch', 'Transfer').ilike('notes', NOTE_OUT).order('id', { ascending: false }).limit(500);
+    if (q.error) throw q.error;
+    var mx = 0;
+    (q.data || []).forEach(function (o) {
+      var no = String(o.gate_pass_no || '').trim(); if (!/^[0-9]{1,7}$/.test(no)) return;
+      var cats = (o.outward_lines || []).map(function (l) { return String((l.items && l.items.category) || '').trim(); });
+      // a Transfer counts only when its lines are known (at least one item with a category) and none is a FABRIC: the earliest Transfers, made before the
+      // fabric invoices had their own series, and Transfers of items without a category are left out
+      if (cats.some(function (c) { return /FABRIC/i.test(c); }) || !cats.some(function (c) { return c; })) return;
+      if (+no > mx) mx = +no;
+    });
+    return (ST.invNext = { store: store, n: mx + 1, at: Date.now() });
+  }
+  function invApply(d) {
+    var inp = $('fInv'); if (!inp || ST.tab !== 'send') return;
+    if (hasFabRow(d)) {
+      if (d.invAuto) { d.inv = ''; d.invAuto = false; inp.value = ''; }
+      inp.placeholder = 'Required: type the Fabric invoice no.'; return;
+    }
+    inp.placeholder = 'Next serial is filled; you can edit it';
+    if (d.inv && !d.invAuto) return;   // the user's own number
+    invLoad().then(function (n) {
+      var i2 = $('fInv'); if (!i2 || ST.tab !== 'send' || ST.d !== d || hasFabRow(d) || (d.inv && !d.invAuto)) return;
+      d.inv = String(n.n); d.invAuto = true; i2.value = d.inv;
+    }).catch(function () { });
+  }
 
   /* ── shell ──────────────────────────────────────────────────────────── */
   function shell() {
@@ -214,7 +248,8 @@
       + '<div class="err" id="err"></div>'
       + '<button type="button" class="btn" data-submit="1" id="subBtn">Submit Transfer</button>'
       + '<div class="sec f" style="margin-top:10px">The number above is the Store Gate Pass No. the gates use. ' + esc(lab(to)) + ' receives it afterwards from the Receive tab. No stock condition: the figures are shown for information.</div>';
-    $('fInv').addEventListener('input', function () { d.inv = $('fInv').value.toUpperCase(); });
+    $('fInv').addEventListener('input', function () { d.inv = $('fInv').value.toUpperCase(); d.invAuto = false; });
+    invApply(d);   // Fabric = by hand, anything else = the next serial (editable)
     $('fVeh').addEventListener('input', function () { d.veh = $('fVeh').value.toUpperCase(); });
     $('fRem').addEventListener('input', function () { d.rem = $('fRem').value; });
     [].forEach.call(document.querySelectorAll('[data-veh]'), function (b) { b.addEventListener('click', function () { d.veh = b.getAttribute('data-veh'); $('fVeh').value = d.veh; }); });
@@ -246,8 +281,8 @@
      store, sql/FABRIC_TRANSFER_ITEMS_MIGRATION.sql), PRINTING COLOR, PRINTING CHEMICAL, WASHING CHEMICAL, any button the Admin added, and OTHER CATEGORY
      (every Item Master category that has no button). A list shows the item name and its description / make / size, never the Item Code. A FABRIC item needs
      its LOT NO.: it is saved as the line's machine_no, which the Store bill prints in its Machine column. */
-  var BASE_BTNS = ['FABRIC', 'PRINTING COLOR', 'PRINTING CHEMICAL', 'WASHING CHEMICAL'];
-  var BTN_TITLE = { 'FABRIC': 'Fabric', 'PRINTING COLOR': 'Printing Color', 'PRINTING CHEMICAL': 'Printing Chemical', 'WASHING CHEMICAL': 'Washing Chemical', 'OTHER': 'Other Category' };
+  var BASE_BTNS = ['FABRIC', 'BLANKET', 'PRINTING COLOR', 'PRINTING CHEMICAL', 'WASHING CHEMICAL'];
+  var BTN_TITLE = { 'FABRIC': 'Fabric', 'BLANKET': 'Blanket', 'PRINTING COLOR': 'Printing Color', 'PRINTING CHEMICAL': 'Printing Chemical', 'WASHING CHEMICAL': 'Washing Chemical', 'OTHER': 'Other Category' };
   var catKey = function (c) { return String(c == null ? '' : c).replace(/\s+/g, ' ').trim().toUpperCase(); };
   function btnTitle(k) { return BTN_TITLE[k] || (k.charAt(0) + k.slice(1).toLowerCase()); }
   function shownCats() { var o = {}; BASE_BTNS.concat(ST.cats || []).forEach(function (k) { o[k] = 1; }); return o; }
@@ -276,9 +311,25 @@
     if (rows.some(function (r) { return r.item_id && !byId[r.item_id]; })) { ST.items = []; await loadItems(); byId = {}; ST.items.forEach(function (i) { byId[i.id] = i; }); }
     return rows.filter(function (r) { return r.item_id && byId[r.item_id]; }).map(function (r) { var it = byId[r.item_id]; return { t: r.merged_name, s: 'UNIT ' + unit, k: r.merged_name, i: it, fab: true }; });
   }
+  /* BLANKET (2026-12-17): the ACTIVE brands of the Brand Master as "ITEM CODE" + its Fabric Name ("4.700 KG"); an Inactive brand is not listed. A Transfer line
+     must point at an Item Master item, and the Brand Master's Item Code is the NAME of that item (category BLANKET): a brand with no such item is listed with the
+     tag "Not in Item Master" and cannot be picked (the Admin adds the item first). */
+  async function loadBlankets() {
+    var q = await SB.from('brand_master').select('item_code,fabric_name,is_active').order('item_code');
+    if (q.error) throw q.error;
+    var byName = {};
+    ST.items.forEach(function (i) { var n = catKey(i.name); if (!n) return; if (!byName[n] || catKey(i.category) === 'BLANKET') byName[n] = i; });
+    var seen = {};
+    return (q.data || []).filter(function (b) { return b.is_active !== false && String(b.item_code || '').trim(); }).map(function (b) {
+      var code = String(b.item_code).trim(), key = catKey(code); if (seen[key]) return null; seen[key] = 1;
+      var fab = b.fabric_name == null || b.fabric_name === '' ? '' : Number(b.fabric_name).toFixed(3) + ' KG', it = byName[key] || null;
+      return { t: code, s: fab ? 'Fabric Name ' + fab : 'Fabric Name: not set', k: code + ' ' + fab, i: it, blanket: true, tag: it ? '' : 'Not in Item Master' };
+    }).filter(Boolean);
+  }
   async function listFor(key) {
     await loadItems();
     if (key === 'FABRIC') return loadFabrics();
+    if (key === 'BLANKET') return loadBlankets();
     var shown = shownCats();
     if (key === 'OTHER') return ST.items.filter(function (i) { return !shown[catKey(i.category)]; }).map(rowsOf);
     return ST.items.filter(function (i) { return catKey(i.category) === key; }).map(rowsOf);
@@ -289,7 +340,7 @@
     Promise.all([loadItems(), loadCats()]).then(function () {
       var keys = BASE_BTNS.concat(ST.cats || []).concat(['OTHER']);
       rec.body.innerHTML = '<div class="sec f" style="margin-top:4px">Tap the kind of item: only its items are listed.</div><div class="tiles">'
-        + keys.map(function (k) { return '<button type="button" class="tile' + (k === 'OTHER' ? ' o' : '') + '" data-k="' + esc(k) + '"><b>' + esc(btnTitle(k).toUpperCase()) + '</b><span>' + (k === 'FABRIC' ? 'Fabric Master · ' + esc(lab(ST.store)) : k === 'OTHER' ? 'all other categories' : 'Item Master') + '</span></button>'; }).join('') + '</div>'
+        + keys.map(function (k) { return '<button type="button" class="tile' + (k === 'OTHER' ? ' o' : '') + '" data-k="' + esc(k) + '"><b>' + esc(btnTitle(k).toUpperCase()) + '</b><span>' + (k === 'FABRIC' ? 'Fabric Master · ' + esc(lab(ST.store)) : k === 'BLANKET' ? 'Brand Master · Item Code & Fabric' : k === 'OTHER' ? 'all other categories' : 'Item Master') + '</span></button>'; }).join('') + '</div>'
         + (isAdmin() ? '<button type="button" class="btn gray" id="admBtn" style="margin-top:14px">Buttons (Admin)</button>' : '');
       [].forEach.call(rec.body.querySelectorAll('[data-k]'), function (b) {
         b.addEventListener('click', async function () {
@@ -297,7 +348,10 @@
           try {
             var rows = await listFor(k); b.disabled = false;
             if (!rows.length) return toast(esc(btnTitle(k)) + ': no item to show' + (k === 'FABRIC' ? ' for ' + esc(lab(ST.store)) + '.' : '.'), 'warn');
-            pickSheet(btnTitle(k), rows, function (r) { closeSheet(rec); r.kind = k; cb(r); }, 'Search ' + btnTitle(k).toLowerCase());
+            pickSheet(btnTitle(k), rows, function (r) {
+              if (r.blanket && !r.i) { toast('<b>' + esc(r.t) + '</b> is not in the Item Master yet: ask the Admin to add it (category BLANKET), then pick it.', 'warn'); closeSheet(rec); chooseItem(cb); return; }
+              closeSheet(rec); r.kind = k; cb(r);
+            }, 'Search ' + btnTitle(k).toLowerCase());
           } catch (e) { b.disabled = false; toast(esc(e.message || e), 'error'); }
         });
       });
@@ -325,7 +379,7 @@
     var rec = openSheet('Buttons (Admin)', '', { left: 'Close', onClose: function () { if (after) after(); } });
     function draw() {
       var mine = ST.cats || [];
-      rec.body.innerHTML = '<div class="sec f" style="margin-top:4px">These buttons are always shown: Fabric, Printing Color, Printing Chemical, Washing Chemical, Other Category. Add any Item Master category as one more button for everybody.</div>'
+      rec.body.innerHTML = '<div class="sec f" style="margin-top:4px">These buttons are always shown: Fabric, Blanket, Printing Color, Printing Chemical, Washing Chemical, Other Category. Add any Item Master category as one more button for everybody.</div>'
         + '<div class="sec">Added buttons</div><div class="grp">' + (mine.length ? mine.map(function (k, i) { return '<div class="row"><span class="l">' + esc(btnTitle(k)) + '</span><span class="v"><button type="button" data-rm="' + i + '" style="color:var(--bad);font-weight:600">Remove</button></span></div>'; }).join('') : '<div class="row"><span class="hint">None yet.</span></div>')
         + '<button type="button" class="add" id="addCat"><span class="ic">+</span>Add a category button</button></div>';
       [].forEach.call(rec.body.querySelectorAll('[data-rm]'), function (b) { b.addEventListener('click', async function () { var l = mine.slice(); l.splice(+b.getAttribute('data-rm'), 1); if (await saveCats(l, 'Remove the button')) draw(); }); });
@@ -436,7 +490,7 @@
       try { sarvPendingStoreSign = sign; pdfs = await generateStorePdfs('OUTWARD', dd, rows, id, null, { images: [] }); }
       catch (e) { console.warn('[SARV] Inter-Transfer PDF:', e); toast('Transfer ' + esc(no) + ' is saved, but its PDF could not be built: ' + esc(e.message || e) + '. Use ERP › Print History › Make PDF.', 'warn'); }
       if (!pdfs || !pdfs.SINGLE || !pdfs.SINGLE.blob) toast('Transfer ' + esc(no) + ' is saved, but its Store Bill PDF was not built. Open it in ERP › Print History and press Make PDF (the gate looks for this PDF).', 'warn');
-      ST.d = newDraft(); ST.stockOk = false;
+      ST.d = newDraft(); ST.stockOk = false; ST.invNext = null;   // the next serial is read again for the next Transfer
       doneSheet('Transfer sent', no, lab(from) + ' → ' + lab(to), 'Give this number as the Store Gate Pass No. at the gate.', pdfs, 'TRANSFER ' + no + ' — ' + lab(from) + ' → ' + lab(to), function () { go('send', true); });
     } catch (e) {
       showErr(e && e.sarvSave ? sentence(e.message) : 'Not saved: ' + ((e && e.message) || e));

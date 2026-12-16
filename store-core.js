@@ -26718,7 +26718,7 @@ let PR_TEAL=[13,92,83];
      /* TRANSFER (2026-12-12): stock that comes from the other unit is not unloaded from a supplier's vehicle at this gate, so
         no Unloader step applies: neither the Unloader Supervisor nor the gate's Unloader is asked or waited for, and no unload info
         is printed. (The MD approval below is unchanged.) */
-     const trNoUl=!sarvEditingInwardId&&(byId('inwNatureOfInward')?.value||'')==='Transfer';
+     const trNoUl=!sarvEditingInwardId&&((byId('inwNatureOfInward')?.value||'')==='Transfer'||inwGateChosenNoUl_());   // (a Hydra / JCB or visitor gate entry: no Unloader step either)
      if(trNoUl)sarvInwUnloadActive=null;
      const gul=trNoUl?true:await inwGateUlGate_();
      if(gul===false)return;
@@ -37092,6 +37092,15 @@ function inwGateIsRetEntry_(r){return !!r&&/^REPAIR$/i.test(String(r.refType||''
    form leaves them out. Booked like a gate Inward: inward_entries.gate_entry_no = the TRANSFER IN entry's number. */
 function inwIsTrForm_(){return (byId('inwNatureOfInward')?.value||'')==='Transfer';}
 function inwGateIsTrEntry_(r){return !!r&&r.kind==='TRANSFER';}
+/* HYDRA / JCB (2026-12-17, sql/GATE_HYDRA_STORE_LIST_MIGRATION.sql): a gate Hydra / JCB entry (gate › Hydra / JCB › New Entry) is listed here once its approver
+   approves it, so the Store books its bill (Inward / Inward NB, Gate Entry No. = HYD-xxxx) like any gate entry; it shows as pending on the Gate Entry Board until then.
+   Nothing is unloaded from a Hydra: no Unloader Supervisor and no gate Unloader step (saveInwardWithPdf_ skips both, like a Transfer). The gate's own
+   "Store Entry" step of the Hydra reads this booking (gate_inw_track) and prefills its Store No. */
+function inwGateIsHyd_(r){return !!r&&r.kind==='HYDRA / JCB';}
+function inwGateChosenHyd_(){const r=(sarvInwGate.list||[]).find(x=>x.no===sarvInwGateChosen);return inwGateIsHyd_(r);}
+/* NO UNLOADER STEP (2026-12-17): a Store entry booked against a gate HYDRA / JCB entry or a gate VISITOR entry (Working / Store-entry visitor) never goes to the
+   Unloader Supervisor and never waits for a gate Unloader: nothing is unloaded from a Hydra, and a visitor's firm sends no material. (The MD approval is unchanged.) */
+function inwGateChosenNoUl_(){const r=(sarvInwGate.list||[]).find(x=>x.no===sarvInwGateChosen);return !!r&&(inwGateIsHyd_(r)||r.kind==='VISITOR');}
 const inwTrGate_=g=>g==='G1'?'Gate-1':'Gate-2';
 function inwTrOpt_(r){
   const t=r.trf||{}, ready=inwGateReady_(r);
@@ -37271,6 +37280,7 @@ function inwGateRender_(){
   sel.innerHTML='<option value="">-- Select the gate\'s Inward entry / Store Inward No. --</option>'+inpHtml+chlHtml+ulHtml+(grp?'<optgroup label="'+(tr?'Unit Transfer · sent by the other store':'Gate Inward entries')+'">':'')+opts.map(r=>r.kind==='TRANSFER'?inwTrOpt_(r):
     // ready for the Store entry = GREEN in the list (data-iosdd-cls for the ios-dropdown list, style for a native one)
     '<option value="'+escText(r.no)+'"'+(inwGateReady_(r)?' data-iosdd-cls="ok" style="background:#dcfce7;color:#166534;font-weight:700;"':'')+'>'+escText(r.no)+(r.kind==='VISITOR'?' · '+escText(inwVisLabel_(r))+' visitor '+escText(r.visitor||'-')+' of':'')
+      +(inwGateIsHyd_(r)?' · Hydra / JCB'+(r.work?' ('+escText(r.work)+')':'')+' from':'')
       +(inwGateIsSmp_(r)?' · Sample / Other ('+escText(r.returnType==='RETURNABLE'?'Returnable':'Non-Returnable')+')'+(r.item?' '+escText(r.item):'')+' from':'')+' · '+escText(r.party||'-')+(r.refNo?' · '+escText((r.refType||'Ref')+' '+r.refNo):'')
       +(r.vehicle&&r.vehicle!=='N/A'?' · '+escText(r.vehicle):'')+' · '+escText(inwGateDmyT_(r.inTime))+' · '+escText(inwGateStepTxt_(r))+'</option>').join('')+(grp?'</optgroup>':'');
   if(cur&&(opts.some(r=>r.no===cur)||ulOpts.some(r=>INW_UL_PFX+r.no===cur)||inp.some(p=>INP_PFX+p.id===cur)||chl.some(r=>CHL_PFX+r.id===cur)))sel.value=cur;
@@ -37308,7 +37318,7 @@ function inwGateCheck_(){
   let refChange=null;
   if(pos.length&&!(/^PO$/i.test(r.refType||'')&&same(pos,refs)))refChange={type:'PO',no:pos.join(', ')};
   else if(!pos.length&&prs.length&&!(/^PR$/i.test(r.refType||'')&&same(prs,refs)))refChange={type:'PR',no:prs.join(', ')};
-  if(r.kind==='VISITOR'||inwGateIsSmp_(r))refChange=null;   // a Working visitor / Sample: nothing to write back (gate_inward_set_ref knows Inward entries only)
+  if(r.kind==='VISITOR'||inwGateIsSmp_(r)||inwGateIsHyd_(r))refChange=null;   // a Working visitor / Sample: nothing to write back (gate_inward_set_ref knows Inward entries only)
   if(refChange)warns.push('Gate '+(r.refType||'Ref')+' '+(refs.join(', ')||'-')+' → this Inward '+refChange.type+' '+refChange.no+': the gate entry is updated to it on Save');
   return {row:r,errs,warns,refChange};
 }
@@ -37754,7 +37764,7 @@ async function inwGateRefSync_(entryNo,inwardId){
    uploads meanwhile (the list refresh notices it). No migration = a note.
    ═══════════════════════════════════════════════════════════════════════ */
 var sarvInwGatePh={uid:'',sig:'',busy:false,err:'',list:[]};
-const GATE_PH_LABEL={visitorPhoto:'Gate · Visitor',billPhoto:'Gate · Bill',itemPhoto:'Gate · Item',vehiclePhoto:'Gate · Vehicle (weighbridge)',outPhoto:'Gate · Vehicle at Out'};
+const GATE_PH_LABEL={inwardPhoto:'Gate · Hydra / JCB',stopPhoto:'Gate · Work complete',visitorPhoto:'Gate · Visitor',billPhoto:'Gate · Bill',itemPhoto:'Gate · Item',vehiclePhoto:'Gate · Vehicle (weighbridge)',outPhoto:'Gate · Vehicle at Out'};
 async function inwGatePhotosLoad_(r){
   const S=sarvInwGatePh, ul=inwGateUlOf_(r);
   S.uid=r&&!inwGateIsTrEntry_(r)?String(r.uid||''):''; S.sig=r?r.uid+'|'+(ul?ul.status+(ul.photoCount||0):''):'';   // a Unit Transfer has no guard photos in gate_inward_photos S.list=[]; S.err='';
@@ -37767,7 +37777,7 @@ async function inwGatePhotosLoad_(r){
     const d=q.data||{};if(d.success===false)throw new Error(String(d.error||'NOT_FOUND'));
     if(S.uid!==uid)return;   // another entry picked meanwhile
     const g=d.gate||{}, list=[];
-    ['visitorPhoto','billPhoto','itemPhoto','vehiclePhoto','outPhoto'].forEach(k=>{if(sarvIsPhoto_(g[k]))list.push({src:g[k],label:GATE_PH_LABEL[k],who:'gate'});});
+    ['visitorPhoto','inwardPhoto','billPhoto','itemPhoto','vehiclePhoto','stopPhoto','outPhoto'].forEach(k=>{if(sarvIsPhoto_(g[k]))list.push({src:g[k],label:GATE_PH_LABEL[k],who:'gate'});});
     const u=(d.unloader||[]).filter(x=>sarvIsPhoto_(x)), by=((d.ul||{}).doneBy)||'';
     u.forEach((src,i)=>list.push({src,label:'Unloader · Photo '+(i+1)+' of '+u.length+(by?' · '+by:''),who:'ul'}));
     S.list=list;
@@ -37935,6 +37945,26 @@ function inwGatePipeHtml_(row){
        +(row.returnType==='RETURNABLE'?' · it is RETURNABLE: the gate sends it back with an Outward later':'')]));}
     return '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;">'+steps.join(arrow)+'</div>';
   }
+  // a Hydra / JCB (GATE_HYDRA_STORE_LIST_MIGRATION.sql): Gate In → Approver approved → Work → Store entry (the bill)
+  if(inwGateIsHyd_(row)){
+    const stg=String(row.hydraStage||'').toUpperCase();
+    steps.push(step('done','Gate In · Hydra / JCB',inwGateDmyT_(row.inTime),[
+      row.work?'Work: <b>'+escText(row.work)+'</b>':'',
+      row.vehicle&&row.vehicle!=='N/A'?'Vehicle: <b>'+escText(row.vehicle)+'</b>':'',
+      row.guard?'Guard: '+escText(row.guard):'',
+      row.outTime?'Gate Out: '+escText(inwGateDmyT_(row.outTime)):'Still inside'
+    ]));
+    steps.push(ap&&ap.status==='APPROVED'
+      ?step('done','Approver Approved',inwGateDmyT_(ap.at),['By <b>'+escText(ap.by||row.approver||'-')+'</b>'])
+      :inwGateApPending_(row)?step('wait','Waiting: Approver','',['<b>'+escText(row.approver||(ap&&ap.by)||'-')+'</b> to approve on the launcher › Gate Approvals','Nothing is filled from it before'])
+      :step('off','Approver','',[row.approver?escText(row.approver):'']));
+    steps.push(stg==='RUNNING'?step('wait','Work Running',inwGateDmyT_(row.workStart),['The gate stops the timer when the work is done'])
+      :stg==='APPROVAL'||!stg?step('off','Work','',['Starts at the gate after the approval'])
+      :step('done','Work Done',inwGateDmyT_(row.stopTime),[row.minutes?'<b>'+escText(row.minutes)+'</b> minutes':'']));
+    steps.push(inwGateApPending_(row)?step('wait','Store Entry','Locked',['Allowed only after the approver approves'])
+      :step('done','Store Entry','Ready to Submit',['The Supplier Name of this bill is the party of the gate entry: <b>'+escText(row.party||'-')+'</b>','No Unloader: nothing is unloaded from a Hydra / JCB']));
+    return '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;">'+steps.join(arrow)+'</div>';
+  }
   // a Working visitor of the firm (GATE_VISITOR_WORKING_MIGRATION.sql): Gate In → Host approved → Store entry
   if(row.kind==='VISITOR'){
     steps.push(step('done','Gate In · Visitor',inwGateDmyT_(row.inTime),[
@@ -37948,7 +37978,7 @@ function inwGatePipeHtml_(row){
       ?step('done','Host Approved',inwGateDmyT_(ap.at),['By <b>'+escText(ap.by||row.host||'-')+'</b>'])
       :inwGateApPending_(row)?step('wait','Waiting: Approver','',['<b>'+escText(row.approver||ap.by||'-')+'</b> to approve on the launcher › Gate Approvals','Nothing is filled from it before'])
       :step('off','Host','',['Old visitor entry: no approval asked']));
-    steps.push(step('off','Unloader','',['Working visitor: no Unloader. The Unloader Supervisor checks this Inward on Submit']));
+    steps.push(step('off','Unloader','',['Visitor: no Unloader step (nothing is unloaded)']));
     steps.push(inwGateApPending_(row)?step('wait','Store Entry','Locked',['Allowed only after the host approves'])
       :step('done','Store Entry','Ready to Submit',['The Firm Name is the Supplier Name of this Inward']));
     return '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;align-items:stretch;">'+steps.join(arrow)+'</div>';
@@ -38178,7 +38208,7 @@ function inwGateApPending_(r){ return !!(r&&r.approval&&String(r.approval.status
 function inwGateStepTxt_(r){
   if(inwGateIsTrEntry_(r)){const g=inwTrGate_((r.trf||{}).toGate);return r.transit?'On the way: not received at '+g+' yet':'Received at '+g+' · ready for Store entry';}
   if(inwGateApPending_(r))return 'Waiting: Approver'+(r.approver?' '+r.approver:'')+' to approve';
-  if(!r||r.kind==='VISITOR')return 'Ready for Store entry';
+  if(!r||r.kind==='VISITOR'||inwGateIsHyd_(r))return 'Ready for Store entry';
   if(!Object.prototype.hasOwnProperty.call(r,'unload'))return 'Ready for Store entry';
   const ul=inwGateUlOf_(r);
   if(!ul)return r.approval?'Waiting: Unloader to be assigned':'Ready for Store entry';
@@ -38916,6 +38946,7 @@ function gbItems_(){
     const nb=inwGateIsNbEntry_(r), ret=inwGateIsRetEntry_(r), ready=inwGateReady_(r);
     const lines=[];
     if(r.kind==='VISITOR')lines.push(inwVisLabel_(r)+' visitor '+(r.visitor||'-'));
+    if(inwGateIsHyd_(r))lines.push('Hydra / JCB'+(r.work?' · '+r.work:'')+(r.minutes?' · '+r.minutes+' min':''));
     if(inwGateIsSmp_(r))lines.push('Sample / Other ('+(r.returnType==='RETURNABLE'?'Returnable':'Non-Returnable')+')'+(r.item?' · '+r.item:''));
     if(r.refNo)lines.push((ret?'Repair Outward':(r.refType||'Ref'))+' '+r.refNo);
     if(r.vehicle&&r.vehicle!=='N/A')lines.push('Vehicle '+r.vehicle);
@@ -38947,6 +38978,7 @@ function gbItems_(){
   (GB.cx||[]).forEach(r=>{
     const lines=[];
     if(r.kind==='VISITOR')lines.push('Working visitor');
+    else if(r.kind==='HYDRA / JCB')lines.push('Hydra / JCB');
     else if(r.kind==='SAMPLE / OTHER')lines.push('Sample / Other');
     if(r.refNo)lines.push((r.refType||'Ref')+' '+r.refNo);
     if(r.vehicle&&r.vehicle!=='N/A')lines.push('Vehicle '+r.vehicle);
