@@ -1934,10 +1934,15 @@
         <p class="pm-hint">The same <b>Brand Master</b> as the ERP: <b>ITEM CODE</b> = the packing Quality, <b>SLAVE PACKING
             STANDARD QUANTITY</b> = its Std Pcs. <b>New Brand</b> takes every Brand column; anyone other than the Admin
             sends it to the Admin for approval. A saved Item Code is never changed or deleted, because orders and packing
-            slips keep it as text. Inactive ones are not offered for new entries.</p>
+            slips keep it as text. Inactive ones are hidden from this list and from every pick list (choose <b>Inactive</b> or <b>All</b> in the status box to see them).</p>
         <div id="qm-banner"></div>
         <div class="pm-toolbar">
             <input type="text" id="qm-search" placeholder="Search item code, category, size, SKU..." oninput="qmRenderList()" autocomplete="off">
+            <select id="qm-filter" onchange="qmRenderList()" title="Inactive brands are hidden by default">
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+                <option value="all">All</option>
+            </select>
             <select id="qm-sort" onchange="qmRenderList()">
                 <option value="az">Item Code A–Z</option>
                 <option value="new">Newest first</option>
@@ -15725,7 +15730,10 @@ async function qmLoad(force) {
 function qmFiltered_() {
     var words = String((document.getElementById('qm-search') || {}).value || '').toUpperCase().split(/\s+/).filter(Boolean);
     var sort = (document.getElementById('qm-sort') || {}).value || 'az';
+    var st = (document.getElementById('qm-filter') || {}).value || 'active';   // Inactive brands are hidden unless asked for
     var rows = _qm.rows.filter(function(r) {
+        if (st === 'active' && r.is_active === false) return false;
+        if (st === 'inactive' && r.is_active !== false) return false;
         var hay = (String(r.quality || '') + ' ' + String(r.sku || '') + ' ' + String(r.std_pcs || '') + ' ' +
                    QM_COLS.map(function(c) { return r[c.k] == null ? '' : String(r[c.k]); }).join(' ') + ' ' + (r.is_active === false ? 'INACTIVE' : 'ACTIVE')).toUpperCase();
         return words.every(function(w) { return hay.indexOf(w) >= 0; });
@@ -15744,7 +15752,7 @@ function qmRenderList() {
     var rows = qmFiltered_(), can = qmCanManage_();
     document.getElementById('qm-count').textContent = rows.length === _qm.rows.length
         ? _qm.rows.length + ' brands' : rows.length + ' of ' + _qm.rows.length + ' brands';
-    if (!rows.length) { list.innerHTML = '<p class="pm-empty">' + (_qm.rows.length ? 'No brand matches the search.' : 'No brands yet.') + '</p>'; return; }
+    if (!rows.length) { list.innerHTML = '<p class="pm-empty">' + (_qm.rows.length ? 'No brand matches the search / status.' : 'No brands yet.') + '</p>'; return; }
     var e = escapeHtmlJs;
     var dash = '<span style="color:#cbd5e1">—</span>';
     var cell = function(v) { return '<td class="dt">' + (v == null || v === '' ? dash : e(String(v))) + '</td>'; };
@@ -16827,9 +16835,9 @@ function skRender() {
     document.getElementById('sk-date-wrap').style.display = can ? '' : 'none';
     document.getElementById('sk-save-btn').style.display = can ? '' : 'none';
 
-    // Every Item List quality + any quality that has stock for this type
+    // Every ACTIVE Brand Master quality + any quality that has stock for this type (an Inactive quality is hidden unless it still holds stock)
     var quals = [], seen = {};
-    _soQualityMap.forEach(function(v) { var k = skNorm_(v); if (!seen[k]) { seen[k] = 1; quals.push(v); } });
+    _soQualityMap.forEach(function(v, key) { if (_soQualityOff.has(key)) return; var k = skNorm_(v); if (!seen[k]) { seen[k] = 1; quals.push(v); } });
     _sk.rows.forEach(function(r) {
         if (skNorm_(r.itemType) !== tk) return;
         var k = skNorm_(r.quality); if (!seen[k]) { seen[k] = 1; quals.push(r.quality); }

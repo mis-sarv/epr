@@ -499,12 +499,12 @@
 
                     <!-- Vehicle No -->
                     <div>
-                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle Number</label>
-                        <div class="relative">
-                            <input type="text" id="inVehicle" autocomplete="off" placeholder="Choose the vehicle from the list" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm uppercase font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
-                            <div id="inVehicleList" class="gate-combo hidden"></div>
-                        </div>
-                        <p class="text-[10px] font-semibold text-gray-400 mt-1">Only vehicles of the list can be chosen. Type to search it.</p>
+                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle Number <span class="text-red-500">*</span></label>
+                        <!-- COMPULSORY (2026-12-16). The same list + checks as the Dharam Kanta Vehicle No.: Packing › Vehicles in the dropdown (gateDkVehicleList), a new number can be typed
+                             (4-15 letters / numbers), its RTO code must be a real one, and the State / District of the code shows under the box (inwVehRtoPaint). -->
+                        <input type="text" id="inVehicle" list="gateDkVehicleList" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" pattern="[A-Z0-9]+" required title="Letters and numbers only, no space or special character" oninput="dkVehClean(this); inwVehRtoPaint()" onchange="dkVehClean(this); inwVehRtoPaint()" placeholder="HR20AB1234" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
+                        <p id="inVehRto" class="hidden text-[11px] leading-snug mt-1"></p>
+                        <p class="text-[10px] font-semibold text-gray-400 mt-1">Compulsory. Pick the vehicle from the list or type its number; the State and District of its RTO code show below.</p>
                     </div>
 
                     <!-- Bill Photo & Item Photo (Compressed & Saved with Preview) -->
@@ -776,7 +776,7 @@
                         <div id="outTrVehRow" class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle No</label>
-                                <input type="text" id="outTrVehicle" list="gateVehicleList" autocomplete="off" placeholder="Blank = by hand" style="text-transform:uppercase" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white">
+                                <input type="text" id="outTrVehicle" list="gateDkVehicleList" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" oninput="dkVehClean(this); outVehRtoPaint()" onchange="dkVehClean(this); outVehRtoPaint()" placeholder="Blank = by hand" style="text-transform:uppercase" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white">
                             </div>
                             <div>
                                 <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Driver / Person</label>
@@ -3642,18 +3642,18 @@
             out.forEach(o => { if (isFieldBoyName(o.value)) o.sub = 'Field Boy'; });
             return out.sort((a, b) => a.value.localeCompare(b.value));
         }
-        const inwardVehicleOptions = () => allVehicles().map(v => ({ value: v.no, sub: v.note }));
         // Hydra / JCB Supplier Name: the same suppliers / local parties the old dropdown had (allParties), now searchable
         const hydraSupplierOptions = () => allParties().map(p => ({ value: p, sub: '' }));
 
         function initInwardCombos() {
             gateCombo({ inputId: 'inPartyName', listId: 'inPartyList', options: inwardPartyOptions, emptyText: 'No such party. Use Add Party if it is new.', onPick: inwardPartyPicked });
-            gateCombo({ inputId: 'inVehicle', listId: 'inVehicleList', options: inwardVehicleOptions, emptyText: 'No such vehicle in the list.' });
             gateCombo({ inputId: 'dispDkSlipNo', listId: 'dispDkSlipList', options: dispDkSlipOptions, emptyText: 'No Dharam Kanta Slip with a packing slip / waste bill on its vehicle. Weigh the empty vehicle in Dharam Kanta, then make its packing slip in the ERP.', onPick: lookupDispatchDkSlip });
             gateCombo({ inputId: 'storePassSelect', listId: 'storePassList', options: storePassOptions, emptyText: "No Store Outward of today to check out. Tap the refresh button at the top if one was just made.", onPick: fetchStoreGatePassDetails });
             gateCombo({ inputId: 'hostName', listId: 'hostNameList', options: visHostOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve a visitor.' });
             gateCombo({ inputId: 'visFirm', listId: 'visFirmList', options: hydraSupplierOptions, emptyText: 'No such party. Use Add Party if it is new.' });
             gateCombo({ inputId: 'hydraSupplierName', listId: 'hydraSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
+            { const ovb = document.getElementById('outTrVehicle'); if (ovb && ovb.form) ovb.form.addEventListener('reset', () => setTimeout(outVehRtoPaint, 0)); }
+            { const ivb = document.getElementById('inVehicle'); if (ivb && ivb.form) ivb.form.addEventListener('reset', () => setTimeout(inwVehRtoPaint, 0)); }   // a cleared form clears the State / District line
             gsInit();   // 1E UNIVERSAL SEARCH
             gateCombo({ inputId: 'hydraApprover', listId: 'hydraApproverList', options: visHostOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve a Hydra / JCB.' });
             gateCombo({ inputId: 'smpSupplier', listId: 'smpSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
@@ -4042,6 +4042,7 @@
             }
 
             if (viewId === 'inwardForm') {
+                try { rtoLoad(false); inwVehRtoPaint(); } catch (e) { }   // Vehicle Number: the RTO code list (State / District), kept on the phone
                 inwApLoad(false);   // ready for the Whom to Approve popup after Send
                 // Inward No. of the chosen In Entry Type (an NB never without its PIN); the Store ref follows its digits
                 if (INW_ENTRY_TYPE === 'INWARD NB' && !INW_NB_AUTH) INW_ENTRY_TYPE = 'INWARD';
@@ -4060,6 +4061,7 @@
                 document.getElementById('formOutwardStore').reset();
                 if (GATE_COMBOS.storePassSelect) GATE_COMBOS.storePassSelect.set('', true);
                 outStoreApplyMode();
+                try { rtoLoad(false); outVehRtoPaint(); } catch (e) { }   // RTO code list for the vehicle's State / District
                 gateFillNo(OUT_STORE_TR ? 'TRN' : 'OUT', 'outStoreOutwardNo', 'outStoreOutwardNoHint');   // Send to Unit-X has its own Transfer No. series
                 document.getElementById('storeFetchedBox').classList.add('hidden');
                 document.getElementById('storeBillBox').classList.add('hidden');
@@ -4518,7 +4520,12 @@
                 showIosBanner(INW_RET ? 'Choose the Repair Outward No. first: the party comes from it' : 'Please choose the Party Name from the list!', 'error');
                 return;
             }
-            { const vv = document.getElementById('inVehicle').value.trim(); if (vv && !GATE_COMBOS.inVehicle.match(vv)) { showIosBanner('Choose the Vehicle Number from the list!', 'error'); return; } }
+            {   // VEHICLE NUMBER IS COMPULSORY (2026-12-16): 4-15 letters / numbers, and its RTO code must be a real one (same rule as the Dharam Kanta Vehicle No.)
+                const vb = document.getElementById('inVehicle'); vb.value = dkVehOnly(vb.value);
+                if (!vb.value) { showIosBanner('Vehicle Number is required', 'error'); inwVehRtoPaint(); vb.focus(); return; }
+                if (!/^[A-Z0-9]{4,15}$/.test(vb.value)) { showIosBanner('Vehicle No. must be 4 to 15 letters / numbers only, with no space or special character (e.g. HR20AB1234)', 'error'); vb.focus(); return; }
+                const rb = dkRtoBlock(vb.value); if (rb) { showIosBanner(rb, 'error'); inwVehRtoPaint(); vb.focus(); return; }
+            }
             // PO / PR Number: only numbers of the party's list (the box is read-only, filled by the Pending list)
             {
                 const rt0 = document.getElementById('inRefType').value === 'PR' ? 'PR' : document.getElementById('inRefType').value === 'REPAIR' ? 'Repair Outward' : 'PO';
@@ -4532,7 +4539,7 @@
             const partyName = document.getElementById('inPartyName').value;
             const refType = document.getElementById('inRefType').value;
             const refNo = document.getElementById('inRefNo').value.trim();
-            const vehicle = document.getElementById('inVehicle').value.trim().toUpperCase() || 'N/A';
+            const vehicle = document.getElementById('inVehicle').value.trim().toUpperCase();
 
             let dkSummary = '', dk = null;
             if (isInwardDkActive) {
@@ -6568,6 +6575,9 @@
         // (host "DK: <slip>") is Out. A Dharam Kanta slip itself has no Mark Out any more (dkNoMarkOut); slips marked Out
         // before that still count as out. A deleted slip is gone from gateEntries, so it frees the vehicle too.
         const dkVehKey = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        /* BY HAND (2026-12-16): the Vehicle No. BYHAND (also typed BY HAND / BY-HAND) is a free entry for a vehicle with no number: NO RTO / State code check,
+           no 'already has an open slip' / 'still inside the other gate' check, and several BYHAND slips can be open at once (each is its own vehicle). */
+        const isByHandVeh = v => dkVehKey(v) === 'BYHAND';
         // A Dharam Kanta slip leaves the gate only through its Dispatch Packing entry, never by a Mark Out of its own.
         const dkNoMarkOut = e => !!e && e.category === 'DHARAM KANTA';
         // The logged-in ERP user has the Admin role (a login cached before this flag existed counts as not Admin until the next online start).
@@ -6646,7 +6656,7 @@
                 if (d.deleted_at || bySlip.has(d.id) || dkExited(d)) return false;
                 if (!withExpired && dkExpired(d, now)) return false;
                 const k = dkVehKey(d.vehicle);
-                return !(k && lastByVeh[k] && lastByVeh[k] >= (Date.parse(d.inTime) || 0));
+                return !(k && k !== 'BYHAND' && lastByVeh[k] && lastByVeh[k] >= (Date.parse(d.inTime) || 0));
             });   // newest first, like gateEntries
         }
         /* (2026-11-26) A slip's Dispatch Packing entry FREES the vehicle once the vehicle may go, not only after a Mark Out
@@ -6669,7 +6679,7 @@
             gateEntries.forEach(d => {
                 if (d.category !== 'DHARAM KANTA' || d.deleted_at || d.status === 'OUT' || dkExited(d) || !dkVehKey(d.vehicle)) return;
                 if (dkExpired(d)) return;                           // expired with nothing loaded: the vehicle needs a NEW Dharam Kanta slip
-                const ps = disp[d.id] || [], k = dkVehKey(d.vehicle), t = Date.parse(d.inTime) || 0;
+                const ps = disp[d.id] || [], k = isByHandVeh(d.vehicle) ? 'BYHAND#' + d.id : dkVehKey(d.vehicle), t = Date.parse(d.inTime) || 0;   // each BY HAND slip stands on its own
                 if (ps.some(dkDispGone)) return;                    // dispatched and allowed to go: the vehicle is free again
                 if (goneByVeh[k] && goneByVeh[k] >= t) return;      // the vehicle went out through another Dispatch Packing entry since
                 if ((newestDk[k] || 0) > t) return;                 // an older slip: a newer slip of the vehicle took its place
@@ -6677,7 +6687,7 @@
             });
             return out;   // newest first, like gateEntries
         }
-        const dkPendingFor = veh => { const k = dkVehKey(veh); return k ? dkPendingSlips().find(x => x.key === k) || null : null; };
+        const dkPendingFor = veh => { const k = dkVehKey(veh); return k && !isByHandVeh(veh) ? dkPendingSlips().find(x => x.key === k) || null : null; };   // BY HAND is never blocked
         function dkBlockText(p) {
             return `Vehicle ${p.slip.vehicle} already has Slip ${p.slip.id}: ${p.disp ? 'Dispatch Packing entry ' + p.disp.id + ' is waiting for its approval' : 'Dispatch Packing slip pending'}. A new slip is possible once its Dispatch Packing entry is approved (Done) or Out, or if that slip is deleted.`;
         }
@@ -6789,6 +6799,7 @@
             const R = rtoInit();
             let key = String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
             if (!key) return { empty: true };
+            if (key === 'BYHAND') return { byhand: true };                           // BY HAND: free entry, no State code
             if (!R.map.size) return { nolist: true };
             key = key.replace(/^DL0(\d)/, 'DL$1');                                  // DL01C… = DL1C…
             if (!/^[A-Z]/.test(key)) return { bad: true, code: key.slice(0, 4), why: 'a vehicle number starts with the 2 letters of its State' };
@@ -6813,12 +6824,18 @@
             const off = String(row[3] || '').trim(), dis = String(row[4] || '').trim();
             return row[0] + ' · ' + row[2] + (dis ? ' · ' + dis : '') + (off && off !== dis && !dis.includes(off) ? ' (RTO ' + off + ')' : '') + (row[5] ? ' · older code' : '');
         }
-        function dkRtoPaint() {
-            const inp = document.getElementById('dkVehicleNo'); if (!inp) return;
-            let p = document.getElementById('dkVehRto');
-            if (!p) { p = document.createElement('p'); p.id = 'dkVehRto'; inp.insertAdjacentElement('afterend', p); }
+        function dkRtoPaint() { vehRtoPaint_('dkVehicleNo', 'dkVehRto'); if (document.getElementById('inVehicle')) inwVehRtoPaint(); if (document.getElementById('outTrVehicle')) outVehRtoPaint(); }
+        // the Inward form's Vehicle Number: the same State · District line as the Dharam Kanta box
+        function inwVehRtoPaint() { vehRtoPaint_('inVehicle', 'inVehRto'); }
+        // Out From Store: the same vehicle list (Packing › Vehicles) and the State · District line of the RTO code (the box stays optional, nothing is blocked)
+        function outVehRtoPaint() { vehRtoPaint_('outTrVehicle', 'outTrVehRto'); }
+        function vehRtoPaint_(inputId, pid) {
+            const inp = document.getElementById(inputId); if (!inp) return;
+            let p = document.getElementById(pid);
+            if (!p) { p = document.createElement('p'); p.id = pid; inp.insertAdjacentElement('afterend', p); }
             const c = rtoCheck(inp.value); let txt = '', cls = 'text-gray-500';
             if (c.ok) { txt = rtoInfoText(c.row); cls = 'text-emerald-700 font-bold'; }
+            else if (c.byhand) { txt = 'BY HAND · free entry (no State code / open-slip checks)'; }
             else if (c.bad) { txt = 'Wrong Vehicle No. · ' + c.why; cls = 'text-red-600 font-extrabold'; }
             else if (c.partial && c.state) { txt = c.state + ' …'; }
             else if (c.nolist && dkVehKey(inp.value).length >= 4) { txt = RTO && RTO.nomig ? 'RTO code list: the server needs GATE_RTO_CODES_MIGRATION.sql, the number is not checked' : 'RTO code list not loaded yet: the number is not checked'; cls = 'text-amber-700'; rtoLoad(false); }
@@ -10126,7 +10143,7 @@
         })();
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
-    <script src="gate-link.js?v=20261212b"></script>
+    <script src="gate-link.js?v=20261216a"></script>
     <script src="gate-reports.js?v=20261216a"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>

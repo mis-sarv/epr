@@ -474,7 +474,7 @@
       }
     }
   </style>
-<link rel="stylesheet" href="tw/wharehouse_stk.css?v=cf6307e1" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/wharehouse_stk.css?v=c370f30f" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
 
@@ -1789,7 +1789,7 @@
         BAD_SKU: 'SKU Code: capitals, digits, - . / only (max 30), and not the automatic form Q-<number>.', NO_ITEM: 'This item is no longer in the Item List.',
         REASON_REQUIRED: 'Write the reason for changing the Standard PCS (5+ letters).', BAD_TYPE: 'Choose Stock In, Transfer or Stock Out.',
         BAD_QTY: 'Enter Packs and / or Loose Pcs (more than 0).', NO_RACK: 'This rack does not exist (any more).', SAME_RACK: 'Source and destination racks must be different.',
-        NOT_ENOUGH: 'Not enough stock in this rack.', OVER_CAPACITY: 'The rack would go over its capacity.', BAD_RACK_CODE: 'Rack code: capitals, digits, - . / only (max 30).',
+        ITEM_INACTIVE: 'This item is Inactive in the Brand Master: Stock-In is not allowed.', NOT_ENOUGH: 'Not enough stock in this rack.', OVER_CAPACITY: 'The rack would go over its capacity.', BAD_RACK_CODE: 'Rack code: capitals, digits, - . / only (max 30).',
         NO_FLOOR: 'Choose a floor.', BAD_CAPACITY: 'Capacity must be a whole number of packs from 1.', RACK_EXISTS: 'This rack code already exists.',
         CAPACITY_BELOW_STOCK: 'The capacity cannot be below the packs already in the rack.', RACK_NOT_EMPTY: 'Move or take out the stock of this rack first.',
         BAD_PREFIX: 'Prefix: 1-5 letters / digits.', PREFIX_EXISTS: 'This prefix is already used by another floor.', LAST_FLOOR: 'The last floor cannot be deleted.',
@@ -1838,7 +1838,8 @@
       function applyServer(d) {
         const items = (d.items || []).map((i) => ({
           id: i.id, sku: String(i.sku || ('Q-' + i.id)).toUpperCase(), name: i.quality, unit: i.unit || 'pcs',
-          stdPcs: Math.max(1, Number(i.stdPcs) || 1), customFields: i.fields || {}
+          stdPcs: Math.max(1, Number(i.stdPcs) || 1), customFields: i.fields || {},
+          active: i.isActive !== false   // Brand Master: Inactive (sql/WAREHOUSE_ITEM_ACTIVE_MIGRATION.sql); a server without it = every item active
         }));
         const byId = {}; SKU_MAP = {};
         items.forEach((i) => { byId[i.id] = i; SKU_MAP[i.sku] = i; });
@@ -1861,6 +1862,12 @@
         if (!state.floors.some((f) => f.id === state.activeFloor)) state.activeFloor = state.floors[0] ? state.floors[0].id : 1;
         if (!getRackByCode(state.selectedRackCode)) state.selectedRackCode = (state.racks.find((r) => r.floor === state.activeFloor) || state.racks[0] || {}).code || '';
       }
+      /* BRAND MASTER INACTIVE (2026-12-16): an item made Inactive in the Brand Master is left out of every pick list here (scan / transfer
+         item box, label sheet, barcode scan). It stays in state.catalog (the racks, the log and the reports still know it) and in the
+         Item Manager, tagged Inactive. One exception: an Inactive item that still has STOCK in a rack is offered for Transfer / Out, so
+         the stock is never stranded; Stock-In of an Inactive item is refused. */
+      function itemHasStock(item) { return state.racks.some((r) => Number(r.items?.[item.sku] || 0) > 0); }
+      function itemOffered(item) { return !!item && (item.active !== false || itemHasStock(item)); }
       function setDbStatus(text, ok = true) {
         const txtEl = document.getElementById('dbStatusText');
         const dotEl = document.getElementById('dbStatusDot');
@@ -2447,8 +2454,8 @@
           return `<optgroup label="${escapeHtml(fl.name)}">${opts}</optgroup>`;
         }).join('');
 
-        const skuOptionsHtml = state.catalog.map((item) =>
-          `<option value="${escapeHtml(item.sku)}">${escapeHtml(item.name)} — ${escapeHtml(item.sku)} (Std ${item.stdPcs})</option>`
+        const skuOptionsHtml = state.catalog.filter(itemOffered).map((item) =>
+          `<option value="${escapeHtml(item.sku)}">${escapeHtml(item.name)} — ${escapeHtml(item.sku)} (Std ${item.stdPcs})${item.active === false ? ' · Inactive (stock only)' : ''}</option>`
         ).join('');
 
         const primarySelect = document.getElementById('scanRackSelect');
@@ -2458,7 +2465,7 @@
 
         const prevPrimary = primarySelect.value || state.selectedRackCode || state.racks[0]?.code || '';
         const prevDest = destSelect.value || state.racks.find((r) => r.floor === 4)?.code || state.racks[1]?.code || '';
-        const prevSku = skuSelect.value || state.catalog[0]?.sku || '';
+        const prevSku = skuSelect.value || state.catalog.find(itemOffered)?.sku || '';
 
         primarySelect.innerHTML = rackOptionsHtml;
         destSelect.innerHTML = rackOptionsHtml;
@@ -2467,7 +2474,7 @@
 
         if (getRackByCode(prevPrimary)) primarySelect.value = prevPrimary;
         if (getRackByCode(prevDest)) destSelect.value = prevDest;
-        if (state.catalog.some((c) => c.sku === prevSku)) {
+        if (state.catalog.some((c) => c.sku === prevSku && itemOffered(c))) {
           skuSelect.value = prevSku;
           transferSkuSelect.value = prevSku;
         }
@@ -2579,6 +2586,12 @@
           return;
         }
 
+        if (matchedSku && !itemOffered(matchedSku)) {
+          playScanBeep('error');
+          statusEl.textContent = `${matchedSku.sku} (${matchedSku.name}) is Inactive in the Brand Master.`;
+          showNotification(`${matchedSku.name} is Inactive in the Brand Master and has no stock here.`, 'error');
+          return;
+        }
         if (matchedSku) {
           playScanBeep('success');
           document.getElementById('scanSkuSelect').value = matchedSku.sku;
@@ -2832,7 +2845,7 @@
             const c = state.racks.filter((r) => r.floor === fl.id).length;
             return `<option value="FLOOR_${fl.id}">${escapeHtml(fl.name)} (${c} Racks)</option>`;
           }),
-          `<option value="ALL_SKUS">Item Catalog SKUs (${state.catalog.length} Labels)</option>`
+          `<option value="ALL_SKUS">Item Catalog SKUs (${state.catalog.filter((c) => c.active !== false).length} Labels)</option>`
         ].join('');
         // Default to Embozz Godown if present
         if (state.floors.some((f) => f.id === 4)) select.value = 'FLOOR_4';
@@ -2848,7 +2861,7 @@
 
         let labels = [];
         if (source === 'ALL_SKUS') {
-          labels = state.catalog.map((item) => ({
+          labels = state.catalog.filter((c) => c.active !== false).map((item) => ({
             top: state.dashboardConfig.brandTitle,
             code: item.sku,
             sub: `${item.name} (${item.unit})`
@@ -2998,7 +3011,7 @@
           return `
             <tr class="hover:bg-slate-50/70">
               <td class="py-2 px-2 font-mono font-bold text-slate-900">${escapeHtml(item.sku)}</td>
-              <td class="py-2 px-2 font-semibold text-slate-800">${escapeHtml(item.name)}</td>
+              <td class="py-2 px-2 font-semibold text-slate-800">${escapeHtml(item.name)}${item.active === false ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold" title="Inactive in the Brand Master: not offered for new stock">Inactive</span>' : ''}</td>
               <td class="py-2 px-2 text-right font-semibold text-slate-800">${item.stdPcs}</td>
               <td class="py-2 px-2 text-slate-600">${escapeHtml(item.unit)}</td>
               <td class="py-2 px-2 text-slate-500">${escapeHtml(details)}</td>
@@ -3398,6 +3411,7 @@
           const info = getSkuInfo(q.sku);
           const operator = (document.getElementById('scanOperatorInput').value || srv.me.name || '').trim();
           if (!q.sku || !SKU_MAP[String(q.sku).toUpperCase()]) { showNotification('Choose the item / SKU.', 'error'); return; }
+          if (mode === 'IN' && SKU_MAP[String(q.sku).toUpperCase()].active === false) { showNotification(`${info.name} is Inactive in the Brand Master: Stock-In is not allowed.`, 'error'); return; }
           if (q.packs < 0 || q.loose < 0 || q.pcs <= 0) { showNotification('Enter Packs and / or Loose Pcs (more than 0).', 'error'); return; }
           const sourceRack = getRackByCode(primaryCode);
           if (!sourceRack) { showNotification('Selected rack not found.', 'error'); return; }
