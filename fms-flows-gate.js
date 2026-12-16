@@ -37,10 +37,12 @@
     about: 'Gate → Kanta Gross → Approval → Unloader → Store Bill → Out Tare → Gate Out',
     chips: { all: 'All', list: [['IN', 'IN'], ['NB', 'NB'], ['SAMPLE', 'Sample'], ['TRANSFER', 'Transfer']], of: r => r.kind },
     info: r => [['Gate Inward No.', r.gateNo || '-'], ['Type', KIND[r.kind] || r.kind || '-'], ['Party', r.party || '-'], ['PR / PO', (r.refType ? r.refType + ' ' : '') + (r.ref || '-')],
-      ['Vehicle', r.vehicle || '-'], ['Gate', gateName(r.gate)], ['Store entry', (st_(r, 'STORE') || {}).docNo || 'Not booked yet']],
+      ['Vehicle', r.vehicle || '-'], ['Gate', gateName(r.gate)], ['Store entry', (st_(r, 'STORE') || {}).docNo || 'Not booked yet']]
+      // CANCELLED by the Admin in the ERP Gate Entry Board (sql/GATE_ENTRY_CANCEL_MIGRATION.sql): who, when and the remarks
+      .concat(r.cancelled ? [['CANCELLED', (r.cancelled.by || 'Admin') + (r.cancelled.at ? ' · ' + fmt(tim(r.cancelled.at)) : '') + ' · Remarks: ' + (r.cancelled.remarks || '-')]] : []),
     steps: [
       { code: 'GATE_IN', label: 'Gate Inward', doer: 'Gate guard', read: r => { const s = st_(r, 'GATE_IN');
-          return { st: 'done', at: tim(s.at), by: s.by, lines: [r.gateNo + ' · ' + (KIND[r.kind] || '') + (r.vehicle ? ' · ' + r.vehicle : '')] }; } },
+          return { st: 'done', at: tim(s.at), by: s.by, lines: [r.gateNo + ' · ' + (KIND[r.kind] || '') + (r.vehicle ? ' · ' + r.vehicle : '')].concat(r.cancelled ? ['CANCELLED by ' + (r.cancelled.by || 'Admin') + ' · Remarks: ' + (r.cancelled.remarks || '-')] : []) }; } },
       { code: 'IN_KANTA', label: 'In Kanta Gross', doer: 'Gate guard', read: r => { const s = st_(r, 'IN_KANTA');
           if (!s || s.na) return { st: 'na', lines: ['No Dharam Kanta weighing on this entry'] };
           return { st: 'done', at: tim(s.at), by: s.by, lines: ['Gross ' + num(s.gross) + ' Kg' + (s.slip ? ' · slip ' + s.slip : '')] }; } },

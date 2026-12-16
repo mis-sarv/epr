@@ -42,13 +42,14 @@
     ['PKGNB', 'PKG-NB · Dispatch Packing (Non-Bill)', 'fa-truck-ramp-box', 'amber'],
     ['TRN', 'TRN · Transfer Send', 'fa-truck-arrow-right', 'purple'],
     ['RCV', 'RCV · Transfer Receive', 'fa-truck-ramp-box', 'emerald'],
+    ['TRF', 'TRF · Transfer (Send + Receive)', 'fa-right-left', 'purple'],   // 2026-12-16: TRN and RCV merged in one report, every step of a Transfer with its time (TRF block below); TRN and RCV stay as they were
     ['VIS', 'VIS · Visitor', 'fa-user-tie', 'emerald'],
     ['DK', 'DK · Dharam Kanta', 'fa-weight-scale', 'cyan'],
     ['WSG', 'WSG · Out From Waste Entry', 'fa-recycle', 'orange'],
     ['WSGNB', 'WSG-NB · Out From Waste Entry (NB)', 'fa-recycle', 'amber'],   // the Non-Bill (Entry Type NB) waste bills only; a tempo with both kinds is in both reports
     //  2026-12-14: the gate's Out From Waste Entry slips (own series; the Dispatch Outward columns, the waste bills as items)
   ];
-  var ALL = 'ALL', DO = 'PKG', DO_NB = 'PKGNB', DO_WS = 'WSG', DO_WSNB = 'WSGNB';   // DO = the report that uses the Dispatch Outward columns + the PS sort; DO_NB = the same for the Non-Bill (NB) slips
+  var TRF = 'TRF', ALL = 'ALL', DO = 'PKG', DO_NB = 'PKGNB', DO_WS = 'WSG', DO_WSNB = 'WSGNB';   // DO = the report that uses the Dispatch Outward columns + the PS sort; DO_NB = the same for the Non-Bill (NB) slips
   function isDo(c) { return c === DO || c === DO_NB || c === DO_WS || c === DO_WSNB; }
   function isWs(c) { return c === DO_WS || c === DO_WSNB; }   // the two Out From Waste Entry reports (WSG = BILL waste bills, WSG-NB = NB waste bills)
   // every column: key, heading, value of one entry. The first eight are the default
@@ -137,6 +138,7 @@
   function kindWant() { return S.cat === DO_NB ? 'NB' : S.cat === DO ? 'PS' : ''; }   // which slips the open report shows ('' = all)
   // 'PS' = only Billed / no slip read, 'NB' = only Non-Bill, 'MIX' = both kinds on the tempo
   function pkgKind(e) {
+    if (e && e.directSale) return e.packingKind === 'NB' ? 'NB' : 'PS';   // DIRECT SALE gate out (2026-12-16): its own PKG- / PKG-NB- number by the slip's Bill Type, never Mixed
     if (seriesOf(e) === 'PKGNB') return 'NB';   // numbered PKG-NB-n when it was submitted: Non-Bill slips only
     if (e.nbNo) return 'MIX';                   // it also took a PKG-NB- number: Billed + Non-Bill slips on the tempo
     var d = (DL[dkOf(e)] || {}).data || null, nos = d && d.slips ? d.slips.map(function (s) { return s.slipNo; }) : (e.loadedSlips || []);
@@ -153,6 +155,10 @@
     return !nb ? 'BILL' : nb === l.length ? 'NB' : 'MIX';
   }
   function dispInfo(e) {
+    if (e && e.directSale) {   // a Direct Sale gate out has no Dharam Kanta slip, no loaded slips: what the entry kept of the ERP slip
+      var dl = Array.isArray(e.dsItems) ? e.dsItems : [];
+      return { dk: '', wmixed: false, types: [], bills: 0, parties: ['DIRECT SALE'], items: uniq(dl.map(function (i) { return i.quality; })), qty: e.dsPacks != null ? String(e.dsPacks) : '', pcs: e.dsPcs != null ? e.dsPcs : '', weight: e.dsWeight != null ? e.dsWeight : null, erp: e.erpSlipNo ? [e.erpSlipNo] : [], other: [], mixed: false };
+    }
     var id = dkOf(e), d = (DL[id] || {}).data || null, slips = (d && d.slips) || [], waste = (d && d.waste) || [], wb = Array.isArray(e.wasteBills) ? e.wasteBills : [];
     var want = kindWant(), ls0 = Array.isArray(e.loadedSlips) ? e.loadedSlips : [];
     var kind = want ? pkgKind(e) : 'PS', split = !!want && kind === 'MIX';
@@ -288,6 +294,8 @@
     { k: 'qty', h: 'Total Qty', on: 1, v: function (e) { return dispInfo(e).qty; } },
     { k: 'pcs', h: 'Total Pcs', v: function (e) { return dispInfo(e).pcs; } },
     { k: 'weight', h: 'Total Weight (Kg)', on: 1, v: function (e) { return kg(dispInfo(e).weight); } },
+    { k: 'saleType', h: 'Sale Type', on: 1, v: function (e) { return e.directSale ? 'Direct Sale' : 'Against Order'; } },
+    { k: 'dsDetails', h: 'Purchaser Details (Direct Sale)', v: function (e) { return e.directSale ? (e.dsRemarks || '') : ''; } },
     { k: 'vehicle', h: 'Vehicle No.', on: 1, v: function (e) { return e.vehicle || 'N/A'; } },
     { k: 'tare', h: 'Tare Wt (Kg)', on: 1, v: function (e) { return kg(e.tareWeight); } },
     { k: 'gross', h: 'Gross Wt (Kg)', on: 1, v: function (e) { return kg(e.grossWeight); } },
@@ -331,8 +339,123 @@
     return o;
   }
   var WSCOLS = wsCols(false), WSNBCOLS = wsCols(true);
+  /* ── TRF · the merged Transfer report (2026-12-16, sql/GATE_TRANSFER_REPORT_MIGRATION.sql) ─────────────────────────────────────────
+     ONE row per Unit Transfer, whichever gate sent it and whichever received it, with every step and its time stamp:
+       1 Store Outward  ->  2 Gate Out (TRN)  ->  3 Gate In (RCV)  ->  4 left the receiving gate  ->  5 Store Inward (NB)
+     A gate's own register holds only its half of a Transfer, so the rows come from the server (gate_transfer_report joins the four
+     places) and are kept here for a minute; a gate sees the Transfers it SENT or RECEIVED. Each row is shown to the rest of this file as a
+     pseudo entry { category:'TRANSFER', id, inTime = its first step, _t = the server row }, so dates, Sort by, column order, CSV / Excel / PDF /
+     WhatsApp and the Admin's defaults work as for every other report.
+     FUTURE: a new step = one key in steps{} of the SQL + one entry in TRF_STEPS below (its columns are made from it); a new plain column = one
+     entry in TRF_INFO. Nothing else changes. */
+  var TF = { key: '', rows: [], at: 0, busy: null, busyKey: '', err: '', failKey: '', failAt: 0 };
+  var TRF_STEPS = [
+    // k = column key, step = key in steps{}, num / title = the heading, noH = the number column (null = none), at / by = field names
+    { k: 'outward', step: 'outward', num: 1, title: 'Store Outward', noH: null, no: null, at: 'at', by: null, onAt: 1 },   // its number is the first column (Store Gate Pass No.)
+    { k: 'gateOut', step: 'gateOut', num: 2, title: 'Gate Out (Send)', noH: 'Transfer No. (TRN)', no: 'no', at: 'at', by: 'guard', onNo: 1, onAt: 1 },
+    { k: 'gateIn', step: 'gateIn', num: 3, title: 'Gate In (Receive)', noH: 'Receive No. (RCV)', no: 'no', at: 'at', by: 'guard', onNo: 1, onAt: 1 },
+    { k: 'gateInLeft', step: 'gateIn', num: 4, title: 'Left the Receiving Gate', noH: null, no: null, at: 'outAt', by: 'outGuard', onAt: 1 },
+    { k: 'storeIn', step: 'storeIn', num: 5, title: 'Store Inward', noH: 'Store Inward No. (Receive bill)', no: 'no', at: 'at', by: null, onNo: 1, onAt: 1 }
+  ];
+  var TRF_DUR = [   // time taken between two steps (hh mm), as columns of their own
+    { k: 'd12', h: 'Time: Store Outward to Gate Out', a: 'outward', b: 'gateOut' },
+    { k: 'd23', h: 'Time: Gate Out to Gate In (on the way)', a: 'gateOut', b: 'gateIn', on: 1 },
+    { k: 'd35', h: 'Time: Gate In to Store Inward', a: 'gateIn', b: 'storeIn' },
+    { k: 'dTot', h: 'Total Time (first step to last step)', a: '*', b: '*', on: 1 }
+  ];
+  function trfStep(e, name) { return (e && e._t && e._t.steps && e._t.steps[name]) || null; }
+  function fmtS(iso) {   // date and time with seconds: a Transfer's steps can be seconds apart
+    if (!iso) return '';
+    var d = new Date(iso); if (isNaN(d.getTime())) return String(iso);
+    return z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds());
+  }
+  function spanText(ms) {
+    if (ms == null || isNaN(ms)) return '';
+    var neg = ms < 0, t = Math.abs(Math.round(ms / 1000)), d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60;
+    var out = d ? d + ' d ' + h + ' h' : h ? h + ' h ' + m + ' m' : m ? m + ' m ' + sec + ' s' : sec + ' s';
+    return (neg ? '-' : '') + out;
+  }
+  function trfTimes(e) {   // the time of each step that happened, in step order
+    var out = [];
+    TRF_STEPS.forEach(function (st) { var s = trfStep(e, st.step), v = s && s[st.at]; if (v && st.k !== 'gateInLeft') out.push(new Date(v).getTime()); });
+    return out;
+  }
+  function trfGap(e, a, b) {
+    var t;
+    if (a === '*') { t = trfTimes(e); return t.length > 1 ? t[t.length - 1] - t[0] : null; }
+    var A = trfStep(e, a), B = trfStep(e, b); if (!A || !B || !A.at || !B.at) return null;
+    return new Date(B.at).getTime() - new Date(A.at).getTime();
+  }
+  var TRF_INFO = [   // plain columns: key, heading, on?, value
+    { k: 'dir', h: 'Direction (this gate)', on: 1, v: function (e) { return trfMine(e._t) === 'S' ? 'SENT' : 'RECEIVED'; } },
+    { k: 'fromTo', h: 'From → To', on: 1, v: function (e) { return trfUnit(e._t.fromGate) + ' → ' + trfUnit(e._t.toGate); } },
+    { k: 'status', h: 'Transfer Status', on: 1, v: function (e) { return e._t.status || ''; } },
+    { k: 'items', h: 'Items', v: function (e) { return e._t.items || ''; } },
+    { k: 'sentQty', h: 'Qty Sent (Store Outward)', on: 1, v: function (e) { return e._t.sentQty == null ? (e._t.qty || '') : e._t.sentQty; } },
+    { k: 'recvQty', h: 'Qty Received (Store Inward)', on: 1, v: function (e) { return e._t.recvQty == null ? '' : e._t.recvQty; } },
+    { k: 'vehicle', h: 'Vehicle', v: function (e) { return e._t.vehicle || ''; } },
+    { k: 'driver', h: 'Driver / Person', v: function (e) { return e._t.driver || ''; } },
+    { k: 'invoice', h: 'Invoice No.', v: function (e) { return e._t.invoice || ''; } },
+    { k: 'transport', h: 'Transport', v: function (e) { return e._t.transport || ''; } },
+    { k: 'receiver', h: 'Receiver (Store Outward)', v: function (e) { return e._t.receiver || ''; } },
+    { k: 'remarks', h: 'Remarks', v: function (e) { return e._t.remarks || ''; } },
+    { k: 'fromStore', h: 'From Store', v: function (e) { return e._t.fromStore || ''; } },
+    { k: 'toStore', h: 'To Store', v: function (e) { return e._t.toStore || ''; } }
+  ];
+  function trfUnit(g) { return g === 'G1' ? 'Unit-1 (Gate-1)' : g === 'G2' ? 'Unit-2 (Gate-2)' : (g || '?'); }
+  function trfMine(t) { var me = ''; try { me = GATE_ID; } catch (x) { } return t.fromGate === me ? 'S' : 'R'; }
+  var TRFCOLS = (function () {
+    var cols = [{ k: 'ref', h: 'Store Gate Pass No. (Transfer)', on: 1, v: function (e) { return e._t.ref || (trfStep(e, 'outward') || {}).no || (trfStep(e, 'gateOut') || {}).no || ''; } }];
+    TRF_INFO.slice(0, 6).forEach(function (c) { cols.push(c); });   // direction, from-to, status, items, qty sent, qty received
+    TRF_STEPS.forEach(function (st) {
+      if (st.noH) cols.push({ k: st.k + 'No', h: st.noH, on: st.onNo ? 1 : 0, v: function (e) { var s = trfStep(e, st.step); return s ? (s[st.no] || '') : ''; } });
+      cols.push({ k: st.k + 'At', h: st.num + ' · ' + st.title + ' · Date & Time', on: st.onAt ? 1 : 0, v: function (e) { var s = trfStep(e, st.step); return s ? fmtS(s[st.at]) : ''; } });
+      if (st.by) cols.push({ k: st.k + 'By', h: st.num + ' · ' + st.title + ' · ' + (st.k === 'gateInLeft' ? 'Guard' : 'Guard'), on: st.onBy ? 1 : 0, v: function (e) { var s = trfStep(e, st.step); return s ? (s[st.by] || '') : ''; } });
+    });
+    TRF_DUR.forEach(function (d) { cols.push({ k: d.k, h: d.h, on: d.on ? 1 : 0, v: function (e) { return spanText(trfGap(e, d.a, d.b)); } }); });
+    TRF_INFO.slice(6).forEach(function (c) { cols.push(c); });
+    return cols;
+  })();
+  function trfRows(from, to) {
+    if (TF.key !== from + '|' + to) return [];
+    var me = ''; try { me = GATE_ID; } catch (x) { }
+    return TF.rows.filter(function (r) { return !me || r.fromGate === me || r.toGate === me; }).map(function (r) {
+      return { category: 'TRANSFER', id: r.ref || r.key, inTime: r.startAt, _t: r };
+    }).filter(function (e) { var d = dayOf(e); return d && d >= from && d <= to; }).sort(function (a, b) { return new Date(a.inTime || 0) - new Date(b.inTime || 0); });
+  }
+  function trfErrText() {
+    return TF.err === 'NO_MIGRATION' ? 'The TRF report needs sql/GATE_TRANSFER_REPORT_MIGRATION.sql on the server (Admin).'
+      : TF.err === 'RANGE_TOO_LONG' ? 'Choose at most 92 days for the Transfer report.'
+      : 'Could not read the Transfers (' + (TF.err || 'no answer') + '). Check the internet and try again.';
+  }
+  function trfLoad(from, to, force) {
+    var key = from + '|' + to;
+    if (!force && TF.key === key && Date.now() - TF.at < 45000) return Promise.resolve(true);
+    if (TF.busy && TF.busyKey === key) return TF.busy;
+    var off = typeof gateRpc !== 'function' || navigator.onLine === false || (typeof GATE_OFFLINE !== 'undefined' && GATE_OFFLINE);
+    if (off) { TF.err = 'offline'; return Promise.resolve(false); }
+    TF.busyKey = key;
+    TF.busy = gateRpc('gate_transfer_report', { p_from: from, p_to: to }, { soft: true }).then(function (r) {
+      TF.busy = null;
+      if (r && r.ok && r.data && r.data.success !== false) { TF.key = key; TF.at = Date.now(); TF.rows = r.data.rows || []; TF.err = ''; return true; }
+      TF.err = (r && (r.error || (r.data && r.data.error))) || 'FAILED'; TF.failKey = key; TF.failAt = Date.now(); return false;
+    }).catch(function (x) { TF.busy = null; TF.err = (x && x.message) || 'FAILED'; TF.failKey = key; TF.failAt = Date.now(); return false; });
+    return TF.busy;
+  }
+  // the popup asks for the rows of its dates (quietly, once; a failure is said in the warning line and not asked again for 30 s)
+  function trfEnsure() {
+    var f = S.from, t = S.to, key = f + '|' + t;
+    if (TF.key === key && Date.now() - TF.at < 45000) return;
+    if (TF.busy && TF.busyKey === key) return;
+    if (TF.failKey === key && Date.now() - TF.failAt < 30000) return;
+    trfLoad(f, t).then(function (ok) {
+      if (S.cat !== TRF || S.from !== f || S.to !== t) return;
+      if (ok) { if (!S.busy) refresh(); }
+      else { var w = $('grWarn'); if (w) { w.textContent = trfErrText(); w.classList.remove('hidden'); } }
+    });
+  }
   // the columns of the open category
-  function colsOf() { return S.cat === DO_WSNB ? WSNBCOLS : S.cat === DO_WS ? WSCOLS : S.cat === DO ? DCOLS : S.cat === DO_NB ? NBCOLS : S.cat === 'OUT' ? OUTCOLS : COLS; }
+  function colsOf() { return S.cat === TRF ? TRFCOLS : S.cat === DO_WSNB ? WSNBCOLS : S.cat === DO_WS ? WSCOLS : S.cat === DO ? DCOLS : S.cat === DO_NB ? NBCOLS : S.cat === 'OUT' ? OUTCOLS : COLS; }
   // read the ERP slips behind the entries once (4 at a time); returns how many Dharam Kanta slips could not be read
   var TRIED = {};   // quiet background reads: a slip that could not be read is not asked again for a minute
   async function prefetchDispatch(list, quiet) {
@@ -485,6 +608,7 @@
     return { from: f, to: t, msg: msg };
   }
   function rowsFor(cat, from, to, anyKind) {
+    if (cat === TRF) return trfRows(from, to);
     return entries().filter(function (e) {
       if (!e) return false;
       if (cat !== ALL && (cat === 'OUT' ? !inOut(e) : (cat === DO_WSNB ? seriesOf(e) !== DO_WS : cat === DO_NB ? (seriesOf(e) !== DO && seriesOf(e) !== DO_NB) : seriesOf(e) !== cat))) return false;
@@ -727,11 +851,11 @@
     slate: ['bg-slate-500/10', 'border-slate-500/20', 'bg-slate-600', 'text-slate-800', 'text-slate-700/80']
   };
   function catBtn(c) {
-    var t = TONE[c[3]] || TONE.slate, n = rowsFor(c[0], today(), today()).length;
+    var t = TONE[c[3]] || TONE.slate, n = c[0] === TRF ? -1 : rowsFor(c[0], today(), today()).length;
     return '<button type="button" data-gr-cat="' + esc(c[0]) + '" class="ios-btn w-full flex items-center gap-3.5 p-3.5 ' + t[0] + ' border ' + t[1] + ' rounded-[20px] text-left">'
       + '<div class="w-11 h-11 rounded-2xl ' + t[2] + ' text-white flex items-center justify-center text-lg shadow-md shrink-0"><i class="fa-solid ' + c[2] + '"></i></div>'
       + '<div class="min-w-0 flex-1"><span class="block text-[13px] font-extrabold ' + t[3] + ' uppercase tracking-wide">' + esc(c[1]) + '</span>'
-      + '<span class="block text-[11px] font-semibold ' + t[4] + '">Download CSV / Excel / PDF · ' + n + ' today</span></div>'
+      + '<span class="block text-[11px] font-semibold ' + t[4] + '">' + (n < 0 ? 'Every step of a Transfer with its time stamp · CSV / Excel / PDF' : 'Download CSV / Excel / PDF · ' + n + ' today') + '</span></div>'
       + '<i class="fa-solid fa-file-arrow-down text-gray-500 text-sm"></i></button>';
   }
   function paintMenu() {
@@ -949,6 +1073,7 @@
     var n = pickSeries(rowsFor(S.cat, S.from, S.to)).length, c = $('grCount'), w = $('grWarn');
     if (c) c.textContent = n + ' record' + (n === 1 ? '' : 's') + ' · ' + dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + chosenCols().length + ' column' + (chosenCols().length === 1 ? '' : 's');
     if (w) { w.textContent = r.msg || ''; w.classList.toggle('hidden', !r.msg); }
+    if (S.cat === TRF) { trfEnsure(); if (c && TF.busy && TF.busyKey === S.from + '|' + S.to) c.textContent = 'Reading the Transfers...'; }
     var g = $('grGap'); if (g) { var gp = isOutRep() ? outGaps(pickSeries(rowsFor(S.cat, S.from, S.to))) : null; g.textContent = gp && gp.length ? 'Missing OUT numbers (' + gp.length + '): ' + gp.slice(0, 12).join(', ') + (gp.length > 12 ? ' ...' : '') : ''; g.classList.toggle('hidden', !(gp && gp.length)); }
     [].forEach.call(document.querySelectorAll('#grBox [data-gr-do]'), function (b) { b.disabled = !n || S.busy; b.classList.toggle('opacity-40', !n || S.busy); });
     // PKG / PKG-NB: which dispatches are Billed, Non-Bill or Mixed is known only from their ERP slips, so read them quietly and count again
@@ -1056,6 +1181,11 @@
   async function run(kind) {
     if (S.busy) return;
     var r = clampRange(); S.from = r.from; S.to = r.to; refresh();
+    if (S.cat === TRF) {   // the Transfers are read from the server (every step, both gates) when a file is made
+      S.busy = true; refresh(); var okT = false;
+      try { okT = await trfLoad(S.from, S.to, true); } finally { S.busy = false; refresh(); }
+      if (!okT) return say(trfErrText(), 'error');
+    }
     var cols = chosenCols(), list = pickSeries(rowsFor(S.cat, S.from, S.to));
     if (!cols.length) return say('Choose at least one column', 'error');
     if (!list.length) return say('No records in this range', 'info');
@@ -1076,7 +1206,7 @@
       }
       // every report goes by its Pass ID, series after series and each by its figure ascending (ALL = IN, INNB, OUT, PKG, VIS, DK); the PKG report may use the ERP Packing Slip No. instead
       // (the popup's "Sort by" column, when one is chosen, wins over that usual order)
-      list = sortByColumn(list) || (S.cat === DO_NB ? sortBySeries(list, function (e) { return nbNoOf(e) || e.id; }) : isOutRep() ? sortBySeries(list, outNoOf) : sortBySeries(list));
+      list = sortByColumn(list) || (S.cat === TRF ? list : S.cat === DO_NB ? sortBySeries(list, function (e) { return nbNoOf(e) || e.id; }) : isOutRep() ? sortBySeries(list, outNoOf) : sortBySeries(list));
       var noStore = 0;   // Store Bill No. of Inward entries comes from the server
       if (cols.some(function (c) { return c.k === 'storeBill'; })) { try { noStore = await prefetchStore(list); } catch (x) { noStore = 1; } }
       var rows = matrix(list, cols);
@@ -1115,5 +1245,5 @@
     setTimeout(function () { window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank'); }, 700);
   }
 
-  window.GateReports = { _cols: function () { return colsOf(); }, _outGaps: outGaps, _outNoOf: outNoOf, _rowsFor: rowsFor, _cfg: CFG, _defaultCols: defaultCols, _defaultFs: defaultFs, _sortByPs: function (l) { return sortByPs(l); }, _sortBySeries: function (l) { return sortBySeries(l); }, _sortByColumn: function (l) { return sortByColumn(l); }, _defaultBind: defaultBind, _defaultOrient: defaultOrient, _admSave: admSave, _defaultSort: function () { applyDefaultSort(); return S.sortKey + "|" + S.sortDir + "|" + S.sortPs; }, _pickSeries: function (l) { return pickSeries(l); }, _partyOf: function (e) { CTX = buildCtx(); return partyOf(e); }, _exitOf: function (e) { CTX = buildCtx(); return exitOf(e); }, _guardParts: guardParts, paintMenu: paintMenu, open: openPopup, close: closePopup, _makePdf: makePdf, _dispInfo: function (e) { return dispInfo(e); }, _nbNoOf: nbNoOf, _pkgKind: pkgKind, _prefetch: prefetchDispatch, _state: S };
+  window.GateReports = { _cols: function () { return colsOf(); }, _outGaps: outGaps, _outNoOf: outNoOf, _rowsFor: rowsFor, _cfg: CFG, _defaultCols: defaultCols, _defaultFs: defaultFs, _sortByPs: function (l) { return sortByPs(l); }, _sortBySeries: function (l) { return sortBySeries(l); }, _sortByColumn: function (l) { return sortByColumn(l); }, _defaultBind: defaultBind, _defaultOrient: defaultOrient, _admSave: admSave, _defaultSort: function () { applyDefaultSort(); return S.sortKey + "|" + S.sortDir + "|" + S.sortPs; }, _pickSeries: function (l) { return pickSeries(l); }, _partyOf: function (e) { CTX = buildCtx(); return partyOf(e); }, _exitOf: function (e) { CTX = buildCtx(); return exitOf(e); }, _guardParts: guardParts, paintMenu: paintMenu, open: openPopup, close: closePopup, _makePdf: makePdf, _dispInfo: function (e) { return dispInfo(e); }, _nbNoOf: nbNoOf, _pkgKind: pkgKind, _prefetch: prefetchDispatch, _trf: { cols: TRFCOLS, rows: trfRows, load: trfLoad, cache: TF, span: spanText }, _state: S };
 })();

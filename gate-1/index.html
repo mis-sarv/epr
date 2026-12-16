@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>Gate-1 Login</title>
+<!-- GATE-1 LINK: https://site/gate-1/ . Login = the guard's own Emp Code + PIN; only a user who has the Gate-1 app right gets in, then straight into the
+     gate app. No launcher, no Apps page. Everything is in ../gate-common/ (shared with the other gate): this page only says which gate it is. -->
+<script>window.GATE_G = '1';</script>
+<script src="../gate-common/gate-config.js"></script>
+<link rel="stylesheet" href="../gate-common/login.css">
+</head>
+<body>
+<div class="card" id="app"><p class="sub">Loading…</p></div>
+<script src="../gate-common/gate-entry-core.js"></script>
+<script src="../gate-common/login.js"></script>
+</body>
+</html>

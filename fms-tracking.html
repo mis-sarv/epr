@@ -248,7 +248,9 @@ textarea.inp{resize:vertical;display:block}
 <div class="toast" id="toast"></div>
 
 <script src="fms-flows-gate.js?v=20261216a"></script>
-<script src="fms-followup.js?v=20261214a"></script>
+<script src="fms-followup.js?v=20261216a"></script>
+<script src="fms-manual.js?v=20261216a"></script>
+<script src="fms-docs.js?v=20261216a"></script>
 <script src="fms-shutdown.js?v=20261210a"></script>
 <script src="fms-score.js?v=20261210a"></script>
 <script>
@@ -265,7 +267,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&am
      st: 'done' | 'wait' (not done yet) | 'na' (not needed for this row) | 'hold' | 'rej'   (late / overdue / skipped
      are worked out after, from the planned time and the later steps). */
 const TAT_DEF = {
-  inward:   { FB_PICK: 24, FB_APPR: 24, VENDOR: 24, PO_GEN: 24, PO_MD: 24, PO_SENT: 12, GATE_IN: 72, GATE_APPR: 1, UNLOADER: 2, STORE: 4, MD_APPR: 4, GM: 24, EA: 24, MD1: 24, AC: 24, DEBIT: 48 },
+  inward:   { FB_PICK: 24, FB_APPR: 24, VENDOR: 24, PO_GEN: 24, PO_MD: 24, PO_SENT: 12, GATE_IN: 72, GATE_APPR: 1, UNLOADER: 2, STORE: 4, REQ_INFORM: 4, MD_APPR: 4, GM: 24, EA: 24, MD1: 24, AC: 24, DEBIT: 48 },
   dispatch: { LOADING: 6, DK_GROSS: 2, DISP_APPR: 1, GATE_OUT: 1 },
   machine:  { ASSIGN: 1, MATERIAL: 48, WORK: 24, MAINT: 4, USER_OK: 24 },
   fabric:   { ASSIGN: 1, MATERIAL: 48, WORK: 24, USER_OK: 24 }
@@ -497,6 +499,14 @@ const FLOWS = {
       { code: 'STORE', label: 'Store Gate Entry', doer: 'Store', read: r => {
           const s = r.steps.STORE; if (!s) return { st: 'wait' };
           return { st: r.cancelled ? 'rej' : 'done', at: tim(s.at), by: s.by, lines: [(r.entryType || 'Inward') + ' ' + (s.docNo || '') + (r.cancelled ? ' · CANCELLED' : '') + (r.invoiceNo ? ' · Bill ' + r.invoiceNo : '')] }; } },
+      /* REQUESTER INFORM (2026-12-16): a MANUAL step (fms-manual.js): after the Store entry the Store tells the requester that the material has come and presses
+         Mark Done (remarks optional). Applies to an entry that has a PR; an entry whose Store entry is older than the day the step was added does not need it. */
+      { code: 'REQ_INFORM', label: 'Requester Inform', doer: 'Store', manual: true, read: r => mnRead('inward', 'REQ_INFORM', r, {
+          needs: r => prsOf(r).length ? null : 'No PR on this entry: no requester to inform',
+          after: r => r.steps.STORE ? tim(r.steps.STORE.at) : null,
+          who: 'Store',
+          wait: r => { const who = [...new Set(prsOf(r).map(p => p.by).filter(Boolean))].join(', '); return [who ? 'Tell ' + who + ' (requester) that the material has been received' : 'Tell the requester that the material has been received']; },
+          done: r => { const who = [...new Set(prsOf(r).map(p => p.by).filter(Boolean))].join(', '); return who ? ['Requester: ' + who] : []; } }) },
       { code: 'MD_APPR', label: 'MD Approval', doer: 'MD', read: r => {
           const s = r.steps.MD_APPR; if (!s || s.na) return { st: 'na' };
           if (/APPROVED/.test(s.status)) return { st: 'done', at: tim(s.at), by: s.by, lines: ['Asked ' + fmt(tim(s.askedAt))] };
@@ -518,7 +528,9 @@ const FLOWS = {
                prsOf(r).length ? 'PR ' + prsOf(r).map(p => p.no).join(', ') : '', r.vehicle].filter(Boolean).join(' · '),
     party: r => r.party || '-',
     hay: r => [r.docNo, r.gateNo, r.party, r.vehicle, r.ref, r.invoiceNo, r.entryType, r.store]
-      .concat(prsOf(r).flatMap(p => [p.no, p.by, p.dept, p.notes]), posOf(r).flatMap(p => [p.no, p.vendor]))
+      .concat(prsOf(r).flatMap(p => [p.no, p.by, p.dept, p.notes]), posOf(r).flatMap(p => [p.no, p.vendor])),
+    stepActions: (e, s) => mnStepActions('inward', 'REQ_INFORM', e, s),
+    onSheetAction: (e, token) => mnAct('inward', e, token)
   },
   dispatch: {
     label: 'Dispatch', color: 'var(--teal)', noun: 'vehicles', one: 'Dharam Kanta slip', head: 'Vehicle / DK', about: 'Dharam Kanta → Loading → Weighing → Gate Out',
@@ -658,7 +670,7 @@ const lsGet = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') 
 const lsSet = v => { try { localStorage.setItem(LS, JSON.stringify(v)); } catch (e) {} };
 const HOME_MS = 5 * 60000;   // the home counts: four reports, so less often
 // flow null = the home screen
-const S = { flow: null, view: 'list', quick: 'all', fx: {}, fu: {}, rows: {}, err: {}, at: {}, run: {}, ev: [], cfg: null, me: null, maintFrom: null, sig: '', pushed: false, gen: 0 };
+const S = { flow: null, view: 'list', quick: 'all', showDead: false, fx: {}, fu: {}, rows: {}, err: {}, at: {}, run: {}, ev: [], cfg: null, me: null, maintFrom: null, sig: '', pushed: false, gen: 0 };
 
 /* ── load ── */
 const GATE_FLOW = { ginward: 1, storeout: 1, dispatchout: 1, visitor: 1, returnable: 1 };
@@ -683,7 +695,8 @@ function loadFlow(f) {
     if (gen !== S.gen) return;            // the dates / unit changed meanwhile
     S.me = d.me; if (f === 'shutdown') S.sdMe = d.me; S.cfg = d.cfg || null; if ('maintFrom' in d) S.maintFrom = d.maintFrom;
     S.rows[f] = d.rows || []; S.at[f] = Date.now(); delete S.err[f];
-    return fuLoad(f);   // the follow-ups of these rows (never fails the report)
+    // the follow-ups of these rows, and the manual steps of the flow (neither ever fails the report)
+    return Promise.all([fuLoad(f), FLOWS[f] && FLOWS[f].steps.some(x => x.manual) ? mnLoad(f) : null]);
   }, e => {
     if (gen !== S.gen) return;
     S.err[f] = e.missing ? 'Not set up on the server yet. Admin: run ' + SQL_OF(f) + ' in the Supabase SQL Editor.' : e.message;
@@ -769,12 +782,16 @@ function matchQuick(e) {
     default: return true;
   }
 }
+/* REJECTED / CANCELLED / CLOSED rows (2026-12-16): hidden from the list by default; one button above the list (Show / Hide Rejected / Cancelled / Closed) brings them back.
+   Hidden only while the quick filter is "All": picking Completed, On Hold / Rejected or Cancelled is asking for them. Closed = a complaint that is Closed.
+   A page visit starts hidden again (not remembered on purpose). The counts of the quick chips still count every row. */
+const isDead = e => e.status === 'rej' || e.status === 'cancel' || (!!FLOWS[S.flow] && !!FLOWS[S.flow].complaint && String((e.r || {}).status || '').toLowerCase() === 'closed');
 function filtered() {
   const now = new Date(), F = FLOWS[S.flow];
   const all = (S.rows[S.flow] || []).map(r => evalRow(S.flow, r, now));
   const step = $('fStep').value, words = $('fQ').value.trim().toUpperCase().split(/\s+/).filter(Boolean);
   const fx = (F.chips && S.fx[S.flow]) || '';
-  let list = all.filter(e => (!step || (e.cur && e.cur.code === step)) && matchQuick(e) && (!fx || F.chips.of(e.r) === fx)
+  let list = all.filter(e => (!step || (e.cur && e.cur.code === step)) && matchQuick(e) && !(S.quick === 'all' && !S.showDead && isDead(e)) && (!fx || F.chips.of(e.r) === fx)
     && (!words.length || (() => { const h = F.hay(e.r).concat(e.steps.map(s => s.by)).filter(Boolean).join(' ').toUpperCase(); return words.every(w => h.indexOf(w) >= 0); })()));
   const so = $('fSort').value;
   list.sort((a, b) => so === 'delay' ? (b.delay - a.delay) || ((b.startAt || 0) - (a.startAt || 0))
@@ -790,14 +807,18 @@ function paint() {
   const { all, list } = filtered();
   S.ev = list;
   // quick chips with their counts (over every row of the dates)
-  const cnt = k => { const was = S.quick; S.quick = k; const n = all.filter(matchQuick).length; S.quick = was; return n; };
-  $('quick').innerHTML = QUICK.filter(([k]) => !F.complaint || (k !== 'hold' && k !== 'cancel')).map(([k, l]) => '<button class="chip' + (S.quick === k ? ' on' : '') + (k === 'over' ? ' warn' : '') + '" data-q="' + k + '">' + esc(l) + ' <b>' + cnt(k) + '</b></button>').join('');
+  // while Rejected / Cancelled / Closed are hidden, the All chip, the waiting cards and the "n of m" count do not count them either
+  const vis = S.showDead ? all : all.filter(e => !isDead(e));
+  const cnt = k => { if (k === 'all') return vis.length; const was = S.quick; S.quick = k; const n = all.filter(matchQuick).length; S.quick = was; return n; };
+  $('quick').innerHTML = QUICK.filter(([k]) => !F.complaint || (k !== 'hold' && k !== 'cancel')).map(([k, l]) => '<button class="chip' + (S.quick === k ? ' on' : '') + (k === 'over' ? ' warn' : '') + '" data-q="' + k + '">' + esc(l) + ' <b>' + cnt(k) + '</b></button>').join('')
+    + (() => { const n = all.filter(isDead).length; return n || S.showDead ? '<button class="chip' + (S.showDead ? ' on' : '') + '" data-dead="1" title="Rejected, Cancelled and Closed rows are hidden from the All list until you show them">' + (S.showDead ? 'Hide' : 'Show') + ' Rejected / Cancelled / Closed <b>' + n + '</b></button>' : ''; })();
   $('quick2').innerHTML = chips2Html();
   { const fa = $('flowAct'), h = F.actions ? F.actions() : ''; fa.innerHTML = h; fa.hidden = !h; }   // a flow's own button above the list (Shutdown: Start Shutdown)
   // tiles: where the running rows wait
-  const wait = {}; all.forEach(e => { if (e.cur && !e.done && e.status !== 'cancel') { const k = e.cur.code; wait[k] = wait[k] || { n: 0, over: 0 }; wait[k].n++; if (e.cur.over) wait[k].over++; } });
+  const wait = {}; vis.forEach(e => { if (e.cur && !e.done && e.status !== 'cancel') { const k = e.cur.code; wait[k] = wait[k] || { n: 0, over: 0 }; wait[k].n++; if (e.cur.over) wait[k].over++; } });
   $('stats').innerHTML = shown.filter(s => wait[s.code]).map(s => '<div class="card stat' + ($('fStep').value === s.code ? ' sel' : '') + '" data-step="' + s.code + '"><div class="n">' + wait[s.code].n + '</div><div class="l">Waiting · ' + esc(s.label) + (wait[s.code].over ? ' · <span style="color:var(--red);font-weight:700">' + wait[s.code].over + ' delayed</span>' : '') + '</div></div>').join('');
-  $('countTxt').textContent = list.length + ' of ' + all.length + ' ' + F.noun;
+  { const hid = S.quick === 'all' && !S.showDead ? all.filter(isDead).length : 0;
+    $('countTxt').textContent = list.length + ' of ' + (S.quick === 'all' ? vis.length : all.length) + ' ' + F.noun + (hid ? ' · ' + hid + ' Rejected / Cancelled / Closed hidden' : ''); }
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.getAttribute('data-view') === S.view));
   $('out').innerHTML = !list.length ? '<div class="card empty">' + (all.length ? 'Nothing matches these filters.' : 'No ' + F.one + ' in these dates.') + '</div>'
     : S.view === 'table' ? tableHtml(list) : '<div class="list">' + list.map((e, i) => cardHtml(e, i)).join('') + '</div>';
@@ -873,15 +894,21 @@ function showRow(e) {
     else if (s.st === 'wait' || s.st === 'hold') ln.push('To do: <b>' + esc(s.who || s.doer) + '</b>');
     const sub = (s.items || []).length ? '<ul class="sub-list">' + s.items.map(x => '<li>' + (x.at ? '<b>' + esc(fmt(x.at)) + '</b> · ' : '') + esc(x.txt) + (x.by ? ' · ' + esc(x.by) : '') + '</li>').join('') + '</ul>' : '';
     // FOLLOW-UP: on every step that is shown (not 'not needed' / skipped / information); the count and the promised date next to it
-    const fuBtn = (s.st === 'na' || s.st === 'skip' || s.st === 'info') ? '' : '<div class="ln"><button type="button" class="mini-btn" data-fu="' + esc(s.code) + '">Follow-up' + (s.fu ? ' · ' + s.fu.n : '') + '</button>' + (s.fu && s.fu.revised ? ' <span class="pill p-gray">Promised ' + esc(dmy(s.fu.revised)) + '</span>' : '') + '</div>';
+    // a DONE step cannot be followed up any more: its Follow-up button is off and only the history can be read
+    const fuBtn = (s.st === 'na' || s.st === 'skip' || s.st === 'info') ? '' : s.st === 'done'
+      ? '<div class="ln"><button type="button" class="mini-btn" disabled title="This step is done: nothing to follow up" style="opacity:.45;cursor:not-allowed">Follow-up</button> '
+        + (s.fu && s.fu.n ? '<button type="button" class="mini-btn" data-fu="' + esc(s.code) + '" data-ro="1">History · ' + s.fu.n + '</button>' : '<span class="pill p-gray">No follow-up was made</span>') + '</div>'
+      : '<div class="ln"><button type="button" class="mini-btn" data-fu="' + esc(s.code) + '">Follow-up' + (s.fu ? ' · ' + s.fu.n : '') + '</button>' + (s.fu && s.fu.revised ? ' <span class="pill p-gray">Promised ' + esc(dmy(s.fu.revised)) + '</span>' : '') + '</div>';
     return '<div class="st ' + c + '"><div class="b">' + icon + '</div><div class="x"><div class="nm">' + esc(s.label) + ' ' + tag + '</div>'
       + (ln.length ? '<div class="ln">' + ln.join(' · ') + '</div>' : '') + (s.lines || []).map(l => '<div class="ln">' + esc(l) + '</div>').join('') + sub + fuBtn + (F.stepActions ? F.stepActions(e, s) : '') + '</div></div>';
   }).join('');
   const shRow = openSheet('<div class="sh-h"><h3>' + esc(F.title(r)) + '</h3>' + statusPill(e) + '<button class="icon-btn" data-x aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>'
     + '<div class="card kv">' + info.map(([k, v]) => '<div class="r"><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('') + '</div>'
+    + (typeof dxCard === 'function' ? dxCard(S.flow, e) : '')
     + '<div class="sec">Steps</div><div class="card tl">' + tl + '</div>'
     + (e.startAt && (e.endAt || e.cur) ? '<div class="sec">Time</div><div class="card kv"><div class="r"><span>Started</span><span>' + esc(fmt(e.startAt)) + '</span></div><div class="r"><span>' + (e.endAt ? 'Completed' : 'Running for') + '</span><span>' + esc(e.endAt ? fmt(e.endAt) + ' · ' + dur(e.endAt - e.startAt) : dur(Date.now() - e.startAt)) + '</span></div></div>' : '') + (F.rowActions ? F.rowActions(e) : ''));
   shRow.querySelectorAll('[data-fu]').forEach(b => b.addEventListener('click', () => fuOpen(e, b.getAttribute('data-fu'))));
+  if (typeof dxWire === 'function') dxWire(shRow, S.flow, e);
   shRow.querySelectorAll('[data-sd]').forEach(b => b.addEventListener('click', () => F.onSheetAction(e, b.getAttribute('data-sd'))));
 }
 
@@ -1049,7 +1076,9 @@ function saveUi() { lsSet({ view: S.view, unit: $('fUnit').value, sort: $('fSort
   $('fQ').addEventListener('input', () => { clearTimeout(boot.t); boot.t = setTimeout(paint, 200); });
   $('flowAct').addEventListener('click', ev => { const b = ev.target.closest('[data-fa]'); if (b && S.flow && FLOWS[S.flow].onAction) FLOWS[S.flow].onAction(b.getAttribute('data-fa')); });
   $('quick2').addEventListener('click', ev => { const b = ev.target.closest('[data-q2]'); if (!b) return; S.fx[S.flow] = b.getAttribute('data-q2'); paint(); });
-  $('quick').addEventListener('click', ev => { const b = ev.target.closest('[data-q]'); if (!b) return; S.quick = b.getAttribute('data-q'); paint(); });
+  $('quick').addEventListener('click', ev => {
+    if (ev.target.closest('[data-dead]')) { S.showDead = !S.showDead; return paint(); }
+    const b = ev.target.closest('[data-q]'); if (!b) return; S.quick = b.getAttribute('data-q'); paint(); });
   $('stats').addEventListener('click', ev => { const t = ev.target.closest('[data-step]'); if (!t) return; $('fStep').value = $('fStep').value === t.getAttribute('data-step') ? '' : t.getAttribute('data-step'); paint(); });
   document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { S.view = b.getAttribute('data-view'); saveUi(); paint(); }));
   $('out').addEventListener('click', ev => { const t = ev.target.closest('[data-i]'); if (t) showRow(S.ev[Number(t.getAttribute('data-i'))]); });

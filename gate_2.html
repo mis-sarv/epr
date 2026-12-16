@@ -163,7 +163,7 @@
 <script src="ios-dialog.js?v=20261126a"></script>
 <!-- QR scanner (Scan QR at the bottom of the menu): reads the slips / store copies / gate passes, see sarv-qr.js -->
 <script src="sarv-qr.js?v=20261123a"></script>
-<link rel="stylesheet" href="tw/gate_2.css?v=d93f5fd9" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/gate_2.css?v=3ffa6554" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-gray-900 antialiased select-none">
 
@@ -932,6 +932,43 @@
                 </form>
             </div>
 
+            <!-- VIEW 4C-DS: DIRECT SALE GATE OUT (2026-12-16, sql/PACKING_DIRECT_SALE_MIGRATION.sql): the Direct Sale packing slips of the ERP
+                 (Packing > Slip For > Direct Sale) waiting at the gate; pick one, take the Item Photo, Submit = Gate Out with the gate's own PKG- / PKG-NB- number -->
+            <div id="view-dsOut" class="view-section bg-white rounded-[24px] p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] ios-sheet">
+                <div class="flex items-center justify-between pb-3.5 mb-4 border-b border-gray-100">
+                    <button onclick="dsBack()" class="ios-btn flex items-center gap-1 text-blue-600 font-semibold text-sm">
+                        <i class="fa-solid fa-chevron-left"></i> Back
+                    </button>
+                    <h2 class="text-[16px] font-bold text-gray-900">Direct Sale Gate Out</h2>
+                    <button onclick="dsLoad(true)" class="ios-btn w-10 text-blue-600 text-sm" aria-label="Refresh"><i class="fa-solid fa-rotate"></i></button>
+                </div>
+                <div id="dsList" class="space-y-2.5"></div>
+                <div id="dsDetail" class="hidden space-y-3.5">
+                    <div id="dsSlipBox"></div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Item Photo (Live Camera) *</label>
+                        <label class="ios-btn flex flex-col items-center justify-center p-4 bg-teal-50/70 border-2 border-dashed border-teal-200 rounded-2xl cursor-pointer text-center">
+                            <div class="w-10 h-10 rounded-full bg-teal-600 text-white flex items-center justify-center text-base mb-1.5 shadow-sm"><i class="fa-solid fa-camera"></i></div>
+                            <span id="dsItemPhotoLabel" class="text-xs font-bold text-teal-800 truncate w-full">Tap to capture the goods</span>
+                            <span class="text-[10px] text-teal-600 mt-0.5">Photo of the items going out</span>
+                            <input type="file" id="dsItemPhotoInput" data-up="gate-directsale-item" accept="image/*" capture="environment" class="hidden" onchange="handleCompressedUpload(this, 'dsItemPhotoLabel', 'dsItemPreviewImg', 'dsItem', 'dsItemPreviewBox')">
+                        </label>
+                        <div id="dsItemPreviewBox" class="hidden mt-2.5 relative rounded-2xl overflow-hidden border border-teal-200 bg-gray-50 h-32">
+                            <img id="dsItemPreviewImg" class="gp-fit" alt="Item Preview">
+                            <span class="absolute bottom-2 left-2 bg-black/70 text-white text-[10px] font-bold px-2.5 py-1 rounded-full"><i class="fa-solid fa-circle-check text-emerald-400 mr-1"></i> Item Photo Captured</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Remarks (optional)</label>
+                        <input type="text" id="dsRemarks" maxlength="200" placeholder="e.g. vehicle / person taking the goods" class="w-full px-3.5 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold">
+                    </div>
+                    <div id="dsNoBox" class="text-[11px] font-bold text-teal-700"></div>
+                    <button type="button" id="dsSubmitBtn" onclick="dsSubmit()" class="ios-btn w-full bg-teal-600 text-white font-bold py-3.5 rounded-2xl shadow-lg shadow-teal-500/30 flex items-center justify-center gap-2 text-sm mt-2">
+                        <i class="fa-solid fa-right-from-bracket"></i> Gate Out
+                    </button>
+                </div>
+            </div>
+
             <!-- VIEW 4C: OUT FROM DISPATCH MENU (section 6C): the slip form, its approvals, and the rules (Admin) -->
             <div id="view-dispatchMenu" class="view-section bg-white rounded-[24px] p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] ios-sheet">
                 <div class="flex items-center justify-between pb-3.5 mb-4 border-b border-gray-100">
@@ -949,6 +986,16 @@
                             <span class="block text-[11px] font-semibold text-indigo-700/80">Dharam Kanta slip, Gross / Net Wt, loaded vehicle photo</span>
                         </div>
                         <i class="fa-solid fa-chevron-right text-indigo-500 text-xs"></i>
+                    </button>
+                    <!-- DIRECT SALE (2026-12-16): a packing slip made in the ERP with no order / tempo / Dharam Kanta goes out here, Gate-2 only -->
+                    <button id="dsGoBtn" onclick="showView('dsOut')" class="hidden ios-btn w-full flex items-center gap-3.5 p-4 bg-teal-500/10 border border-teal-500/25 rounded-[20px] text-left">
+                        <div class="w-12 h-12 rounded-2xl bg-teal-600 text-white flex items-center justify-center text-xl shadow-md shadow-teal-500/30 shrink-0"><i class="fa-solid fa-hand-holding-dollar"></i></div>
+                        <div class="min-w-0 flex-1">
+                            <span class="block text-[13px] font-extrabold text-teal-800 uppercase tracking-wide">Direct Sale Gate Out</span>
+                            <span id="dsGoSub" class="block text-[11px] font-semibold text-teal-700/80">Without Dharam Kanta slip · Item Photo only</span>
+                        </div>
+                        <span id="dsGoBadge" class="hidden min-w-[24px] h-6 px-2 rounded-full bg-teal-600 text-white text-[11px] font-extrabold flex items-center justify-center"></span>
+                        <i class="fa-solid fa-chevron-right text-teal-500 text-xs"></i>
                     </button>
                     <button onclick="showView('dispatchPending')" class="ios-btn w-full flex items-center gap-3.5 p-4 bg-orange-500/10 border border-orange-500/25 rounded-[20px] text-left">
                         <div class="w-12 h-12 rounded-2xl bg-orange-500 text-white flex items-center justify-center text-xl shadow-md shadow-orange-500/30 shrink-0"><i class="fa-solid fa-user-clock"></i></div>
@@ -2589,6 +2636,7 @@
             outPass: null,
             outItem: null,
             dispVehicle: null,
+            dsItem: null,
             visPerson: null,
             visVehicle: null,
             dkVehicle: null,
@@ -2714,6 +2762,7 @@
             }
             updateShiftBadgeUI();
             gateAdminHeaderUi();
+            gateAutoStart();   // auto logout at 8:00 AM / 8:00 PM
             try { renderDkPending(); } catch (e) { }   // the user is known now: the Admin-only Delete in that list
             if (GATE_OFFLINE) showIosBanner('No internet: working with the last saved ERP lists', 'info');
             else gateLoadMasters(false);
@@ -2745,6 +2794,56 @@
         function gateLogout() {
             try { localStorage.removeItem(GATE_SESSION_KEY); } catch (e) {}
             SARV_GATE.logout({ url: SUPABASE_URL, key: SUPABASE_ANON_KEY });
+        }
+
+        /* AUTO LOGOUT (2026-12-16): every guard is logged out at 8:00 AM and 8:00 PM (India time, whatever the phone's own time zone), i.e. at the
+           shift change: a session that was started before such a time ends the moment it passes. The check runs every 15 s, when the page
+           comes back on the screen and when the phone is back online, so a phone that was asleep / closed at 8:00 logs out as soon as it wakes.
+           GRACE: a login made in the last 15 minutes BEFORE a boundary (7:45 - 8:00, 19:45 - 20:00: the guard of the coming shift arriving) is not ended by
+           that boundary, it runs to the next one (GATE_AUTO_GRACE_MS). One minute before, a banner warns. Before it goes, the register is synced (5 s at most): unsent entries stay on the phone anyway.
+           The start of the session = the first time THIS token was seen here (kept in localStorage gate2_session_at_v1). The same page serves
+           the launcher build (the normal Log out) and the gate links (GateLink2.autoLogout: no parked offline session, the server session is
+           ended). Change the times in GATE_AUTO_HOURS. */
+        const GATE_AUTO_HOURS = [8, 20], GATE_AUTO_GRACE_MS = 15 * 60000, GATE_IST_MS = 19800000, GATE_SESSION_AT_KEY = 'gate2_session_at_v1';
+        function gateBoundary(nowMs, dir) {   // the latest boundary <= now (dir -1) or the first one > now (dir 1), as a real time (ms)
+            const ist = nowMs + GATE_IST_MS, d = new Date(ist), day = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+            const all = []; [-1, 0, 1].forEach(o => GATE_AUTO_HOURS.forEach(h => all.push(day + o * 86400000 + h * 3600000)));
+            const pick = dir < 0 ? Math.max.apply(null, all.filter(c => c <= ist)) : Math.min.apply(null, all.filter(c => c > ist));
+            return pick - GATE_IST_MS;
+        }
+        let gateAutoTimer = null, gateAutoWarned = 0;
+        function gateSessionAt() {
+            const t = gateToken();
+            let rec = readLS(GATE_SESSION_AT_KEY, null);
+            if (!rec || rec.token !== t) { rec = { token: t, at: Date.now() }; writeLS(GATE_SESSION_AT_KEY, rec); }
+            return rec.at;
+        }
+        async function gateAutoLogout() {
+            if (gateAutoLogout.busy) return; gateAutoLogout.busy = true;
+            try { await Promise.race([gateSync(false), new Promise(r => setTimeout(r, 5000))]); } catch (e) { }
+            try { localStorage.removeItem(GATE_SESSION_AT_KEY); } catch (e) { }
+            if (window.GateLink2 && GateLink2.autoLogout) GateLink2.autoLogout(); else gateLogout();
+        }
+        function gateAutoCheck() {
+            if (!gateToken()) return;
+            const now = Date.now(), last = gateBoundary(now, -1);
+            const at = gateSessionAt();
+            if (at < last - GATE_AUTO_GRACE_MS) { gateAutoLogout(); return; }   // an 8:00 / 20:00 has passed since this session started (a login in the 15 minutes before it is spared)
+            const next = gateBoundary(now, 1);
+            if (next - now <= 60000 && gateAutoWarned !== next && at < next - GATE_AUTO_GRACE_MS) {   // no warning for a login the coming boundary will spare
+                gateAutoWarned = next;
+                showIosBanner('Auto logout at ' + (new Date(next + GATE_IST_MS).getUTCHours() === 8 ? '8:00 AM' : '8:00 PM') + ' in 1 minute. Finish what you are doing.', 'info');
+            }
+        }
+        function gateAutoStart() {
+            gateSessionAt();
+            clearInterval(gateAutoTimer); gateAutoTimer = setInterval(gateAutoCheck, 15000);
+            if (!gateAutoStart._ev) {
+                gateAutoStart._ev = true;
+                document.addEventListener('visibilitychange', () => { if (!document.hidden) gateAutoCheck(); });
+                window.addEventListener('online', gateAutoCheck);
+            }
+            gateAutoCheck();
         }
 
         // The ERP lists. manual = the guard pressed Refresh (says what happened); otherwise it is silent.
@@ -4012,6 +4111,7 @@
                 'view-outwardStoreForm',
                 'view-outwardDispatchForm',
                 'view-dispatchMenu',
+                'view-dsOut',
                 'view-wasteMenu',
                 'view-dispatchPending',
                 'view-dispatchRules',
@@ -4095,7 +4195,8 @@
             // Approval Pending is checked every few seconds while it is open (the host may approve any moment)
             visPollStop();
             // 6C DISPATCH APPROVAL: the menu (Rules for the Admin only), the pending list (polled like the others), the rules editor
-            if (viewId === 'dispatchMenu') { DISP_HOME = 'dispatchMenu'; dispCfgLoad(false).then(dspRefreshUi); dspRefreshUi(); }
+            if (viewId === 'dispatchMenu') { DISP_HOME = 'dispatchMenu'; dispCfgLoad(false).then(dspRefreshUi); dspRefreshUi(); dsMenuPaint_(); }
+            if (viewId === 'dsOut') { dsSelect(null); dsLoad(true); }
             if (viewId === 'wasteMenu') { DISP_HOME = 'wasteMenu'; try { if (typeof DK_LOADED === 'object' && DK_LOADED) Object.keys(DK_LOADED).forEach(k => { DK_LOADED[k].at = 0; }); renderDkPending(); } catch (e) { } dispCfgLoad(false).then(dspRefreshUi); }
             if (viewId === 'dispatchPending') { renderDispatchPending(); visPollStart(); }
             if (viewId === 'dispatchRules') { if (!gateIsAdmin()) { showView('dispatchMenu'); showIosBanner('Approval Rules: Admin only', 'error'); return; } dispRulesOpen(); }
@@ -5214,6 +5315,122 @@
                 openPassModal(newDispatchEntry.id);
             }
         });
+
+        // ==========================================
+        // 6C-DS. DIRECT SALE GATE OUT (2026-12-16, sql/PACKING_DIRECT_SALE_MIGRATION.sql)
+        // ==========================================
+        /* A Direct Sale packing slip (packing.html > Slip For > Direct Sale: no order, no tempo, no Dharam Kanta slip) leaves through this
+           button, GATE-2 ONLY (Gate-1's copy keeps it hidden: dsMenuPaint_ tests GATE_ID). gate_ds_pending lists the slips of the last 30
+           days that no gate entry has taken yet (data.dsSlipId; a unique index stops a second Out) with `verified` = Verify > Save Rates done:
+           a slip that is not Verified yet is listed greyed and cannot go. The guard sees the slip (items, packs, pcs, weight, the purchaser's
+           details), takes the Item Photo (the only compulsory input) and Submits: the gate's OWN number is taken (PKG-n for a Billed slip,
+           PKG-NB-n for Non-Bill, so the PKG / PKG-NB reports stay apart), and a DISPATCH PACKING entry is saved already OUT (needApproval false,
+           outAuto) with directSale, dsSlipId, erpSlipNo, erpParty DIRECT SALE, packingKind PS / NB, the lines (dsItems) and the photo in itemPhoto.
+           gate-reports.js reads these fields (dispInfo / pkgKind). Needs the internet (the list and the one-slip check are the server's). */
+        var DS = { rows: [], cur: null, at: 0, err: '', busy: false };
+        function dsMenuPaint_() {
+            const b = document.getElementById('dsGoBtn'); if (!b) return;
+            b.classList.toggle('hidden', GATE_ID !== 'G2');   // Gate-2 only
+            if (GATE_ID === 'G2') dsLoad(false);
+        }
+        async function dsLoad(force) {
+            if (GATE_ID !== 'G2') return;
+            if (!force && DS.at && Date.now() - DS.at < 30000) { dsBadge_(); return; }
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) { DS.err = 'OFFLINE'; dsRender(); return; }
+            const r = await gateRpc('gate_ds_pending', null, { soft: true });
+            if (r.ok) { DS.rows = Array.isArray(r.data.rows) ? r.data.rows : []; DS.err = ''; DS.at = Date.now(); }
+            else DS.err = r.error === 'NO_MIGRATION' ? 'NO_MIGRATION' : (r.error === 'NET' ? 'OFFLINE' : (r.detail || r.error || 'ERROR'));
+            dsBadge_();
+            if (document.getElementById('view-dsOut').classList.contains('active')) dsRender();
+        }
+        function dsBadge_() {
+            const n = DS.rows.filter(x => x.verified).length, bd = document.getElementById('dsGoBadge'); if (!bd) return;
+            bd.textContent = n; bd.classList.toggle('hidden', !n);
+        }
+        function dsBack() { if (DS.cur) dsSelect(null); else showView('dispatchMenu'); }
+        function dsRender() {
+            const box = document.getElementById('dsList'); if (!box) return;
+            if (DS.err === 'OFFLINE') { box.innerHTML = '<div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Direct Sale Gate Out needs the internet. Connect and press the refresh button.</div>'; return; }
+            if (DS.err === 'NO_MIGRATION') { box.innerHTML = '<div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">Not set up on the server yet: the Admin runs sql/PACKING_DIRECT_SALE_MIGRATION.sql.</div>'; return; }
+            if (DS.err) { box.innerHTML = '<div class="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">Could not read the Direct Sale slips: ' + esc(DS.err) + '</div>'; return; }
+            if (!DS.rows.length) { box.innerHTML = '<div class="p-6 text-center text-xs font-bold text-gray-400">No Direct Sale slip is waiting at the gate.</div>'; return; }
+            box.innerHTML = DS.rows.map(r => {
+                const nb = String(r.packingType) === 'Non-Bill';
+                return '<button type="button" onclick="dsSelect(' + r.id + ')" class="ios-btn w-full text-left p-3.5 rounded-2xl border ' + (r.verified ? 'bg-white border-teal-200' : 'bg-gray-50 border-gray-200 opacity-80') + '">'
+                    + '<div class="flex items-center justify-between gap-2"><span class="text-[13px] font-extrabold text-gray-900">' + esc(r.slipNo) + '</span>'
+                    + '<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ' + (r.verified ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700') + '">' + (r.verified ? 'Verified' : 'Waiting for Verify') + '</span></div>'
+                    + '<div class="mt-1 text-[11px] font-semibold text-gray-600">' + (nb ? 'Non-Bill' : 'Billed') + ' · ' + esc(r.packs) + ' packs · ' + esc(r.pcs) + ' pcs · ' + Number(r.weight || 0).toFixed(2) + ' Kg</div>'
+                    + '<div class="mt-0.5 text-[11px] font-semibold text-teal-800 truncate">' + esc(r.remarks || '') + '</div></button>';
+            }).join('');
+        }
+        function dsSelect(id) {
+            const row = id == null ? null : DS.rows.find(x => String(x.id) === String(id));
+            if (row && !row.verified) { showIosBanner(row.slipNo + ' is not Verified yet: Packing > Verify > Save Rates first.', 'error'); return; }
+            DS.cur = row || null;
+            const list = document.getElementById('dsList'), det = document.getElementById('dsDetail');
+            list.classList.toggle('hidden', !!DS.cur); det.classList.toggle('hidden', !DS.cur);
+            tempPhotos.dsItem = null;
+            document.getElementById('dsItemPhotoLabel').textContent = 'Tap to capture the goods';
+            document.getElementById('dsItemPreviewBox').classList.add('hidden');
+            document.getElementById('dsItemPreviewImg').classList.add('hidden');
+            const f = document.getElementById('dsItemPhotoInput'); if (f) f.value = '';
+            document.getElementById('dsRemarks').value = '';
+            if (!DS.cur) { dsRender(); return; }
+            const r = DS.cur, nb = String(r.packingType) === 'Non-Bill';
+            document.getElementById('dsSlipBox').innerHTML =
+                '<div class="p-3.5 rounded-2xl bg-teal-50 border border-teal-200">'
+                + '<div class="flex items-center justify-between"><span class="text-[14px] font-extrabold text-teal-900">' + esc(r.slipNo) + '</span><span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white text-teal-700 border border-teal-200">' + (nb ? 'Non-Bill' : 'Billed') + '</span></div>'
+                + '<div class="mt-1 text-[11px] font-bold text-teal-800">DIRECT SALE · ' + esc(r.by || '') + '</div>'
+                + '<div class="mt-2 text-[12px] font-semibold text-gray-800 whitespace-pre-wrap">' + esc(r.remarks || '') + '</div></div>'
+                + '<table class="w-full mt-2.5 text-[11px]"><thead><tr class="text-gray-400 text-left"><th class="py-1">Type</th><th>Quality</th><th class="text-right">Packs</th><th class="text-right">Pcs</th><th class="text-right">Kg</th></tr></thead><tbody>'
+                + (r.items || []).map(i => '<tr class="border-t border-gray-100 font-semibold text-gray-800"><td class="py-1">' + esc(i.type) + '</td><td>' + esc(i.quality) + '</td><td class="text-right">' + esc(i.packs) + '</td><td class="text-right">' + esc(i.pcs) + '</td><td class="text-right">' + Number(i.weight || 0).toFixed(2) + '</td></tr>').join('')
+                + '<tr class="border-t-2 border-gray-300 font-extrabold text-gray-900"><td class="py-1" colspan="2">Total</td><td class="text-right">' + esc(r.packs) + '</td><td class="text-right">' + esc(r.pcs) + '</td><td class="text-right">' + Number(r.weight || 0).toFixed(2) + '</td></tr></tbody></table>'
+                + (Number(r.otherWeight) > 0 ? '<div class="mt-1 text-[11px] font-bold text-gray-600">Other material: ' + Number(r.otherWeight).toFixed(2) + ' Kg</div>' : '');
+            document.getElementById('dsNoBox').textContent = 'Gate number: ' + (nb ? GATE_SERIES.PKGNB : GATE_SERIES.PKG) + 'n (taken when you press Gate Out)';
+        }
+        async function dsSubmit() {
+            if (DS.busy || !DS.cur) return;
+            if (!tempPhotos.dsItem) { showIosBanner('Please capture the Item Photo!', 'error'); return; }
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) { showIosBanner('Direct Sale Gate Out needs the internet.', 'error'); return; }
+            DS.busy = true;
+            const btn = document.getElementById('dsSubmitBtn'); if (btn) btn.disabled = true;
+            try {
+                // the server's answer NOW: the slip must still be waiting (nobody took it meanwhile) and Verified
+                const r0 = await gateRpc('gate_ds_pending', null, { soft: true });
+                if (!r0.ok) { showIosBanner('Could not check the slip with the server: ' + (r0.detail || r0.error), 'error'); return; }
+                DS.rows = r0.data.rows || [];
+                const slip = DS.rows.find(x => String(x.id) === String(DS.cur.id));
+                if (!slip) { showIosBanner(DS.cur.slipNo + ' has already gone out, or was cancelled.', 'error'); dsSelect(null); return; }
+                if (!slip.verified) { showIosBanner(slip.slipNo + ' is not Verified yet.', 'error'); dsSelect(null); return; }
+                const nb = String(slip.packingType) === 'Non-Bill';
+                const no = await gateTakeNo(nb ? 'PKGNB' : 'PKG');
+                const iso = new Date().toISOString(), guard = appSettings.guardName + ' (' + appSettings.shiftName + ')';
+                const rem = document.getElementById('dsRemarks').value.trim();
+                const items = (slip.items || []).map(i => ({ type: i.type, quality: i.quality, packs: i.packs, pcs: i.pcs, weight: i.weight }));
+                const entry = {
+                    id: no, category: 'DISPATCH PACKING',
+                    name: 'Direct Sale · ' + slip.slipNo,
+                    mobile: 'Packing Slip: ' + no,
+                    directSale: true, dsSlipId: String(slip.id), erpSlipNo: slip.slipNo, erpParty: 'DIRECT SALE',
+                    packingKind: nb ? 'NB' : 'PS', dsRemarks: slip.remarks || '', dsItems: items,
+                    dsPacks: slip.packs, dsPcs: slip.pcs, dsWeight: slip.weight,
+                    vehicle: '', slipTotalWt: slip.weight,
+                    needApproval: false, approvalStatus: 'NOT NEEDED', apGroup: 'NONE',
+                    host: 'Direct Sale | Slip: ' + slip.slipNo,
+                    purpose: 'Direct Sale · Packs: ' + slip.packs + ' · Pcs: ' + slip.pcs + ' · Wt: ' + Number(slip.weight || 0).toFixed(2) + ' Kg' + (slip.remarks ? ' • ' + slip.remarks : '') + (rem ? ' • ' + rem : ''),
+                    itemPhoto: tempPhotos.dsItem,
+                    outRemarks: rem || undefined,
+                    guard: guard, outGuard: guard, outAuto: true, inTime: iso, outTime: iso, status: 'OUT'
+                };
+                commitEntry(entry);
+                tempPhotos.dsItem = null;
+                DS.rows = DS.rows.filter(x => String(x.id) !== String(slip.id)); DS.cur = null; DS.at = Date.now(); dsBadge_();
+                showIosBanner(no + ' · ' + slip.slipNo + ' is out (Direct Sale)', 'success');
+                showView('dispatchMenu');
+            } catch (e) {
+                showIosBanner('Gate Out failed: ' + ((e && e.message) || e), 'error');
+            } finally { DS.busy = false; if (btn) btn.disabled = false; }
+        }
 
         // ==========================================
         // 6C. DISPATCH APPROVAL (sql/GATE_DISPATCH_APPROVAL_MIGRATION.sql)
@@ -10144,7 +10361,7 @@
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
     <script src="gate-link.js?v=20261216a"></script>
-    <script src="gate-reports.js?v=20261216a"></script>
+    <script src="gate-reports.js?v=20261216d"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>

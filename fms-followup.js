@@ -133,8 +133,21 @@ const FU_ERR = { COOLDOWN: 'This person was notified less than 2 minutes ago', N
   REMARKS_REQUIRED: 'Write what happened in the Remarks box first', BAD_DATA: 'Something in the form is not valid' };
 
 /* ── the popup ── */
+/* A DONE step is not followed up any more (2026-12-16): its popup is the HISTORY only (every call / WhatsApp / notify / note that was made), no form, no buttons. */
+function fuReadOnly(e, s) {
+  const F = FLOWS[S.flow];
+  FU.e = e; FU.code = s.code;
+  const sh = openSheet('<div class="sh-h"><button class="icon-btn" data-back aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><h3>Follow-up history</h3><button class="icon-btn" data-x aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>'
+    + '<div class="card kv"><div class="r"><span>' + esc(F.label) + '</span><span>' + esc(F.title(e.r)) + '</span></div><div class="r"><span>Step</span><span>' + esc(s.label) + '</span></div>'
+    + (s.at ? '<div class="r"><span>Done</span><span>' + esc(fmt(s.at)) + (s.by ? ' · ' + esc(s.by) : '') + '</span></div>' : '') + '</div>'
+    + '<div class="note-ro" style="font-size:12px;color:var(--muted);padding:2px 4px 6px">This step is done, so a new follow-up cannot be made. Only the history is shown.</div>'
+    + '<div class="sec">History of this step</div><div class="card" id="fuHist"><div class="empty" style="padding:14px">Loading…</div></div>');
+  sh.querySelector('[data-back]').addEventListener('click', () => showRow(FU.e));
+  fuHistory();
+}
 async function fuOpen(e, code) {
   const F = FLOWS[S.flow], s = e.steps.find(x => x.code === code); if (!s) return;
+  if (s.st === 'done') return fuReadOnly(e, s);
   FU.e = e; FU.code = code; FU.sel = 0; FU.cands = [];
   const names = fuNames(s);
   let contacts = [];

@@ -3221,11 +3221,13 @@
         pos.forEach(p => { p._inwards = []; });
         if(!pos.length) return;
         try{
-            const q = await SB.from('inward_entries')
+            // EVERY receipt that names a PO (the newest 400 left the older POs with no receipts), then only those of the POs on screen
+            const q = await mobReadAll_(() => SB.from('inward_entries')
                 .select('document_no,entry_type,receiving_date,po_number')
-                .not('po_number','is',null).order('id', {ascending:false}).limit(400);
+                .not('po_number','is',null).order('id', {ascending:false}));
             if(q.error) throw q.error;
-            const rows = q.data || [];
+            const wantPo = new Set(pos.map(p => p.po_no));
+            const rows = (q.data || []).filter(e => String(e.po_number||'').split(',').some(n => wantPo.has(n.trim())));
             // Each receipt's own PDF, so a Purchaser can open the document that
             // actually credited their PO rather than only the order itself.
             const pdfs = await fetchPdfUrls_('INWARD', rows.map(r => r.document_no), 'SINGLE');
@@ -3242,13 +3244,35 @@
     // (pdf_documents, not the parent table's own pdf_url column) — that
     // column doesn't reliably get patched on every regenerate, which is
     // exactly why the two apps could show different PDFs.
+/* PAGED READS (2026-12-16 audit of "data missing"): one request is cut at 1000 rows by the database, whatever .limit() says, and a long .in() list makes the
+   address too long. mobReadAll_ reads a query page by page (build() must give a FRESH query each time, ordered by a unique column);
+   mobInAll_ asks for a long list of values 100 at a time and joins the answers. Both answer { data, error } like a single read. */
+async function mobReadAll_(build){
+  const PS=1000;let rows=[];
+  for(let off=0;off<200000;off+=PS){
+    const r=await build().range(off,off+PS-1);
+    if(r.error)return {data:null,error:r.error};
+    rows=rows.concat(r.data||[]);
+    if(!r.data||r.data.length<PS)break;
+  }
+  return {data:rows,error:null};
+}
+async function mobInAll_(build,values,size){
+  const v=[...new Set((values||[]).filter(x=>x!=null&&x!==''))],step=size||100,out=[];
+  for(let i=0;i<v.length;i+=step){
+    const r=await mobReadAll_(()=>build(v.slice(i,i+step)));
+    if(r.error)return {data:null,error:r.error};
+    out.push(...r.data);
+  }
+  return {data:out,error:null};
+}
     async function attachPdfUrls_(rows, docType, noCol){
         const docNos = [...new Set(rows.map(r => r[noCol]).filter(Boolean))];
         if(docNos.length){
             try{
                 const variant = docType;
-                const pdfq = await SB.from('pdf_documents').select('document_no,public_url')
-                    .eq('document_type', docType).eq('variant', variant).in('document_no', docNos);
+                const pdfq = await mobInAll_(c => SB.from('pdf_documents').select('document_no,public_url')
+                    .eq('document_type', docType).eq('variant', variant).in('document_no', c).order('id'), docNos);
                 if(!pdfq.error){
                     const map = {};
                     (pdfq.data||[]).forEach(p => { if(p.public_url) map[p.document_no] = p.public_url; });
@@ -3271,8 +3295,8 @@
         const out = {};
         if(!nos.length) return out;
         try{
-            const q = await SB.from('pdf_documents').select('document_no,public_url,variant')
-                .eq('document_type', docType).in('document_no', nos);
+            const q = await mobInAll_(c => SB.from('pdf_documents').select('document_no,public_url,variant')
+                .eq('document_type', docType).in('document_no', c).order('id'), nos);
             if(q.error) throw q.error;
             (q.data||[]).forEach(p => {
                 // The Original Invoice (photos only) is never the entry's own PDF.
@@ -3475,7 +3499,7 @@
         try{
             const reqNos = [...new Set(rows.map(r => r.req_no).filter(Boolean))];
             if(!reqNos.length) return;
-            const lq = await SB.from('purchase_order_lines').select('req_no,purchase_order_id').in('req_no', reqNos);
+            const lq = await mobInAll_(c => SB.from('purchase_order_lines').select('req_no,purchase_order_id').in('req_no', c).order('id'), reqNos);
             if(lq.error || !(lq.data||[]).length) return;
             const poIds = [...new Set(lq.data.map(l => l.purchase_order_id).filter(Boolean))];
             if(!poIds.length) return;
@@ -10981,7 +11005,7 @@
     async function prmLoadMasters(force){
         if(prmMastersLoaded && !force) return;
         const [iq, mq, eq, cq] = await Promise.all([
-            SB.from('items').select('*').order('name'),   // '*': is_active rides along (an Inactive item is not offered on a new PR)
+            mobReadAll_(() => SB.from('items').select('*').order('name').order('id')),   // '*': is_active rides along (an Inactive item is not offered on a new PR); ALL of them (2700+), a plain read gave the first 1000
             SB.from('machines').select('*').order('machine_name'),     // "*": unit rides along
             SB.from('employees').select('emp_code,person_name,designation,department,contact_no').order('emp_code'),
             SB.from('category_purchasers').select('category,purchaser_name')
@@ -11038,7 +11062,7 @@
 
     async function prmNextReqNo(){
         const prefix = prmPrPrefix_();
-        const q = await SB.from('purchase_requirements').select('req_no').ilike('req_no', prefix + '%').limit(5000);
+        const q = await mobReadAll_(() => SB.from('purchase_requirements').select('req_no').ilike('req_no', prefix + '%').order('id'));
         if(q.error) throw q.error;
         let max = 0;
         (q.data || []).forEach(r => {

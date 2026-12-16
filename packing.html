@@ -1038,10 +1038,24 @@
 
 <form class="container" id="packing-slip-form" onsubmit="return false;" style="display:none;">
 
-    <!-- Packing Type Card — always at top, changes everything below -->
+    <!-- Sale mode (2026-12-16, DIRECT SALE): Against Order = the usual slip, Direct Sale = a slip with no order / tempo / Dharam Kanta
+         (Party DIRECT SALE, Remarks = the purchaser's details; goes out through Gate-2 > Out From Dispatch > Direct Sale Gate Out).
+         Shown ONLY to Admin / MD / Packing Incharge (pkDsInit_); a Data Entry login sees the form exactly as before. -->
+    <div class="card" id="sale-mode-card" style="display:none;border:2px solid #0f766e;background:linear-gradient(135deg,#f0fdfa,#ccfbf1);">
+        <div style="font-size:13px;font-weight:700;color:#0f766e;margin-bottom:8px;">Slip For</div>
+        <div style="display:flex;gap:8px;">
+            <button type="button" id="sale-btn-order" onclick="pkSaleMode(false)"
+                style="flex:1;padding:12px 8px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;border:2px solid #0f766e;background:#0f766e;color:#fff;">Against Order</button>
+            <button type="button" id="sale-btn-direct" onclick="pkSaleMode(true)"
+                style="flex:1;padding:12px 8px;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;border:2px solid #0f766e;background:#fff;color:#0f766e;">Direct Sale</button>
+        </div>
+        <div id="sale-mode-note" style="display:none;margin-top:8px;font-size:11.5px;font-weight:600;color:#115e59;">Direct Sale: no Order ID, Tempo or Dharam Kanta. Write the purchaser's details in Remarks. The goods go out at Gate-2 &gt; Out From Dispatch &gt; Direct Sale Gate Out.</div>
+    </div>
+
+    <!-- Bill Type Card (shown as "Bill Type" since 2026-12-16; the field, its id packing-type and the saved value are still Packing Type) — always at top, changes everything below -->
     <div class="card" style="border: 2px solid var(--primary); background: linear-gradient(135deg,#eff6ff,#dbeafe);">
         <div class="form-group" style="margin-bottom:0;">
-            <label style="font-size:13px;font-weight:700;color:var(--primary);">Packing Type <span class="required-star">*</span></label>
+            <label style="font-size:13px;font-weight:700;color:var(--primary);">Bill Type <span class="required-star">*</span></label>
             <select id="packing-type" onchange="onPackingTypeChange()" required
                 style="font-size:15px;font-weight:700;color:var(--primary);border:2px solid var(--primary);border-radius:8px;padding:10px;">
                 <option value="Billed">Billed</option>
@@ -1770,7 +1784,7 @@
         <div class="fr-filters">
             <div class="form-group"><label>From</label><input type="date" id="fr-from"></div>
             <div class="form-group"><label>To</label><input type="date" id="fr-to"></div>
-            <div class="form-group"><label>Packing Type</label>
+            <div class="form-group"><label>Bill Type</label>
                 <select id="fr-ptype"><option value="">All</option><option value="Billed">Billed</option><option value="Non-Bill">Non-Bill</option></select>
             </div>
         </div>
@@ -3037,6 +3051,15 @@ async function dispatchPost(payload) {
                         console.error('supervisor_name save threw:', supEx.message);
                     }
                 }
+            }
+
+            // DIRECT SALE: the purchaser's details (Remarks) are kept on the slip for the gate (set_slip_sale_remarks; save_packing_slip has no parameter
+            // for it). Non-fatal like the setters below: the slip is saved, a failure is said at the end.
+            if (data && data.success && data.slipNo && payload.saleType === 'DIRECT') {
+                try {
+                    var dsRes = await supabaseClient.rpc('set_slip_sale_remarks', { p_slip_no: data.slipNo, p_packing_type: payload.packingType || 'Billed', p_remarks: (payload.dispatch && payload.dispatch.remarks) || '' });
+                    if (dsRes.error || (dsRes.data && dsRes.data.success === false)) data.dsError = 'The purchaser details (Remarks) were not kept for the gate: ' + ((dsRes.error && dsRes.error.message) || 'no row updated') + '. Run sql/PACKING_DIRECT_SALE_MIGRATION.sql.';
+                } catch (dsEx) { console.error('set_slip_sale_remarks failed:', dsEx.message); }
             }
 
             // OTHER MATERIAL WEIGHT: written by its own setter (save_packing_slip / edit_packing_slip have no parameter
@@ -4986,6 +5009,7 @@ function enterApp() {
     document.getElementById('userBarName').textContent = session.fullName;
     var roleLabels = { 'ADMIN': '(Admin)', 'MD': '(MD)', 'PACKING_INCHARGE': '(Packing Incharge)', 'DATA_ENTRY': '(Data Entry)' };
     document.getElementById('userBarRole').textContent = roleLabels[session.role] || '(' + session.role + ')';
+    pkDsInit_();   // Against Order / Direct Sale buttons: Admin, MD, Packing Incharge only
 
     // Show signature pad if user has no saved signature
     if (!session.signature) {
@@ -4996,6 +5020,7 @@ function enterApp() {
     tbAutoStart();   // TEMPO BILL AUTO SAVE (Admin / MD / Packing Incharge only)
     tbcStart();      // DISPATCH CONFIRM popup (Packing Incharge only)
     apsStart();      // PS APPROVAL: badge + Finish button wording
+    pkDsResume_();   // a Direct Sale was just saved: go to Verify with its card open
 }
 
 function showPackingForm() {
@@ -5368,7 +5393,7 @@ function syncPackingTypeFromOrders() {
     if (ptSel.value === keys[0]) return;
     ptSel.value = keys[0];
     onPackingTypeChange();
-    if (typeof showToast === 'function') showToast('Packing Type set to ' + keys[0] + ' (from Order Type)');
+    if (typeof showToast === 'function') showToast('Bill Type set to ' + keys[0] + ' (from Order Type)');
 }
 
 function onOrderIdChange(selectEl) {
@@ -6472,6 +6497,7 @@ function addItem() {
 
     // Quality input already wired to dl-brand datalist via list attribute
 
+    pkDsBlock_(block);   // DIRECT SALE: no Order ID / Marka rows, Quality typed by hand
     addSubRow(idx, 1, null);
 }
 
@@ -6504,7 +6530,7 @@ function addSubRow(blockIdx, qty, wt, from, lab) {
     var isPartyFilled = !!document.getElementById('party-name').value.trim();
     var blockEl = document.getElementById('item-block-' + blockIdx);
     var orderSel = blockEl ? blockEl.querySelector('.item-order-id') : null;
-    var isOrderFilled = orderSel && !!orderSel.value;
+    var isOrderFilled = PK_DIRECT || (orderSel && !!orderSel.value);
     var isTempoOk = pkWtTempoOk_();
     var canFillWt = isTempoOk && isPartyFilled && isOrderFilled;
     var wtPlaceholder = pkWtPlaceholder_(isTempoOk, isPartyFilled, isOrderFilled);
@@ -6896,11 +6922,149 @@ function addRowCopyLast(blockIdx) {
 // FIELD GATES — restrict inputs until prerequisites are filled
 // ══════════════════════════════════════
 
+// ══════════════════════════════════════
+// DIRECT SALE (2026-12-16, sql/PACKING_DIRECT_SALE_MIGRATION.sql)
+// "Slip For" buttons: Against Order (the usual slip) / Direct Sale, shown to Admin / MD / Packing Incharge only (a Data Entry
+// login sees the form as before). Direct Sale = Party Name DIRECT SALE (fixed), no Ship To / Delivery Address / Dispatch To / Tempo /
+// Driver (hidden, blank, not required), no Order ID / Marka on the item blocks, Type + Quality typed by hand, Sr. weights free (none of
+// the Tempo / Party / Order conditions of updateWeightGate), Remarks = "Details of Purchaser" (compulsory, saved in sale_remarks).
+// Kept: Bill Type by hand, the labour columns, the Item Type min / max Kg rule, Other Material Weight. Save is refused when the
+// packed stock (pk_stock_balance) of a Quality + Item Type is short (pkDsPreSave_). The server marks the slip sale_type DIRECT by its
+// party name (trigger) and refuses it for any other role. Goes out at Gate-2 › Out From Dispatch › Direct Sale Gate Out.
+// ══════════════════════════════════════
+var PK_DIRECT = false;
+var PK_DS_NAME = 'DIRECT SALE';
+var PK_DS_HIDE = ['sub-party-name', 'third-party-name', 'dispatch-to', 'tempo-no', 'driver-name', 'driver-mobile'];
+function pkDsAllowed_() { var r = session ? String(session.role || '').toUpperCase() : ''; return r === 'ADMIN' || r === 'MD' || r === 'PACKING_INCHARGE'; }
+function pkDsInit_() { var c = document.getElementById('sale-mode-card'); if (c) c.style.display = pkDsAllowed_() ? '' : 'none'; }
+function pkDsFormHasData_() {
+    var any = false;
+    document.querySelectorAll('.sub-wt').forEach(function (w) { if (Number(w.value) > 0) any = true; });
+    document.querySelectorAll('.item-order-id').forEach(function (s) { if (s.value) any = true; });
+    var q = document.querySelector('.item-brand'); if (q && q.value.trim()) any = true;
+    return any;
+}
+// one item block in the current mode (called for every new block and when the mode changes)
+function pkDsBlock_(b) {
+    if (!b) return;
+    var d = PK_DIRECT;
+    b.querySelectorAll('.order-id-row').forEach(function (r) { r.style.display = d ? 'none' : ''; });   // ORDER ID row + MARKA row
+    var os = b.querySelector('.item-order-id');
+    if (os) { if (d) { os.required = false; os.value = ''; } else os.required = true; }
+    var br = b.querySelector('.item-brand');
+    if (br) {
+        if (d) { br.disabled = false; br.style.background = ''; br.placeholder = 'Type to search Quality'; }
+        else if (!(os && os.value)) { br.disabled = true; br.style.background = '#f1f5f9'; br.placeholder = 'Select an ORDER ID first'; br.value = ''; }
+    }
+    var mk = b.querySelector('.item-marka'); if (mk && d) mk.value = '';
+}
+function pkSaleMode(direct, o) {
+    o = o || {}; direct = !!direct;
+    if (direct === PK_DIRECT && !o.force) return;
+    if (direct && !pkDsAllowed_()) return;
+    if (!o.silent) {
+        if (typeof _editMode !== 'undefined' && _editMode) { alert('A slip being edited keeps its kind. Finish or cancel the edit first.'); return; }
+        if (pkDsFormHasData_() && !confirm('Changing to ' + (direct ? 'Direct Sale' : 'Against Order') + ' clears the items typed so far.\n\nContinue?')) return;
+    }
+    PK_DIRECT = direct;
+    var bo = document.getElementById('sale-btn-order'), bd = document.getElementById('sale-btn-direct');
+    function paintBtn(b, on) { if (b) { b.style.background = on ? '#0f766e' : '#fff'; b.style.color = on ? '#fff' : '#0f766e'; } }
+    paintBtn(bo, !direct); paintBtn(bd, direct);
+    var note = document.getElementById('sale-mode-note'); if (note) note.style.display = direct ? '' : 'none';
+    // the fields a Direct Sale has no use for: hidden, emptied, not required (restored when going back)
+    PK_DS_HIDE.forEach(function (id) {
+        var el = document.getElementById(id); if (!el) return;
+        var g = el.closest('.form-group'); if (g) g.style.display = direct ? 'none' : '';
+        if (direct) {
+            if (el.required) { el.dataset.dsReq = '1'; el.required = false; }
+            el.value = '';
+        } else if (el.dataset.dsReq) { el.required = true; delete el.dataset.dsReq; }
+    });
+    var dkBox = document.getElementById('tempo-dk-box'); if (dkBox && direct) { dkBox.style.display = 'none'; dkBox.innerHTML = ''; }
+    var dkHint = document.getElementById('tempo-dkv-hint'); if (dkHint && direct) dkHint.style.display = 'none';
+    var party = document.getElementById('party-name');
+    if (party) {
+        if (direct) { party.value = PK_DS_NAME; party.readOnly = true; party.style.background = '#e2e8f0'; party.style.cursor = 'not-allowed'; party.title = 'Fixed for a Direct Sale'; }
+        else { if (String(party.value).trim().toUpperCase() === PK_DS_NAME) party.value = ''; party.readOnly = false; party.style.background = ''; party.style.cursor = ''; party.title = ''; }
+    }
+    var rem = document.getElementById('slip-remarks');
+    if (rem) {
+        rem.placeholder = direct ? 'Details of Purchaser' : 'Remarks for PDF...';
+        var lb = rem.closest('.form-group') && rem.closest('.form-group').querySelector('label');
+        if (lb) lb.innerHTML = direct ? 'Remarks · Details of Purchaser <span class="required-star">*</span>' : 'Remarks (optional)';
+    }
+    if (!o.silent) {
+        var cont = document.getElementById('items-container');
+        if (cont) { cont.innerHTML = ''; itemCounter = 0; addItem(); }
+    } else {
+        document.querySelectorAll('.item-block').forEach(pkDsBlock_);
+    }
+    updateWeightGate();
+}
+// before Save (after validateItems): the purchaser details, and the packed stock of every Quality + Item Type
+async function pkDsPreSave_() {
+    var rem = document.getElementById('slip-remarks');
+    if (!rem || rem.value.trim().length < 3) {
+        alert('Direct Sale: write the purchaser details in Remarks (Details of Purchaser).');
+        if (rem) rem.focus();
+        return false;
+    }
+    var need = {};
+    document.querySelectorAll('.item-block').forEach(function (b) {
+        var t = (b.querySelector('.item-type').value || '').trim(), q = (b.querySelector('.item-brand').value || '').trim();
+        var piece = skIsPieceType_(t), units = 0;
+        b.querySelectorAll('.sub-row').forEach(function (r) {
+            var w = Number((r.querySelector('.sub-wt') || {}).value) || 0, n = Number((r.querySelector('.sub-qty') || {}).value) || 0;
+            if (w > 0) units += piece ? n : 1;   // same unit as the stock balance: pieces for PVC / loose types, packs (Sr. rows) for the rest
+        });
+        if (!units) return;
+        var k = skKey_(q, t);
+        need[k] = need[k] || { q: q, t: t, units: 0 }; need[k].units += units;
+    });
+    var st = await skLoad_(true);
+    if (!st.ok) { alert('The packed stock could not be checked, so the Direct Sale is not saved:\n\n' + (st.error || 'no answer') + '\n\nCheck the internet and press Finish again.'); return false; }
+    var shortL = [], unknown = [];
+    Object.keys(need).forEach(function (k) {
+        var n = need[k], r = st.map[k], u = skUnitLabel_(n.t);
+        if (!r) unknown.push(n.t + ' · ' + n.q);
+        else if (Number(r.balance) < n.units) shortL.push(n.t + ' · ' + n.q + ': needed ' + skFmt_(n.units) + ' ' + u + ', stock ' + skFmt_(r.balance) + ' ' + u);
+    });
+    if (shortL.length) { alert('Packed stock is not enough, so the Direct Sale is not saved:\n\n' + shortL.join('\n') + '\n\n(Shifting › Stock shows the balance and the counts.)'); return false; }
+    if (unknown.length && !confirm('No stock count is recorded for:\n\n' + unknown.join('\n') + '\n\nThe stock cannot be checked for these. Save anyway?')) return false;
+    return true;
+}
+
+// After a Direct Sale is saved there is no Approve PS and no other step in between: the page refreshes and this opens Verify with the
+// new slip's card open, ready for Actual Invoice No. / Save Rates (a gate Direct Sale Gate Out needs Save Rates done). The slip is kept
+// in sessionStorage 'pk_ds_verify' for 2 minutes; a Verify tab that is switched off for the login just stays on the form.
+function pkDsResume_() {
+    var raw = null, o = null;
+    try { raw = sessionStorage.getItem('pk_ds_verify'); sessionStorage.removeItem('pk_ds_verify'); } catch (e) { }
+    if (!raw) return;
+    try { o = JSON.parse(raw); } catch (e) { return; }
+    if (!o || !o.id || Date.now() - (o.at || 0) > 120000 || !pkDsAllowed_()) return;
+    if (typeof pkTabOn_ === 'function' && !pkTabOn_('PK_TAB_VERIFY')) { alert('Slip ' + o.no + ' is saved. Your login has no Verify tab: ask the Packing Incharge to fill Save Rates.'); return; }
+    showVerificationPanel();
+    var tries = 0;
+    (function look() {
+        var card = document.querySelector('.verify-slip-card[data-slip-id="' + o.id + '"]');
+        if (card) {
+            var c = card.querySelector('.verify-compact');
+            if (c && !card.querySelector('.verify-body.open')) toggleVerifyCard(c);
+            try { card.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { }
+            return;
+        }
+        if (++tries < 30) setTimeout(look, 400);
+        else { alert('Slip ' + o.no + ' is saved. Find it in Verify to fill Save Rates (it was not in the first list, try the search).'); }
+    })();
+}
+
 // Gate 1: Weight inputs disabled until a Tempo No. is chosen AND Party Name is filled AND Order ID is selected
 // (2026-11-26) Tempo first: a weight can only be typed once the vehicle (with its gate Dharam Kanta slip,
 // PACKING DK SLIP) is in the box. pkWtTempoOk_ = a Tempo No. of the Vehicles list (or SELF); with the
 // Vehicles list not loaded (first start offline) any typed Tempo No. counts.
 function pkWtTempoOk_() {
+    if (PK_DIRECT) return true;   // a Direct Sale has no tempo
     var el = document.getElementById('tempo-no');
     var v = String((el && el.value) || '').trim();
     if (!v) return false;
@@ -6914,7 +7078,7 @@ function updateWeightGate() {
     var tempoOk = pkWtTempoOk_();
     document.querySelectorAll('.item-block').forEach(function(block) {
         var orderSel = block.querySelector('.item-order-id');
-        var orderFilled = orderSel && !!orderSel.value;
+        var orderFilled = PK_DIRECT || (orderSel && !!orderSel.value);
         var canFill = tempoOk && partyFilled && orderFilled;
         block.querySelectorAll('.sub-wt').forEach(function(wt) {
             if (canFill || window._restoringDraft) {
@@ -6937,6 +7101,7 @@ function updateWeightGate() {
 function updatePartyLock() {
     var partyEl = document.getElementById('party-name');
     if (!partyEl) return;
+    if (PK_DIRECT) return;   // DIRECT SALE stays fixed (pkSaleMode)
     var hasWeight = false;
     document.querySelectorAll('.sub-wt').forEach(function(wt) {
         if (Number(wt.value) > 0) hasWeight = true;
@@ -6958,6 +7123,7 @@ function updatePartyLock() {
 function updateQualityGate(block, hasOrder) {
     var brandEl = block.querySelector('.item-brand');
     if (!brandEl) return;
+    if (PK_DIRECT) { brandEl.disabled = false; return; }   // Direct Sale: the Quality is typed by hand
     if (hasOrder) {
         // Quality is auto-filled & locked by onOrderIdChange — don't touch
     } else {
@@ -8018,11 +8184,11 @@ function validateItems() {
         var _keys = Object.keys(_req);
         if (_keys.length > 1) {
             alert('This slip has both Bill and NB orders:\n' + _keys.map(function(k) { return k + ': ' + _req[k].join(', '); }).join('\n') +
-                '\n\nOne packing slip can have one Packing Type only. Remove the other orders and make a separate slip.');
+                '\n\nOne packing slip can have one Bill Type only. Remove the other orders and make a separate slip.');
             return false;
         }
         if (_keys.length === 1 && _keys[0] !== _pt) {
-            alert('Packing Type is "' + _pt + '" but the order(s) ' + _req[_keys[0]].join(', ') + ' need "' + _keys[0] + '".\n\nThe Packing Type has been corrected. Please check and press Finish again.');
+            alert('Bill Type is "' + _pt + '" but the order(s) ' + _req[_keys[0]].join(', ') + ' need "' + _keys[0] + '".\n\nThe Bill Type has been corrected. Please check and press Finish again.');
             syncPackingTypeFromOrders();
             return false;
         }
@@ -8200,7 +8366,7 @@ async function handleFinish() {
     // Tempo No only from the Vehicles list (a draft / old slip may carry a
     // free-typed one: it must be chosen again from the list)
     var tempoEl = document.getElementById('tempo-no');
-    if (tempoEl && !checkTempoInput_(tempoEl)) {
+    if (!PK_DIRECT && tempoEl && !checkTempoInput_(tempoEl)) {
         alert('Tempo No "' + tempoEl.value.trim() + '" is not in the Vehicles list.\n\nChoose a Tempo No from the list (or SELF). A new vehicle is added in the Vehicles tab.');
         tempoEl.focus();
         return;
@@ -8208,8 +8374,8 @@ async function handleFinish() {
     // ...and it needs its Dharam Kanta Tare slip from the gate (PACKING DK SLIP), read again now
     if (pkDkChecking) return;
     pkDkChecking = true;
-    var dkOk = false;
-    try { dkOk = await pkDkReady_(tempoEl); } finally { pkDkChecking = false; }
+    var dkOk = PK_DIRECT;   // a Direct Sale has no tempo, so no Dharam Kanta slip
+    try { if (!PK_DIRECT) dkOk = await pkDkReady_(tempoEl); } finally { pkDkChecking = false; }
     if (!dkOk) return;
 
     // HTML5 required field validation
@@ -8222,6 +8388,7 @@ async function handleFinish() {
     if (!validateItems()) {
         return;
     }
+    if (PK_DIRECT && !(await pkDsPreSave_())) return;   // purchaser details + packed stock
     if (!pkOwValidate()) return;   // Other Material Weight rows: label + weight both, or neither
     // (2026-11-26) No Other Material Weight on the slip: a reminder first (Yes = a row is added to fill in, nothing saved)
     var owKg = pkOwRead().reduce(function (a, r) { return a + (Number(r.weight) || 0); }, 0);
@@ -8368,6 +8535,7 @@ async function handleFinish() {
     if (result.pdfBase64) {
         autoDownloadPdf(result.pdfBase64, result.pdfFileName);
     }
+    if (result.dsError) alert('Slip ' + (result.slipNo || '') + ' is saved, BUT: ' + result.dsError);
     if (result.otherWtError) {
         alert('Slip ' + (result.slipNo || '') + ' is saved and its PDF shows the Other Material Weight, BUT the server did not keep it:\n\n' +
               result.otherWtError + '\n\nThe gate will not count it in the Loaded Weight. Run sql/PACKING_OTHER_WEIGHT_MIGRATION.sql (Admin), then Edit the slip and save it again.');
@@ -8377,7 +8545,9 @@ async function handleFinish() {
     var itemsCont = document.getElementById('items-container');
     if (itemsCont) itemsCont.innerHTML = '';
 
-    setSavingStage('done', 'Slip ' + (result.slipNo || '') + ' saved! Refreshing...');
+    // DIRECT SALE: no approval step, the final slip is made now; after the refresh the Verify tab opens on THIS slip (pkDsResume_) to fill Save Rates
+    if (PK_DIRECT && result.slipId) { try { sessionStorage.setItem('pk_ds_verify', JSON.stringify({ id: String(result.slipId), no: result.slipNo || '', at: Date.now() })); } catch (e) { } }
+    setSavingStage('done', 'Slip ' + (result.slipNo || '') + ' saved! ' + (PK_DIRECT ? 'Opening Verify › Save Rates...' : 'Refreshing...'));
 
     setTimeout(function () {
         clearFormCompletely();
@@ -8836,6 +9006,7 @@ function buildFormPayload() {
 
     return {
         packingType: document.getElementById('packing-type').value,
+        saleType: PK_DIRECT ? 'DIRECT' : 'ORDER',
         quickPackAt: currentQuickPackAt || '',
         header: {
             date:             document.getElementById('date-today').value || new Date().toISOString().split('T')[0],
@@ -8864,6 +9035,9 @@ function populateFormFromDraft(data, draftId, draftType) {
     // Quick Pack: the form payload (drafts, Submit-to-Incharge requests) carries it; a freshly opened assigned draft brings its own time
     currentQuickPackAt = (data && data.quickPackAt) || window._qpDraftAt || null;
     window._qpDraftAt = null;
+
+    // Direct Sale slip / draft: the form goes to that mode first (items are rebuilt below)
+    pkSaleMode(data.saleType === 'DIRECT' || String(((data.header || {}).partyName) || '').trim().toUpperCase() === PK_DS_NAME, { silent: true, force: true });
 
     // Set packing type first (triggers slip no refresh)
     if (data.packingType) {
@@ -9643,7 +9817,7 @@ function pkMtoTrimsTable_(products) {
 // New filter = one entry in VF_FILTERS (+ its column in vfIndexLoad / vfPrep).
 // ══════════════════════════════════════════════════════════════════════
 var VF_FILTERS = [
-    { key: 'packingType',  label: 'Packing Type',       get: function(r) { return r.packingType; } },
+    { key: 'packingType',  label: 'Bill Type',       get: function(r) { return r.packingType; } },
     { key: 'party',        label: 'Party',              get: function(r) { return r.partyName; } },
     { key: 'shipTo',       label: 'Ship To',            get: function(r) { return r.shipTo; } },
     { key: 'dispatchFrom', label: 'Dispatch From',      get: function(r) { return r.dispatchFrom; } },
@@ -10159,7 +10333,7 @@ function pkCxlPaint() {
     else {
         var tot = { p: 0, c: 0, w: 0, a: 0 };
         body.innerHTML = '<table style="border-collapse:collapse;width:100%;"><thead><tr>' +
-            ['Slip No', 'Packing Type', 'Slip Date', 'Party', 'Dispatch To', 'Tempo', 'Packs', 'Pcs', 'Weight (Kg)', 'Amount', 'Tempo-Bill', 'Cancelled', 'By', 'Reason', ''].map(function (h) { return '<th style="' + th + '">' + h + '</th>'; }).join('') +
+            ['Slip No', 'Bill Type', 'Slip Date', 'Party', 'Dispatch To', 'Tempo', 'Packs', 'Pcs', 'Weight (Kg)', 'Amount', 'Tempo-Bill', 'Cancelled', 'By', 'Reason', ''].map(function (h) { return '<th style="' + th + '">' + h + '</th>'; }).join('') +
             '</tr></thead><tbody>' + rows.map(function (x) {
                 tot.p += Number(x.packs) || 0; tot.c += Number(x.pcs) || 0; tot.w += Number(x.weight) || 0; tot.a += Number(x.amount) || 0;
                 return '<tr><td style="' + td + 'font-weight:800;">' + escapeHtmlJs(x.slipNo) + '</td>' +
@@ -10199,7 +10373,7 @@ async function pkCxlRestore(id) {
 function pkCxlCsv() {
     var rows = pkCxlShown_(); if (!rows.length) { alert('Nothing to export.'); return; }
     var q = function (v) { v = String(v == null ? '' : v); if (/^[=+@]|^-\D/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
-    var head = ['Slip No', 'Packing Type', 'Slip Date', 'Party', 'Ship To', 'Dispatch To', 'Tempo', 'Packs', 'Pcs', 'Weight (Kg)', 'Amount', 'Actual Invoice No', 'Tempo-Bill', 'Cancelled At', 'Cancelled By', 'Reason'];
+    var head = ['Slip No', 'Bill Type', 'Slip Date', 'Party', 'Ship To', 'Dispatch To', 'Tempo', 'Packs', 'Pcs', 'Weight (Kg)', 'Amount', 'Actual Invoice No', 'Tempo-Bill', 'Cancelled At', 'Cancelled By', 'Reason'];
     var lines = [head.map(q).join(',')].concat(rows.map(function (x) {
         return [x.slipNo, x.typeLabel, x.slipDate, x.party, x.shipTo, x.dispatchTo, x.tempo, x.packs, x.pcs, x.weight, x.amount, x.invoiceNo, (x.tempoBills || []).join(' '), pkCxlWhen_(x.cancelledAt), x.cancelledBy, x.reason].map(q).join(',');
     }));
@@ -10242,6 +10416,7 @@ async function loadSlipForEdit(packingType, slipNo) {
 
         var formData = {
             packingType: slipRow.packing_type,
+            saleType: slipRow.sale_type || 'ORDER',
             header: {
                 date: slipRow.slip_date,
                 partyName: slipRow.party_name,
@@ -10257,6 +10432,7 @@ async function loadSlipForEdit(packingType, slipNo) {
                 driverName: slipRow.driver_name||'',
                 driverMobile: slipRow.driver_mobile||'',
                 supervisorName: slipRow.supervisor_name || '',
+                remarks: slipRow.sale_remarks || '',   // Direct Sale: the purchaser's details
                 otherWeights: Array.isArray(slipRow.other_weights) ? slipRow.other_weights : []
             }
         };
@@ -18146,7 +18322,7 @@ function frExportCsv(kind) {
     if (!rep) { alert('Generate the report first.'); return; }
     var rows;
     if (kind === 'detail') {
-        rows = [['Vehicle', 'Driver', 'Date', 'Slip No', 'Packing Type', 'Tempo No (slip)', 'Party', 'Dispatch To', 'Item Type', 'Report Item', 'Delivery Address', 'Basis', 'Rate', 'Packs', 'Amount', 'Note']]
+        rows = [['Vehicle', 'Driver', 'Date', 'Slip No', 'Bill Type', 'Tempo No (slip)', 'Party', 'Dispatch To', 'Item Type', 'Report Item', 'Delivery Address', 'Basis', 'Rate', 'Packs', 'Amount', 'Note']]
             .concat(rep.lines.map(function(l) {
                 return [l.vehNo, l.driver, l.date, l.slipNo, l.ptype, l.tempo, l.party, l.dispatchTo, l.itemType, l.repItem, l.repPlace,
                         l.basis === 'ROUND' ? 'PER ROUND' : 'PER PACK', l.rate, l.packs, l.amount, l.note];
@@ -19079,7 +19255,7 @@ function slPrint() {
 
 function slExportCsv() {
     if (!_sl.rep) { alert('Generate the report first.'); return; }
-    var head = ['Date', 'Slip No', 'Packing Type', 'Party', 'Dispatch To', 'Item Type', 'Quality', 'Sr', 'Qty', 'Weight', 'From', 'To', 'Shift By', 'Shift Rate', 'Load By', 'Load Rate', 'Amount', 'Rate Missing'];
+    var head = ['Date', 'Slip No', 'Bill Type', 'Party', 'Dispatch To', 'Item Type', 'Quality', 'Sr', 'Qty', 'Weight', 'From', 'To', 'Shift By', 'Shift Rate', 'Load By', 'Load Rate', 'Amount', 'Rate Missing'];
     var lines = [head].concat(_sl.rep.rows.map(function(r) {
         return [r.slip_date, r.slip_no, r.packing_type, r.party_name, r.dispatch_to, r.item_type, r.quality, r.sr, r.pcs, r.weight, r.dispatch_from, r.to_place,
                 r.shift_by, r.shift_rate, r.load_by, r.load_rate, r.labour_amount, r.rate_missing ? 'YES' : ''];

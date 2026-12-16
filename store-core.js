@@ -441,6 +441,28 @@ const sarvSeriesFmtNo_=(kind,store,n)=>{try{if(window.SarvSeries)return SarvSeri
    (inward_pending, sql/INWARD_PENDING_MIGRATION.sql). So an INWARD / NB number is asked from the server
    (inp_next_no: saved Inwards AND allotted numbers), the scan below being the fallback without it. */
 var sarvInpNextNoMissing=false;
+/* PAGED READS (2026-12-16 audit of "data missing"): one request is cut at 1000 rows by the database, whatever .limit() says, and a long .in() list makes the
+   address too long. sarvReadAll_ reads a query page by page (build() must give a FRESH query each time, ordered by a unique column);
+   sarvInAll_ asks for a long list of values 100 at a time and joins the answers. Both answer { data, error } like a single read. */
+async function sarvReadAll_(build){
+  const PS=1000;let rows=[];
+  for(let off=0;off<200000;off+=PS){
+    const r=await build().range(off,off+PS-1);
+    if(r.error)return {data:null,error:r.error};
+    rows=rows.concat(r.data||[]);
+    if(!r.data||r.data.length<PS)break;
+  }
+  return {data:rows,error:null};
+}
+async function sarvInAll_(build,values,size){
+  const v=[...new Set((values||[]).filter(x=>x!=null&&x!==''))],step=size||100,out=[];
+  for(let i=0;i<v.length;i+=step){
+    const r=await sarvReadAll_(()=>build(v.slice(i,i+step)));
+    if(r.error)return {data:null,error:r.error};
+    out.push(...r.data);
+  }
+  return {data:out,error:null};
+}
 async function nextNo(kind,store){
   const cfg=SARV_DOC_NO_CFG[kind];
   if(!SB_READY||!cfg) return kind+'-'+new Date().getFullYear()+'-'+String(Date.now()).slice(-5);
@@ -454,7 +476,8 @@ async function nextNo(kind,store){
     else throw new Error('The next Inward number could not be checked: '+String((r.data&&r.data.error)||'no number returned'));
   }
   try{
-    const {data,error}=await SB.from(cfg.table).select(cfg.col).ilike(cfg.col,prefix+'%').limit(5000);
+    // every number under the prefix, page by page (a plain read stops at 1000 rows: the highest number could be missed)
+    const {data,error}=await sarvReadAll_(()=>SB.from(cfg.table).select(cfg.col).ilike(cfg.col,prefix+'%').order('id'));
     if(error)throw error;
     let maxSeq=0;
     (data||[]).forEach(row=>{
@@ -2047,8 +2070,8 @@ async function prPendingByReq_(prs,excludeInwardId){
   const list=(prs||[]).filter(p=>p&&p.id);
   list.forEach(p=>{out[p.req_no]={qty:0,items:0}});
   if(!list.length)return out;
-  const lq=await SB.from('purchase_requirement_lines')
-    .select('id,requirement_id,item_id,requested_qty').in('requirement_id',list.map(p=>p.id));
+  const lq=await sarvInAll_(c=>SB.from('purchase_requirement_lines')
+    .select('id,requirement_id,item_id,requested_qty').in('requirement_id',c).order('id'),list.map(p=>p.id));
   if(lq.error)throw lq.error;
   const already=await prReceivedQtys_(list.map(p=>p.req_no),excludeInwardId);
   const noById={},prById={};list.forEach(p=>{noById[String(p.id)]=p.req_no;prById[String(p.id)]=p});
@@ -3409,9 +3432,10 @@ async function issuedForLot_(lotNo, excludeId){
      column is for. Skipped entirely without that column, and lines whose own
      entry already matched are skipped so nothing is counted twice. */
   if(perLine){
-    const qb=await SB.from('outward_lines')
+    // all of them, page by page: there are over 1000 Issue lines with a lot, a plain read lost the rest (wrong "issued" figures)
+    const qb=await sarvReadAll_(()=>SB.from('outward_lines')
       .select('item_id,qty,weight,lot_no,outward_id,outward_entries!inner(id,document_no,outward_date,entry_type,lot_no)')
-      .not('lot_no','is',null).eq('outward_entries.entry_type','ISSUE');
+      .not('lot_no','is',null).eq('outward_entries.entry_type','ISSUE').order('id'));
     if(qb.error)console.warn('[SARV] per-line issue lot lookup skipped:',qb.error.message);
     else (qb.data||[]).forEach(l=>{
       const e=l.outward_entries||{};
@@ -4081,7 +4105,7 @@ window.loadRepairTracker=async function(){
     const pdfMap={};
     if(allDocNos.length){
       try{
-        const pdfq=await SB.from('pdf_documents').select('document_no,variant,public_url').in('document_no',allDocNos);
+        const pdfq=await sarvInAll_(c=>SB.from('pdf_documents').select('document_no,variant,public_url').in('document_no',c).order('id'),allDocNos);
         // The entry's own PDF, never its Original Invoice (photos only).
         (pdfq.data||[]).forEach(p=>{if(p.public_url&&p.variant!=='INVOICE')pdfMap[p.document_no]=p.public_url;});
       }catch(e){/* pdf lookup is best-effort — tracker still works without links */}
@@ -4593,7 +4617,7 @@ async function inwardApprovalRequestNo_(poNos,prNos){
   const nb=/NB/i.test(pVal('entryTypeSelect')||'');
   const ref=String(poNos[0]||prNos[0]||'').trim();
   const prefix=(nb?'NB-':'IN-')+(ref?ref+'-':'');
-  const q=await SB.from(INWARD_APPROVAL_TABLE).select('request_no').like('request_no',prefix+'%').limit(5000);
+  const q=await sarvReadAll_(()=>SB.from(INWARD_APPROVAL_TABLE).select('request_no').like('request_no',prefix+'%').order('id'));
   if(q.error)throw q.error;
   let max=0;
   (q.data||[]).forEach(r=>{
@@ -10131,6 +10155,7 @@ function sarvAccModel_(ov,u){
 }
 /* The card in the user form: counts at a glance. */
 function sarvAccSummary_(ov,u){
+  try{if(ov.__cmpRegPaint)ov.__cmpRegPaint();}catch(e){}   // the Complaint Registers radios of the form follow Manage access
   const box=ov.querySelector('[data-f="accsummary"]');if(!box)return;
   sarvAccCss_();
   const m=sarvAccModel_(ov,u),apps=m.keys.filter(k=>!sarvAccParentOf_(k));
@@ -10396,6 +10421,13 @@ function sarvUserUnitHtml_(u){
     +'<div class="fg"><label>Department</label><input data-f="cmpdept" style="text-transform:uppercase;" value="'+escText(u?(u.department||''):'')+'" placeholder="e.g. RASCHEL"></div>'
     +'<div class="fg"><label>Designation</label><input data-f="cmpdesig" value="'+escText(u?(u.designation||''):'')+'" placeholder="e.g. Machine Operator"></div>'
     +'</div>'
+    /* COMPLAINT REGISTERS (2026-12-16): which complaint sections the user sees in the Complaint App. Machine only hides Fabric Complaint from them (and the other way round);
+       Both = no rule. Same data as Manage access › Complaint App · registers (app_access CMP_MACHINE / CMP_FABRIC = false), kept in ov.__sarvXAcc, saved with the form. */
+    +'<div class="fg" data-f="cmpregwrap" style="margin-top:6px;"><label>Complaint Registers <small style="text-transform:none;font-weight:600;">(which complaint sections this user sees)</small></label>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;">'
+    +[['machine','Machine only'],['fabric','Fabric only'],['both','Both']].map(r=>'<label style="flex:1 1 110px;display:flex;align-items:center;gap:8px;margin:0;padding:8px 12px;border:1px solid #cbd5e1;border-radius:7px;'
+      +'background:#fff;cursor:pointer;text-transform:none;font-size:12.5px;font-weight:800;color:#334155;"><input type="radio" name="sarvCmpReg" data-reg="'+r[0]+'" style="width:15px;height:15px;"> '+r[1]+'</label>').join('')
+    +'</div><small data-f="cmpreghint" style="display:block;font-size:10.5px;color:#64748b;margin-top:4px;"></small></div>'
     +'<div data-f="hostwrap" style="margin-top:6px;"><label style="font-size:10.5px;">Host for which complaint types <span class="req">*</span></label>'
     +SARV_CMP_TYPE_GROUPS.map(g=>'<div style="margin:4px 0 6px;"><div style="font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px;">'+escText(g.label)+'</div>'
         +'<div style="display:flex;flex-wrap:wrap;gap:6px;">'
@@ -10934,6 +10966,32 @@ function sarvOpenUserModal(id,presetRole){
     const resum=()=>setTimeout(()=>sarvAccSummary_(ov,u),0);
     f('role')?.addEventListener('change',resum);
     f('roleswrap')?.addEventListener('change',resum);
+  }
+  /* Complaint Registers radios: Machine only / Fabric only / Both  <->  X.CMP_MACHINE / X.CMP_FABRIC (false = hidden; no key = shown).
+     A Maintenance login sees Machine Complaint only, whatever is chosen. The Manage access panel changes the same keys, so it repaints these (sarvAccSummary_). */
+  if(f('cmpregwrap')){
+    const regX=()=>ov.__sarvXAcc||(ov.__sarvXAcc={});
+    const regRadio=r=>ov.querySelector('input[name="sarvCmpReg"][data-reg="'+r+'"]');
+    const regPaint=()=>{
+      const X=regX(),maint=(f('cmprole')?f('cmprole').value:'')==='Maintenance';
+      const mach=X.CMP_MACHINE!==false,fab=X.CMP_FABRIC!==false;
+      const v=maint?'machine':(mach&&fab)||(!mach&&!fab)?'both':mach?'machine':'fabric';
+      ['machine','fabric','both'].forEach(r=>{const el=regRadio(r);if(!el)return;el.checked=r===v;el.disabled=maint&&r!=='machine';});
+      const h=f('cmpreghint');
+      if(h)h.textContent=maint?'A Maintenance login sees Machine Complaint only.'
+        :v==='machine'?'Fabric Complaint is hidden from this user.':v==='fabric'?'Machine Complaint is hidden from this user.':'';
+    };
+    ov.__cmpRegPaint=regPaint;
+    ov.querySelectorAll('input[name="sarvCmpReg"]').forEach(el=>el.addEventListener('change',()=>{
+      const X=regX(),v=el.dataset.reg;
+      if(v==='machine'){X.CMP_FABRIC=false;delete X.CMP_MACHINE;}
+      else if(v==='fabric'){X.CMP_MACHINE=false;delete X.CMP_FABRIC;}
+      else{delete X.CMP_MACHINE;delete X.CMP_FABRIC;}
+      regPaint();
+      try{sarvAccSummary_(ov,u);}catch(e){}
+    }));
+    f('cmprole')?.addEventListener('change',regPaint);
+    regPaint();
   }
   /* The primary role changed; its checkbox becomes the primary, so the roles
      box has to be rebuilt (otherwise the old primary would stay stuck
@@ -13714,7 +13772,7 @@ async function saveNewItemFromModal_(){
     warnItemColumnsMissing_(dropped);
     // The shared catalog is refreshed first so the new name already resolves
     // when it lands in the row below; the heavier Item Master reload follows.
-    const q=await SB.from('items').select('*').order('name');
+    const q=await sarvReadAll_(()=>SB.from('items').select('*').order('name').order('id'));   // ALL items (2700+): a plain read gave the first 1000 and the pick lists lost the rest
     if(!q.error&&q.data)refreshItemDatalist(q.data);
     const cb=sarvNewItemCb;   // taken before the close, which clears it
     closeNewItemMasterModal();
@@ -20252,6 +20310,24 @@ async function exportItemLedgerPdf(){
    REPORTS PANEL — Fetch Inward + Outward from Supabase
 ================================================================ */
 let sarvLastReportsFiltered=[];
+/* EVERY ENTRY, NOT THE NEWEST 300 (2026-12-16). The list used to read `.limit(300)` of Inward and of Outward (newest first) and only THEN
+   apply the search on the page, so with 1288 Inward / 1185 Outward entries in Store 2 the older ones were simply not there (a search or a
+   date range could not find them either), and the PDF lookup (`pdf_documents ... in(600 numbers)`) stopped at the database's 1000-row
+   answer, so entries lost their PDF link / showed a false "Make PDF". Now: the entries are read PAGE by PAGE (RPT_PAGE rows, the same size the
+   old single read had, because the anon role has a short statement timeout) until nothing more comes (RPT_MAX is only a safety net),
+   the PDF links are asked for 100 numbers at a time, and a read that fails is SAID in the status line instead of leaving the list short. */
+const RPT_PAGE=300,RPT_MAX=30000,RPT_PDF_CHUNK=100;
+async function sarvReportsRead_(build,onPage){
+  let rows=[],err=null;
+  for(let off=0;off<RPT_MAX;off+=RPT_PAGE){
+    const r=await build().range(off,off+RPT_PAGE-1);
+    if(r.error){err=r.error;break;}
+    rows=rows.concat(r.data||[]);
+    if(onPage)onPage(rows.length);
+    if(!r.data||r.data.length<RPT_PAGE)return {data:rows,error:null,capped:false};
+  }
+  return {data:rows,error:err,capped:!err};
+}
 window.loadReports=async function(){
   const tb=byId('searchResultsBody'),statusEl=byId('searchStatusText');
   if(!tb)return;
@@ -20265,20 +20341,26 @@ window.loadReports=async function(){
     const search=(byId('searchQuery')?.value||'').toLowerCase().trim();
     const dateFrom=byId('filterDateFrom')?.value||'';
     const dateTo=byId('filterDateTo')?.value||'';
-    const results=[];
+    const results=[],problems=[];
+    const prog=(what)=>n=>{if(statusEl)statusEl.textContent='Loading '+what+'... '+n+' read';};
     // ── Inward entries ────────────────────────────────────────
     const fetchInward=['ALL','INWARD','INWARD_ONLY','INWARD NB',SARV_IR_TYPE].includes(typeF);
     if(fetchInward){
-      let q=SB.from('inward_entries').select(`id,document_no,entry_type,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,rate,line_total,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).limit(300);
-      q=sarvStoreQ(q);   // this store's entries only (Store 1 / Store 2)
-      if(typeF==='INWARD_ONLY')q=q.eq('entry_type','INWARD');
-      else if(typeF==='INWARD NB')q=q.eq('entry_type','INWARD NB');
-      else if(typeF===SARV_IR_TYPE)q=q.eq('entry_type',SARV_IR_TYPE);
-      else if(typeF==='INWARD')q=q.in('entry_type',['INWARD','INWARD NB',SARV_IR_TYPE]);
-      if(dateFrom)q=q.gte('receiving_date',dateFrom);
-      if(dateTo)q=q.lte('receiving_date',dateTo);
-      const{data,error}=await q;
-      if(!error&&data)data.forEach(e=>{
+      const build=()=>{
+        let q=SB.from('inward_entries').select(`id,document_no,entry_type,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,rate,line_total,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
+        q=sarvStoreQ(q);   // this store's entries only (Store 1 / Store 2)
+        if(typeF==='INWARD_ONLY')q=q.eq('entry_type','INWARD');
+        else if(typeF==='INWARD NB')q=q.eq('entry_type','INWARD NB');
+        else if(typeF===SARV_IR_TYPE)q=q.eq('entry_type',SARV_IR_TYPE);
+        else if(typeF==='INWARD')q=q.in('entry_type',['INWARD','INWARD NB',SARV_IR_TYPE]);
+        if(dateFrom)q=q.gte('receiving_date',dateFrom);
+        if(dateTo)q=q.lte('receiving_date',dateTo);
+        return q;
+      };
+      const{data,error,capped}=await sarvReportsRead_(build,prog('Inward'));
+      if(error)problems.push('Inward not fully read ('+(error.message||error)+')');
+      if(capped)problems.push('Inward list stopped at '+RPT_MAX+' entries: narrow the dates');
+      if(data)data.forEach(e=>{
         const lines=e.inward_lines||[];
         results.push({type:e.entry_type||'INWARD',kind:'inward',no:e.document_no,invoice:e.invoice_no||'—',date:e.receiving_date||e.created_at?.slice(0,10)||'',party:e.supplier_name||e.po_number||'—',receiver:'—',amount:lines.reduce((s,l)=>s+(+l.line_total||0),0),qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
       });
@@ -20288,15 +20370,20 @@ window.loadReports=async function(){
     // ── Outward entries ───────────────────────────────────────
     const fetchOutward=['ALL','OUTWARD','OUTWARD_ONLY','ISSUE'].includes(typeF);
     if(fetchOutward){
-      let q=SB.from('outward_entries').select(`id,document_no,entry_type,outward_date,gate_pass_no,party_name,receiver_name,notes,created_at,outward_lines(qty,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).limit(300);
-      q=sarvStoreQ(q);
-      if(typeF==='OUTWARD_ONLY')q=q.eq('entry_type','OUTWARD');
-      else if(typeF==='ISSUE')q=q.eq('entry_type','ISSUE');
-      else if(typeF==='OUTWARD')q=q.in('entry_type',['OUTWARD','ISSUE']);
-      if(dateFrom)q=q.gte('outward_date',dateFrom);
-      if(dateTo)q=q.lte('outward_date',dateTo);
-      const{data,error}=await q;
-      if(!error&&data)data.forEach(e=>{
+      const build=()=>{
+        let q=SB.from('outward_entries').select(`id,document_no,entry_type,outward_date,gate_pass_no,party_name,receiver_name,notes,created_at,outward_lines(qty,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
+        q=sarvStoreQ(q);
+        if(typeF==='OUTWARD_ONLY')q=q.eq('entry_type','OUTWARD');
+        else if(typeF==='ISSUE')q=q.eq('entry_type','ISSUE');
+        else if(typeF==='OUTWARD')q=q.in('entry_type',['OUTWARD','ISSUE']);
+        if(dateFrom)q=q.gte('outward_date',dateFrom);
+        if(dateTo)q=q.lte('outward_date',dateTo);
+        return q;
+      };
+      const{data,error,capped}=await sarvReportsRead_(build,prog('Outward'));
+      if(error)problems.push('Outward not fully read ('+(error.message||error)+')');
+      if(capped)problems.push('Outward list stopped at '+RPT_MAX+' entries: narrow the dates');
+      if(data)data.forEach(e=>{
         const lines=e.outward_lines||[];
         results.push({type:e.entry_type||'OUTWARD',kind:'outward',no:e.document_no,invoice:e.gate_pass_no||'—',date:e.outward_date||e.created_at?.slice(0,10)||'',party:e.party_name||'—',receiver:e.receiver_name||'—',amount:0,qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
       });
@@ -20305,11 +20392,22 @@ window.loadReports=async function(){
     try{
       const nos=[...new Set(results.map(r=>r.no).filter(Boolean))];
       if(nos.length){
-        const{data:pdfRows,error:pdfErr}=await SB.from('pdf_documents').select('document_no,variant,public_url').in('document_no',nos);
-        if(!pdfErr&&pdfRows){
-          const pdfMap={};
-          pdfRows.forEach(p=>{if(!p.public_url)return;if(!pdfMap[p.document_no])pdfMap[p.document_no]={};pdfMap[p.document_no][p.variant]=p.public_url;});
-          results.forEach(r=>{const m=pdfMap[r.no]||{};r.pdfSingle=m.SINGLE||'';r.pdfTwoPage=m.TWO_PAGE||'';r.pdfInvoice=m.INVOICE||'';r.pdfKnown=true;});
+        // 100 numbers a time: one request for all of them hit the 1000-row answer limit (3 variants each) and the length of the address
+        const chunks=[];for(let i=0;i<nos.length;i+=RPT_PDF_CHUNK)chunks.push(nos.slice(i,i+RPT_PDF_CHUNK));
+        const pdfMap={};let pdfOk=true,pi=0;
+        const worker=async()=>{
+          while(pi<chunks.length){
+            const part=chunks[pi++];
+            const{data:pdfRows,error:pdfErr}=await SB.from('pdf_documents').select('document_no,variant,public_url').in('document_no',part).limit(1000);
+            if(pdfErr||!pdfRows){pdfOk=false;continue;}
+            pdfRows.forEach(p=>{if(!p.public_url)return;if(!pdfMap[p.document_no])pdfMap[p.document_no]={};pdfMap[p.document_no][p.variant]=p.public_url;});
+          }
+        };
+        await Promise.all([worker(),worker(),worker()]);
+        if(pdfOk){results.forEach(r=>{const m=pdfMap[r.no]||{};r.pdfSingle=m.SINGLE||'';r.pdfTwoPage=m.TWO_PAGE||'';r.pdfInvoice=m.INVOICE||'';r.pdfKnown=true;});}
+        else{   // a part of the PDF index could not be read: no "Make PDF" is offered from a doubtful answer
+          problems.push('PDF links not fully read');
+          results.forEach(r=>{const m=pdfMap[r.no]||{};r.pdfSingle=m.SINGLE||'';r.pdfTwoPage=m.TWO_PAGE||'';r.pdfInvoice=m.INVOICE||'';r.pdfKnown=false;});
         }
       }
     }catch(e){console.warn('[SARV] pdf_documents lookup skipped:',e.message||e);}
@@ -20322,13 +20420,14 @@ window.loadReports=async function(){
     // Each record's OKAY / HOLD / DEBIT (RECORD STATUS section); never blocks the list.
     await Promise.all([srsLoad_(filtered),scsLoad_(filtered)]);   // old single status + the bill check pipeline
     sarvReportsAll=filtered;
+    sarvReportsProblems=problems;
     sarvRenderReports_();
   }catch(e){dbError(e);tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:20px;color:#ef4444;">Error loading reports</td></tr>';}
 };
 /* Draws the loaded list (sarvReportsAll) with the Status filter applied, so
    changing the filter or a record's status redraws without going back to the
    database. sarvLastReportsFiltered = what is on screen (the CSV reads it). */
-let sarvReportsAll=[];
+let sarvReportsAll=[],sarvReportsProblems=[];
 function sarvRenderReports_(){
   const tb=byId('searchResultsBody'),statusEl=byId('searchStatusText');
   if(!tb)return;
@@ -20337,7 +20436,9 @@ function sarvRenderReports_(){
     const filtered=sarvReportsAll.filter(r=>scsFilterPass_(r,stF));
     sarvLastReportsFiltered=filtered;
     if(statusEl)statusEl.textContent=sarvStoreLabel()+' · '+filtered.length+' records found'
-      +(stF!=='ALL'?' ('+scsFilterLabel_(stF)+', of '+sarvReportsAll.length+')':'')+scsCountsText_(sarvReportsAll);
+      +(stF!=='ALL'?' ('+scsFilterLabel_(stF)+', of '+sarvReportsAll.length+')':'')+scsCountsText_(sarvReportsAll)
+      +(sarvReportsProblems.length?' · ⚠ '+sarvReportsProblems.join(' · '):'');
+    if(statusEl)statusEl.style.color=sarvReportsProblems.length?'#b91c1c':'';
     if(!filtered.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:30px;color:#94a3b8;">No records found</td></tr>';return;}
     const tc={'INWARD':'#0284c7','INWARD NB':'#dc2626','OUTWARD':'#166534','ISSUE':'#7c3aed','ISSUE RETURN':'#0e7490'};
     /* RECORD CHANGE APPROVAL (sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql, 2026-12-01): Edit and Cancel are shown to EVERY
@@ -38662,9 +38763,14 @@ function inwChallanAskInvoice_(r){
    Nature chooser), then picks the entry in the box and runs the box's own Fetch Data (inwGateFetch_: the
    form is cleared first, asked when anything is filled). The browser step recorded is the Inward leaf
    (erp-shell.js › erpShellMarkLeaf). Re-read every GB_POLL_MS while open and on screen; Esc / ✕ closes.
+   CANCEL (2026-12-16, sql/GATE_ENTRY_CANCEL_MIGRATION.sql): the ADMIN can cancel a gate entry card (gate_entry_cancel: remarks
+   5+ letters + the Admin PIN). A cancelled entry leaves the other columns and the Inward form's Gate Entry No. list and sits in the
+   Cancelled column (who / when / remarks, the Admin can Restore it); FMS Tracking › Gate Inward shows it as Cancelled.
+   A "Store Inward No." card can be cancelled by the Admin too (the existing inp_cancel: remarks + the Admin's own PIN; the number is
+   never given again, so it cannot be restored); the cancelled ones are listed by inp_cancelled_list (sql/GATE_BOARD_INP_CANCELLED_MIGRATION.sql).
    ═══════════════════════════════════════════════════════════════════════ */
 const GB_POLL_MS=(window.sarvSyncMs?sarvSyncMs('gate_board',15000):15000);   // SYNC SPEED, default 15 s
-let GB={store:'',items:[],timer:null,busy:false,sig:'',q:''};
+let GB={store:'',items:[],timer:null,busy:false,sig:'',q:'',cx:[],cxNoMig:false,cxp:[]};
 const GB_COLS=[
   {k:'IN',  t:'Ready · Inward',        c:'#16a34a', hint:'Gate entries ready for the Store entry'},
   {k:'NB',  t:'Ready · Inward NB',     c:'#7c3aed', hint:'Made as INWARD NB at the gate'},
@@ -38672,7 +38778,8 @@ const GB_COLS=[
   {k:'WAIT',t:'Waiting at the gate',   c:'#64748b', hint:'Approver or Unloader not done yet'},
   {k:'INP', t:'Store Inward No.',      c:'#2563eb', hint:'Submitted, waiting / approved'},
   {k:'CHL', t:'Challan · Bill pending',c:'#dc2626', hint:'Add the Original Invoice'},
-  {k:'UL',  t:'Unloading bill',        c:'#0891b2', hint:'Payable unloading, booked as Inward NB'}
+  {k:'UL',  t:'Unloading bill',        c:'#0891b2', hint:'Payable unloading, booked as Inward NB'},
+  {k:'CX',  t:'Cancelled',             c:'#475569', hint:'Cancelled by the Admin, with the remarks'}
 ];
 // sidebar module + leaves of each store (erp-shell.js MODULES / storeLeaves)
 const GB_MOD={'STORE 1':'STORE1','STORE 2':'WAREHOUSE'};
@@ -38709,6 +38816,9 @@ function gbCss_(){
    +'#gbOv .gb-act{margin-top:8px;display:flex;align-items:center;gap:8px;}'
    +'#gbOv .gb-fetch{padding:6px 12px;border:0;border-radius:6px;background:#6d28d9;color:#fff;font-weight:800;font-size:12px;cursor:pointer;}'
    +'#gbOv .gb-fetch:hover{background:#5b21b6;}#gbOv .gb-note{font-size:11px;color:#94a3b8;font-weight:600;}'
+   +'#gbOv .gb-cx,#gbOv .gb-restore{padding:5px 10px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#b91c1c;font-weight:800;font-size:11.5px;cursor:pointer;}'
+   +'#gbOv .gb-cx:hover{background:#fef2f2;}#gbOv .gb-restore{border-color:#cbd5e1;color:#334155;}#gbOv .gb-restore:hover{background:#f1f5f9;}'
+   +'#gbOv .gb-why{margin-top:6px;padding:6px 8px;border-radius:6px;background:#f1f5f9;color:#334155;font-size:11.5px;font-weight:600;word-break:break-word;}'
    +'#gbOv .gb-empty{font-size:12px;color:#94a3b8;text-align:center;padding:18px 6px;}'
    +'@media (max-width:640px){#gbOv .gb-col{flex-basis:84vw;}#gbOv .gb-hd{padding:10px 12px;}#gbOv .gb-cols{padding:10px 12px 14px;}}';
   document.head.appendChild(s);
@@ -38726,7 +38836,12 @@ function gbEnsure_(){
   byId('gbQ').addEventListener('input',e=>{GB.q=e.target.value;gbRender_();});
   byId('gbRefresh').addEventListener('click',()=>gbLoad_(true,true));
   byId('gbClose').addEventListener('click',gbClose_);
-  byId('gbCols').addEventListener('click',e=>{const b=e.target.closest('.gb-fetch');if(b)gbFetch_(b.getAttribute('data-v'));});
+  byId('gbCols').addEventListener('click',e=>{
+    const b=e.target.closest('.gb-fetch');if(b)return gbFetch_(b.getAttribute('data-v'));
+    const cp=e.target.closest('.gb-cxp');if(cp)return gbCancelInp_(cp.getAttribute('data-id'));
+    const c=e.target.closest('.gb-cx');if(c)return gbCancel_(c.getAttribute('data-uid'));
+    const r=e.target.closest('.gb-restore');if(r)return gbRestore_(r.getAttribute('data-uid'));
+  });
   // a summary card brings its column into view and marks it for a moment
   byId('gbSum').addEventListener('click',e=>{
     const t=e.target.closest('.gb-tile');if(!t)return;
@@ -38773,6 +38888,18 @@ async function gbLoad_(force,manual){
     byId('gbMsg').innerHTML=S.noMig?msg('border:1px solid #fcd34d;background:#fffbeb;color:#92400e;','The gate link needs sql/GATE_INWARD_LINK_MIGRATION.sql (Admin).')
       :S.err?msg('border:1px solid #fecaca;background:#fef2f2;color:#991b1b;','Could not read the gate entries ('+escText(S.err)+'). Press Refresh.')
       :S.inpErr?msg('border:1px solid #fecaca;background:#fef2f2;color:#991b1b;','The Store Inward No. entries could not be read: '+escText(S.inpErr)+'.'):'';
+    // the Cancelled column (no function yet = an empty column, said once)
+    try{
+      let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+      const cr=await SB.rpc('gate_cancelled_list',{p_token:tok,p_store:GB.store||sarvStore,p_days:30});
+      if(cr.error){GB.cxNoMig=cr.error.code==='PGRST202'||cr.error.code==='42883'||/gate_cancelled_list|schema cache/i.test(cr.error.message||'');GB.cx=[];}
+      else{GB.cxNoMig=false;GB.cx=(cr.data&&cr.data.success!==false&&cr.data.rows)||[];}
+    }catch(e){GB.cx=GB.cx||[];}
+    try{   // the cancelled Store Inward No. entries (no function yet = none)
+      let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+      const pr=await SB.rpc('inp_cancelled_list',{p_token:tok,p_store:GB.store||sarvStore,p_days:30});
+      GB.cxp=pr.error||!pr.data||pr.data.success===false?[]:(pr.data.rows||[]);
+    }catch(e){GB.cxp=GB.cxp||[];}
     GB.items=gbItems_();
     const sig=GB.items.map(i=>i.col+'|'+i.val+'|'+i.pill+'|'+i.fetchable).join('~');
     if(force||sig!==GB.sig){GB.sig=sig;gbRender_();}
@@ -38793,14 +38920,14 @@ function gbItems_(){
     if(r.refNo)lines.push((ret?'Repair Outward':(r.refType||'Ref'))+' '+r.refNo);
     if(r.vehicle&&r.vehicle!=='N/A')lines.push('Vehicle '+r.vehicle);
     lines.push('In '+inwGateDmyT_(r.inTime)+' · '+(r.gate==='G1'?'Gate-1':'Gate-2'));
-    out.push({kind:'GATE',col:!ready?'WAIT':ret?'RET':nb?'NB':'IN',val:r.no,nb,
+    out.push({kind:'GATE',uid:r.uid,canCancel:!!r.uid,col:!ready?'WAIT':ret?'RET':nb?'NB':'IN',val:r.no,nb,
       nature:ret?'Repaired':/^P[OR]$/i.test(r.refType||'')?'Purchase':null,
       no:r.no,title:r.party||'-',lines,pill:inwGateStepTxt_(r),pillCls:ready?'ok':'wait',
       tag:nb&&(ret||!ready)?'NB':''});
   });
   inp.forEach(p=>{
     const st=inpState_(p), nb=String(p.entryType||'').toUpperCase()==='INWARD NB';
-    out.push({kind:'INP',col:'INP',val:INP_PFX+p.id,nb,nature:'Purchase',no:p.no,title:p.supplier||'-',
+    out.push({kind:'INP',pid:p.id,canCancelInp:true,col:'INP',val:INP_PFX+p.id,nb,nature:'Purchase',no:p.no,title:p.supplier||'-',
       lines:[(p.invoiceNo?'Invoice '+p.invoiceNo:'')+(p.invoiceDate?' · '+gbD_(p.invoiceDate):''),p.gateEntryNo?'Gate '+p.gateEntryNo:'','By '+(p.by||'-')+' · '+inwGateDmyT_(p.at)].filter(Boolean),
       pill:st.txt,pillCls:st.rej?'bad':st.ready?'ok':'wait',tag:nb?'NB':''});
   });
@@ -38817,7 +38944,26 @@ function gbItems_(){
       lines:[sup?'Unloader '+(w.name||'-'):'','Inward '+((r.inward||{}).no||'-'),t.n+' item(s)'+(t.wt?' · '+inwGateUlNum_(t.wt)+' Kg':'')].filter(Boolean),
       pill:'Payable · book as Inward NB',pillCls:'ok',tag:''});
   });
+  (GB.cx||[]).forEach(r=>{
+    const lines=[];
+    if(r.kind==='VISITOR')lines.push('Working visitor');
+    else if(r.kind==='SAMPLE / OTHER')lines.push('Sample / Other');
+    if(r.refNo)lines.push((r.refType||'Ref')+' '+r.refNo);
+    if(r.vehicle&&r.vehicle!=='N/A')lines.push('Vehicle '+r.vehicle);
+    lines.push('In '+inwGateDmyT_(r.inTime)+' · '+(r.gate==='G1'?'Gate-1':'Gate-2'));
+    lines.push('Cancelled by '+(r.cancelledBy||'-')+' · '+inwGateDmyT_(r.cancelledAt));
+    out.push({kind:'CX',uid:r.uid,col:'CX',val:'cx:'+r.uid,nb:false,no:r.no,title:r.party||'-',lines,pill:'Cancelled',pillCls:'bad',tag:'',remarks:r.remarks||''});
+  });
+  (GB.cxp||[]).forEach(r=>{
+    const lines=['Store Inward No. (not booked)'+(r.entryType&&String(r.entryType).toUpperCase()==='INWARD NB'?' · NB':'')];
+    if(r.invoiceNo)lines.push('Invoice '+r.invoiceNo+(r.invoiceDate?' · '+gbD_(r.invoiceDate):''));
+    if(r.gateEntryNo)lines.push('Gate '+r.gateEntryNo);
+    lines.push('Made by '+(r.by||'-')+' · '+inwGateDmyT_(r.at));
+    lines.push('Cancelled by '+(r.cancelledBy||'-')+' · '+inwGateDmyT_(r.cancelledAt));
+    out.push({kind:'CXP',col:'CX',val:'cxp:'+r.id,nb:false,no:r.no,title:r.supplier||'-',lines,pill:'Cancelled · number not used again',pillCls:'bad',tag:'',remarks:r.reason||''});
+  });
   out.forEach(i=>{
+    if(i.kind==='CX'||i.kind==='CXP'){i.allowed=false;i.fetchable=false;i.why='';i.hay=[i.no,i.title,i.lines.join(' '),i.remarks,'cancelled'];return;}   // CX = gate entry (Restore), CXP = Store Inward No. (no restore)
     i.allowed=i.nb?canNb:canIn;
     i.fetchable=i.allowed&&i.col!=='WAIT';
     i.why=i.col==='WAIT'?'Fetch once it is ready':!i.allowed?('No '+(i.nb?'Inward (NB)':'Material Inward')+' right in '+sarvStoreLabel(store)):'';
@@ -38831,8 +38977,13 @@ function gbCard_(i,c){
     +'<div class="pt">'+escText(i.title)+'</div>'
     +i.lines.map(l=>'<div class="ln">'+escText(l)+'</div>').join('')
     +'<span class="gb-pill '+escText(i.pillCls||'')+'">'+escText(i.pill||'')+'</span>'
+    +(i.kind==='CX'||i.kind==='CXP'?'<div class="gb-why"><b>Remarks:</b> '+escText(i.remarks||'-')+'</div>':'')
     +'<div class="gb-act">'+(i.fetchable?'<button type="button" class="gb-fetch" data-v="'+escText(i.val)+'">'+escText(i.btn||'Fetch Data ▸')+'</button>'
-      :'<span class="gb-note">'+escText(i.why)+'</span>')+'</div></div>';
+      :i.why?'<span class="gb-note">'+escText(i.why)+'</span>':'')
+    +(i.canCancel&&isAdmin()?'<button type="button" class="gb-cx" data-uid="'+escText(i.uid)+'" title="Cancel this gate entry (Admin, with remarks + PIN)">Cancel</button>':'')
+    +(i.canCancelInp&&isAdmin()?'<button type="button" class="gb-cx gb-cxp" data-id="'+escText(String(i.pid))+'" title="Cancel this Store Inward No. (Admin, with remarks + your PIN). The number is not used again.">Cancel</button>':'')
+    +(i.kind==='CX'&&isAdmin()?'<button type="button" class="gb-restore" data-uid="'+escText(i.uid)+'" title="Take the cancel back (Admin + PIN)">Restore</button>':'')
+    +'</div></div>';
 }
 function gbRender_(){
   const box=byId('gbCols');if(!box)return;
@@ -38851,6 +39002,58 @@ function gbRender_(){
         :'<div class="gb-empty">'+(q?'Nothing matches the search':'Nothing here')+'</div>')+'</div></div>';
   }).join('');
 }
+/* CANCEL / RESTORE a gate entry (Admin only; the server checks again): remarks first, then the Admin PIN. */
+async function gbCancelCall_(uid,restore){
+  const it=GB.items.find(i=>i.uid===uid&&(restore?i.kind==='CX':i.kind==='GATE'));
+  if(!it)return;
+  if(!isAdmin())return showToast('Only the Admin can '+(restore?'restore':'cancel')+' a gate entry','warn');
+  let remarks='';
+  if(!restore){
+    remarks=await sarvAskText_({title:'Cancel gate entry '+it.no,
+      message:it.title+'. A cancelled entry cannot be booked in any Inward; it moves to the Cancelled column and shows as Cancelled in FMS Tracking.',
+      label:'Why is it cancelled?',placeholder:'Remarks (compulsory)',okText:'Continue',required:true,minLen:5});
+    if(remarks==null)return;
+  }
+  const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:restore?'To restore the cancelled gate entry':'To cancel the gate entry',
+    recordInfo:it.no+' · '+it.title,label:'Admin PIN',confirmText:restore?'Restore entry':'Cancel entry'});
+  if(pin==null)return;
+  if(!String(pin).trim())return showToast('The Admin PIN cannot be empty','warn');
+  try{
+    let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+    const r=await SB.rpc('gate_entry_cancel',{p_token:tok,p_uid:uid,p_remarks:remarks,p_admin_pin:String(pin).trim(),p_restore:!!restore});
+    if(r.error){
+      if(r.error.code==='PGRST202'||r.error.code==='42883'||/gate_entry_cancel|schema cache/i.test(r.error.message||''))return showToast('Run sql/GATE_ENTRY_CANCEL_MIGRATION.sql in Supabase first.','warn');
+      throw r.error;
+    }
+    const d=r.data||{};
+    if(!d.success)return showToast(d.error==='PIN_INVALID'?'Incorrect Admin PIN; nothing changed':d.error==='NOT_ADMIN'?'Only the Admin can do this'
+      :d.error==='REMARKS_REQUIRED'?'Write the remarks (at least 5 letters)':d.error==='ALREADY_BOOKED'?'This gate entry is already booked by an Inward: cancel that Inward first'
+      :d.error==='NOT_CANCELLABLE'?'This kind of entry cannot be cancelled here':'Not done: '+(d.error||'unknown'),'error');
+    showToast(restore?'Gate entry '+it.no+' restored':'Gate entry '+it.no+' cancelled');
+    sarvInwGate.at=0;GB.sig='';
+    await gbLoad_(true);
+  }catch(e){dbError(e);}
+}
+const gbCancel_=uid=>gbCancelCall_(uid,false), gbRestore_=uid=>gbCancelCall_(uid,true);
+// cancel a Store Inward No. from the board (Admin; the existing inp_cancel: remarks + the Admin's own PIN, the number is never given again)
+async function gbCancelInp_(id){
+  const it=GB.items.find(i=>i.kind==='INP'&&String(i.pid)===String(id));
+  if(!it)return;
+  if(!isAdmin())return showToast('Only the Admin can cancel a Store Inward No. here','warn');
+  const remarks=await sarvAskText_({title:'Cancel Store Inward No. '+it.no,
+    message:it.title+'. This number is not given to any other entry (the series keeps the gap) and the approval requests still waiting for it are withdrawn. It cannot be restored.',
+    label:'Why is it cancelled?',placeholder:'Remarks (compulsory)',okText:'Continue',required:true,minLen:5});
+  if(remarks==null)return;
+  const pin=await askSecret({title:'Confirm with your PIN',subtitle:'Cancel Store Inward No. '+it.no,recordInfo:it.title,label:'Your PIN',confirmText:'Cancel the No.'});
+  if(pin==null||!String(pin).trim())return;
+  try{await inpRpc_('inp_cancel',{p_id:Number(id),p_reason:String(remarks).trim(),p_pin:String(pin).trim()});}
+  catch(e){return showToast(e.code==='PIN_INVALID'?'Wrong PIN':e.code==='NOT_OPEN'?'It is not open any more ('+escText((e.data&&e.data.status)||'')+')':'Not cancelled: '+escText(e.message||e),'error');}
+  if(sarvInwPendActive&&String(sarvInwPendActive.id)===String(id))clearInwardForm();
+  showToast('Store Inward No. '+escText(it.no)+' cancelled');
+  sarvInwGate.at=0;GB.sig='';
+  await gbLoad_(true);
+}
+
 /* Fetch Data from a card: Material Inward / Inward (NB) of the board's store, opened as Home opens it (passkey,
    Nature), then the box takes the entry and its own Fetch Data fills the form. */
 function gbFetch_(val){

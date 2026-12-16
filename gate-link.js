@@ -577,7 +577,7 @@
   var VC = {}, VC_MS = 30000;
   async function vehicleInside(v) {
     var k = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (k.length < 4 || !online()) return [];
+    if (k.length < 4 || k === 'BYHAND' || !online()) return [];   // BY HAND = free entry, never 'still inside the other gate'
     if (VC[k] && Date.now() - VC[k].at < VC_MS) return VC[k].rows;
     var r = await gateRpc('gate_vehicle_inside', { p_gate: GATE_ID, p_vehicle: v });
     var rows = r.ok ? (r.data.rows || []) : [];
