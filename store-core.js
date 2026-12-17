@@ -1967,6 +1967,8 @@ function inwPrFieldOn_(){
 var sarvInwSavedNoRef=false;   // the record open for edit was saved with neither a PO nor a PR
 /* EXPENSE (2026-12-14): a PO / PR is compulsory for a PURCHASE receipt only. With Nature of Inward = Expense (an expense bill: freight, repair, service ...)
    no PO Number and no PR Number is asked, and nothing is checked at Submit; Return and Transfer never needed one either. */
+const inwIsExpenseForm_=()=>String(byId('inwNatureOfInward')?.value||'').trim().toLowerCase()==='expense';
+setTimeout(()=>{const n=document.getElementById('inwNatureOfInward');if(n)n.addEventListener('change',()=>{try{if(typeof inwGateInfo_==='function')inwGateInfo_();}catch(e){}});},0);   // the Gate Entry No. tag (optional for Expense) follows the Nature
 function inwPoNeeded_(){return String(byId('inwNatureOfInward')?.value||'Purchase').trim().toLowerCase()==='purchase';}
 function inwPrRequired_(){
   /* An older receipt saved without both could never be updated again: the Update asked for a PR it never had (and any
@@ -21014,6 +21016,7 @@ async function loadInwardForEdit(id,no,opts){
   set('invoiceDate',e.invoice_date);
   set('partyState',e.party_state);
   set('supplierName',e.supplier_name);
+  inwSupPersonApplyRecord_(e);   // SUPPLIER ⇄ PERSON NAME: a saved bill in a person's name opens as such (Make PDF / Rebuild PDF print it the same)
   set('inwMachineName',e.machine_name);
   set('inwRemarks',e.notes);
   // Nature of Inward goes first — its change handler blanks Gate Pass for a
@@ -22645,8 +22648,10 @@ window.addEventListener('DOMContentLoaded',()=>{
      '<div class="meta"><div class="col"><table>'+
        '<tr><td class="lbl">Inward No:</td><td><strong>'+pEsc(d.inwardNo||d.document_no||'-')+'</strong></td></tr>'+
        '<tr><td class="lbl">Receiving Date:</td><td>'+fmtDate_(d.receivingDate)+'</td></tr>'+
-        '<tr><td class="lbl">Supplier Name:</td><td><strong>'+pEsc(d.supplier||d.supplierName||d.supplier_name||'-')+'</strong></td></tr>'+
-       '<tr><td class="lbl">Party State:</td><td>'+pEsc(d.state||d.partyState||'-')+'</td></tr>'+
+        (d.supplierIsPerson?'<tr><td class="lbl">Person Name:</td><td><strong>'+pEsc(d.supplier||d.supplierName||d.supplier_name||'-')+'</strong></td></tr>'+
+          '<tr><td class="lbl">Actual Supplier Name:</td><td>'+pEsc(d.actualSupplier||'-')+'</td></tr>'
+         :'<tr><td class="lbl">Supplier Name:</td><td><strong>'+pEsc(d.supplier||d.supplierName||d.supplier_name||'-')+'</strong></td></tr>'+
+          '<tr><td class="lbl">Party State:</td><td>'+pEsc(d.state||d.partyState||'-')+'</td></tr>')+
        machineBg+
        inwUnloadRows_(d,'left').map(function(p){return '<tr style="background:#fff7ed"><td class="lbl" style="color:#c2410c;font-weight:700">'+pEsc(p[0])+'</td><td style="font-weight:700;word-break:break-word;">'+pEsc(p[1])+'</td></tr>'}).join('')+
      '</table></div><div class="col"><table>'+
@@ -23027,8 +23032,10 @@ window.addEventListener('DOMContentLoaded',()=>{
    } else if(!isOut){
      leftPairs.push(['Inward No:',d.inwardNo||'-']);
      leftPairs.push(['Receiving Date:',fmtDate_(d.receivingDate)]);
-     if(!trNature){leftPairs.push(['Supplier Name:',d.supplier||'-']);
-     leftPairs.push(['Party State:',d.state||'-']);}
+     if(!trNature){
+       /* SUPPLIER ⇄ PERSON NAME: a bill saved in the name of the person who is paid prints Person Name: + Actual Supplier Name: (in the place of Party State:) */
+       if(d.supplierIsPerson){leftPairs.push(['Person Name:',d.supplier||'-']);leftPairs.push(['Actual Supplier Name:',d.actualSupplier||'-']);}
+       else{leftPairs.push(['Supplier Name:',d.supplier||'-']);leftPairs.push(['Party State:',d.state||'-']);}}
      if(d.machineName)leftPairs.push(['Machine:',d.machineName]);
      inwUnloadRows_(d,'left').forEach(p=>leftPairs.push(p));
      rightPairs.push(['Invoice Number:',d.invoiceNum||'-']);
@@ -26346,7 +26353,7 @@ let PR_TEAL=[13,92,83];
    const grossWeight=pNum(pVal('calcGrossWeight')), freightRate=pNum(pVal('calcFreightRate'));
    const freightAmt=grossWeight*freightRate;
    const costOnYarn=netWeight>0?Math.round(freightAmt/netWeight*100)/100:0;   // 2 decimals, as the Cost on Yarn row uses it
-   return {inwardNo:no,entryType:pVal('entryTypeSelect'),receivingDate:pVal('receivingDate'),supplier:pVal('supplierName'),state:pVal('partyState'),
+   return {inwardNo:no,entryType:pVal('entryTypeSelect'),receivingDate:pVal('receivingDate'),supplier:pVal('supplierName'),state:pVal('partyState'),supplierIsPerson:!!sarvSupPerson.on,actualSupplier:sarvSupPerson.on?String(sarvSupPerson.prev||''):'',
      // Not getSelectedPoNos() alone — that is empty on every Admin edit, which
      // is what used to print "PO Reference: -". See inwardPoRefList_.
      poNum:inwardPoRefList_(rows).join(', '),
@@ -26848,7 +26855,7 @@ let PR_TEAL=[13,92,83];
      }
      // Yarn Unloading No., Gate Entry No. / unloading bill, challan and FOC: written with the header, in the same save
      const challan=inwChallanHead_(editId);
-     Object.assign(head,inwYarnUlHead_(),inwGateHead_(),challan?{challan_info:challan}:{},inwFocHead_(),valueNote,inwExpHead_());
+     Object.assign(head,inwYarnUlHead_(),inwGateHead_(),challan?{challan_info:challan}:{},inwFocHead_(),valueNote,inwExpHead_(),inwSupPersonHead_());
      /* req_no on the LINE too: a receipt covering two requirements has no other way to say which of them a given item
         belongs to. list_price / discount_pct / weight_unit are what an edit puts back. */
      const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.desc,r.make,r.cat,r.uom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.uom||it.uom,weight:r.weight,rate:r.rate,gst_pct:r.tax,line_total:r.total,bill_basis:r.billBasis||'QTY',po_line_id:r.poLineId||null,repair_outward_no:r.repairOutNo||null,req_no:r.prNo||null,list_price:r.listPrice,discount_pct:r.discountPct,weight_unit:r.wunit||null,...(r.fbRoundId?{fb_round_id:r.fbRoundId}:{})})}   // FIELD BOY ROUNDS: only a round row sends the column, so a database without the migration still saves
@@ -27525,6 +27532,7 @@ async function saveRequirementWithPdf(){
    inwCostYarnToggle_(false);   // the Cost on Yarn row belongs to the entry just left
    if(typeof inwExpClear_==='function')inwExpClear_();   // so do its Return expense rows (RETURN EXPENSE ROWS)
    sarvFbrSupplierLock_(null);  // and the Field Boy supplier lock (FIELD BOY ROUNDS)
+   inwSupPersonReset_();        // and the Supplier ⇄ Person Name switch
    inwYarnUlReset_();           // so does its Yarn Unloading No.
    inwGateReset_();             // and its Gate Entry No.
    // A cleared form is by definition no longer editing anything — this is also
@@ -37350,7 +37358,7 @@ function inwGateInfo_(){
   inwChallanPaint_();   // CHALLAN ENTRY: the bill being booked, under the box
   const box=byId('inwGateInfo');if(!box)return;
   const S=sarvInwGate, store=inwGateStoreOf_();
-  const tag=byId('inwGateReqTag');if(tag)tag.textContent=S.required?'★ COMPULSORY ('+store+')':'(from '+inwGateLabel_()+')';
+  const tag=byId('inwGateReqTag');if(tag)tag.textContent=inwIsExpenseForm_()?'(optional for Expense)':S.required?'★ COMPULSORY ('+store+')':'(from '+inwGateLabel_()+')';
   const wrap=byId('inwGateReqWrap');
   if(wrap){wrap.style.display=(typeof isAdmin==='function'&&isAdmin()&&!S.noMig)?'inline-flex':'none';
     const ck=byId('inwGateReqChk');if(ck)ck.checked=!!S.required;const lb=byId('inwGateReqLbl');if(lb)lb.textContent='Compulsory for '+store;}
@@ -37701,6 +37709,8 @@ async function inwGateGate_(){
     if(mine)return true;                       // an older record without one stays as it is
     // TRANSFER (2026-12-12): stock from the other unit has no gate delivery entry: never compulsory, never asked about (a Gate Entry No. may still be chosen)
     if((byId('inwNatureOfInward')?.value||'')==='Transfer')return true;
+    // EXPENSE (2026-12-17): an expense bill (freight, repair, service ...) has no gate delivery: the Gate Entry No. is OPTIONAL (never compulsory, never asked about); one may still be chosen
+    if(inwIsExpenseForm_())return true;
     if(S.required){
       // BY-PASS (IN_GATE_ENTRY): the Store entry may be submitted without a gate entry (waived for this PO / PR / user, or skipped for everyone)
       {const bp=await sarvBpHas_('IN_GATE_ENTRY',sarvBpFormRefs_());
@@ -37740,7 +37750,7 @@ async function inwGateGate_(){
      Inward is another one (a plain INWARD gate entry only: a Visitor / Hydra / Sample / Transfer keeps its own party; gate_inward_set_party) */
   {const r=(sarvInwGate.list||[]).find(x=>x.no===v), sup=pVal('supplierName').trim().toUpperCase().replace(/s+/g,' ');
    const plain=!!r&&!r.kind||(!!r&&r.kind==='INWARD');
-   const party=plain&&!inwGateIsHyd_(r)&&!inwGateIsSmp_(r)&&!inwGateIsTrEntry_(r)&&r.party&&sup&&yulKey_(r.party)!==yulKey_(sup)?sup:'';
+   const party=plain&&!sarvSupPerson.on&&!inwGateIsHyd_(r)&&!inwGateIsSmp_(r)&&!inwGateIsTrEntry_(r)&&r.party&&sup&&yulKey_(r.party)!==yulKey_(sup)?sup:'';
    sarvInwGateRef=(refChange||party)?Object.assign({},refChange||{},party?{party}:{}):null;}
   return true;
 }
@@ -41597,3 +41607,94 @@ async function imhLoad_(force){
   }finally{window.__sarvSyncing=false;IMH.busy=false;}
   imhRender_();
 }
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   INWARD › SUPPLIER NAME ⇄ PERSON NAME   (2026-12-17; sql/INWARD_FB_ROUND_PERSON_SUPPLIER.sql for Field Boy ROUNDS)
+   The company pays the PERSON who bought / brought the material, not the shop it came from, so the Store bill must be saved in that person's name.
+   Next to "Supplier Name" a button ⇄ Person Name appears when, and only when, there is exactly one such person:
+     - a Field Boy PR is ticked in PR Number: the person = the PR's Purchaser (the Field Boy's name);
+     - a gate SAMPLE & OTHER entry is chosen (Gate Entry No.): the person = that entry's Person Name.
+   It never appears with a PO ticked (a PO's supplier is fixed) or on an edit of a saved Inward. Switched on, Supplier Name = the person (locked, orange note
+   under the box) and the bill is saved with that name as its Supplier Name; ⇄ Supplier puts the old supplier back. The Supplier Master check of the box
+   skips it (read-only), the gate entry's party is never overwritten by it, and the Field Boy rounds guard of the database accepts the Field Boy's own name.
+   ═══════════════════════════════════════════════════════════════════════ */
+let sarvSupPerson={on:false,prev:'',prevRO:false,name:''};
+// the one person this entry can be paid to: {name, src} | null (none, several, a PO ticked, an edit)
+function inwSupPersonCand_(){
+  if(sarvEditingInwardId)return null;
+  if(getSelectedPoNos().length)return null;
+  const names=new Map();
+  const add=(n,src)=>{n=String(n||'').replace(/\s+/g,' ').trim().toUpperCase();if(n&&!names.has(n))names.set(n,src);};
+  getSelectedPrNos().forEach(no=>{const p=lookupPr_(no);if(p&&prIsFieldBoy_(p))add(p.purchaser_name,'Field Boy of PR '+no);});
+  const v=(typeof inwGateVal_==='function')?inwGateVal_():'';
+  const r=v&&(sarvInwGate.list||[]).find(x=>x.no===v);
+  if(r&&inwGateIsSmp_(r))add(r.person,'Person of Sample / Other entry '+r.no);
+  return names.size===1?{name:[...names.keys()][0],src:[...names.values()][0]}:null;
+}
+function inwSupPersonUi_(cand){
+  const btn=byId('inwSupPersonBtn'),lbl=byId('inwSupLbl'),el=byId('supplierName');if(!btn||!el)return;
+  let note=byId('inwSupPersonNote');
+  btn.style.display=cand?'inline-block':'none';
+  btn.textContent=sarvSupPerson.on?'\u21C4 Supplier':'\u21C4 Person Name';
+  btn.title=sarvSupPerson.on?'Back to the Supplier Name':'Save this bill in the name of the person who is to be paid: '+(cand?cand.name:'');
+  if(lbl)lbl.textContent=sarvSupPerson.on?'Person Name (paid to)':'Supplier Name';
+  if(sarvSupPerson.on){
+    if(!note){note=document.createElement('div');note.id='inwSupPersonNote';note.style.cssText='font-size:11px;font-weight:700;margin-top:4px;color:#b45309;';el.insertAdjacentElement('afterend',note);}
+    note.textContent='The Store bill is saved in the name of '+(cand?cand.name:sarvSupPerson.name)+' (the person who is to be paid'+(cand?' · '+cand.src:'')+'). The bill prints Person Name and Actual Supplier Name: '+(sarvSupPerson.prev||'-')+'.';
+  }else if(note)note.remove();
+}
+function inwSupPersonOn_(cand){
+  const el=byId('supplierName');if(!el||!cand)return;
+  if(!sarvSupPerson.on){sarvSupPerson.prev=el.value;sarvSupPerson.prevRO=!!el.readOnly;}
+  sarvSupPerson.on=true;sarvSupPerson.name=cand.name;
+  el.value=cand.name;el.readOnly=true;el.dataset.personMode='1';el.style.background='#fff7ed';el.style.cursor='not-allowed';el.title='Person Name: the bill is saved in the name of the person who is to be paid';
+  ['input','change'].forEach(t=>el.dispatchEvent(new Event(t,{bubbles:true})));
+}
+function inwSupPersonOff_(restore){
+  const el=byId('supplierName');
+  if(el&&sarvSupPerson.on){
+    if(restore!==false)el.value=sarvSupPerson.prev||'';
+    el.readOnly=!!sarvSupPerson.prevRO&&restore!==false;delete el.dataset.personMode;
+    el.style.background=el.readOnly?'#f1f5f9':'';el.style.cursor=el.readOnly?'not-allowed':'';el.title='';
+    if(restore!==false)['input','change'].forEach(t=>el.dispatchEvent(new Event(t,{bubbles:true})));
+  }
+  sarvSupPerson={on:false,prev:'',prevRO:false,name:'',rec:false};
+}
+function inwSupPersonToggle_(){
+  const cand=inwSupPersonCand_();
+  if(sarvSupPerson.on){inwSupPersonOff_(true);inwSupPersonUi_(cand);return;}
+  if(!cand){showToast('There is no Person Name for this entry: tick the PR of a Field Boy or choose a Sample / Other gate entry (not with a PO).','warn');return;}
+  if(!String(byId('supplierName')?.value||'').trim()){highlightRequiredField('supplierName');showToast('Choose the Supplier Name first: it is printed on the bill as the Actual Supplier Name.','warn');return;}
+  inwSupPersonOn_(cand);inwSupPersonUi_(cand);
+}
+// the header columns: inward_entries.supplier_person {on, actual} (null on an entry that was in a person's name and no longer is)
+function inwSupPersonHead_(){
+  if(sarvSupPerson.on)return {supplier_person:{on:true,actual:String(sarvSupPerson.prev||'').trim(),at:new Date().toISOString()}};
+  return sarvSupPerson.rec?{supplier_person:null}:{};
+}
+// a saved Inward opened for edit / Make PDF: its person state comes back from the record
+function inwSupPersonApplyRecord_(e){
+  const sp=e&&e.supplier_person;
+  sarvSupPerson={on:false,prev:'',prevRO:false,name:'',rec:false};
+  const el=byId('supplierName');
+  if(sp&&sp.on){
+    sarvSupPerson={on:true,prev:String(sp.actual||''),prevRO:false,name:String(e.supplier_name||'').toUpperCase(),rec:true};
+    if(el){el.readOnly=true;el.dataset.personMode='1';el.style.background='#fff7ed';el.style.cursor='not-allowed';}
+  }else if(el&&el.dataset.personMode){delete el.dataset.personMode;}
+  inwSupPersonUi_(null);
+}
+// the form was cleared: nothing to restore, the switch starts off
+function inwSupPersonReset_(){
+  inwSupPersonOff_(false);
+  const el=byId('supplierName');if(el){delete el.dataset.personMode;}
+  inwSupPersonUi_(null);
+}
+// kept honest every 1.5 s while the Inward panel is on screen (a PR / PO / gate entry ticked or changed, a supplier typed)
+setInterval(()=>{
+  const p=byId('inwardPanel');if(!p||p.offsetParent===null)return;
+  const cand=inwSupPersonCand_();
+  if(!cand&&sarvSupPerson.on&&!sarvEditingInwardId)inwSupPersonOff_(true);   // the PR / gate entry went, or a PO was ticked: the supplier comes back (never on an edit: the saved bill stays as it is)
+  else if(cand&&sarvSupPerson.on&&!sarvSupPerson.rec&&sarvSupPerson.name!==cand.name){inwSupPersonOn_(cand);}   // another person (another PR): follow it
+  inwSupPersonUi_(cand);
+},1500);

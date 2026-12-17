@@ -1491,6 +1491,19 @@
                     </div>
 
                     <div id="smpFields" class="hidden space-y-3.5">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Person Name *</label>
+                                <div class="relative">
+                                    <input type="text" id="smpPerson" autocomplete="off" placeholder="Type to search the employee..." class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rose-500 focus:bg-white">
+                                    <div id="smpPersonList" class="gate-combo hidden"></div>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Mobile No *</label>
+                                <input type="tel" id="smpMobile" inputmode="numeric" maxlength="10" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 10)" placeholder="10 digits" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-mono font-bold tracking-wide focus:outline-none focus:ring-2 focus:ring-rose-500 focus:bg-white">
+                            </div>
+                        </div>
                         <div>
                             <div class="flex items-center justify-between mb-1">
                                 <label class="block text-[11px] font-bold text-gray-400 uppercase">Supplier Name *</label>
@@ -1503,19 +1516,9 @@
                                 <div id="smpSupplierList" class="gate-combo hidden"></div>
                             </div>
                         </div>
-                        <div class="grid grid-cols-2 gap-3">
-                            <div>
-                                <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Person Name *</label>
-                                <input type="text" id="smpPerson" placeholder="Who brought it" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rose-500 focus:bg-white">
-                            </div>
-                            <div>
-                                <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Mobile No *</label>
-                                <input type="tel" id="smpMobile" inputmode="numeric" maxlength="10" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 10)" placeholder="10 digits" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-mono font-bold tracking-wide focus:outline-none focus:ring-2 focus:ring-rose-500 focus:bg-white">
-                            </div>
-                        </div>
                         <div>
-                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Item / Description</label>
-                            <input type="text" id="smpItem" placeholder="e.g. Fabric sample, machine part..." class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rose-500 focus:bg-white">
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Item / Description *</label>
+                            <input type="text" id="smpItem" required placeholder="e.g. Fabric sample, machine part..." class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-rose-500 focus:bg-white">
                         </div>
 
                         <div class="grid grid-cols-2 gap-3">
@@ -3744,6 +3747,24 @@
         }
         // Hydra / JCB Supplier Name: the same suppliers / local parties the old dropdown had (allParties), now searchable
         const hydraSupplierOptions = () => allParties().map(p => ({ value: p, sub: '' }));
+        /* Sample / Other > Person Name (2026-12-17): a pick from the Employee Master (gate_masters hosts; GATE_MASTERS_EMP_MOBILE.sql adds its mobile) and the Mobile No.
+           fills itself from it (still editable; an employee with no mobile on file leaves the box empty to type). Two employees of one name show "NAME (EMP CODE)". */
+        function smpEmpOptions() {
+            const list = (GATE_MASTERS.hosts || []).filter(h => h && h.name), count = {};
+            list.forEach(h => { const k = normKey(h.name); count[k] = (count[k] || 0) + 1; });
+            return list.map(h => ({
+                value: count[normKey(h.name)] > 1 && h.empCode ? `${h.name} (${h.empCode})` : h.name,
+                sub: [h.desig, h.dept].filter(Boolean).join(' · ') || (h.empCode || ''),
+                hay: [h.empCode, h.dept, h.desig].filter(Boolean).join(' '),
+                mobile: String(h.mobile || '').replace(/\D/g, '').slice(-10)
+            }));
+        }
+        function smpPersonPicked(val) {
+            const hit = GATE_COMBOS.smpPerson ? GATE_COMBOS.smpPerson.match(val) : null;
+            const mob = document.getElementById('smpMobile'); if (!mob) return;
+            if (hit && /^\d{10}$/.test(hit.mobile || '')) mob.value = hit.mobile;
+            else { mob.value = ''; showIosBanner('This employee has no mobile no. in the Employee Master: type it here.', 'info'); mob.focus(); }
+        }
 
         function initInwardCombos() {
             gateCombo({ inputId: 'inPartyName', listId: 'inPartyList', options: inwardPartyOptions, emptyText: 'No such party. Use Add Party if it is new.', onPick: inwardPartyPicked });
@@ -3757,6 +3778,7 @@
             gsInit();   // 1E UNIVERSAL SEARCH
             gateCombo({ inputId: 'hydraApprover', listId: 'hydraApproverList', options: visHostOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve a Hydra / JCB.' });
             gateCombo({ inputId: 'smpSupplier', listId: 'smpSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
+            gateCombo({ inputId: 'smpPerson', listId: 'smpPersonList', options: smpEmpOptions, emptyText: 'No such employee in the Employee Master.', onPick: smpPersonPicked });
             const rn = document.getElementById('inRefNo'), rt = document.getElementById('inRefType');
             if (rn) { rn.addEventListener('input', refDetailSoon); rn.addEventListener('change', loadRefDetail); }
             if (rt) rt.addEventListener('change', () => { document.getElementById('inRefNo').value = ''; clearRefDetail(); });
@@ -9001,12 +9023,14 @@
             const supHit = GATE_COMBOS.smpSupplier ? GATE_COMBOS.smpSupplier.match(document.getElementById('smpSupplier').value) : null;
             const supplier = supHit ? supHit.value : (GATE_COMBOS.smpSupplier ? '' : document.getElementById('smpSupplier').value.trim());
             if (!supplier) { showIosBanner('Please choose the Supplier Name from the list!', 'error'); return; }
-            const person = document.getElementById('smpPerson').value.trim();
-            if (!person) { showIosBanner('Write the Person Name', 'error'); document.getElementById('smpPerson').focus(); return; }
+            const personHit = GATE_COMBOS.smpPerson ? GATE_COMBOS.smpPerson.match(document.getElementById('smpPerson').value) : null;
+            const person = personHit ? personHit.value : (GATE_COMBOS.smpPerson ? '' : document.getElementById('smpPerson').value.trim());
+            if (!person) { showIosBanner('Choose the Person Name from the Employee list', 'error'); document.getElementById('smpPerson').focus(); return; }
             const mobile = document.getElementById('smpMobile').value.replace(/\D/g, '');
             if (!/^\d{10}$/.test(mobile)) { showIosBanner('Enter a valid 10-digit Mobile No', 'error'); document.getElementById('smpMobile').focus(); return; }
             if (!tempPhotos.smpBill || !tempPhotos.smpItem) { showIosBanner('Both the Bill Photo and the Item Photo are required!', 'error'); return; }
-            const item = document.getElementById('smpItem').value.trim() || 'Sample / Other';
+            const item = document.getElementById('smpItem').value.trim();
+            if (!item) { showIosBanner('Write the Item / Description', 'error'); document.getElementById('smpItem').focus(); return; }
             // DHARAM KANTA ASK: no weighbridge slip on this entry yet
             if (!SMP_DK) {
                 gateSaving.SMP = true;

@@ -318,7 +318,8 @@
                      before there is a meaningful list of POs to choose from. -->
                 <div class="grid-4">
                     <div class="form-group">
-                        <label>Supplier Name <span style="color:#dc2626; font-weight:800;">★</span></label>
+                        <label><span id="inwSupLbl">Supplier Name</span> <span style="color:#dc2626; font-weight:800;">★</span>
+                            <button type="button" id="inwSupPersonBtn" onclick="inwSupPersonToggle_()" style="display:none; margin-left:6px; border:1px solid #fdba74; background:#fff7ed; color:#b45309; border-radius:999px; padding:1px 9px; font-size:10px; font-weight:800; cursor:pointer;">&#8644; Person Name</button></label>
                         <input type="text" class="form-control" id="supplierName" placeholder="Select from Supplier Master..." list="dl-supplierName" autocomplete="off" style="cursor:text; text-transform:uppercase;">
                     </div>
                     <div class="form-group">
@@ -4337,7 +4338,7 @@
 
 
 <script src="series-cfg.js?v=20261214a"></script>
-<script src="store-core.js?v=20261217k"></script>
+<script src="store-core.js?v=20261217n"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
