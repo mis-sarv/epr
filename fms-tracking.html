@@ -254,7 +254,8 @@ textarea.inp{resize:vertical;display:block}
 <script src="fms-docs.js?v=20261216a"></script>
 <script src="fms-shutdown.js?v=20261210a"></script>
 <script src="fms-score.js?v=20261210a"></script>
-<script src="fms-report.js?v=20261217c"></script>
+<script src="report-style.js?v=20261217a"></script>
+<script src="fms-report.js?v=20261217d"></script>
 <script src="fms-colfilter.js?v=20261217c"></script>
 <script>
 const SUPABASE_URL = "https://jdlzgjgxxjkjejkhvdij.supabase.co";
@@ -270,7 +271,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&am
      st: 'done' | 'wait' (not done yet) | 'na' (not needed for this row) | 'hold' | 'rej'   (late / overdue / skipped
      are worked out after, from the planned time and the later steps). */
 const TAT_DEF = {
-  inward:   { FB_PICK: 24, FB_APPR: 24, VENDOR: 24, PO_GEN: 24, PO_MD: 24, PO_SENT: 12, GATE_IN: 72, GATE_APPR: 1, UNLOADER: 2, STORE: 4, REQ_INFORM: 4, MD_APPR: 4, GM: 24, EA: 24, MD1: 24, AC: 24, DEBIT: 48 },
+  inward:   { REQ_ACTION: 4, FB_PICK: 24, FB_APPR: 24, VENDOR: 24, PO_GEN: 24, PO_MD: 24, PO_SENT: 12, GATE_IN: 72, GATE_APPR: 1, UNLOADER: 2, STORE: 4, REQ_INFORM: 4, MD_APPR: 4, GM: 24, EA: 24, MD1: 24, AC: 24, DEBIT: 48 },
   dispatch: { LOADING: 6, DK_GROSS: 2, DISP_APPR: 1, GATE_OUT: 1 },
   machine:  { ASSIGN: 1, MATERIAL: 48, WORK: 24, MAINT: 4, USER_OK: 24 },
   fabric:   { ASSIGN: 1, MATERIAL: 48, WORK: 24, USER_OK: 24 }
@@ -479,7 +480,7 @@ const complaintFlow = (domain, label, color) => {
 };
 const FLOWS = {
   inward: {
-    label: 'Inward', color: 'var(--blue)', noun: 'inwards', one: 'inward', head: 'Inward / Gate', about: 'PR → PO → Gate → Store → Bill Check',
+    label: 'Inward', color: 'var(--blue)', noun: 'inwards', one: 'inward', head: 'Inward / Gate', about: 'Store Request → PR → PO → Gate → Store → Bill Check',
     info: r => [['Inward No.', r.docNo || 'Not booked yet'], ['PR', prsOf(r).map(p => p.no).join(', ') || '-'], ['PO', posOf(r).map(p => p.no + ' (' + (p.status || '') + ')').join(', ') || '-'], ['Gate Entry', r.gateNo || (r.preGate ? 'Not at the gate yet' : '-')], ['Unit', r.store || '-'], ['Party', r.party || '-'], ['Bill / Invoice', r.invoiceNo || '-'], ['PO / Ref', r.ref || '-'], ['Vehicle', r.vehicle || '-']],
     steps: PURCHASE_STEPS.concat([
       { code: 'GATE_IN', label: 'Gate Inward', doer: 'Gate guard', read: r => {
@@ -572,6 +573,42 @@ const FLOWS = {
 };
 Object.assign(FLOWS, FMS_GATE.flows);   // fms-flows-gate.js
 Object.assign(TAT_DEF, FMS_GATE.tat);
+/* STORE REQUESTS IN THE INWARD FMS (2026-12-17, sql/FMS_TRACKING_STORE_REQUEST_MIGRATION.sql): every item request of Task Manager › Store Requests Tasks
+   (My Requests › Request Items = SRQ, and the complaints' Request Item) is a row of the Inward FMS: Store Request (the ask) → Store Incharge Action
+   (issue / New PR / reject, planned 4 h after the ask) → and, when a PR was raised for it, the usual PR Entry → … → Bill Check on the same row. An issued,
+   rejected, withdrawn or still open request has no later step (reqOnly). A row of such a PR is the request's row (the plain PR row is not shown twice).
+   The rows are made by mergeStoreRequests (inside askWith, so the Score Master reads them too); a normal Inward row has both new steps "not needed". */
+const REQ_SRC = q => q.source === 'store' ? 'My Requests · ' + (q.batchNo || 'SRQ') : 'Complaint ' + (q.complaintNo || '');
+const REQ_STEPS = [
+  { code: 'REQ_RAISED', label: 'Store Request', doer: 'Requester', read: r => {
+      const q = r.req; if (!q) return { st: 'na' };
+      return { st: 'done', at: tim(q.requestedAt), by: q.requesterName, lines: [REQ_SRC(q) + (q.unit ? ' · ' + q.unit : ''), q.item + ' · Qty ' + num(q.qty)] }; } },
+  { code: 'REQ_ACTION', label: 'Store Incharge Action', doer: 'Store Incharge', read: r => {
+      const q = r.req; if (!q) return { st: 'na' };
+      if (q.state === 'Withdrawn') return { st: 'na', lines: ['Withdrawn by the requester' + (q.closedNote ? ' · ' + q.closedNote : '')] };
+      const items = [];
+      (q.issues || []).forEach(i => items.push({ at: tim(i.at), by: i.by, txt: 'Issued ' + num(i.qty) + (i.remarks ? ' · ' + i.remarks : '') }));
+      (q.prs || []).forEach(x => items.push({ at: tim(x.at), by: x.by, txt: 'New PR ' + x.reqNo + ' · Qty ' + num(x.qty) }));
+      if (q.state === 'Rejected') { const why = q.closedNote ? ' · Reason: ' + q.closedNote : ''; return { st: 'rej', at: tim(q.decidedAt || q.closedAt), by: q.decidedBy, lines: ['Rejected' + why], items: items.concat([{ at: tim(q.decidedAt || q.closedAt), by: q.decidedBy, txt: 'Rejected' + why }]) }; }
+      items.sort((a, b) => (a.at || 0) - (b.at || 0));
+      const sum = [(q.issues || []).length ? 'Issued ' + num(q.issuedQty) + ' of ' + num(q.qty) : '', (q.prs || []).length ? 'PR ' + q.prs.map(x => x.reqNo).join(', ') : ''].filter(Boolean);
+      if (!items.length) return { st: 'wait', who: 'Store Incharge', lines: ['Waiting: issue from stock, raise a New PR or reject' + (q.needsRedecide ? ' (the PR was cancelled: decide again)' : '')] };
+      // a part issue with nothing else yet: the request is still open for the balance
+      if (q.state === 'Open' && !(q.prs || []).length) return { st: 'wait', who: 'Store Incharge', lines: sum.concat(['Balance still waiting']), items };
+      return { st: 'done', at: items[0].at, by: items[0].by, lines: sum, items };
+    } }
+];
+(function () {
+  const I = FLOWS.inward, t0 = I.title, s0 = I.sub, p0 = I.party, i0 = I.info, h0 = I.hay;
+  I.steps = REQ_STEPS.concat(I.steps.map(st => Object.assign({}, st, { read: r => r.reqOnly ? { st: 'na' } : st.read(r) })));
+  I.title = r => r.req ? (r.req.batchNo || r.req.complaintNo || 'Request') + ' · ' + r.req.item : t0(r);
+  I.sub = r => r.req ? ['Store Request', REQ_SRC(r.req).replace(/^My Requests · /, ''), r.req.unit, r.req.state].concat(r.reqOnly ? [] : [s0(r)]).filter(Boolean).join(' · ') : s0(r);
+  I.party = r => r.req ? (r.party && !r.reqOnly ? r.party : r.req.requesterName || '-') : p0(r);
+  I.info = r => !r.req ? i0(r) : [['Store Request', REQ_SRC(r.req)], ['Item', r.req.item + ' · Qty ' + num(r.req.qty)], ['Requested by', (r.req.requesterName || '-') + (r.req.requesterEmp ? ' (' + r.req.requesterEmp + ')' : '')],
+      ['Unit', r.req.unit || '-'], ['Request state', r.req.state], ['Issued qty', num(r.req.issuedQty)], ['PR', (r.req.prs || []).map(x => x.reqNo).join(', ') || '-']]
+      .concat(r.req.closedNote ? [['Note', r.req.closedNote]] : []).concat(r.reqOnly ? [] : i0(r));
+  I.hay = r => (h0(r) || []).concat(r.req ? [r.req.batchNo, r.req.complaintNo, r.req.item, r.req.requesterName, r.req.requesterEmp, r.req.state, 'store request'] : []);
+})();
 const FLOW_KEYS = Object.keys(FLOWS);
 
 /* ── the settings of one FMS ── */
@@ -688,7 +725,7 @@ const S = { prog: {}, fail: {}, calls: {}, flow: null, view: 'list', quick: 'all
 
 /* ── load ── */
 const GATE_FLOW = { ginward: 1, storeout: 1, dispatchout: 1, visitor: 1, returnable: 1 };
-const SQL_OF = f => f === 'shutdown' ? 'sql/FMS_TRACKING_SHUTDOWN_MIGRATION.sql' : GATE_FLOW[f] ? 'sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql' : FLOWS[f].complaint ? 'sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql' : 'sql/FMS_TRACKING_MIGRATION.sql';
+const SQL_OF = f => f === 'stransfer' ? 'sql/FMS_TRACKING_STORE_TRANSFER_MIGRATION.sql' : f === 'shutdown' ? 'sql/FMS_TRACKING_SHUTDOWN_MIGRATION.sql' : GATE_FLOW[f] ? 'sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql' : FLOWS[f].complaint ? 'sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql' : 'sql/FMS_TRACKING_MIGRATION.sql';
 function ask(f, o) { return askWith(f, $('fFrom').value, $('fTo').value, $('fUnit').value, o); }
 // ONE database call for one date window
 function askOnce(f, from, to, unit) {
@@ -699,6 +736,7 @@ function askOnce(f, from, to, unit) {
   if (f === 'dispatchout') return rpc('fmt_dispatch_out', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
   if (f === 'visitor') return rpc('fmt_visitor', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
   if (f === 'shutdown') return rpc('fmt_shutdown', { p_from: from, p_to: to, p_unit: unit ? 'UNIT-' + unit : null });
+  if (f === 'stransfer') return rpc('fmt_store_transfer', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
   if (f === 'returnable') return rpc('fmt_returnable', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
   return rpc('fmt_complaint', { p_domain: f, p_from: from, p_to: to, p_unit: unit ? 'Unit-' + unit : null });
 }
@@ -738,6 +776,34 @@ async function askWin(f, a, b, unit, alive) {   // one window, with the retries 
     }
   }
 }
+/* the Store Requests (fmt_store_requests) become rows of the Inward FMS; a failure never fails the Inward report (S.reqMissing / S.reqErr say why) */
+async function mergeStoreRequests(out, from, to, unit, alive) {
+  const reqs = [], seen = new Set();
+  try {
+    for (const [a, b] of mkWins(from, to, WIN_MAX)) {
+      if (alive && !alive()) throw cancelErr();
+      const d = await rpc('fmt_store_requests', { p_from: a, p_to: b, p_store: unit ? 'STORE ' + unit : null });
+      (d.rows || []).forEach(q => { if (!seen.has(q.id)) { seen.add(q.id); reqs.push(q); } });
+    }
+    S.reqMissing = false; S.reqErr = '';
+  } catch (e) {
+    if (e.cancelled) throw e;
+    if (e.missing) S.reqMissing = true; else S.reqErr = e.message;
+    return out;
+  }
+  const idx = {}; out.rows.forEach(r => prsOf(r).forEach(p => { if (p && p.no && !idx[p.no]) idx[p.no] = r; }));
+  const claimed = new Set(), extra = [];
+  reqs.forEach(q => {
+    const prs = q.prs || [], match = prs.map(x => idx[x.reqNo]).find(Boolean), base = { key: q.key, req: q };
+    let row;
+    if (match) { row = Object.assign({}, match, base); claimed.add(match); }   // the PR's own row continues: PR Entry → PO → Gate → …
+    else if (prs.length) row = Object.assign(base, { store: q.unit ? 'STORE ' + String(q.unit).replace(/\D/g, '') : '', steps: {}, preGate: true, prpo: { prs: prs.map(x => ({ no: x.reqNo, at: x.at, by: x.by, status: x.state || 'Pending' })), pos: [] } });
+    else row = Object.assign(base, { reqOnly: true, steps: {}, store: q.unit ? 'STORE ' + String(q.unit).replace(/\D/g, '') : '' });
+    if (q.state === 'Withdrawn') row.cancelled = true;
+    extra.push(row);
+  });
+  out.rows = out.rows.filter(r => !claimed.has(r)).concat(extra);
+}
 function askWith(f, from, to, unit, o) {
   o = o || {};
   return heavy(async () => {
@@ -770,6 +836,7 @@ function askWith(f, from, to, unit, o) {
     if (!failedAt) { FMS_WIN[f] = { w: win, at: rec && rec.w === win ? rec.at : Date.now() }; if (win >= total) delete FMS_WIN[f]; winSave(); }
     const out = Object.assign({}, first || {}, { rows });
     out.calls = calls;
+    if (f === 'inward') await mergeStoreRequests(out, from, to, unit, alive);
     return out;
   });
 }
@@ -830,7 +897,7 @@ async function loadHome() {
 }
 function paintSub() {
   const at = S.flow ? S.at[S.flow] : Math.max(0, ...FLOW_KEYS.map(f => S.at[f] || 0));
-  $('navSub').textContent = [S.me && S.me.name, at ? 'Updated ' + fmt(new Date(at)).slice(6) : '', S.flow ? (officeOn(S.flow) ? 'office time' : '24-hour time') : 'Choose an FMS', (S.flow ? S.prog[S.flow] : FLOW_KEYS.map(k => S.prog[k]).find(Boolean)) ? 'reading ' + (S.flow ? S.prog[S.flow] : FLOW_KEYS.map(k => S.prog[k]).find(Boolean)) : ''].filter(Boolean).join(' · ');
+  $('navSub').textContent = [S.me && S.me.name, at ? 'Updated ' + fmt(new Date(at)).slice(6) : '', S.flow ? (officeOn(S.flow) ? 'office time' : '24-hour time') : 'Choose an FMS', (S.flow === 'inward' || !S.flow) && S.reqMissing ? 'Store Requests: Admin, run sql/FMS_TRACKING_STORE_REQUEST_MIGRATION.sql' : '', (S.flow ? S.prog[S.flow] : FLOW_KEYS.map(k => S.prog[k]).find(Boolean)) ? 'reading ' + (S.flow ? S.prog[S.flow] : FLOW_KEYS.map(k => S.prog[k]).find(Boolean)) : ''].filter(Boolean).join(' · ');
 }
 const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>';
 function paintHome() {
