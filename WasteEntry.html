@@ -9,6 +9,7 @@
     <script src="hover-tip.js"></script>
     <!-- ERP single sign-on: login only from launcher.html (app key HOME_WASTE_SALE) -->
     <script src="sso-preboot.js"></script>
+    <script src="nb-switch.js?v=20261217a"></script>
     <script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
     <script>window.tailwind=window.tailwind||{config:{}};</script>
     <link rel="stylesheet" href="ios-ui.css?v=20261118a">
@@ -596,6 +597,7 @@
         const SUPABASE_URL = "https://jdlzgjgxxjkjejkhvdij.supabase.co";
         const SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk";
         const APP_KEY = 'HOME_WASTE_SALE';
+        if (window.SarvNb) SarvNb.watch(SUPABASE_URL, SUPABASE_ANON);   // NB SWITCH: read the Admin / MD's hide switch (every 5 min)
         const TCS_PERCENTAGE = 2;          // keep in step with ws_calc_ (WASTE_SALE_MIGRATION.sql)
         const AUTO_MS = (window.sarvSyncMs ? sarvSyncMs('waste_sale', 5000) : 5000);   // auto sync: SYNC SPEED (Admin Panel › System Health), default 5 s
         const OFFLINE_DAYS = 7;            // a last login this old may still open the page without internet
@@ -657,6 +659,17 @@
         let masterItems = DEFAULT_ITEMS.slice();
         let masterParties = DEFAULT_PARTIES.slice();
         let CACHE = { cursor: null, rows: {} };   // every bill the server sent, by id (deleted ones too, flagged)
+        /* NB SWITCH (2026-12-17, nb-switch.js): while an Admin / MD has the NB sections hidden (launcher: Sarv India logo x5 + PIN) the Entry Type is locked to BILL
+           (disabled) and every NB bill (Slip No WS-NB-...) is left out of the reports, the bill view, the Payment lists and their CSV / PDF / Excel. Nothing is deleted. */
+        const nbOff = () => !!(window.SarvNb && SarvNb.hidden());
+        const isNbBill = b => !!b && String(b.entryType || '').toUpperCase() === 'NB';
+        if (window.SarvNb) SarvNb.onChange(() => { try { nbEntryType(); paintCount(); if (LAST_REPORT) generateReport(true); if (!$('paymentView').classList.contains('hidden')) paintPayments(); payBadge(); } catch (e) { } });
+        function nbEntryType() {
+            const s = $('entryType'); if (!s) return;
+            const opt = Array.prototype.find.call(s.options, o => o.value === 'NB');
+            if (nbOff()) { const was = s.value; s.value = 'BILL'; s.disabled = true; if (opt) opt.hidden = true; s.title = 'Locked to BILL'; if (was !== 'BILL') { try { paintNextNo(); } catch (e) { } } }
+            else { s.disabled = false; if (opt) opt.hidden = false; s.title = ''; }
+        }
         let VIEW_BILL = null;                // the bill open in Reports › bill view
         let LAST_REPORT = null;              // the report on screen, redrawn by the auto sync when the data changes
 
@@ -996,6 +1009,7 @@
             $('partyName').value = draft.partyName || '';
             $('unit').value = draft.unit || '';
             $('entryType').value = draft.entryType || '';
+            nbEntryType();
             if (draft.date) $('date').value = draft.date;
             $('remarks').value = draft.remarks || '';
             setVehicle(draft.dkVehicle || '');
@@ -1077,9 +1091,9 @@
 
         // Every bill the reports know: the server's live ones + this phone's waiting ones.
         function allBills() {
-            const live = Object.values(CACHE.rows).filter(r => !r.deletedAt);
+            const live = Object.values(CACHE.rows).filter(r => !r.deletedAt && !(nbOff() && isNbBill(r)));
             const ids = new Set(live.map(r => r.id));
-            const waiting = outbox().filter(b => !ids.has(b.id)).map(b => Object.assign({ id: b.id, slipNo: b.slipNo || '', date: b.date, unit: b.unit,
+            const waiting = outbox().filter(b => !ids.has(b.id) && !(nbOff() && isNbBill(b))).map(b => Object.assign({ id: b.id, entryType: b.entryType || '', slipNo: b.slipNo || '', date: b.date, unit: b.unit,
                 vehicle: b.vehicle || '', dkSlip: b.dkSlip || '', dkGate: b.dkGate || '', noVehicle: !!b.noVehicle, payStatus: b.payStatus || '', payDue: b.payDue || '',
                 party: b.party, remarks: b.remarks, items: b.items, hasPhoto: true, byName: ME ? ME.name : '', local: true, err: b.err || '' }, b.totals));
             return live.concat(waiting);
@@ -1172,7 +1186,7 @@
         window.outboxLoad = function (id) {
             const b = outbox().find(x => x.id === id); if (!b) return;
             if (items.length && !confirm('The form has data. Replace it with the bill of ' + b.party + '?')) return;
-            $('partyName').value = b.party; $('unit').value = b.unit; $('entryType').value = b.entryType || ''; $('date').value = b.date;
+            $('partyName').value = b.party; $('unit').value = b.unit; $('entryType').value = b.entryType || ''; nbEntryType(); $('date').value = b.date;
             $('remarks').value = b.remarks || ''; summary.prevPending.value = String(b.pending || 0);
             items = (b.items || []).map(l => ({ name: l.name, qty: l.qty, type: l.uom, baseRate: l.baseRate, gstRate: l.gstRate, gstPercent: l.gstPercent,
                 calculations: calculateItemData(l.qty, l.baseRate, l.gstRate, l.gstPercent) }));
@@ -1357,7 +1371,7 @@
 
         // --- Clear form ---
         function clearForm() {
-            $('partyName').value = ''; $('unit').value = ''; $('entryType').value = ''; $('date').value = localToday(); $('remarks').value = ''; setVehicle(''); paintNextNo();
+            $('partyName').value = ''; $('unit').value = ''; $('entryType').value = ''; nbEntryType(); $('date').value = localToday(); $('remarks').value = ''; setVehicle(''); paintNextNo();
             $('itemName').value = ''; $('itemType').value = 'KG';
             inputs.qty.value = ''; inputs.baseRate.value = ''; inputs.gstRate.value = ''; inputs.gstPercent.value = '0';
             summary.prevPending.value = '0';
@@ -1782,6 +1796,7 @@
             if (JSON.stringify(ME.rights) !== was) applyRights();
         }
         function applyRights() {
+            nbEntryType();
             const E = can('WS_ENTRY'), R = can('WS_REPORT'), P = can('WS_PAYMENT');
             $('tabEntry').classList.toggle('hidden', !E);
             $('tabReport').classList.toggle('hidden', !R);

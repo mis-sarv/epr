@@ -12,7 +12,7 @@
 <script src="date-dmy.js"></script>
 <script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
 <script src="sso-preboot.js"></script>
-<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<script src="nb-switch.js?v=20261217a"></script><script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -191,7 +191,7 @@
           <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0">Category</span>
           <div id="catChips" class="flex flex-wrap gap-1.5 hscroll min-w-0"></div>
         </div>
-        <div class="flex items-center gap-1.5 min-w-0">
+        <div id="billGroup" class="flex items-center gap-1.5 min-w-0">
           <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1 shrink-0">Bill</span>
           <div id="billChips" class="flex flex-wrap gap-1.5 hscroll min-w-0"></div>
         </div>
@@ -441,8 +441,13 @@ async function fetchRange(from, to){
     e.code = 'PK_' + String((data && data.error) || 'ERR').split(':')[0];
     throw e;
   }
-  return (data.rows || []).map(toLine);
+  /* NB SWITCH (2026-12-17, nb-switch.js): while an Admin / MD has the NB sections hidden the Non-Billed slips are left out of every figure, table, chart,
+     X-wise, CSV / PDF / Excel (they are all built from these rows). Nothing is deleted. */
+  const rows = data.rows || [];
+  return (nbOff() ? rows.filter(r => !isNonBill(r.packing_type)) : rows).map(toLine);
 }
+const isNonBill = v => /^NON\s*-?\s*BILL/i.test(String(v || '').trim()) || String(v || '').trim().toUpperCase() === 'NB';
+const nbOff = () => !!(window.SarvNb && SarvNb.hidden());
 
 const DR = {};
 
@@ -504,6 +509,7 @@ function passes(r, skip){
   return true;
 }
 function apply(){
+  { const bg = $('billGroup'); if (bg) bg.classList.toggle('hidden', nbOff()); }   // NB SWITCH: the Bill / Non-Bill slicer has nothing to choose while Non-Bill is hidden
   S.filtered = S.rows.filter(r => passes(r));
   refreshSlicerCounts();
   renderHeader(); renderKpis(); renderCatTable(); renderView();
@@ -847,7 +853,7 @@ const XW_METRICS = {
   parties:{ l:'Parties (distinct)', v:a => new Set(a.rows.map(r => r.party)).size, f:qtyf }
 };
 function xwFields(){
-  const own = XW_FIELDS.slice(), seen = new Set(own.map(x => x.k));
+  const own = XW_FIELDS.filter(x => !(nbOff() && x.k === 'bill')), seen = new Set(own.map(x => x.k));   // NB SWITCH: no Bill / Non-Bill field while Non-Bill is hidden
   const raw = (S.rows.find(r => r._raw) || {})._raw || {};
   Object.keys(raw).filter(k => !XW_RAW_SKIP.includes(k)).forEach(k => {
     const id = 'raw:' + k; if (seen.has(id)) return;
@@ -956,7 +962,7 @@ function viewAnalytics(el){
   const multiDay = S.from !== S.to;
   el.innerHTML = '<div class="grid grid-cols-1 md:grid-cols-2 gap-5">'
     + (multiDay ? '<div class="md:col-span-2">' + chartCard('chTrend', 'Daily Trend: Qty and Net Amount', 'chart', true) + '</div>' : '')
-    + chartCard('chCat', 'Net Amount by Category', 'pie') + chartCard('chBill', 'Billed vs Non-Bill (Net Amount)', 'pie')
+    + chartCard('chCat', 'Net Amount by Category', 'pie') + (nbOff() ? '' : chartCard('chBill', 'Billed vs Non-Bill (Net Amount)', 'pie'))
     + chartCard('chParty', 'Top 10 Parties by Net Amount', 'chart', true) + chartCard('chItem', 'Top 10 Products by Qty', 'chart', true)
     + '</div>';
   const base = { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ position:'bottom', labels:{ boxWidth:12, font:{ size:11 } } } } };
@@ -964,7 +970,7 @@ function viewAnalytics(el){
   const cats = [...agg(S.filtered, r => r.category).values()].sort((a, b) => catSort(a.key, b.key));
   chart('chCat', { type:'doughnut', data:{ labels:cats.map(a => a.key), datasets:[{ data:cats.map(a => round2(a.amount)), backgroundColor:PALETTE }] }, options:{ ...base, plugins:{ ...base.plugins, tooltip:moneyTip } } });
   const bills = [...agg(S.filtered, r => r.bill).values()];
-  chart('chBill', { type:'doughnut', data:{ labels:bills.map(a => a.key), datasets:[{ data:bills.map(a => round2(a.amount)), backgroundColor:['#0d9488', '#d97706', '#64748b'] }] }, options:{ ...base, plugins:{ ...base.plugins, tooltip:moneyTip } } });
+  if (!nbOff()) chart('chBill', { type:'doughnut', data:{ labels:bills.map(a => a.key), datasets:[{ data:bills.map(a => round2(a.amount)), backgroundColor:['#0d9488', '#d97706', '#64748b'] }] }, options:{ ...base, plugins:{ ...base.plugins, tooltip:moneyTip } } });
   // Bar labels are shortened on a phone; the tooltip always names it in full.
   const fullTitle = list => ({ title:items => items.length ? list[items[0].dataIndex].key : '' });
   const yTicks = { font:{ size:isMobile() ? 10 : 11 } };
@@ -1074,6 +1080,7 @@ async function fetchOvd(from, to){
   const { data, error } = await DB.rpc('pk_order_vs_dispatch', { p_token: token, p_from: from, p_to: to, p_open: true });
   if (error) throw error;
   if (!data || data.success !== true){ const e = new Error((data && data.error) || 'No answer'); e.code = 'PK_' + String((data && data.error) || 'ERR'); throw e; }
+  if (nbOff()) data.orders = (data.orders || []).filter(o => String(o.type || '').trim().toUpperCase() !== 'NB');   // NB SWITCH: Non-Bill orders are left out of Order vs Dispatch too
   (data.orders || []).forEach(o => { o.daily = (o.daily || []).map(x => [String(x[0]), num(x[1])]); o.qty = num(o.qty); });
   data.itemTargets = data.itemTargets || []; data.itemScores = data.itemScores || [];
   data.itemTotals = data.itemTotals || []; data.defaults = Array.isArray(data.defaults) ? data.defaults : [];
@@ -1448,6 +1455,7 @@ function init(){
   try {
     await SARV_GATE.boot({ url: ERP_URL, key: ERP_ANON, app: APP_KEY, label: 'Dispatch Report' });
     if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r));
+    if (window.SarvNb) { SarvNb.onChange(() => { try { DR.load(); } catch (e) { } }); SarvNb.watch(ERP_URL, ERP_ANON); }   // NB SWITCH: a changed switch reloads the report
     init();
   } finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
 })();

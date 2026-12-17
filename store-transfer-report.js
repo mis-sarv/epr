@@ -259,7 +259,7 @@
       .forEach(function (a) { a.forEach(function (x) { if (!isCx(x)) recBy[String(x.gate_pass_no || '').trim().toUpperCase()] = x; }); });
     var recIds = Object.keys(recBy).map(function (k) { return recBy[k].id; }), rlBy = {};
     (await par(chunks(recIds, 40).map(function (ids) { return async function () { var r = await SB.from('inward_lines').select('*').in('inward_id', ids); return r.error ? [] : (r.data || []); }; }), 4))
-      .forEach(function (a) { a.forEach(function (l) { var m = rlBy[l.inward_id] || (rlBy[l.inward_id] = {}), c = m[l.item_id] || (m[l.item_id] = { qty: 0, wt: 0 }); c.qty += num(l.qty); c.wt += num(l.weight); }); });
+      .forEach(function (a) { a.forEach(function (l) { var m = rlBy[l.inward_id] || (rlBy[l.inward_id] = {}); (m[l.item_id] = m[l.item_id] || []).push({ qty: num(l.qty), wt: num(l.weight) }); }); });
     // the gate side: both stores' views (120 days at most; older Transfers have no gate columns)
     var days = Math.max(1, Math.round((Date.now() - new Date(R.from + 'T00:00:00').getTime()) / 86400000) + 2);
     R.gateCut = days > GATE_DAYS_MAX; var gm = {};
@@ -274,12 +274,12 @@
     }
     var rows = [], trSet = {}, extraO = {}, extraL = {};
     heads.forEach(function (o) {
-      var rec = recBy[upKey(o)] || null, g = gm[upKey(o)] || null, rmap = rec ? (rlBy[rec.id] || {}) : null, used = {};
+      var rec = recBy[upKey(o)] || null, g = gm[upKey(o)] || null, rmap = rec ? (rlBy[rec.id] || {}) : null, alloc = rec ? allocRecv(linesBy[o.id] || [], rmap) : null;
       (linesBy[o.id] || []).forEach(function (l) {
         var it = l.items || null;
         if (!itemOk(it, l)) return;
         var rq = null, rw = null;
-        if (rec) { var rc = rmap[l.item_id]; if (rc && !used[l.item_id]) { used[l.item_id] = 1; rq = rc.qty; rw = rc.wt; } else if (!rc && !used[l.item_id]) { rq = 0; rw = 0; used[l.item_id] = 1; } }
+        if (rec) { var rc = alloc[l.id] || { qty: 0, wt: 0 }; rq = rc.qty; rw = rc.wt; }
         var r = { o: o, l: l, it: it, rec: rec, g: g, rq: rq, rw: rw };
         r.name = (it && it.name) || l.item_name || ''; r.cat = (it && it.category) || l.item_cat || ''; r.desc = (it && it.description) || l.item_desc || '';
         r.status = statusOf(r);
@@ -295,6 +295,22 @@
     R.rows = rows; R.nTr = Object.keys(trSet).length;
     R.note = R.gateCut ? 'Gate columns are filled for the last ' + GATE_DAYS_MAX + ' days only.' : '';
     return rows;
+  }
+  /* The received qty / weight of each SENT line (2026-12-17): a Receipt now has one line per sent line, so each line shows its OWN received qty. A receive line of the
+     same item and the same qty is matched first (so a short receipt lands on the right line), then the rest in order; an older Receipt that merged two lines of
+     one item (fewer receive lines than sent lines) is spread over the sent lines in order, each up to its sent qty, weight in proportion. */
+  function allocRecv(sent, rmap) {
+    var res = {}, byItem = {};
+    sent.forEach(function (l) { (byItem[l.item_id] = byItem[l.item_id] || []).push(l); });
+    Object.keys(byItem).forEach(function (it) {
+      var ls = byItem[it], rec = (rmap[it] || []).slice(), left = [];
+      ls.forEach(function (l) { var i = -1; rec.forEach(function (r, k) { if (i < 0 && Math.abs(r.qty - num(l.qty)) < 1e-9) i = k; }); if (i >= 0) { res[l.id] = rec.splice(i, 1)[0]; } else left.push(l); });
+      if (!left.length) return;
+      if (rec.length >= left.length) { left.forEach(function (l) { res[l.id] = rec.shift(); }); return; }
+      var tq = rec.reduce(function (a, r) { return a + r.qty; }, 0), tw = rec.reduce(function (a, r) { return a + r.wt; }, 0), pool = tq;
+      left.forEach(function (l) { var g = Math.min(pool, num(l.qty)); pool -= g; res[l.id] = { qty: g, wt: tq > 0 ? tw * g / tq : 0 }; });
+    });
+    return res;
   }
   function plain(v) { if (v == null) return ''; if (typeof v === 'object') { try { return JSON.stringify(v); } catch (e) { return ''; } } return String(v); }
 

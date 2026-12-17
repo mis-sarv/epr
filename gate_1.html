@@ -164,7 +164,7 @@
 <script src="ios-dialog.js?v=20261126a"></script>
 <!-- QR scanner (Scan QR at the bottom of the menu): reads the slips / store copies / gate passes, see sarv-qr.js -->
 <script src="sarv-qr.js?v=20261123a"></script>
-<link rel="stylesheet" href="tw/gate_2.css?v=3ffa6554" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/gate_2.css?v=631f4532" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-gray-900 antialiased select-none">
 
@@ -1921,7 +1921,7 @@
                     </div>
                     <i class="fa-solid fa-chevron-right text-blue-500 text-xs"></i>
                 </button>
-                <button type="button" onclick="inwPickType('INWARD NB')" class="ios-btn w-full flex items-center gap-3.5 p-4 bg-indigo-500/10 border border-indigo-500/20 rounded-[20px] text-left">
+                <button type="button" id="inwTypeNbBtn" onclick="inwPickType('INWARD NB')" class="ios-btn w-full flex items-center gap-3.5 p-4 bg-indigo-500/10 border border-indigo-500/20 rounded-[20px] text-left">
                     <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center text-xl shadow-md shadow-indigo-500/30 shrink-0"><i class="fa-solid fa-file-circle-minus"></i></div>
                     <div class="min-w-0 flex-1">
                         <span class="block text-[13px] font-extrabold text-indigo-800 uppercase tracking-wide">Inward NB</span>
@@ -4361,10 +4361,13 @@
         function inwOpenNew() {
             document.getElementById('inwTypeInSub').textContent = 'Series ' + GATE_SERIES.IN + '0001 · against PO / PR';
             document.getElementById('inwTypeNbSub').textContent = 'Series ' + GATE_SERIES.INNB + '0001 · your PIN is required';
+            nbCfgLoad(false);   // NB SECTIONS SWITCH: the Admin / MD may have hidden the Inward NB button
+            document.getElementById('inwTypeNbBtn').classList.toggle('hidden', nbHidden());
             document.getElementById('inwTypeModal').classList.remove('hidden');
         }
         function inwCloseTypeModal() { document.getElementById('inwTypeModal').classList.add('hidden'); }
         function inwPickType(t) {
+            if (t === 'INWARD NB' && nbHidden()) { inwCloseTypeModal(); return; }   // hidden by the Admin / MD
             inwCloseTypeModal();
             inwResetType();
             const go = type => { INW_ENTRY_TYPE = type; showView('inwardForm'); };
@@ -6820,6 +6823,39 @@
            slip (DK_LOADED, read from the server): not read yet / not readable = NOT expired (a slip is never lost by a
            network problem). A slip that has a packing slip / waste bill never expires. The server applies the same rule
            (gate_dk_off_) to Packing's Tempo No. list and Waste Sale's Vehicle list. */
+        /* NB SECTIONS SWITCH (2026-12-17, sql/GATE_NB_HIDE_MIGRATION.sql, launcher-gatenb.js): an Admin / MD can HIDE the NB sections for every gate phone from the launcher
+           (the Sarv India logo pressed 5 times + the user's own PIN): 1) New Inward Entry > INWARD NB button, 2) the IN-NB- entries under Inward Status > Out (last 2 days),
+           3) the Reports INNB, PKG-NB and WSG-NB (gate-reports.js asks window.gateNbHidden). Nothing is deleted; default = shown. Read from the server (gate_nb_cfg_get)
+           every 5 minutes at most and kept on the phone for offline use. */
+        var NB_CFG;   // var: the first register paint can run before this line is reached
+        NB_CFG = NB_CFG || readLS('gate1_nb_cfg_v1', null) || { hidden: false, at: 0 };
+        function nbHidden() { return !!(NB_CFG && NB_CFG.hidden); }
+        window.gateNbHidden = nbHidden;
+        function nbIsNbEntry(e) { return !!e && (inwEntryTypeOf(e) === 'INWARD NB' || String(e.id || '').indexOf(GATE_SERIES.INNB) === 0); }
+        function nbApplyUi() {
+            try { const b = document.getElementById('inwTypeNbBtn'); if (b) b.classList.toggle('hidden', nbHidden()); } catch (e) { }
+            try { if (window.GateReports && document.getElementById('grCatList')) GateReports.paintMenu(); } catch (e) { }
+            try { if (document.getElementById('inwExistList')) renderInwardExisting(); } catch (e) { }
+        }
+        async function nbCfgLoad(force) {
+            if (!force && NB_CFG && NB_CFG.server && Date.now() - (NB_CFG.at || 0) < 5 * 60000) return NB_CFG;
+            if (!force && Date.now() - (nbCfgLoad.lastTry || 0) < 60000) return NB_CFG;   // a failed read is not repeated on every redraw
+            if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) return NB_CFG;
+            if (nbCfgLoad.busy) return nbCfgLoad.busy;
+            nbCfgLoad.lastTry = Date.now();
+            nbCfgLoad.busy = gateRpc('gate_nb_cfg_get', null, { soft: true }).then(r => {
+                nbCfgLoad.busy = null;
+                if (r.ok) {
+                    const was = nbHidden();
+                    NB_CFG = { hidden: !!r.data.hidden, at: Date.now(), server: true };
+                    writeLS('gate1_nb_cfg_v1', NB_CFG);
+                    if (was !== NB_CFG.hidden) nbApplyUi();
+                }
+                return NB_CFG;
+            });
+            return nbCfgLoad.busy;
+        }
+        window.gateNbRefresh = () => nbCfgLoad(false);
         var DK_CFG;   // var: renderDkPending can run from the first register paint, before this line is reached
         DK_CFG = DK_CFG || readLS('gate1_dk_cfg_v1', null) || { hours: 0, at: 0 };
         // function declarations (hoisted), not const: they are called from the first register paint
@@ -7128,6 +7164,7 @@
             dkLoadedRefresh(rows);
             dkCfgLoad(false);   // the Admin's expiry hours (every 5 min at most)
             visTypesLoad(false);   // the Visitor Type list (every 5 min at most)
+            nbCfgLoad(false);   // the Admin / MD's NB sections switch (every 5 min at most)
             box.classList.toggle('hidden', !rows.length);
             document.getElementById('dkPendingCount').textContent = rows.length;
             const mList = document.getElementById('dispMenuDkList'), mCnt = document.getElementById('dispMenuDkCount');
@@ -8113,7 +8150,8 @@
             const sPend = gateEntries.filter(isSmpPending).sort((a, b) => rank(a) - rank(b) || new Date(b.inTime) - new Date(a.inTime));
             const sRet = gateEntries.filter(isSmpReturnPending).sort((a, b) => new Date(a.inTime) - new Date(b.inTime));   // oldest first: the longest out
             const outAt = e => new Date(isSample(e) ? smpDoneOrAt(e) : (e.outTime || inwDoneAt(e)));
-            const out = gateEntries.filter(e => isInwRecentOut(e) || isSmpRecentDone(e) || isSmpNoOutDone(e)).sort((a, b) => outAt(b) - outAt(a));
+            // NB SECTIONS SWITCH: with the NB sections hidden the IN-NB- entries of the last 2 days are not listed under Out
+            const out = gateEntries.filter(e => (isInwRecentOut(e) || isSmpRecentDone(e) || isSmpNoOutDone(e)) && !(nbHidden() && nbIsNbEntry(e))).sort((a, b) => outAt(b) - outAt(a));
             document.getElementById('inwTabInN').textContent = '(' + (pend.length + inside.length + sPend.length + sRet.length) + ')';
             document.getElementById('inwTabOutN').textContent = '(' + out.length + ')';
             const on = 'bg-white text-gray-900 shadow-sm', off = 'text-gray-500';
@@ -10363,7 +10401,7 @@
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
     <script src="gate-link.js?v=20261216a"></script>
     <script src="report-style.js?v=20261217a"></script>
-    <script src="gate-reports.js?v=20261217f"></script>
+    <script src="gate-reports.js?v=20261217g"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>

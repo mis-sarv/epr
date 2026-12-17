@@ -881,9 +881,14 @@
       + '<span class="block text-[11px] font-semibold ' + t[4] + '">' + (n < 0 ? 'Every step of a Transfer with its time stamp · CSV / Excel / PDF' : 'Download CSV / Excel / PDF · ' + n + ' today') + '</span></div>'
       + '<i class="fa-solid fa-file-arrow-down text-gray-500 text-sm"></i></button>';
   }
+  /* NB SECTIONS SWITCH (2026-12-17): an Admin / MD can hide the NB reports for every gate phone from the launcher (the page's window.gateNbHidden, read from the server):
+     INNB (Inward NB), PKGNB (Dispatch Packing Non-Bill) and WSGNB (Out From Waste Entry NB): their menu buttons and the INNB / PKG-NB chips of the ALL popup. Data is untouched. */
+  var NB_CATS = ['INNB', 'PKGNB', 'WSGNB'];
+  function nbOff(k) { try { return NB_CATS.indexOf(k) >= 0 && typeof window.gateNbHidden === 'function' && !!window.gateNbHidden(); } catch (e) { return false; } }
   function paintMenu() {
     var host = $('grCatList'); if (!host) return;
-    host.innerHTML = CATS.map(catBtn).join('')
+    try { if (typeof window.gateNbRefresh === 'function') window.gateNbRefresh(); } catch (e) { }
+    host.innerHTML = CATS.filter(function (c) { return !nbOff(c[0]); }).map(catBtn).join('')
       + '<button type="button" data-gr-cat="' + ALL + '" class="ios-btn w-full flex items-center gap-3.5 p-3.5 bg-gray-900 text-white rounded-[20px] text-left">'
       + '<div class="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center text-lg shrink-0"><i class="fa-solid fa-layer-group"></i></div>'
       + '<div class="min-w-0 flex-1"><span class="block text-[13px] font-extrabold uppercase tracking-wide">ALL · All Series</span>'
@@ -908,6 +913,7 @@
   }
   function closePopup() { var m = $('grModal'); if (m) m.classList.add('hidden'); }
   function openPopup(cat) {
+    if (nbOff(cat)) return;   // hidden by the Admin / MD
     var L = limits();
     S.cat = cat; S.series = 'ALL'; S.fs = FS_DEF; S.orient = defaultOrient(); S.orientTouched = false; S.bind = defaultBind(); S.cols = defaultCols(); S.order = defaultOrder(); S.labels = defaultLabels(); S.widths = {}; S.title = defaultTitle(); S.fs = defaultFs(); S.touched = false; S.bindTouched = false; applyDefaultSort();
     S.from = S.to = yesterday();   // both dates open on the previous day (2026-12-12); the person can still change them
@@ -1049,7 +1055,7 @@
   }
   function paintSeries() {
     var h = $('grSeries'); if (!h) return;
-    h.innerHTML = SERIES_CHIPS.map(function (c) {
+    h.innerHTML = SERIES_CHIPS.filter(function (c) { return !nbOff(c[0]); }).map(function (c) {
       var on = S.series === c[0];
       return '<button type="button" data-gr-ser="' + c[0] + '" aria-pressed="' + on + '" class="ios-btn px-3.5 py-1.5 rounded-full text-[11.5px] font-extrabold border '
         + (on ? 'bg-teal-600 border-teal-600 text-white' : 'bg-white border-gray-200 text-gray-500') + '">' + c[1] + '</button>';

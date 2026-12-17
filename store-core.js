@@ -9193,6 +9193,25 @@ function sarvCan(key){
   const rs=sarvRoles_();
   return rs.length>0&&rs.some(r=>sarvCanRole(r,key));
 }
+/* NB SWITCH (2026-12-17, nb-switch.js): an Admin / MD can hide the NB (Non-Billable) sections from the launcher (Sarv India logo x5 + own PIN; app_settings
+   'gate_nb_hidden'). In the ERP that hides: Store > Inward (NB) (sidebar leaf, home tile, panel: sarvTabVisible HOME_IN_NB), the INWARD NB bills of Print History /
+   Reports (list, Types filter, CSV / PDF / Excel), the NB cards of the Gate Entry Board, the INWARD NB choice of the Inward form's Entry Type and the Admin Panel's
+   Number Series tab. Stock figures, trackers and every saved entry are untouched (an NB bill still counts in the stock). */
+const sarvNbOff_=()=>!!(window.SarvNb&&SarvNb.hidden());
+function sarvNbApplyUi_(){
+  const off=sarvNbOff_();
+  const hideOpt=(sel,val)=>{if(!sel)return;[...sel.options].forEach(o=>{if(o.value===val)o.hidden=off;});};
+  hideOpt(byId('entryTypeSelect'),'INWARD NB');
+  const sf=byId('searchTypeFilter');
+  if(sf){hideOpt(sf,'INWARD NB');if(off&&sf.value==='INWARD NB')sf.value='ALL';}
+  const tab=document.querySelector('#sarvAdminPanel .ap-tab[data-ap="series"]');
+  if(tab){tab.style.display=off?'none':'';
+    if(off&&sarvApPane==='series'){const first=[...document.querySelectorAll('#sarvAdminPanel .ap-tab')].find(b=>b.dataset.ap!=='series'&&b.style.display!=='none');if(first)sarvShowApPane_(first.dataset.ap);}}
+  try{if(typeof window.sarvApplyAccess==='function')window.sarvApplyAccess();}catch(e){}
+  try{if(byId('searchResultsBody')&&sarvReportsAll.length)sarvRenderReports_();}catch(e){}
+  try{if(byId('gbOv')&&byId('gbOv').style.display!=='none'&&typeof gbLoad_==='function')gbLoad_(true);}catch(e){}
+}
+if(window.SarvNb){SarvNb.onChange(sarvNbApplyUi_);SarvNb.watch(SUPABASE_URL,SUPABASE_ANON_KEY);}
 /* Whether a tab / app shows is decided at three levels, in this order:
 
      1. The USER's own override (Admin Panel › Users › Apps)
@@ -9205,6 +9224,7 @@ function sarvCan(key){
    user" without touching their whole role; before, hiding something from
    one person meant creating a new role. */
 function sarvTabVisible(key){
+  if(key==='HOME_IN_NB'&&sarvNbOff_())return false;   // NB SWITCH: Store > Inward (NB) is hidden for everybody while the Admin / MD has the NB sections hidden
   const rs=sarvRoles_();
   if(!rs.length)return true;
   const ov=sarvUserAccessOverride_(key);
@@ -9219,6 +9239,7 @@ function sarvTabVisible(key){
    before, so nothing changes until the Admin sets one. */
 const SARV_STORE_ACC_PRE={'STORE 1':'S1_','STORE 2':'S2_'};
 function sarvStoreTabVisible(store,key){
+  if(key==='HOME_IN_NB'&&sarvNbOff_())return false;
   const p=SARV_STORE_ACC_PRE[store];
   if(p&&sarvRoles_().length){
     const ov=sarvUserAccessOverride_(p+key);
@@ -9358,20 +9379,23 @@ async function sarvLoadSettings_(){
   if(!SB_READY)return;
   try{
     // pdf_layout = Admin Panel › PDF Settings (SARV_PDF_CFG); missing = every PDF on its built-in layout.
-    const q=await SB.from('app_settings').select('key,value').in('key',['role_permissions','tab_visibility','pdf_layout','erp_shortcuts','number_series']);
+    const q=await SB.from('app_settings').select('key,value').in('key',['role_permissions','tab_visibility','pdf_layout','erp_shortcuts','number_series','gate_nb_hidden']);
     if(q.error)throw q.error;
     sarvSettings={role_permissions:null,tab_visibility:null};
     // erp_shortcuts → window.SARV_SHORTCUTS, read live by erp-shell's keyboard-shortcut engine.
     window.SARV_SHORTCUTS={};
     // number_series = Admin Panel › Number Series (series-cfg.js): the prefix / digits / first number of every series
     if(window.SarvSeries)SarvSeries.set(null);
-    (q.data||[]).forEach(r=>{if(r.key==='number_series'){if(window.SarvSeries)SarvSeries.set(r.value);}else if(r.key==='pdf_layout')SARV_PDF_CFG=r.value||{};else if(r.key==='erp_shortcuts')window.SARV_SHORTCUTS=(r.value&&typeof r.value==='object')?r.value:{};else sarvSettings[r.key]=r.value||null;});
+    // gate_nb_hidden = the Admin / MD's "hide the NB sections" switch (launcher: Sarv India logo x5 + PIN); no row = shown
+    if(window.SarvNb)SarvNb.set(((q.data||[]).find(r=>r.key==='gate_nb_hidden')||{}).value||{});
+    (q.data||[]).forEach(r=>{if(r.key==='gate_nb_hidden')return;if(r.key==='number_series'){if(window.SarvSeries)SarvSeries.set(r.value);}else if(r.key==='pdf_layout')SARV_PDF_CFG=r.value||{};else if(r.key==='erp_shortcuts')window.SARV_SHORTCUTS=(r.value&&typeof r.value==='object')?r.value:{};else sarvSettings[r.key]=r.value||null;});
     sarvSettingsMissing=false;
   }catch(e){
     sarvSettingsMissing=true;
     console.warn('[SARV] app_settings not loaded (has ADMIN_PANEL_MIGRATION.sql been run?):',e.message||e);
   }
   sarvApplyAccess();
+  try{sarvNbApplyUi_();}catch(e){}   // NB SWITCH: lock / hide what the switch says (Entry Type option, Types filter, Number Series tab)
 }
 async function sarvLoadAppUsers_(force){
   if(sarvAppUsersLoaded&&!force)return sarvAppUsers;
@@ -9502,6 +9526,7 @@ function sarvApFullScreen_(on){
   if(on)ap.scrollTop=0;
 }
 function sarvShowApPane_(p){
+  if(p==='series'&&sarvNbOff_())return;   // NB SWITCH: Number Series is hidden
   sarvApPane=p;
   document.querySelectorAll('#sarvAdminPanel .ap-tab').forEach(b=>b.classList.toggle('active',b.dataset.ap===p));
   document.querySelectorAll('#sarvAdminPanel .ap-pane').forEach(x=>x.style.display=x.dataset.apPane===p?'':'none');
@@ -20344,7 +20369,8 @@ window.loadReports=async function(){
     const results=[],problems=[];
     const prog=(what)=>n=>{if(statusEl)statusEl.textContent='Loading '+what+'... '+n+' read';};
     // ── Inward entries ────────────────────────────────────────
-    const fetchInward=['ALL','INWARD','INWARD_ONLY','INWARD NB',SARV_IR_TYPE].includes(typeF);
+    const nbOff=sarvNbOff_();   // NB SWITCH: the INWARD NB bills are left out of the list (and so of its CSV / PDF / Excel)
+    const fetchInward=['ALL','INWARD','INWARD_ONLY','INWARD NB',SARV_IR_TYPE].includes(typeF)&&!(nbOff&&typeF==='INWARD NB');
     if(fetchInward){
       const build=()=>{
         let q=SB.from('inward_entries').select(`id,document_no,entry_type,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,rate,line_total,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
@@ -20388,6 +20414,7 @@ window.loadReports=async function(){
         results.push({type:e.entry_type||'OUTWARD',kind:'outward',no:e.document_no,invoice:e.gate_pass_no||'—',date:e.outward_date||e.created_at?.slice(0,10)||'',party:e.party_name||'—',receiver:e.receiver_name||'—',amount:0,qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
       });
     }
+    if(nbOff)for(let i=results.length-1;i>=0;i--)if(results[i].type==='INWARD NB')results.splice(i,1);
     // ── PDF links (from shared pdf_documents index) ─────────────
     try{
       const nos=[...new Set(results.map(r=>r.no).filter(Boolean))];
@@ -20433,10 +20460,11 @@ function sarvRenderReports_(){
   if(!tb)return;
   {
     const stF=byId('searchStatusFilter')?.value||'ALL';
-    const filtered=sarvReportsAll.filter(r=>scsFilterPass_(r,stF));
+    const rptAll=sarvNbOff_()?sarvReportsAll.filter(r=>r.type!=='INWARD NB'):sarvReportsAll;   // NB SWITCH
+    const filtered=rptAll.filter(r=>scsFilterPass_(r,stF));
     sarvLastReportsFiltered=filtered;
     if(statusEl)statusEl.textContent=sarvStoreLabel()+' · '+filtered.length+' records found'
-      +(stF!=='ALL'?' ('+scsFilterLabel_(stF)+', of '+sarvReportsAll.length+')':'')+scsCountsText_(sarvReportsAll)
+      +(stF!=='ALL'?' ('+scsFilterLabel_(stF)+', of '+rptAll.length+')':'')+scsCountsText_(rptAll)
       +(sarvReportsProblems.length?' · ⚠ '+sarvReportsProblems.join(' · '):'');
     if(statusEl)statusEl.style.color=sarvReportsProblems.length?'#b91c1c':'';
     if(!filtered.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:30px;color:#94a3b8;">No records found</td></tr>';return;}
@@ -37294,9 +37322,9 @@ function inwGateRender_(){
 const inwGateIsSmp_=r=>!!r&&r.kind==='SAMPLE / OTHER';
 // The party of the picked gate entry (capitals), '' when none is picked
 function inwGateParty_(){
-  if(typeof sarvInwGate==='undefined'||!sarvInwGate)return '';
-  const v=inwGateVal_(), r=(sarvInwGate.list||[]).find(x=>x.no===v);
-  return r&&r.party?String(r.party).trim().toUpperCase():'';
+  /* 2026-12-17: the Supplier Name fetched from the gate entry is only a suggestion and can be edited: the gate entry's party no longer decides the PO list
+     (poOptionsForSupplier / the PO picker follow the Supplier Name typed on the form). */
+  return '';
 }
 /* The picked gate entry against this Inward: {row, errs, warns, refChange}
      errs       stop Submit: a different Supplier Name, a ticked PO of another vendor (the PO may be
@@ -37307,12 +37335,7 @@ function inwGateCheck_(){
   const v=inwGateVal_(), r=(sarvInwGate.list||[]).find(x=>x.no===v);
   if(!r)return {row:null,errs:[],warns:[],refChange:null};
   const errs=[], warns=[], sup=pVal('supplierName');
-  if(r.party&&sup&&yulKey_(r.party)!==yulKey_(sup))errs.push('Supplier Name must be the gate entry\'s party "'+r.party+'" (this Inward: "'+sup+'")');
   const pos=getSelectedPoNos(), prs=getSelectedPrNos();
-  if(r.party&&pos.length){
-    const other=pos.filter(no=>{const po=sarvPoCatalog.find(p=>yulKey_(p.po_no)===yulKey_(no));return po&&yulKey_(po.vendor_name||'')!==yulKey_(r.party);});
-    if(other.length)errs.push('PO '+other.join(', ')+' is not of '+r.party+': only a PO of the gate entry\'s supplier can be chosen');
-  }
   const refs=String(r.refNo||'').split(/[,;]/).map(x=>x.trim()).filter(Boolean);
   const same=(a,b)=>a.length===b.length&&a.every(x=>b.some(y=>yulKey_(x)===yulKey_(y)));
   let refChange=null;
@@ -37522,7 +37545,7 @@ async function inwGatePicked_(){
       if(!sup.value.trim()){
         sup.value=String(r.party).toUpperCase();
         sup.dispatchEvent(new Event('input',{bubbles:true}));sup.dispatchEvent(new Event('change',{bubbles:true}));
-      }else showToast('Gate entry '+escText(r.no)+' is of <b>'+escText(r.party)+'</b>, not of the Supplier Name on this form. Change the Supplier Name (and its PO), or pick another gate entry.','warn');
+      }
     }
     renderPoNumberPanel();   // the PO list follows the gate entry's party
     const filled=[...document.querySelectorAll('#itemTableBody tr:not(.po-info-row)')].some(tr=>(tr.querySelector('.item-name')?.value||'').trim());
@@ -37713,7 +37736,12 @@ async function inwGateGate_(){
     return false;
   }
   sarvInwGateChosen=v;
-  sarvInwGateRef=refChange||null;   // written onto the gate entry after the save (inwGateRefSync_)
+  /* written onto the gate entry after the save (inwGateRefSync_): the PO / PR changed, and (2026-12-17) the gate entry's PARTY when the Supplier Name of this
+     Inward is another one (a plain INWARD gate entry only: a Visitor / Hydra / Sample / Transfer keeps its own party; gate_inward_set_party) */
+  {const r=(sarvInwGate.list||[]).find(x=>x.no===v), sup=pVal('supplierName').trim().toUpperCase().replace(/s+/g,' ');
+   const plain=!!r&&!r.kind||(!!r&&r.kind==='INWARD');
+   const party=plain&&!inwGateIsHyd_(r)&&!inwGateIsSmp_(r)&&!inwGateIsTrEntry_(r)&&r.party&&sup&&yulKey_(r.party)!==yulKey_(sup)?sup:'';
+   sarvInwGateRef=(refChange||party)?Object.assign({},refChange||{},party?{party}:{}):null;}
   return true;
 }
 // the Gate Entry No. / Payable unloading bill as header columns (null on an edit that no longer has it)
@@ -37736,8 +37764,23 @@ async function inwGateAfter_(id){
 async function inwGateRefSync_(entryNo,inwardId){
   const refChange=sarvInwGateRef;sarvInwGateRef=null;
   if(!refChange)return;
+  const newParty=refChange.party||'';   // the gate entry's party follows the Inward's Supplier Name
   let docNo='';
   try{const q=await SB.from('inward_entries').select('document_no').eq('id',inwardId).maybeSingle();docNo=(q.data&&q.data.document_no)||'';}catch(e){}
+  if(newParty){
+    try{
+      let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+      const r=await SB.rpc('gate_inward_set_party',{p_token:tok,p_entry_no:entryNo,p_party:newParty,p_doc_no:docNo||null});
+      if(r.error)throw r.error;
+      const d=r.data||{};
+      if(d.success===false)showToast('Gate entry '+escText(entryNo)+' still shows its old party ('+escText(d.error||'not updated')+').','warn');
+      else if(d.changed)showToast('Gate entry '+escText(entryNo)+' party changed from '+escText(d.old||'-')+' to '+escText(d.new||newParty));
+    }catch(e){
+      const m=String(e.message||e);
+      console.warn('[SARV] Gate entry party not updated'+(/gate_inward_set_party|schema cache|PGRST202/i.test(m)?' (run sql/GATE_INWARD_SET_PARTY.sql)':'')+':',m);
+    }
+  }
+  if(!refChange.type)return;
   try{
     let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
     const r=await SB.rpc('gate_inward_set_ref',{p_token:tok,p_entry_no:entryNo,p_ref_type:refChange.type,p_ref_no:refChange.no,p_doc_no:docNo||null});
@@ -38802,15 +38845,23 @@ function inwChallanAskInvoice_(r){
 const GB_POLL_MS=(window.sarvSyncMs?sarvSyncMs('gate_board',15000):15000);   // SYNC SPEED, default 15 s
 let GB={store:'',items:[],timer:null,busy:false,sig:'',q:'',cx:[],cxNoMig:false,cxp:[]};
 const GB_COLS=[
+  /* the columns follow the WORKFLOW: gate entry waiting for its approver / Unloader (2026-12-17) -> ready for the Store entry -> Unloading bill (payable unloading, booked as Inward NB) -> Store Inward No. (Final Submit pending) -> Challan bill; Cancelled last */
+  {k:'WAIT',t:'Waiting at the gate',   c:'#64748b', hint:'Approver or Unloader not done yet'},
   {k:'IN',  t:'Ready · Inward',        c:'#16a34a', hint:'Gate entries ready for the Store entry'},
   {k:'NB',  t:'Ready · Inward NB',     c:'#7c3aed', hint:'Made as INWARD NB at the gate'},
   {k:'RET', t:'Pending Return',        c:'#ea580c', hint:'Repair Returns from the gate (Nature = Return)'},
-  {k:'WAIT',t:'Waiting at the gate',   c:'#64748b', hint:'Approver or Unloader not done yet'},
+  {k:'UL',  t:'Unloading bill',        c:'#0891b2', hint:'Payable unloading, booked as Inward NB'},
   {k:'INP', t:'Store Inward No.',      c:'#2563eb', hint:'Submitted, waiting / approved'},
   {k:'CHL', t:'Challan · Bill pending',c:'#dc2626', hint:'Add the Original Invoice'},
-  {k:'UL',  t:'Unloading bill',        c:'#0891b2', hint:'Payable unloading, booked as Inward NB'},
   {k:'CX',  t:'Cancelled',             c:'#475569', hint:'Cancelled by the Admin, with the remarks'}
 ];
+/* DISPLAY columns (2026-12-17): the three 'ready for the Store entry' kinds (Inward, Inward NB, Pending Return) stand together in ONE column with a small heading + count
+   per kind; a card keeps its own col key (IN / NB / RET), only the drawing groups them. A new grouped column = one entry with subs. */
+const GB_VIEW=GB_COLS.reduce((a,c)=>{
+  if(c.k==='IN')a.push({k:'READY',t:'Ready for the Store entry',c:'#16a34a',hint:'Fetch Data on the Inward / Inward NB form',subs:['IN','NB','RET']});
+  else if(c.k!=='NB'&&c.k!=='RET')a.push(c);
+  return a;
+},[]);
 // sidebar module + leaves of each store (erp-shell.js MODULES / storeLeaves)
 const GB_MOD={'STORE 1':'STORE1','STORE 2':'WAREHOUSE'};
 const GB_LEAF={IN:'Material Inward',IN_NB:'Inward (NB) — Non-Billable'};
@@ -38836,6 +38887,9 @@ function gbCss_(){
    +'#gbOv .gb-ch{padding:10px 12px 6px;}#gbOv .gb-ch b{font-size:13px;color:#0f172a;}'
    +'#gbOv .gb-ch .n{float:right;min-width:22px;text-align:center;font-size:11px;font-weight:800;color:#fff;background:var(--c);border-radius:999px;padding:2px 7px;}'
    +'#gbOv .gb-ch small{display:block;font-size:11px;color:#64748b;margin-top:2px;}'
+   +'#gbOv .gb-sh{display:flex;align-items:center;gap:6px;margin:6px 2px 0;padding:4px 8px;border-left:4px solid var(--c);background:#fff;border-radius:6px;font-size:11.5px;font-weight:800;color:#0f172a;}'
+   +'#gbOv .gb-sh .n{margin-left:auto;font-size:11px;font-weight:800;color:#fff;background:var(--c);border-radius:999px;padding:1px 7px;}#gbOv .gb-sh.z{opacity:.55;}'
+   +'#gbOv .gb-sn{font-size:11px;color:#94a3b8;padding:0 10px 2px;}'
    +'#gbOv .gb-list{flex:1;overflow-y:auto;padding:4px 8px 10px;display:flex;flex-direction:column;gap:8px;}'
    +'#gbOv .gb-card{background:#fff;border:1px solid #e2e8f0;border-left:3px solid var(--c);border-radius:8px;padding:9px 10px;box-shadow:0 1px 2px rgba(15,23,42,.06);font-size:12px;color:#334155;}'
    +'#gbOv .gb-card .no{font-family:ui-monospace,monospace;font-weight:800;font-size:13px;color:#0f172a;}'
@@ -38996,6 +39050,7 @@ function gbItems_(){
     lines.push('Cancelled by '+(r.cancelledBy||'-')+' · '+inwGateDmyT_(r.cancelledAt));
     out.push({kind:'CXP',col:'CX',val:'cxp:'+r.id,nb:false,no:r.no,title:r.supplier||'-',lines,pill:'Cancelled · number not used again',pillCls:'bad',tag:'',remarks:r.reason||''});
   });
+  if(sarvNbOff_())for(let i=out.length-1;i>=0;i--){const o=out[i];if(o.nb||(o.kind==='CX'&&/(^|-)NB-/i.test(o.no||''))||(o.kind==='CXP'&&/NB/.test((o.lines||[])[0]||'')))out.splice(i,1);}   // NB SWITCH: the NB cards (Inward NB, NB challan / Store Inward No., Unloading bill) are not offered while the Inward (NB) screen is hidden
   out.forEach(i=>{
     if(i.kind==='CX'||i.kind==='CXP'){i.allowed=false;i.fetchable=false;i.why='';i.hay=[i.no,i.title,i.lines.join(' '),i.remarks,'cancelled'];return;}   // CX = gate entry (Restore), CXP = Store Inward No. (no restore)
     i.allowed=i.nb?canNb:canIn;
@@ -39025,16 +39080,25 @@ function gbRender_(){
   const q=GB.q||'', list=q?GB.items.filter(i=>sarvSearchMatch(i.hay,q)):GB.items;
   // the summary cards: one per column with its count (Challan: how many are overdue), tap = that column
   const sum=byId('gbSum');
-  if(sum)sum.innerHTML=GB_COLS.map(c=>{
-    const cs=list.filter(i=>i.col===c.k), late=c.k==='CHL'?cs.filter(i=>i.late).length:0;
+  /* NB SWITCH: with the NB sections hidden the Inward NB sub-group of the Ready column and the Unloading bill column (booked as Inward NB) are not drawn at all */
+  const nbOffV=sarvNbOff_(), VIEW=GB_VIEW.filter(c=>!(nbOffV&&c.k==='UL')).map(c=>c.subs?Object.assign({},c,{subs:c.subs.filter(k=>!(nbOffV&&k==='NB'))}):c);
+  const inCol=(c,i)=>c.subs?c.subs.indexOf(i.col)>=0:i.col===c.k;
+  if(sum)sum.innerHTML=VIEW.map(c=>{
+    const cs=list.filter(i=>inCol(c,i)), late=c.k==='CHL'?cs.filter(i=>i.late).length:0;
+    const part=c.subs?c.subs.map(k=>{const d=GB_COLS.find(x=>x.k===k);return list.filter(i=>i.col===k).length+' '+d.t.replace(/^Ready · /,'').replace(/^Pending Return$/,'Return');}).join(' · '):'';
     return '<button type="button" class="gb-tile" data-col="'+c.k+'" style="--c:'+c.c+';"><b>'+cs.length+'</b><span>'+escText(c.t)+'</span>'
-      +'<small>'+(late?late+' overdue':'')+'</small></button>';
+      +'<small>'+escText(late?late+' overdue':part)+'</small></button>';
   }).join('');
-  box.innerHTML=GB_COLS.map(c=>{
-    const cards=list.filter(i=>i.col===c.k);
+  box.innerHTML=VIEW.map(c=>{
+    const cards=list.filter(i=>inCol(c,i));
+    const body=c.subs?(cards.length?c.subs.map(k=>{
+        const d=GB_COLS.find(x=>x.k===k), cs=cards.filter(i=>i.col===k);
+        return '<div class="gb-sh'+(cs.length?'':' z')+'" style="--c:'+d.c+';">'+escText(d.t.replace(/^Ready · /,''))+'<span class="n">'+cs.length+'</span></div>'
+          +(cs.length?cs.map(i=>gbCard_(i,d.c)).join(''):'<div class="gb-sn">None</div>');
+      }).join(''):'<div class="gb-empty">'+(q?'Nothing matches the search':'Nothing here')+'</div>')
+      :(cards.length?cards.map(i=>gbCard_(i,c.c)).join(''):'<div class="gb-empty">'+(q?'Nothing matches the search':'Nothing here')+'</div>');
     return '<div class="gb-col'+(cards.length?'':' empty')+'" id="gbCol_'+c.k+'" style="--c:'+c.c+';"><div class="gb-ch"><b>'+escText(c.t)+'</b><span class="n">'+cards.length+'</span><small>'+escText(c.hint)+'</small></div>'
-      +'<div class="gb-list">'+(cards.length?cards.map(i=>gbCard_(i,c.c)).join('')
-        :'<div class="gb-empty">'+(q?'Nothing matches the search':'Nothing here')+'</div>')+'</div></div>';
+      +'<div class="gb-list">'+body+'</div></div>';
   }).join('');
 }
 /* CANCEL / RESTORE a gate entry (Admin only; the server checks again): remarks first, then the Admin PIN. */
@@ -41229,4 +41293,307 @@ function sarvPickRepair_(){
       updateRepairOutwardBtnText();
       if(!sarvPickSame_(keys,prev)||lc)loadRepairOutwardIntoInward().catch(dbError);
     }});
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   ITEM MASTER › HIERARCHY REPORT   (2026-12-17, no SQL)
+   Masters › Item Master › "Hierarchy" button: a pivot-style tree of the Item Master. The LEVELS are chosen by the user (default Category > Description > Item Name):
+   "+ Add level" adds ANY item column as a level, ◀ ▶ moves it, ✕ removes it (at least one stays); the choice is kept in this browser (localStorage sarv_imh_v1).
+   Every level opens / closes with its +/- (or Expand all / Collapse all / Level 1..n), the Count of Item Name is on every row, an opened group ends with its
+   "<value> Total" row and the report ends with the Grand Total, like an Excel PivotTable. SORT by any column: click its heading (A-Z, Z-A, back to the
+   default; the Count column sorts every level by its count); a column's sort orders the groups of that level, the other levels stay A-Z.
+   FILTER on any column (any item field, shown as a level or not): the ▾ in a heading or "+ Filter by…" opens a tick list of that column's values (with counts,
+   narrowed by the other filters); several values of one column = OR, different columns = AND; each filter is a chip that can be changed or removed.
+   Search over every field, "Active only" switch (default: every item, as the master counts them), CSV of the items shown (levels first, then every other
+   field, in the order of the tree). Reads the same items list as the master (fetchAllRows, the device list cache); nothing is written.
+   A new column = one entry in IMH_FIELDS.
+   ═══════════════════════════════════════════════════════════════════════ */
+const IMH_BLANK='(blank)';
+const IMH_FIELDS=[
+  {k:'category',    l:'Category',    get:it=>it.category},
+  {k:'sub_category',l:'Sub Category',get:it=>it.sub_category},
+  {k:'description', l:'Description', get:it=>it.description},
+  {k:'name',        l:'Item Name',   get:it=>it.name},
+  {k:'item_code',   l:'Item Code',   get:it=>it.item_code},
+  {k:'make',        l:'Make',        get:it=>it.make},
+  {k:'size',        l:'Size',        get:it=>(typeof itemSize_==='function'?itemSize_(it):it.item_size)},
+  {k:'material',    l:'Material',    get:it=>(typeof itemMaterial_==='function'?itemMaterial_(it):it.material_type)},
+  {k:'uom',         l:'UOM',         get:it=>it.uom},
+  {k:'gst',         l:'GST %',       get:it=>it.gst_pct,num:true},
+  {k:'rate',        l:'Rate',        get:it=>it.rate,num:true},
+  {k:'soq',         l:'Std Order Qty',get:it=>it.std_order_qty,num:true},
+  {k:'status',      l:'Status',      get:it=>it.is_active===false?'INACTIVE':'ACTIVE'},
+  {k:'rev',         l:'Revision No.',get:it=>it.rev_no,num:true}
+];
+const IMH_DEF_LEVELS=['category','description','name'];
+let IMH={items:[],open:{},q:'',activeOnly:false,busy:false,levels:IMH_DEF_LEVELS.slice(),sortCol:null,sortDir:1,filters:{},pop:null};   // filters: field key -> Set of the ticked values (normalised, '(blank)' = empty)
+try{const sv=JSON.parse(localStorage.getItem('sarv_imh_v1')||'null');if(sv&&Array.isArray(sv.levels)){const ok=sv.levels.filter((k,i,a)=>IMH_FIELDS.some(f=>f.k===k)&&a.indexOf(k)===i);if(ok.length)IMH.levels=ok;}}catch(e){}
+const imhSave_=()=>{try{localStorage.setItem('sarv_imh_v1',JSON.stringify({levels:IMH.levels}));}catch(e){}};
+const imhF_=k=>IMH_FIELDS.find(f=>f.k===k)||IMH_FIELDS[0];
+const imhKey_=v=>String(v==null?'':v).replace(/\s+/g,' ').trim().toUpperCase();
+// the items that pass Active only, the search and every column filter except `skip` (the filter being edited, so its own list shows all its values)
+function imhItems_(skip){
+  const q=IMH.q.trim(), act=IMH.activeOnly, fk=Object.keys(IMH.filters).filter(k=>k!==skip&&IMH.filters[k]);
+  return IMH.items.filter(it=>{
+    if(act&&it.is_active===false)return false;
+    if(q&&!sarvSearchMatch(IMH_FIELDS.map(f=>f.get(it)),q))return false;
+    return fk.every(k=>IMH.filters[k].has(imhKey_(imhF_(k).get(it))||IMH_BLANK));
+  });
+}
+function imhCss_(){
+  if(byId('imhCss'))return;
+  const s=document.createElement('style');s.id='imhCss';
+  s.textContent='#imhOv{position:fixed;inset:0;z-index:5000;background:#f1f5f9;display:none;flex-direction:column;}'
+   +'#imhOv .imh-hd{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 16px;background:#fff;border-bottom:1px solid #e2e8f0;}'
+   +'#imhOv .imh-ttl{font-size:17px;font-weight:800;color:#0f172a;margin:0;}#imhOv .imh-sub{font-size:12px;color:#64748b;}'
+   +'#imhOv .imh-q{flex:1;min-width:180px;max-width:380px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;}'
+   +'#imhOv .imh-b{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:8px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;}'
+   +'#imhOv .imh-b:hover{background:#f1f5f9;}#imhOv .imh-b.pri{background:#0369a1;color:#fff;border-color:#0369a1;}#imhOv .imh-x{margin-left:auto;}'
+   +'#imhOv .imh-ck{font-size:12px;font-weight:700;color:#334155;display:inline-flex;align-items:center;gap:4px;}'
+   +'#imhOv .imh-lv{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 16px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;}'
+   +'#imhOv .imh-lv b{color:#0f172a;margin-right:2px;}'
+   +'#imhOv .imh-chip{display:inline-flex;align-items:center;gap:2px;background:#e0f2fe;color:#075985;border:1px solid #7dd3fc;border-radius:999px;padding:2px 4px 2px 10px;font-weight:800;}'
+   +'#imhOv .imh-chip button{border:0;background:none;color:#0369a1;font-size:12px;font-weight:800;cursor:pointer;padding:0 4px;line-height:1;}#imhOv .imh-chip button:disabled{opacity:.25;cursor:default;}'
+   +'#imhOv .imh-add{padding:4px 8px;border:1px dashed #7dd3fc;border-radius:999px;font-size:12px;font-weight:700;color:#0369a1;background:#fff;}'
+   +'#imhOv .imh-wrap{flex:1;overflow:auto;padding:12px 16px 20px;}'
+   +'#imhOv table{border-collapse:collapse;background:#fff;min-width:760px;width:100%;max-width:1400px;font-size:12.5px;box-shadow:0 1px 3px rgba(0,0,0,.08);}'
+   +'#imhOv th{position:sticky;top:0;z-index:2;background:#d9e1f2;color:#0f172a;text-align:left;padding:6px 8px;border:1px solid #b4c0dc;font-size:12px;cursor:pointer;white-space:nowrap;user-select:none;}'
+   +'#imhOv th:hover{background:#c7d3ec;}#imhOv th .ar{color:#0369a1;font-weight:800;margin-left:4px;}'
+   +'#imhOv td{padding:3px 8px;border:1px solid #e2e8f0;}#imhOv td.n{text-align:right;width:130px;font-variant-numeric:tabular-nums;}'
+   +'#imhOv tr.g1 td{font-weight:800;color:#0f172a;cursor:pointer;}#imhOv tr.g1:hover td,#imhOv tr.g2:hover td{background:#eff6ff;}'
+   +'#imhOv tr.g2 td{font-weight:700;color:#1e293b;cursor:pointer;}'
+   +'#imhOv tr.i td{color:#0f172a;}#imhOv tr.i td.rep{font-weight:700;color:#64748b;}#imhOv tr.i.off td{color:#94a3b8;text-decoration:line-through;}'
+   +'#imhOv tr.t td{font-weight:800;background:#f8fafc;}#imhOv tr.g td{font-weight:800;background:#d9e1f2;border-top:2px solid #94a3b8;}'
+   +'#imhOv .tg{display:inline-block;width:16px;height:16px;line-height:14px;text-align:center;border:1px solid #94a3b8;border-radius:2px;font-size:12px;margin-right:6px;background:#fff;color:#334155;font-weight:800;user-select:none;}'
+   +'#imhOv .imh-code{color:#64748b;font-size:11px;margin-left:6px;}#imhOv .imh-off{font-size:10px;font-weight:800;color:#b45309;background:#fef3c7;border-radius:999px;padding:0 6px;margin-left:6px;}'
+   +'#imhOv .imh-fl{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 16px;background:#fff;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569;}#imhOv .imh-fl b{color:#0f172a;}'
+   +'#imhOv .imh-fc{display:inline-flex;align-items:center;gap:4px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:999px;padding:2px 4px 2px 10px;font-weight:800;cursor:pointer;max-width:420px;}'
+   +'#imhOv .imh-fc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}#imhOv .imh-fc button{border:0;background:none;color:#92400e;font-weight:800;cursor:pointer;padding:0 4px;}'
+   +'#imhOv th .fl{display:inline-block;margin-left:6px;padding:0 4px;border-radius:4px;color:#475569;font-size:11px;}#imhOv th .fl:hover{background:#fff;}#imhOv th .fl.on{background:#f59e0b;color:#fff;}'
+   +'#imhPop{position:fixed;inset:0;z-index:5100;background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;}'
+   +'#imhPop .box{background:#fff;border-radius:12px;width:380px;max-width:94vw;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3);}'
+   +'#imhPop .ph{padding:12px 14px 6px;font-weight:800;color:#0f172a;font-size:14px;}#imhPop .ps{margin:0 14px 6px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;}'
+   +'#imhPop .pa{display:flex;gap:6px;padding:0 14px 6px;font-size:12px;}#imhPop .pa button{border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:3px 9px;font-weight:700;color:#334155;cursor:pointer;}'
+   +'#imhPop .pl{flex:1;overflow:auto;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;min-height:120px;}'
+   +'#imhPop label{display:flex;align-items:center;gap:8px;padding:4px 14px;font-size:12.5px;cursor:pointer;}#imhPop label:hover{background:#f1f5f9;}#imhPop label i{margin-left:auto;font-style:normal;color:#64748b;font-size:11px;}'
+   +'#imhPop .pf{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;}#imhPop .pf button{border-radius:8px;padding:7px 14px;font-weight:800;font-size:12.5px;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#334155;}#imhPop .pf .ok{background:#0369a1;color:#fff;border-color:#0369a1;}'
+   +'#imhOv .imh-msg{padding:40px;text-align:center;color:#64748b;}';
+  document.head.appendChild(s);
+}
+/* the tree for the chosen levels: [{val, n, items, kids}] (kids = the next level; the last level has none), after the search / Active only filter and the sort */
+function imhTree_(){
+  const q=IMH.q.trim(), act=IMH.activeOnly, L=IMH.levels, F=L.map(imhF_);
+  const items=imhItems_(null);
+  const sk=IMH.sortCol, dir=IMH.sortDir;
+  const blankLast=(a,b)=>a===IMH_BLANK?(b===IMH_BLANK?0:1):b===IMH_BLANK?-1:null;
+  const build=(list,d)=>{
+    const f=F[d], m=new Map();
+    list.forEach(it=>{const v=imhKey_(f.get(it))||IMH_BLANK;if(!m.has(v))m.set(v,[]);m.get(v).push(it);});
+    let nodes=[...m.keys()].map(v=>({val:v,items:m.get(v),n:m.get(v).length,kids:null}));
+    const byVal=(a,b)=>{const bl=blankLast(a.val,b.val);if(bl!==null)return bl;
+      return f.num?(Number(a.val)-Number(b.val)||0):a.val.localeCompare(b.val,undefined,{numeric:true,sensitivity:'base'});};
+    nodes.sort((a,b)=>{
+      if(sk==='n'){const c=(a.n-b.n)*dir;return c||byVal(a,b);}
+      if(sk===d){const bl=blankLast(a.val,b.val);if(bl!==null)return bl;return byVal(a,b)*dir;}
+      return byVal(a,b);
+    });
+    if(d<L.length-1)nodes.forEach(nd=>{nd.kids=build(nd.items,d+1);});
+    return nodes;
+  };
+  return {nodes:items.length?build(items,0):[],total:items.length};
+}
+function imhRender_(){
+  const box=byId('imhBody');if(!box)return;
+  const L=IMH.levels, F=L.map(imhF_), T=imhTree_(), q=IMH.q.trim(), E=escText, last=L.length-1;
+  const isOpen=k=>!!q||!!IMH.open[k];   // a search opens every group that has a match
+  const cols=L.length+1;
+  let h='';
+  const cells=(arr)=>arr.map((c,i)=>i===arr.length-1?c:c).join('');
+  const walk=(nodes,d,anc,path)=>{
+    nodes.forEach(nd=>{
+      const k=path+'\u0001'+nd.val;
+      if(d<last){
+        const o=isOpen(k);
+        let r='<tr class="g'+(d===0?'1':'2')+'" data-k="'+E(k)+'">';
+        for(let c=0;c<L.length;c++)r+='<td>'+(c===d?'<span class="tg">'+(o?'\u2212':'+')+'</span>'+E(nd.val):'')+'</td>';
+        h+=r+'<td class="n">'+nd.n+'</td></tr>';
+        if(!o)return;
+        walk(nd.kids,d+1,anc.concat(nd.val),k);
+        let t='<tr class="t">';
+        for(let c=0;c<L.length;c++)t+='<td>'+(c===d?E(nd.val)+' Total':'')+'</td>';
+        h+=t+'<td class="n">'+nd.n+'</td></tr>';
+      }else{
+        const one=nd.n===1?nd.items[0]:null, off=one&&one.is_active===false;
+        let r='<tr class="i'+(off?' off':'')+'">';
+        for(let c=0;c<d;c++)r+='<td class="rep">'+E(anc[c])+'</td>';
+        r+='<td>'+E(nd.val)+(one&&F[d].k==='name'&&one.item_code?'<span class="imh-code">'+E(one.item_code)+'</span>':'')+(off&&F[d].k!=='status'?'<span class="imh-off">INACTIVE</span>':'')+'</td>';
+        h+=r+'<td class="n">'+nd.n+'</td></tr>';
+      }
+    });
+  };
+  walk(T.nodes,0,[],'');
+  let g='<tr class="g"><td>Grand Total</td>';for(let c=1;c<L.length;c++)g+='<td></td>';
+  h+=g+'<td class="n">'+T.total+'</td></tr>';
+  box.innerHTML=T.nodes.length?h:'<tr><td colspan="'+cols+'" class="imh-msg">'+(q?'No item matches the search.':'No items.')+'</td></tr>';
+  // headings: the level names + Count, with the sort arrow
+  const th=byId('imhHead');
+  if(th)th.innerHTML='<tr>'+F.map((f,i)=>'<th data-s="'+i+'" title="Sort by '+E(f.l)+'">'+E(f.l)+'<span class="fl'+(IMH.filters[f.k]?' on':'')+'" data-f="'+E(f.k)+'" title="Filter '+E(f.l)+'">\u25BE</span>'+(IMH.sortCol===i?'<span class="ar">'+(IMH.sortDir>0?'\u25B2':'\u25BC')+'</span>':'')+'</th>').join('')
+    +'<th data-s="n" style="text-align:right" title="Sort by the count">Count of '+E(F[last].l)+(IMH.sortCol==='n'?'<span class="ar">'+(IMH.sortDir>0?'\u25B2':'\u25BC')+'</span>':'')+'</th></tr>';
+  const cnt=byId('imhCount');if(cnt)cnt.textContent=T.total+' item'+(T.total===1?'':'s')+' \u00B7 '+T.nodes.length+' '+E(F[0].l.toLowerCase());
+  imhLevelBar_();imhFilterBar_();
+}
+// the level chips + Add level + Level 1..n buttons
+function imhLevelBar_(){
+  const bar=byId('imhLv');if(!bar)return;
+  const L=IMH.levels, E=escText, rest=IMH_FIELDS.filter(f=>L.indexOf(f.k)<0);
+  bar.innerHTML='<b>Levels:</b>'+L.map((k,i)=>'<span class="imh-chip">'+(i+1)+'. '+E(imhF_(k).l)
+      +'<button type="button" data-lv="L'+i+'" title="Move left"'+(i?'':' disabled')+'>\u25C0</button><button type="button" data-lv="R'+i+'" title="Move right"'+(i<L.length-1?'':' disabled')+'>\u25B6</button>'
+      +'<button type="button" data-lv="X'+i+'" title="Remove this level"'+(L.length>1?'':' disabled')+'>\u2715</button></span>').join('')
+    +(rest.length?'<select class="imh-add" id="imhAdd"><option value="">+ Add level…</option>'+rest.map(f=>'<option value="'+E(f.k)+'">'+E(f.l)+'</option>').join('')+'</select>':'')
+    +'<button type="button" class="imh-b" data-a="def" title="Category > Description > Item Name">Default levels</button>'
+    +'<span style="margin-left:8px"><b>Show:</b></span>'+L.map((k,i)=>'<button type="button" class="imh-b" data-a="l'+(i+1)+'">Level '+(i+1)+'</button>').join('');
+}
+// the filter chips + "+ Filter by…"
+function imhFilterBar_(){
+  const bar=byId('imhFl');if(!bar)return;
+  const E=escText, act=Object.keys(IMH.filters).filter(k=>IMH.filters[k]);
+  bar.innerHTML='<b>Filters:</b>'+(act.length?act.map(k=>{const v=[...IMH.filters[k]];
+      return '<span class="imh-fc" data-f="'+E(k)+'" title="Change this filter"><span>'+E(imhF_(k).l)+': '+E(v.length>3?v.slice(0,3).join(', ')+' +'+(v.length-3):v.join(', '))+'</span><button type="button" data-fx="'+E(k)+'" title="Remove this filter">\u2715</button></span>';}).join('')
+      :'<span style="color:#94a3b8">none</span>')
+    +'<select class="imh-add" id="imhFSel"><option value="">+ Filter by\u2026</option>'+IMH_FIELDS.map(f=>'<option value="'+E(f.k)+'">'+E(f.l)+'</option>').join('')+'</select>'
+    +(act.length?'<button type="button" class="imh-b" data-a="fclr">Clear all filters</button>':'');
+}
+// the tick list of one column
+function imhPopOpen_(k){
+  const f=imhF_(k), pool=imhItems_(k), m=new Map();
+  pool.forEach(it=>{const v=imhKey_(f.get(it))||IMH_BLANK;m.set(v,(m.get(v)||0)+1);});
+  const vals=[...m.keys()].sort((a,b)=>a===IMH_BLANK?1:b===IMH_BLANK?-1:f.num?(Number(a)-Number(b)||0):a.localeCompare(b,undefined,{numeric:true,sensitivity:'base'}));
+  IMH.pop={k,vals,cnt:m,sel:IMH.filters[k]?new Set([...IMH.filters[k]].filter(v=>m.has(v))):new Set(vals),q:''};
+  let pp=byId('imhPop');if(!pp){pp=document.createElement('div');pp.id='imhPop';byId('imhOv').appendChild(pp);}
+  pp.style.display='flex';imhPopRender_(true);
+  setTimeout(()=>{const x=byId('imhPopQ');if(x)x.focus();},30);
+}
+function imhPopShown_(){const P=IMH.pop,q=P.q.trim().toLowerCase();return q?P.vals.filter(v=>v.toLowerCase().indexOf(q)>=0):P.vals;}
+function imhPopRender_(full){
+  const P=IMH.pop;if(!P)return;const pp=byId('imhPop'), E=escText, shown=imhPopShown_(), CAP=400;
+  const list=shown.slice(0,CAP).map(v=>'<label><input type="checkbox" data-pv="'+E(v)+'"'+(P.sel.has(v)?' checked':'')+'> '+E(v)+'<i>'+P.cnt.get(v)+'</i></label>').join('')
+    +(shown.length>CAP?'<div style="padding:6px 14px;color:#64748b;font-size:11px">'+(shown.length-CAP)+' more: type in the search box to narrow the list (Select all / Clear still act on all '+shown.length+').</div>':'')
+    +(shown.length?'':'<div style="padding:14px;color:#64748b">No value matches.</div>');
+  if(full||!byId('imhPopL')){
+    pp.innerHTML='<div class="box"><div class="ph">Filter \u00B7 '+E(imhF_(P.k).l)+' <span style="font-weight:600;color:#64748b;font-size:12px">('+P.vals.length+' values)</span></div>'
+      +'<input class="ps" id="imhPopQ" type="search" placeholder="Search values\u2026" autocomplete="off" data-no-caps value="'+E(P.q)+'">'
+      +'<div class="pa"><button type="button" data-pa="all">Select all</button><button type="button" data-pa="none">Clear</button><span id="imhPopN" style="margin-left:auto;color:#64748b;align-self:center"></span></div>'
+      +'<div class="pl" id="imhPopL"></div>'
+      +'<div class="pf"><button type="button" data-pa="cancel">Cancel</button><button type="button" class="ok" data-pa="ok">Apply</button></div></div>';
+  }
+  byId('imhPopL').innerHTML=list;
+  byId('imhPopN').textContent=P.sel.size+' of '+P.vals.length+' ticked';
+}
+function imhPopApply_(){
+  const P=IMH.pop;if(!P)return;
+  // everything ticked, or nothing ticked = no restriction on this column
+  if(P.sel.size===0||P.sel.size>=P.vals.length)delete IMH.filters[P.k];else IMH.filters[P.k]=new Set(P.sel);
+  imhPopClose_();IMH.open={};imhRender_();
+}
+function imhPopClose_(){IMH.pop=null;const pp=byId('imhPop');if(pp){pp.style.display='none';pp.innerHTML='';}}
+// level n = the first n levels open as groups (1 = only the first level), the last level are the item rows
+function imhLevel_(n){
+  IMH.open={};
+  const walk=(nodes,d,path)=>nodes.forEach(nd=>{if(d<IMH.levels.length-1&&d<n-1){const k=path+'\u0001'+nd.val;IMH.open[k]=true;walk(nd.kids,d+1,k);}});
+  walk(imhTree_().nodes,0,'');
+  imhRender_();
+}
+function imhFlat_(){
+  const out=[];
+  const walk=nodes=>nodes.forEach(nd=>{if(nd.kids)walk(nd.kids);else nd.items.forEach(it=>out.push(it));});
+  walk(imhTree_().nodes);return out;
+}
+function imhCsv_(){
+  const items=imhFlat_();if(!items.length){showToast('Nothing to download');return;}
+  const fields=IMH.levels.map(imhF_).concat(IMH_FIELDS.filter(f=>IMH.levels.indexOf(f.k)<0));
+  const q=v=>{v=String(v==null?'':v);if(/^[=+@]|^-\D/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
+  const csv='\ufeff'+[fields.map(f=>f.l)].concat(items.map(it=>fields.map(f=>f.get(it)))).map(r=>r.map(q).join(',')).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='Item_Master_Hierarchy.csv';
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);
+}
+function imhLevelsChanged_(){imhSave_();IMH.open={};IMH.sortCol=null;IMH.sortDir=1;imhRender_();}
+function imhClose_(){const o=byId('imhOv');if(o)o.style.display='none';document.removeEventListener('keydown',imhKeydown_);}
+function imhKeydown_(e){if(e.key==='Escape'&&IMH.pop){imhPopClose_();return;}
+  if(e.key==='Escape'&&!(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&e.target.id!=='imhQ'))imhClose_();}
+async function sarvOpenItemHierarchy(){
+  imhCss_();
+  let ov=byId('imhOv');
+  if(!ov){
+    ov=document.createElement('div');ov.id='imhOv';
+    ov.innerHTML='<div class="imh-hd"><h2 class="imh-ttl">Item Master \u00B7 Hierarchy</h2><span class="imh-sub" id="imhCount"></span>'
+      +'<input class="imh-q" id="imhQ" type="search" placeholder="Search any column\u2026" autocomplete="off" data-no-caps>'
+      +'<button type="button" class="imh-b" data-a="exp">Expand all</button><button type="button" class="imh-b" data-a="col">Collapse all</button>'
+      +'<label class="imh-ck"><input type="checkbox" id="imhAct"> Active only</label>'
+      +'<button type="button" class="imh-b" data-a="csv">Download CSV</button><button type="button" class="imh-b" data-a="ref">Refresh</button>'
+      +'<button type="button" class="imh-b pri imh-x" data-a="x">\u2715 Close</button></div>'
+      +'<div class="imh-lv" id="imhLv"></div><div class="imh-fl" id="imhFl"></div>'
+      +'<div class="imh-wrap"><table><thead id="imhHead"></thead><tbody id="imhBody"></tbody></table></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click',e=>{
+      // the filter pop-up
+      if(IMH.pop){
+        const pa=e.target.closest('[data-pa]');
+        if(pa){const a=pa.getAttribute('data-pa');
+          if(a==='ok')imhPopApply_();else if(a==='cancel')imhPopClose_();
+          else if(a==='all'){imhPopShown_().forEach(v=>IMH.pop.sel.add(v));imhPopRender_(false);}
+          else if(a==='none'){imhPopShown_().forEach(v=>IMH.pop.sel.delete(v));imhPopRender_(false);}
+          return;}
+        if(e.target.id==='imhPop'){imhPopClose_();return;}
+        return;   // anything else inside the pop-up (checkboxes handle themselves)
+      }
+      const fx=e.target.closest('[data-fx]');
+      if(fx){delete IMH.filters[fx.getAttribute('data-fx')];IMH.open={};imhRender_();return;}
+      const fo=e.target.closest('[data-f]');
+      if(fo){imhPopOpen_(fo.getAttribute('data-f'));return;}
+      const lv=e.target.closest('[data-lv]');
+      if(lv){const c=lv.getAttribute('data-lv'), t=c[0], i=+c.slice(1), L=IMH.levels;
+        if(t==='X'&&L.length>1)L.splice(i,1);
+        else if(t==='L'&&i>0){const x=L[i];L[i]=L[i-1];L[i-1]=x;}
+        else if(t==='R'&&i<L.length-1){const x=L[i];L[i]=L[i+1];L[i+1]=x;}
+        imhLevelsChanged_();return;}
+      const b=e.target.closest('[data-a]');
+      if(b){const a=b.getAttribute('data-a');
+        if(a==='x')imhClose_();else if(a==='csv')imhCsv_();else if(a==='ref')imhLoad_(true);
+        else if(a==='exp')imhLevel_(IMH.levels.length);else if(a==='col')imhLevel_(1);
+        else if(a==='def'){IMH.levels=IMH_DEF_LEVELS.slice();imhLevelsChanged_();}
+        else if(a==='fclr'){IMH.filters={};IMH.open={};imhRender_();}
+        else if(/^l\d+$/.test(a))imhLevel_(+a.slice(1));
+        return;}
+      const sh=e.target.closest('th[data-s]');
+      if(sh){const v=sh.getAttribute('data-s'), key=v==='n'?'n':+v;
+        if(IMH.sortCol===key){if(IMH.sortDir>0)IMH.sortDir=-1;else{IMH.sortCol=null;IMH.sortDir=1;}}else{IMH.sortCol=key;IMH.sortDir=1;}
+        imhRender_();return;}
+      const tr=e.target.closest('tr[data-k]');
+      if(tr&&!IMH.q.trim()){const k=tr.getAttribute('data-k');IMH.open[k]=!IMH.open[k];imhRender_();}
+    });
+    ov.addEventListener('change',e=>{
+      if(e.target&&e.target.id==='imhAdd'&&e.target.value){IMH.levels.push(e.target.value);imhLevelsChanged_();}
+      else if(e.target&&e.target.id==='imhFSel'&&e.target.value){const k=e.target.value;e.target.value='';imhPopOpen_(k);}
+      else if(e.target&&e.target.hasAttribute&&e.target.hasAttribute('data-pv')&&IMH.pop){const v=e.target.getAttribute('data-pv');if(e.target.checked)IMH.pop.sel.add(v);else IMH.pop.sel.delete(v);byId('imhPopN').textContent=IMH.pop.sel.size+' of '+IMH.pop.vals.length+' ticked';}
+    });
+    ov.addEventListener('input',e=>{if(e.target&&e.target.id==='imhPopQ'&&IMH.pop){IMH.pop.q=e.target.value;imhPopRender_(false);}});
+    byId('imhQ').addEventListener('input',e=>{IMH.q=e.target.value;imhRender_();});
+    byId('imhAct').addEventListener('change',e=>{IMH.activeOnly=!!e.target.checked;imhRender_();});
+  }
+  ov.style.display='flex';document.addEventListener('keydown',imhKeydown_);
+  byId('imhQ').focus();
+  imhRender_();
+  await imhLoad_(false);
+}
+async function imhLoad_(force){
+  if(IMH.busy)return;IMH.busy=true;
+  const body=byId('imhBody');if(body&&!IMH.items.length)body.innerHTML='<tr><td colspan="'+(IMH.levels.length+1)+'" class="imh-msg">Reading the Item Master\u2026</td></tr>';
+  try{
+    if(force)window.__sarvSyncing=true;
+    IMH.items=await fetchAllRows('items','*','name');
+  }catch(e){
+    IMH.items=(sarvItemCatalog&&sarvItemCatalog.length)?sarvItemCatalog.slice():IMH.items;
+    if(!IMH.items.length&&body)body.innerHTML='<tr><td colspan="'+(IMH.levels.length+1)+'" class="imh-msg" style="color:#b91c1c;">The Item Master could not be read: '+escText(e.message||e)+'</td></tr>';
+  }finally{window.__sarvSyncing=false;IMH.busy=false;}
+  imhRender_();
 }

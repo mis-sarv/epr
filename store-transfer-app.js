@@ -607,11 +607,13 @@
     if (!g0 || g0.transit) return toast(esc(o.document_no) + ' has not reached the last step: it can be received only after the gate-in is recorded.', 'warn');
     var lq = await SB.from('outward_lines').select('item_id,qty,uom,weight,weight_unit,machine_no,machine_name,items(*)').eq('outward_id', o.id).order('id');
     if (lq.error || !(lq.data || []).length) return toast('The items of ' + esc(o.document_no) + ' could not be read.', 'error');
-    var map = new Map();
-    lq.data.forEach(function (l) {
+    /* ONE receive line per SENT line (2026-12-17): the lines used to be merged by item, so the same fabric sent in two Lots (SIHF-I/TF/OUT/2026-27/1031:
+       lot 1249 qty 25 + lot 1241 qty 9) was received as ONE line of 34 and the lots were lost. */
+    var lines = lq.data.map(function (l) {
       var fabL = /FABRIC/i.test(String((l.items && l.items.category) || '')), tx = fabL ? String(l.machine_no || '') : mchLab({ name: String(l.machine_name || '').trim(), no: String(l.machine_no || '').trim() }).replace(/^ | /, '');   // a fabric line carries its Lot No., another item the machine
-      var c = map.get(l.item_id); if (c) { c.qty += pNum(l.qty); c.weight += pNum(l.weight); if (tx && c.lot.indexOf(tx) < 0) c.lot.push(tx); } else map.set(l.item_id, { item_id: l.item_id, fabL: fabL, lot: tx ? [tx] : [], qty: pNum(l.qty), weight: pNum(l.weight), wu: l.weight_unit || 'KGS', uom: l.uom || (l.items && l.items.uom) || '', it: l.items || {} }); });
-    var lines = Array.from(map.values()).map(function (l) { return Object.assign(l, { rq: String(l.qty), rw: l.weight > 0 ? String(l.weight) : '', ru: l.wu }); });
+      var q = pNum(l.qty), w = pNum(l.weight), wu = l.weight_unit || 'KGS';
+      return { item_id: l.item_id, fabL: fabL, lot: tx ? [tx] : [], qty: q, weight: w, wu: wu, uom: l.uom || (l.items && l.items.uom) || '', it: l.items || {}, rq: String(q), rw: w > 0 ? String(w) : '', ru: wu };
+    });
     ST.sel = { o: o, lines: lines, emp: null, date: today(), rem: '' };
     recvSheet();
   }
@@ -700,7 +702,7 @@
       var pdfs = null, d = { inwardNo: no, entryType: 'INWARD NB', receivingDate: date, supplier: party(from), state: '', poNum: '', prNum: '', invoiceNum: o.gate_pass_no || '', invoiceDate: '', gatePass: o.document_no,
         lotNo: '', machineName: '', natureOfInward: 'Transfer', remarks: rem, baseTotal: 0, totalTax: 0, taxable: 0, finalAmt: 0, gstRate: 0, freightExp: 0, roundOff: 0, netWeight: +lines.reduce(function (a, x) { return a + toKg(x.wt, x.wu); }, 0).toFixed(3), grossWeight: 0,
         freightRate: 0, freightAmt: 0, costOnYarn: 0, unloader: null, supplierRef: true, yarnUlNo: '', gateEntryNo: head.gate_entry_no || '', challan: null, foc: null, interTransfer: true, outwardAt: o.created_at || '', inwardAt: new Date().toISOString(), transferPipeline: pipelineOf(o, g, no, from, me, emp, sign), receivedBy: emp.person_name, receivedDesignation: emp.designation || '', receivedDepartment: emp.department || '', store: me };
-      var rows = lines.map(function (x) { var it = x.l.it || {}; return { name: it.name || '', desc: it.description || '', make: it.make || '', cat: it.category || '', qty: x.qty, uom: x.l.uom || it.uom || '', weight: x.wt > 0 ? x.wt : 0, wunit: x.wt > 0 ? x.wu : '',
+      var rows = lines.map(function (x) { var it = x.l.it || {}; return { name: it.name || '', desc: (it.description || '') + (x.l.lot && x.l.lot.length ? (it.description ? ' · ' : '') + (x.l.fabL ? 'Lot ' : 'Machine ') + x.l.lot.join(', ') : ''), make: it.make || '', cat: it.category || '', qty: x.qty, uom: x.l.uom || it.uom || '', weight: x.wt > 0 ? x.wt : 0, wunit: x.wt > 0 ? x.wu : '',
         listPrice: 0, discountPct: 0, rate: 0, tax: 0, billBasis: 'QTY', poLineId: '', prLineId: '', poOrderedQty: 0, poReceivedQty: 0, poOrderedWeight: 0, poReceivedWeight: 0, poNo: '', poBillBasis: '', poUnitPrice: undefined,
         repairOutNo: '', repairOutQty: 0, repairReceivedQty: 0, repairOutWeight: 0, repairReceivedWeight: 0, itemId: x.l.item_id, prNo: '', fbRoundId: '', prRequiredQty: 0, prReceivedQty: 0, prRequiredWeight: 0, prReceivedWeight: 0,
         savedLine: '', savedRate: undefined, total: 0 }; });

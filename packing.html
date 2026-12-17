@@ -8,6 +8,7 @@
     <!-- Prevents the login screen from flashing: with a token in localStorage
          the overlay is never painted. Must run first. -->
     <script src="sso-preboot.js"></script>
+    <script src="nb-switch.js?v=20261217a"></script>
     <script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -762,6 +763,8 @@
         .vf-mto-tbl th { background:#1e3a8a; color:#fff; padding:4px 5px; font-size:10px; text-align:center; white-space:nowrap; }
         .vf-mto-tbl td { border:1px solid #cbd5e1; padding:3px 5px; vertical-align:top; }
         .vf-mto-tbl td.c { text-align:center; } .vf-mto-tbl td.r { text-align:right; white-space:nowrap; }
+        .vf-mto-ord { font-size:9.5px; font-weight:700; color:#475569; margin-top:1px; white-space:nowrap; }
+        .vf-mto-tbl td.pend { color:#b45309; font-weight:800; } .vf-mto-tbl td.disp { color:#166534; font-weight:700; } .vf-mto-tbl td.slipq { color:#1d4ed8; font-weight:700; }
         .vf-mto-tbl tr.vf-mto-charge td { background:#fffbea; color:#92400e; }
         .vf-mto-tbl tr.vf-mto-ptot td { background:#eef2f7; color:#1e3a8a; font-size:10px; }
         .vf-mto-tbl tr.vf-mto-gtot td { background:#fef3c7; color:#b45309; font-weight:800; }
@@ -2289,6 +2292,51 @@ var supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
    packing.buyer_master and silently finds nothing. */
 function sarvPublic() { return supabaseClient.schema('public'); }
 
+/* NB SWITCH (2026-12-17, nb-switch.js): while an Admin / MD has the NB sections hidden (launcher: Sarv India logo x5 + PIN) the Bill Type of the Packing Slip form
+   (#packing-type) and of the New Order form (#ord-type) is locked to Billed / Bill (disabled), and the NB data is left out of the lists: orders with order_type NB
+   (Saved Orders, the slip form's pending orders, parties, Dispatch Follow-Up) and slips with packing_type Non-Bill (Verify, its filters and its count). The CSV / PDF
+   / Excel of those lists follow what is on screen. Nothing is deleted; a list already on screen refreshes the next time its tab is opened. */
+if (window.SarvNb) SarvNb.watch(SUPABASE_URL, SUPABASE_ANON_KEY);
+function pkNbOff() { return !!(window.SarvNb && SarvNb.hidden()); }
+function pkIsNbType_(v) { v = String(v || '').trim(); return /^NON\s*-?\s*BILL/i.test(v) || v.toUpperCase() === 'NB'; }
+function pkNbOrders(q) { return pkNbOff() ? q.neq('order_type', 'NB') : q; }
+function pkNbSlips(q) { return pkNbOff() ? q.neq('packing_type', 'Non-Bill') : q; }
+function pkNbApply() {
+    var off = pkNbOff();
+    var hideOpt = function(sel, val, hide) { if (!sel) return; for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === val) sel.options[i].hidden = hide; };
+    var ps = document.getElementById('packing-type'), os = document.getElementById('ord-type');
+    if (ps) {
+        hideOpt(ps, 'Non-Bill', off);
+        if (off) { if (ps.value !== 'Billed') { ps.value = 'Billed'; try { onPackingTypeChange(); } catch (e) { } } ps.disabled = true; ps.title = 'Locked to Billed'; }
+        else { ps.disabled = false; ps.title = ''; }
+    }
+    // Custom PDF > Packing Slips already made: Type is fixed to Billed (disabled) while the NB sections are hidden; All Types / Non-Bill are not offered
+    var cpt = document.getElementById('cp-type');
+    if (cpt) {
+        hideOpt(cpt, 'Non-Bill', off); hideOpt(cpt, '', off);
+        if (off) { cpt.value = 'Billed'; cpt.disabled = true; cpt.title = 'Locked to Billed'; cpt.setAttribute('data-nb-locked', '1'); }
+        else { cpt.disabled = false; cpt.title = ''; if (cpt.getAttribute('data-nb-locked')) { cpt.value = ''; cpt.removeAttribute('data-nb-locked'); } }
+    }
+    var rpt = document.getElementById('rp-type');   // Fix PDFs: Type fixed to Billed while the NB sections are hidden
+    if (rpt) {
+        hideOpt(rpt, 'Non-Bill', off); hideOpt(rpt, '', off);
+        if (off) { rpt.value = 'Billed'; rpt.disabled = true; rpt.title = 'Locked to Billed'; rpt.setAttribute('data-nb-locked', '1'); }
+        else { rpt.disabled = false; rpt.title = ''; if (rpt.getAttribute('data-nb-locked')) { rpt.value = ''; rpt.removeAttribute('data-nb-locked'); } }
+    }
+    hideOpt(document.getElementById('fr-ptype'), 'Non-Bill', off);   // Freight
+    if (off) { var fp = document.getElementById('fr-ptype'); if (fp && fp.value === 'Non-Bill') fp.value = ''; }
+    if (os) {
+        hideOpt(os, 'NB', off);
+        if (off) { os.value = 'BILL'; os.disabled = true; os.title = 'Locked to Bill'; }
+        else { os.disabled = false; os.title = ''; }
+    }
+}
+if (window.SarvNb) SarvNb.onChange(function() { try { pkNbApply(); } catch (e) { } try { if (typeof APS !== 'undefined') APS.sig = ''; } catch (e) { }
+    // Dispatch Follow-Up: the loaded list is dropped and, when the tab is open, read again
+    try { if (typeof _dfu !== 'undefined') { _dfu.loadedAt = 0; var dpn = document.getElementById('dfu-panel'); if (dpn && dpn.style.display === 'block') dfuLoad(); } } catch (e) { }
+});
+pkNbApply();
+
 // ══════════════════════════════════════════════════════════════════════
 // DROPDOWN MASTER LINK — fixed dropdown lists come from the ERP
 // ERP › Master Data › Dropdown Master saves every list in public.sales_dropdowns
@@ -3062,6 +3110,19 @@ async function dispatchPost(payload) {
                 } catch (dsEx) { console.error('set_slip_sale_remarks failed:', dsEx.message); }
             }
 
+            // PDF EXTRA (2026-12-17, sql/PACKING_SLIP_PDF_EXTRA_MIGRATION.sql): the slip's Remarks and every item block's Private Marka are kept on the slip, so an
+            // Edit / Regenerate / Fix PDFs / Custom PDF / Triplicate prints them again (before, only Direct Sale's Remarks and the FIRST marka were kept).
+            // Non-fatal like the setters around it: the slip is saved, a failure is said at the end.
+            if (data && data.success && data.slipNo) {
+                try {
+                    var mkMap = {};
+                    (payload.items || []).forEach(function(it) { var mv = String(it.privateMarka || '').trim(); if (mv) mkMap[pkExtraKey_(it.type, it.brand, it.orderId)] = mv; });
+                    var exRes = await supabaseClient.rpc('set_slip_pdf_extra', { p_slip_no: data.slipNo, p_packing_type: payload.packingType || 'Billed',
+                        p_extra: { remarks: String((payload.dispatch && payload.dispatch.remarks) || '').trim(), markas: mkMap } });
+                    if (exRes.error || (exRes.data && exRes.data.success === false)) data.pdfExtraError = 'The Remarks / Marka of this slip were not kept for a rebuilt PDF: ' + ((exRes.error && exRes.error.message) || (exRes.data && exRes.data.error) || 'no row updated') + '. Run sql/PACKING_SLIP_PDF_EXTRA_MIGRATION.sql.';
+                } catch (exEx) { console.error('set_slip_pdf_extra failed:', exEx.message); }
+            }
+
             // OTHER MATERIAL WEIGHT: written by its own setter (save_packing_slip / edit_packing_slip have no parameter
             // for it). An edit always writes (an emptied list clears the old rows). Non-fatal: the slip is saved; a
             // failure with rows comes back as otherWtError and handleFinish says so.
@@ -3271,36 +3332,12 @@ async function dispatchPost(payload) {
 
         case 'getOriginalPdf': {
             try {
-                var { data: slipRow } = await supabaseClient.from('packing_slips').select('*')
-                    .eq('slip_no', payload.slipNo).eq('packing_type', payload.packingType).single();
-                if (!slipRow) return { success: false, error: 'Slip not found in database.' };
-
-                var { data: itemRows } = await supabaseClient.from('packing_slip_items').select('*').eq('slip_id', slipRow.id);
-                if (!itemRows || !itemRows.length) return { success: false, error: 'No items found for this slip.' };
-
-                // Regroup flat item rows back into { type, brand, subRows:[{qty,weight}] } shape
-                // DB column is 'pcs', but PDF function expects 'qty' key
-                var grouped = {};
-                itemRows.forEach(function(r) {
-                    var key = r.item_type + '|||' + r.quality;
-                    if (!grouped[key]) grouped[key] = { type: r.item_type, brand: r.quality, orderId: r.order_id, subRows: [] };
-                    grouped[key].subRows.push({ qty: r.pcs, weight: r.weight });
-                });
-                var items = Object.keys(grouped).map(function(k) { return grouped[k]; });
-
-                var header = {
-                    date: slipRow.slip_date, partyName: slipRow.party_name,
-                    subPartyName: slipRow.ship_to, thirdPartyName: slipRow.delivery_address,
-                    dispatchTo: slipRow.dispatch_to, contractorName: slipRow.loading_contractor || ''
-                };
-                // Supervisor comes from the stored column — never substitute the
-                // preparer or the current user, that puts the wrong name on a
-                // dispatch document.
-                var dispatch = {
-                    tempoNo: slipRow.tempo_no, driverName: slipRow.driver_name,
-                    driverMobile: slipRow.driver_mobile,
-                    supervisorName: slipRow.supervisor_name || ''
-                };
+                // the same inputs as every other rebuilt PDF (loadSlipPdfInputsFromDb: header, items with their Marka, Remarks, Supervisor ...)
+                var { data: idRow } = await supabaseClient.from('packing_slips').select('id')
+                    .eq('slip_no', payload.slipNo).eq('packing_type', payload.packingType).order('id', { ascending: false }).limit(1).maybeSingle();
+                if (!idRow) return { success: false, error: 'Slip not found in database.' };
+                var src = await loadSlipPdfInputsFromDb(idRow.id);
+                var slipRow = src.slipRow, items = src.items, header = src.header, dispatch = src.dispatch;
                 var sigImg = await getSignatureForUsername(slipRow.prepared_by);
 
                 var pdfBlob = await generatePackingSlipPdfClient(
@@ -3349,7 +3386,7 @@ async function dispatchGet(params) {
                 vehicles: (vehicles||[]).filter(function(v){ return v.is_active !== false; }).map(function(v){
                     return { tempoNo: v.tempo_no || '', driverName: v.driver_name || '', driverMobile: v.driver_mobile || '', otherDetails: v.other_details || '' };
                 }),
-                drafts: (drafts||[]).map(function(d){
+                drafts: (drafts||[]).filter(function(d){ return !(pkNbOff() && pkIsNbType_(d.packing_type)); }).map(function(d){   // NB SWITCH: no Non-Bill drafts
                     return { draftId: d.draft_id, partyName: d.party_name || '', packingType: d.packing_type || '', savedAt: d.created_at, draftType: d.draft_type };
                 }),
                 dataEntryUsers: (deUsers || []).map(function(u) { return { username: u.username, fullName: u.full_name }; })
@@ -3364,7 +3401,7 @@ async function dispatchGet(params) {
         case 'listOrders': {
             var page = Number(params.page) || 1, pageSize = Number(params.pageSize) || 30;
             var from = (page-1)*pageSize, to = from + pageSize - 1;
-            var q = supabaseClient.from('orders').select('*', { count: 'exact' }).order('id', { ascending: false });
+            var q = pkNbOrders(supabaseClient.from('orders').select('*', { count: 'exact' }).order('id', { ascending: false }));
             if (params.status) q = q.in('status', String(params.status).split(','));
             if (params.search) q = q.ilike('party_name', '%'+params.search+'%');
             var { data, count, error } = await q.range(from, to);
@@ -3377,9 +3414,9 @@ async function dispatchGet(params) {
         case 'loadPendingOrders': {
             // Paged: one request stops at 1000 rows
             var pendData = await pkFetchPaged(function() {
-                return supabaseClient.from('orders').select('*')
+                return pkNbOrders(supabaseClient.from('orders').select('*')
                     .in('status', ['PENDING','IN PROGRESS']).gt('pending_qty', 0)
-                    .order('order_no', { ascending: true }).order('id');  // Fix 1: A-Z sorted
+                    .order('order_no', { ascending: true }).order('id'));  // Fix 1: A-Z sorted
             });
 
             var pendingOrders = (pendData || []).map(function(o) {
@@ -3435,15 +3472,15 @@ async function dispatchGet(params) {
             // Case-insensitive match: the dropdown sends the party name UPPERCASED,
             // but the stored party_name may not be all-caps — an exact .eq() would
             // silently match zero rows even for a party that clearly has pending orders.
-            var { data } = await supabaseClient.from('orders').select('*')
-                .in('status', ['PENDING','IN PROGRESS']).ilike('party_name', params.party).gt('pending_qty', 0);
+            var { data } = await pkNbOrders(supabaseClient.from('orders').select('*')
+                .in('status', ['PENDING','IN PROGRESS']).ilike('party_name', params.party).gt('pending_qty', 0));
             return { success: true, orders: mapOrders(data || []) };
         }
 
         case 'getUniqueParties': {
             // Paged: one request stops at 1000 rows
             var data = await pkFetchPaged(function() {
-                return supabaseClient.from('orders').select('party_name').in('status', ['PENDING','IN PROGRESS']).order('id');
+                return pkNbOrders(supabaseClient.from('orders').select('party_name').in('status', ['PENDING','IN PROGRESS']).order('id'));
             });
             var uniq = {};
             (data||[]).forEach(function(r){ if(r.party_name) uniq[r.party_name.toUpperCase()] = r.party_name; });
@@ -3469,9 +3506,9 @@ async function dispatchGet(params) {
             // the database, and only this page's breakdown rows are read.
             var pendQ = function() {
                 // "not received" = receiving_status empty (NULL or '')
-                return supabaseClient.from('packing_slips').select('*', { count: 'exact' })
+                return pkNbSlips(supabaseClient.from('packing_slips').select('*', { count: 'exact' })
                     .or('receiving_status.is.null,receiving_status.eq.')
-                    .order('id', { ascending: false });
+                    .order('id', { ascending: false }));
             };
             var from3 = (page3 - 1) * pageSize3;
             var pageSlipRows = [], pendingTotal = 0;
@@ -3662,7 +3699,7 @@ async function dispatchGet(params) {
 
         case 'listAllQuickPackDrafts': {
             var { data } = await supabaseClient.from('draft_slips').select('*').eq('draft_type', 'ASSIGNED');
-            return { success: true, quickPackDrafts: data || [] };
+            return { success: true, quickPackDrafts: (data || []).filter(function(d) { return !(pkNbOff() && pkIsNbType_(d.packing_type)); }) };   // NB SWITCH: no Non-Bill Quick Pack drafts
         }
 
         case 'loadDraft': {
@@ -3687,10 +3724,10 @@ async function dispatchGet(params) {
 
             if (params.field === 'partyNames') {
                 // Parties that currently have a PENDING or IN PROGRESS order
-                var { data: ordData } = await supabaseClient.from('orders').select('party_name')
+                var { data: ordData } = await pkNbOrders(supabaseClient.from('orders').select('party_name')
                     .in('status', ['PENDING', 'IN PROGRESS'])
                     .ilike('party_name', '%'+(params.q||'')+'%')
-                    .limit(qLimit);
+                    .limit(qLimit));
                 (ordData||[]).forEach(function(r){ if(r.party_name) uniq[r.party_name] = 1; });
 
                 /* ...PLUS ERP › Master Data › Buyer Master (buyer_master).
@@ -3938,6 +3975,10 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         if (dispatch.checkedBy === undefined) dispatch.checkedBy = _slx.checkedBy;
     }
     var otherW = pkOwNorm_(dispatch.otherWeights), otherTot = pkOwTotal_(otherW);
+    // DIRECT SALE (2026-12-17): the "Details of Purchaser" (the slip's Remarks) are printed in the Delivery Address row of the info grid, in front of its label
+    // (a Direct Sale has no Delivery Address of its own), and not again as the Remarks line.
+    var isDirectSale = String(header.saleType || '').toUpperCase() === 'DIRECT' || String(header.partyName || '').trim().toUpperCase() === (typeof PK_DS_NAME !== 'undefined' ? PK_DS_NAME : 'DIRECT SALE');
+    var deliveryTxt = isDirectSale ? (String(dispatch.remarks || '').trim() || String(header.thirdPartyName || '')) : (header.thirdPartyName || '');
     var L = pkPdfLayout_(layout);   // CUSTOM PDF: every layout choice; the defaults are the normal slip
 
     // 9 quality columns per page (all copies): 10 ran past the printer's margin
@@ -4140,7 +4181,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         '</div><div class="slip-badge"><div class="slip-no">PACKING SLIP — ' + escapeHtmlJs(slipNo) + '</div><div class="slip-ts">' + ts + '</div>' + (L.reprint ? '<div class="slip-ts" style="color:#b91c1c;font-weight:800;">' + escapeHtmlJs(L.reprint) + '</div>' : '') +
             (billing && String(billing.gatePassNo || '').trim() ? '<div class="slip-gp">GATE PASS NO.: ' + escapeHtmlJs(String(billing.gatePassNo).trim()) + '</div>' : '') + '</div></div>';
     var coHeadOnlyHtml = companyHeaderHtml;   // CUSTOM PDF: the company band alone (repeat on later pages)
-    if (L.show.info) companyHeaderHtml += buildInfoGrid(header, dispatch, slipNo, header.thirdPartyName || '', items);
+    if (L.show.info) companyHeaderHtml += buildInfoGrid(header, dispatch, slipNo, deliveryTxt, items);
 
     // ── Grand total bar ──
     // PVC types (PVC BAG, or any future "PVC ..." type) are kept apart:
@@ -4170,7 +4211,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         '<span>Total Weight: ' + splitPvc(tot.wt.toFixed(2), pvc.wt.toFixed(2), 'Kg') + '</span></div>';
 
     // ── Remarks from dispatch (optional, shown in green) ──
-    var remarksText = (dispatch && dispatch.remarks) ? dispatch.remarks.trim() : '';
+    var remarksText = (!isDirectSale && dispatch && dispatch.remarks) ? dispatch.remarks.trim() : '';
 
     // ── Type-wise summary bar ──
     var typeKeys = Object.keys(typeMap);
@@ -7781,9 +7822,11 @@ async function apsLoad(quiet) {
         if (!data || data.success === false) throw new Error((data && data.error) || 'Not read');
         if (tab !== APS.tab) return;
         APS.canApprove = !!data.canApprove; APS.me = data.me || null; APS.err = '';
-        var sig = JSON.stringify(data.rows || []);
+        /* NB SWITCH (2026-12-17): the Non-Bill requests are left out of Pending and Done while the NB sections are hidden */
+        var rowsNb = (data.rows || []).filter(function (r) { return !(pkNbOff() && pkIsNbType_(r.packingType)); });
+        var sig = JSON.stringify(rowsNb);
         if (sig === APS.sig && APS.loaded) return;   // nothing changed: no redraw
-        APS.sig = sig; APS.rows = data.rows || []; APS.loaded = true;
+        APS.sig = sig; APS.rows = rowsNb; APS.loaded = true;
         if (tab === 'PENDING') { var c = document.getElementById('aps-cnt'); if (c) c.textContent = APS.rows.length ? '(' + APS.rows.length + ')' : ''; }
         apsPaint();
     } catch (e) {
@@ -8536,6 +8579,7 @@ async function handleFinish() {
         autoDownloadPdf(result.pdfBase64, result.pdfFileName);
     }
     if (result.dsError) alert('Slip ' + (result.slipNo || '') + ' is saved, BUT: ' + result.dsError);
+    if (result.pdfExtraError) alert('Slip ' + (result.slipNo || '') + ' is saved, BUT: ' + result.pdfExtraError);
     if (result.otherWtError) {
         alert('Slip ' + (result.slipNo || '') + ' is saved and its PDF shows the Other Material Weight, BUT the server did not keep it:\n\n' +
               result.otherWtError + '\n\nThe gate will not count it in the Loaded Weight. Run sql/PACKING_OTHER_WEIGHT_MIGRATION.sql (Admin), then Edit the slip and save it again.');
@@ -9043,6 +9087,7 @@ function populateFormFromDraft(data, draftId, draftType) {
     if (data.packingType) {
         document.getElementById('packing-type').value = data.packingType;
         onPackingTypeChange();
+        pkNbApply();   // NB SWITCH: a hidden Non-Bill draft opens as Billed
     }
 
     // Header fields
@@ -9696,17 +9741,20 @@ function toggleVerifyCard(compactEl) {
 // Brand Master materials). Info only, nothing editable. Same rows / maths as order-form.html's own PDF
 // table (PACKING MATERIALS PRICING SUMMARY + trimsCostTotalFor): keep the two in step.
 // ══════════════════════════════════════════════════════════════════════
-var PK_MTO_TRIMS = {};   // slip id → html (cached for the page visit)
+var PK_MTO_TRIMS = {};   // slip id → '' for an MTS slip (nothing to load)
+var PK_MTO_FORM = {};    // Main Order No. → its Order Form Bags & Trims (cached for the page visit)
 
 async function pkVerifyMtoLoad_(card) {
     var box = card && card.querySelector('.vf-mto-box');
     var slipId = card && card.getAttribute('data-slip-id');
     if (!box || !slipId) return;
-    if (PK_MTO_TRIMS[slipId] !== undefined) { box.innerHTML = PK_MTO_TRIMS[slipId]; return; }
+    if (PK_MTO_TRIMS[slipId] === '') return;   // an MTS slip: nothing to show (the Order / Dispatched / Pending figures below are read again on every open)
     try {
         // 1) the packing orders this slip packs → their MTO Main Order No(s).
         var { data: its, error: e1 } = await supabaseClient.from('packing_slip_items').select('order_id').eq('slip_id', slipId);
         if (e1) throw e1;
+        var slipPacks = {};   // packs (Sr. rows) of THIS slip per order, the rule of fn_update_packed_qty
+        (its || []).forEach(function(r) { var k = String(r.order_id || '').trim(); if (k) slipPacks[k] = (slipPacks[k] || 0) + 1; });
         var ids = [];
         (its || []).forEach(function(r) { String(r.order_id || '').split(',').forEach(function(x) { x = x.trim(); if (x && ids.indexOf(x) < 0) ids.push(x); }); });
         if (!ids.length) { PK_MTO_TRIMS[slipId] = ''; return; }
@@ -9720,20 +9768,25 @@ async function pkVerifyMtoLoad_(card) {
             if (o.po_no) poByMain[m] = o.po_no;
         });
         if (!mains.length) { PK_MTO_TRIMS[slipId] = ''; return; }
-        box.innerHTML = '<div class="vf-mto-wrap"><div class="vf-mto-note">Loading the Order Form Bags &amp; Trims…</div></div>';
+        if (PK_MTO_TRIMS[slipId] === undefined) box.innerHTML = '<div class="vf-mto-wrap"><div class="vf-mto-note">Loading the Order Form Bags &amp; Trims…</div></div>';
+        // every packing order of these Main Orders (1855A, 1855B ...): Order / Dispatched / Pending of each product's trims follow its packs
+        var allOrds = [];
+        try { var oq = await supabaseClient.from('orders').select('order_no, quality, quantity, packed_qty, status, mto_order_no').in('mto_order_no', mains); allOrds = oq.data || []; } catch (eo) { allOrds = []; }
         // 2) each Main Order No.'s Bags & Trims from the Order Form
         var html = '';
         for (var i = 0; i < mains.length; i++) {
-            var r = await sarvPublic().rpc('pk_mto_trims', { p_token: ordMtoToken_(), p_order_no: mains[i] });
-            var d = r && r.data;
+            var ctx = { orders: allOrds.filter(function(o) { return String(o.mto_order_no || '').trim() === mains[i]; }).sort(function(a, b) { return String(a.order_no).localeCompare(String(b.order_no), undefined, { numeric: true }); }), slipPacks: slipPacks };
+            var d, r;
+            if (PK_MTO_FORM[mains[i]]) { d = PK_MTO_FORM[mains[i]]; r = { data: d }; }
+            else { r = await sarvPublic().rpc('pk_mto_trims', { p_token: ordMtoToken_(), p_order_no: mains[i] }); d = r && r.data; if (d && d.success) PK_MTO_FORM[mains[i]] = d; }
             if (r && r.error && /pk_mto_trims|PGRST202|42883|Could not find the function|schema cache/i.test(String(r.error.message || ''))) {
                 html += pkMtoTrimsBox_(mains[i], poByMain[mains[i]], null, 'Run sql/PACKING_MTO_TRIMS_MIGRATION.sql to show the Bags & Trims here.');
                 continue;
             }
             if (!d || !d.success) { html += pkMtoTrimsBox_(mains[i], poByMain[mains[i]], null, d && d.error === 'ORDER_NOT_FOUND' ? 'Order not found in the Order Form.' : 'Could not load the Bags & Trims (check internet).'); continue; }
-            html += pkMtoTrimsBox_(mains[i], poByMain[mains[i]], d, '');
+            html += pkMtoTrimsBox_(mains[i], poByMain[mains[i]], d, '', ctx);
         }
-        PK_MTO_TRIMS[slipId] = html;
+        // (nothing is cached for an MTO slip: the dispatched figures change with every new slip, so they are read again on the next open)
         box.innerHTML = html;
     } catch (e) {
         box.innerHTML = '';   // never blocks the Verify card; tried again on the next open
@@ -9741,23 +9794,35 @@ async function pkVerifyMtoLoad_(card) {
 }
 
 // One Main Order No.: heading + its Bags & Trims table (or a note).
-function pkMtoTrimsBox_(mainNo, poNo, d, note) {
+function pkMtoTrimsBox_(mainNo, poNo, d, note, ctx) {
     var e = escapeHtmlJs;
     var head = '<div class="vf-mto-head"><span class="vf-mto-tag">MTO</span> Main Order No. <b>' + e(mainNo) + '</b>' +
         (d && d.buyerName ? ' · ' + e(d.buyerName) : '') + (poNo ? ' · PO No. <b>' + e(poNo) + '</b>' : '') + '</div>';
     if (!d) return '<div class="vf-mto-wrap">' + head + '<div class="vf-mto-note">' + e(note) + '</div></div>';
-    return '<div class="vf-mto-wrap">' + head + '<div class="vf-mto-sub">Bags &amp; Trims (from the Order Form, info only)</div>' + pkMtoTrimsTable_(d.products || []) + '</div>';
+    return '<div class="vf-mto-wrap">' + head + '<div class="vf-mto-sub">Bags &amp; Trims (from the Order Form, info only)</div>' + pkMtoTrimsTable_(d.products || [], ctx) + '</div>';
 }
 
 // The Order Form's Bags & Trims rows for every product of the order (port of order-form.html's PDF table).
-function pkMtoTrimsTable_(products) {
+function pkMtoTrimsTable_(products, ctx) {
     var e = escapeHtmlJs;
     var n = function(v) { var x = Number(v); return isFinite(x) ? x : 0; };
     var FIXED = [{k:'label',n:'Label'},{k:'tag',n:'Tag'},{k:'bag',n:'Bag'},{k:'bore',n:'Bore'},{k:'inner',n:'Inner Box'},{k:'outer',n:'Outer Box'}];
     var SUPP = { na: '—', buyer: 'Buyer Supplied', seller: 'SIHF Supplied', foc: 'SIHF (FOC)' };
     var rows = '', grand = 0;
+    // ORDER / DISPATCHED / PENDING (2026-12-17): a product of the Order Form = one packing order (1855A, 1855B ...), found by its Item Code = the order's Quality
+    // (the k-th product of the same code = the k-th order of that quality, else the letter order). Its trims follow its packs: Dispatched = Order pcs x packs packed
+    // so far (every live slip, orders.packed_qty) / packs ordered; This Slip = the same for the packs of the slip opened; Pending = Order - Dispatched.
+    var oList = (ctx && ctx.orders) || [], sp = (ctx && ctx.slipPacks) || {}, seen = {};
+    var orderOf = function(x, i) {
+        var code = String(x.itemCode || '').trim().toUpperCase(), k = seen[code] || 0; seen[code] = k + 1;
+        var same = oList.filter(function(o) { return String(o.quality || '').trim().toUpperCase() === code; });
+        if (same.length) return same[Math.min(k, same.length - 1)];
+        return oList.length === (products || []).length ? oList[i] : null;
+    };
+    var fmtN = function(v) { return Number(v).toLocaleString('en-IN'); };
     (products || []).forEach(function(x, i) {
         var t = x.trims || {}, shown = x.trimShown || null, list = [];
+        var po = orderOf(x, i), oQty = po ? n(po.quantity) : 0, oPk = po ? n(po.packed_qty) : 0, oSl = po ? n(sp[String(po.order_no).trim()]) : 0;
         // 1. Packing Charge (always the first row on the Order Form card)
         var pcPcs = n(x.packChargePcs), pcCost = n(x.packChargeCostPc), pcAmt = n(x.packCharge);
         list.push({ mat: (x.packType || 'Bora') + ' Packing Charge', supp: 'seller', pcs: pcPcs, cost: pcCost, disc: 0, amt: pcAmt || pcPcs * pcCost, charge: true });
@@ -9780,22 +9845,28 @@ function pkMtoTrimsTable_(products) {
             var pcs = r.supp !== 'na' ? r.pcs : 0;             // Buyer / FOC pcs show too; the amount is SIHF only
             var amt = r.charge ? r.amt : pcs * cost * (1 - dsc / 100);
             prodTotal += amt;
+            var dispP = po && oQty > 0 && pcs ? Math.round(pcs * oPk / oQty) : null, slipP = po && oQty > 0 && pcs ? Math.round(pcs * oSl / oQty) : null;
+            var pendP = dispP === null ? null : Math.max(0, pcs - dispP);
             rows += '<tr' + (r.charge ? ' class="vf-mto-charge"' : '') + '>' +
                 '<td class="c">' + (j === 0 ? (i + 1) : '') + '</td>' +
-                '<td>' + (j === 0 ? '<b>' + e(x.itemCode || x.fabric || '-') + '</b>' : '') + '</td>' +
+                '<td>' + (j === 0 ? '<b>' + e(x.itemCode || x.fabric || '-') + '</b>' + (po ? '<div class="vf-mto-ord">Order ' + e(po.order_no) + ' · ' + oPk + ' / ' + oQty + ' packs dispatched</div>' : '<div class="vf-mto-ord">Packing order not found</div>') : '') + '</td>' +
                 '<td><b>' + e(r.mat || '-') + '</b></td>' +
                 '<td class="c">' + (SUPP[r.supp] || '—') + '</td>' +
                 '<td class="c">' + (pcs ? pcs.toLocaleString('en-IN') : '—') + '</td>' +
+                '<td class="c slipq">' + (slipP === null ? '—' : fmtN(slipP)) + '</td>' +
+                '<td class="c disp">' + (dispP === null ? '—' : fmtN(dispP)) + '</td>' +
+                '<td class="c pend">' + (pendP === null ? '—' : fmtN(pendP)) + '</td>' +
                 '<td class="r">' + (cost ? formatInr(cost) : '—') + '</td>' +
                 '<td class="c">' + (dsc > 0 ? dsc + '%' : '—') + '</td>' +
                 '<td class="r"><b>' + (amt ? formatInr(amt) : '—') + '</b></td></tr>';
         });
-        if ((products || []).length > 1) rows += '<tr class="vf-mto-ptot"><td colspan="7" class="r">Product #' + (i + 1) + ' total</td><td class="r"><b>' + formatInr(prodTotal) + '</b></td></tr>';
+        if ((products || []).length > 1) rows += '<tr class="vf-mto-ptot"><td colspan="10" class="r">Product #' + (i + 1) + ' total</td><td class="r"><b>' + formatInr(prodTotal) + '</b></td></tr>';
         grand += prodTotal;
     });
     if (!rows) return '<div class="vf-mto-note">This order has no Bags &amp; Trims rows.</div>';
-    return '<div class="vf-mto-scroll"><table class="vf-mto-tbl"><thead><tr><th>#</th><th>Item Code</th><th>Material</th><th>Supplied By</th><th>No. of Pcs</th><th>Cost/Pc</th><th>Discount%</th><th>Amount</th></tr></thead>' +
-        '<tbody>' + rows + '<tr class="vf-mto-gtot"><td colspan="7" class="r">TOTAL (Bags &amp; Trims + Packing Charge)</td><td class="r"><b>' + formatInr(grand) + '</b></td></tr></tbody></table></div>';
+    return '<div class="vf-mto-scroll"><table class="vf-mto-tbl"><thead><tr><th>#</th><th>Item Code</th><th>Material</th><th>Supplied By</th><th>Order Pcs</th><th>This Slip</th><th>Dispatched</th><th>Pending</th><th>Cost/Pc</th><th>Discount%</th><th>Amount</th></tr></thead>' +
+        '<tbody>' + rows + '<tr class="vf-mto-gtot"><td colspan="10" class="r">TOTAL (Bags &amp; Trims + Packing Charge)</td><td class="r"><b>' + formatInr(grand) + '</b></td></tr></tbody></table></div>' +
+        '<div class="vf-mto-note" style="margin-top:3px;">Order Pcs = the Order Form. Dispatched = Order Pcs × packs packed so far ÷ packs ordered (all live slips of that order); This Slip = the same for the packs of this slip; Pending = Order − Dispatched.</div>';
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -9873,10 +9944,10 @@ async function vfIndexLoad() {
         var read = async function(withAmt) {
             var out = [];
             for (var from = 0; ; from += 1000) {
-                var { data, error } = await supabaseClient.from('packing_slips')
+                var { data, error } = await pkNbSlips(supabaseClient.from('packing_slips')
                     .select(cols + (withAmt ? ', total_amount' : ''))
                     .or('receiving_status.is.null,receiving_status.eq.')
-                    .order('id', { ascending: false }).range(from, from + 999);
+                    .order('id', { ascending: false }).range(from, from + 999));
                 if (error) throw error;
                 out = out.concat(data || []);
                 if (!data || data.length < 1000) break;
@@ -10320,6 +10391,7 @@ async function pkCxlLoad() {
 function pkCxlShown_() {
     var words = String((document.getElementById('pkCxlQ') || {}).value || '').toLowerCase().split(/\s+/).filter(Boolean);
     return PK_CXL.rows.filter(function (x) {
+        if (pkNbOff() && /non\s*-?\s*bill/i.test(String(x.typeLabel || '') + ' ' + String(x.packingType || ''))) return false;   // NB SWITCH: no cancelled Non-Bill slips
         var hay = [x.slipNo, x.typeLabel, x.party, x.shipTo, x.dispatchTo, x.tempo, x.invoiceNo, x.cancelledBy, x.reason, (x.tempoBills || []).join(' ')].join(' ').toLowerCase();
         return words.every(function (w) { return hay.indexOf(w) >= 0; });
     });
@@ -10409,7 +10481,7 @@ async function loadSlipForEdit(packingType, slipNo) {
         var grouped = {};
         itemRows.forEach(function(r) {
             var key = r.item_type + '|||' + r.quality + '|||' + (r.order_id||'');
-            if (!grouped[key]) grouped[key] = { type: r.item_type, brand: r.quality, orderId: r.order_id||'', subRows: [], dispatchFrom: slipRow.dispatch_from||'', privateMarka: slipRow.private_marka||'' };
+            if (!grouped[key]) grouped[key] = { type: r.item_type, brand: r.quality, orderId: r.order_id||'', subRows: [], dispatchFrom: slipRow.dispatch_from||'', privateMarka: pkExtraMarka_(slipRow, pkExtraKey_(r.item_type, r.quality, r.order_id||'')) };
             grouped[key].subRows.push({ qty: r.pcs, weight: r.weight, from: r.dispatch_from || slipRow.dispatch_from || '',
                                         to: r.to_place || '', shiftBy: r.shift_by || '', loadBy: r.load_by || '' });
         });
@@ -10432,7 +10504,7 @@ async function loadSlipForEdit(packingType, slipNo) {
                 driverName: slipRow.driver_name||'',
                 driverMobile: slipRow.driver_mobile||'',
                 supervisorName: slipRow.supervisor_name || '',
-                remarks: slipRow.sale_remarks || '',   // Direct Sale: the purchaser's details
+                remarks: pkSlipRemarks_(slipRow),   // the slip's Remarks (Direct Sale: the purchaser's details)
                 otherWeights: Array.isArray(slipRow.other_weights) ? slipRow.other_weights : []
             }
         };
@@ -11111,8 +11183,8 @@ async function ordFacetLoad(force) {
         try {
             var out = [], from = 0, size = 1000;
             for (;;) {
-                var { data, error } = await supabaseClient.from('orders').select(ORD_FACET_COLS)
-                    .order('id', { ascending: false }).range(from, from + size - 1);
+                var { data, error } = await pkNbOrders(supabaseClient.from('orders').select(ORD_FACET_COLS)
+                    .order('id', { ascending: false }).range(from, from + size - 1));
                 if (error) throw error;
                 out = out.concat(data || []);
                 if (!data || data.length < size) break;
@@ -12368,6 +12440,7 @@ function showOrderForm(order) {
         var markaEl = document.getElementById('ord-private-marka');
         if (markaEl) markaEl.value = order.privateMarka || '';
         document.getElementById('ord-type').value              = order.orderType || '';
+        pkNbApply();
         // Order Type (MTO / MTS) and its Main Order No. round-trip so a re-save never wipes the MTO link.
         document.getElementById('ord-mode').value   = order.orderMode || 'MTS';
         document.getElementById('ord-mto-no').value = order.mtoOrderNo || '';
@@ -12399,6 +12472,7 @@ function showOrderForm(order) {
         var markaResetEl = document.getElementById('ord-private-marka');
         if (markaResetEl) markaResetEl.value = '';
         document.getElementById('ord-type').value = '';
+        pkNbApply();   // NB SWITCH: the New Order form's Bill Type stays Bill
         document.getElementById('ord-mode').value = '';
         document.getElementById('ord-mto-no').value = '';
         document.getElementById('ord-mto-wrap').style.display = 'none';
@@ -13121,6 +13195,7 @@ function editOrder(orderNo) {
     var markaEl = document.getElementById('ord-private-marka');
     if (markaEl) markaEl.value = first.privateMarka || '';
     document.getElementById('ord-type').value = first.orderType || '';
+    pkNbApply();
 
     // Order Type (MTO / MTS): round-trip so Update never silently drops the MTO link; an MTO order's
     // rows stay LOCKED here too (no live re-fetch, so the Cancel/Hold status control per sub-order below
@@ -13644,6 +13719,18 @@ async function saveSlipInvoiceNo(slip, invNo) {
     }
 }
 
+// PDF EXTRA (packing_slips.pdf_extra = { remarks, markas: { 'type|||quality|||order': marka } }, written after every save / edit by set_slip_pdf_extra)
+function pkExtraKey_(t, b, o) { return String(t || '') + '|||' + String(b || '') + '|||' + String(o || ''); }
+function pkExtraMarka_(slipRow, key) {
+    var x = slipRow && slipRow.pdf_extra, m = x && x.markas && x.markas[key];
+    return m ? String(m) : String((slipRow && slipRow.private_marka) || '');   // a slip saved before pdf_extra keeps its first marka for every block, as before
+}
+// The slip's Remarks as the form had them: pdf_extra.remarks (every slip), else a Direct Sale's Details of Purchaser (sale_remarks), else the old remarks column.
+function pkSlipRemarks_(slipRow) {
+    var x = slipRow && slipRow.pdf_extra && slipRow.pdf_extra.remarks;
+    return String(x || (slipRow && (slipRow.sale_remarks || slipRow.remarks)) || '');
+}
+
 // Slip row + items from the DB → the inputs generatePackingSlipPdfClient wants.
 // Same grouping as the PDF Repair (type + quality + order), each Sr. row keeps
 // its own FROM.
@@ -13660,7 +13747,7 @@ async function loadSlipPdfInputsFromDb(slipId) {
         if (!grouped[key]) grouped[key] = {
             type: r.item_type, brand: r.quality, orderId: r.order_id || '',
             dispatchFrom: slipRow.dispatch_from || '',
-            privateMarka: slipRow.private_marka || '',
+            privateMarka: pkExtraMarka_(slipRow, pkExtraKey_(r.item_type, r.quality, r.order_id || '')),
             subRows: []
         };
         grouped[key].subRows.push({ qty: r.pcs, weight: r.weight, from: r.dispatch_from || slipRow.dispatch_from || '' });
@@ -13673,14 +13760,15 @@ async function loadSlipPdfInputsFromDb(slipId) {
             date: slipRow.slip_date, partyName: slipRow.party_name,
             subPartyName: slipRow.ship_to, thirdPartyName: slipRow.delivery_address,
             dispatchTo: slipRow.dispatch_to, contractorName: slipRow.loading_contractor || '',
-            privateMarka: slipRow.private_marka || '', mobNo: ''
+            privateMarka: slipRow.private_marka || '', mobNo: '',
+            saleType: slipRow.sale_type || 'ORDER'   // DIRECT: the Details of Purchaser print in the Delivery Address row
         },
         // Stored Supervisor only — never the person rebuilding the PDF.
         dispatch: {
             tempoNo: slipRow.tempo_no || '', driverName: slipRow.driver_name || '',
             driverMobile: slipRow.driver_mobile || '', supervisorName: slipRow.supervisor_name || '',
-            // the slip's saved Remarks, so the Triplicate shows the Remarks line like the Original copy (2026-12-05)
-            remarks: slipRow.remarks || ''
+            // the slip's saved Remarks, so every rebuilt copy (and the Triplicate) shows them like the Original copy (2026-12-05; pdf_extra / sale_remarks 2026-12-17)
+            remarks: pkSlipRemarks_(slipRow)
         }
     };
 }
@@ -14945,8 +15033,8 @@ function cpSay_(html, kind) {
 async function cpSearch() {
     var list = cpEl_('cp-list');
     list.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;font-size:12px;">Loading...</div>';
-    var q = supabaseClient.from('packing_slips').select('id, slip_no, packing_type, slip_date, party_name, total_qty, total_weight, total_amount')
-        .order('id', { ascending: false }).limit(200);
+    var q = pkNbSlips(supabaseClient.from('packing_slips').select('id, slip_no, packing_type, slip_date, party_name, total_qty, total_weight, total_amount')
+        .order('id', { ascending: false }).limit(200));   // NB SWITCH: no Non-Bill slips while the NB sections are hidden
     var t = cpEl_('cp-type').value, f = cpEl_('cp-from').value, to = cpEl_('cp-to').value;
     var txt = String(cpEl_('cp-q').value || '').replace(/[,()*%\\]/g, ' ').trim();
     if (t) q = q.eq('packing_type', t);
@@ -15156,7 +15244,7 @@ async function scanMissingPdfs() {
         // column default) and NULL have to count as missing.
         // Paged (1000 per request is Supabase's cap: "Scan ALL" used to stop at 1000)
         var data = (await pkFetchPaged(function() {
-            var q = supabaseClient.from('packing_slips').select('*').order('id', { ascending: false });
+            var q = pkNbSlips(supabaseClient.from('packing_slips').select('*').order('id', { ascending: false }));   // NB SWITCH: no Non-Bill slips while hidden
             return typeFilter ? q.eq('packing_type', typeFilter) : q;
         })).slice(0, limit);
 
@@ -17214,7 +17302,7 @@ async function tbSlips_(fromIso, toIso, from, to) {
     return Object.keys(byId).map(function (k) { return byId[k]; });
 }
 // Trips + slips + rates of a date range → the report (tbCompute). Throws with a readable message.
-async function tbBuild_(from, to, tempo) {
+async function tbBuild_(from, to, tempo, opts) {
     var trips;
     try { trips = await tbTrips_(from, to, tempo); }
     catch (e) {
@@ -17234,10 +17322,23 @@ async function tbBuild_(from, to, tempo) {
         if (maxT === null || end > maxT) maxT = end;
     });
     var slips = await tbSlips_(minT ? new Date(minT).toISOString() : null, maxT ? new Date(maxT + 1000).toISOString() : null, from, to);
+    /* NB SWITCH (2026-12-17): the Tempo-Bill TAB (opts.hideNb) leaves the Non-Bill slips out while the NB sections are hidden, and the tempos that carry only Non-Bill
+       slips drop off its list. Such a list must never SAVE a bill: it would miss the hidden slips and a saved bill is final, so the automatic / manual save from it is
+       refused (rep.nbFiltered, rep.nbVeh). The background auto save, Dispatch Confirm and the Triplicate's tempo row read the full data (no opts). */
+    var nbVeh = null;
+    if (opts && opts.hideNb) {
+        nbVeh = {};
+        slips = slips.filter(function (x) { if (String(x.packing_type || '') === 'Non-Bill') { nbVeh[frVehKey(x.tempo_no)] = true; return false; } return true; });
+    }
     var items = slips.length ? await pkSelectIn('packing_slip_items', 'id, slip_id, quality, item_type, pcs, weight', 'slip_id', slips.map(function (x) { return x.id; })) : [];
     await pkOwAttach_(slips);   // x._ow / x._owList: the slip's Other Material Weight (its own bill line)
     var rep = tbCompute(trips, slips, items, _fr.rates, { from: from, to: to, tempo: tempo });
     rep.meta = { from: from, to: to, tempo: tempo, at: new Date(), by: (session && (session.fullName || session.username)) || '', ratesFromDb: _fr.ratesFromDb };
+    if (nbVeh) {
+        rep.nbFiltered = true; rep.nbVeh = nbVeh;
+        rep.bills = (rep.bills || []).filter(function (b) { return (b.slips || []).length || !nbVeh[b.trip._k]; });
+        rep.days = (rep.days || []).filter(function (g) { return g.tot.slipIds.length || !nbVeh[g.vehKey]; });
+    }
     return rep;
 }
 // ── TOP: the tempos weighed at the Dharam Kanta whose bill is not saved yet ──
@@ -17251,7 +17352,7 @@ async function tbLoadPick() {
     btn.disabled = true; btn.textContent = 'Reading...';
     if (!_tb.report) box.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:14px;">Reading the Dharam Kanta trips and packing slips...</p>';
     try {
-        var rep = await tbBuild_(from, to, '');
+        var rep = await tbBuild_(from, to, '', { hideNb: pkNbOff() });
         await tbLoadSaved_(rep);   // which tempo-days of the range are saved already
         _tb.report = rep;
         ban.innerHTML = rep.meta.ratesFromDb ? '' : '<div class="fr-note warn">Freight Rates are not set up on the server (run PACKING_FREIGHT_RATES_MIGRATION.sql): the built-in rates are used.</div>';
@@ -17526,6 +17627,7 @@ async function tbSaveDay(key) {
     if (!g || tbSaving[key]) return;
     var sv = rep.saved && rep.saved[key];
     if (sv) { alert('This trip is already on Tempo-Bill ' + sv.bill_no + '.'); return; }
+    if (rep.nbFiltered && rep.nbVeh && rep.nbVeh[g.vehKey]) { alert('This tempo also carries Non-Bill slips, which are hidden now (the Admin / MD has hidden the NB sections).\n\nA Tempo-Bill saved from this list would miss them, and a saved bill is final, so it cannot be saved here. It is saved with all its slips by the automatic save / Dispatch Confirm, or after the NB sections are shown again.'); return; }
     if (rep.savedOk === false || tbNoTripFn) { alert('Saving a Tempo-Bill needs sql/PACKING_TEMPO_BILL_PER_TRIP_MIGRATION.sql (Admin, Supabase SQL Editor).'); return; }
     var st = tbTripState_(g);
     if (st.cls === 'wait' && !st.soon) { alert('Trip ' + g.dk + ' of ' + g.vehicle + ' has no Kanta Gross at the gate yet.\n\nIt is saved by itself once the gate weighs the loaded vehicle.'); return; }
@@ -17588,7 +17690,7 @@ function tbAutoAllowed_() {
 }
 // Saves every closed, unsaved trip of the report one by one. Returns how many got a number.
 async function tbAutoSaveReady_(rep) {
-    if (!rep || rep.savedOk !== true || !tbAutoAllowed_()) return 0;
+    if (!rep || rep.nbFiltered || rep.savedOk !== true || !tbAutoAllowed_()) return 0;   // a list with the Non-Bill slips left out never saves (NB SWITCH)
     var now = Date.now(), n = 0, touched = false;
     var due = tbPickDays_(rep).filter(function (g) { return tbTripState_(g, now).cls === 'ok' && !tbSaving[g.key]; });
     for (var i = 0; i < due.length; i++) {
@@ -17701,12 +17803,21 @@ async function tbcRun_() {
             return dp && b.kanta !== null && b.kanta !== undefined && g.tot.slipIds.length && !(seen[g.key] > now)
                 && now - (Date.parse(dp.at) || 0) <= TBC_HOURS * 3600000;
         }).sort(function (a, b) { return (Date.parse(a.bills[0].trip.dispatch.at) || 0) - (Date.parse(b.bills[0].trip.dispatch.at) || 0); });
-        if (due.length && !tbcOpen) { tbcRep = rep; tbcShow_(due[0], due.length); }
+        /* NB SWITCH (2026-12-17): while the NB sections are hidden the popup is DRAWN from a list without the Non-Bill slips (their packing slips, weights, rates, freight),
+           a trip with only Non-Bill slips is not offered, but Confirm Done still saves the FULL trip (the saved bill is final: it must carry every slip). */
+        var viewBy = null;
+        if (pkNbOff() && due.length) {
+            var repV = await tbBuild_(frDateInput(d), to, '', { hideNb: true });
+            viewBy = {}; (repV.days || []).forEach(function (x) { viewBy[x.key] = x; });
+            due = due.filter(function (g) { return viewBy[g.key]; });
+        }
+        if (due.length && !tbcOpen) { tbcRep = rep; tbcShow_(due[0], due.length, viewBy && viewBy[due[0].key]); }
     } catch (e) { console.warn('[Dispatch confirm]', e && (e.message || e)); }
     finally { tbcBusy = false; }
 }
-function tbcShow_(g, n) {
-    var e = escapeHtmlJs, b = g.bills[0], t = b.trip, dp = t.dispatch || {};
+function tbcShow_(g, n, gv) {
+    var vg = gv || g;   // what is DRAWN (without the Non-Bill slips while hidden); g (the full trip) is what Confirm Done saves
+    var e = escapeHtmlJs, b = vg.bills[0], t = b.trip, dp = t.dispatch || {};
     if (window.SarvQR && SarvQR.ready) SarvQR.ready();   // the saved bill prints with its gate QR
     var kv = function (l, v) { return '<div style="min-width:150px;"><div style="font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;">' + e(l) + '</div><div style="font-size:13px;font-weight:700;color:#0f172a;">' + v + '</div></div>'; };
     var slips = (b.slips || []).map(function (x) { return '<b>' + e(x.slip_no) + '</b> · ' + e(x.party_name || '-') + (x.dispatch_to ? ' · ' + e(x.dispatch_to) : '') + ' · saved ' + e(tbWhen_(x.created_at)); });
@@ -17725,7 +17836,7 @@ function tbcShow_(g, n) {
         + kv('Gate Dispatch entry', e(dp.id || '-') + '<div style="font-size:11px;font-weight:500;color:#475569;">' + e(tbWhen_(dp.at)) + (dp.guard ? ' · ' + e(dp.guard) : '') + (dp.status ? ' · ' + e(dp.status) : '') + (dp.outTime ? ' · Out ' + e(tbWhen_(dp.outTime)) : '') + '</div>')
         + kv('Kanta Gross / Tare / Net', e(tbKg_(dp.gross)) + ' / ' + e(dp.tare ? tbKg_(dp.tare) : tbKg_(t.tare)) + ' / ' + e(dp.net ? tbKg_(dp.net) : '-'))
         + kv('Driver', e((b.drivers || []).join(', ') || '-'))
-        + kv('Freight', e(frMoney(g.tot.freight)))
+        + kv('Freight', e(frMoney(vg.tot.freight)))
         + '</div>'
         + '<div style="margin-top:8px;font-size:12px;color:#334155;"><b>' + slips.length + ' packing slip(s) on this trip:</b><div style="margin-top:2px;line-height:1.6;">' + slips.join('<br>') + '</div></div>'
         + '<div data-tbc="photos" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;"><span style="font-size:12px;color:#64748b;">Loading the gate photos…</span></div>'
@@ -18085,6 +18196,8 @@ function frMatchVehicle(tempo, vehicles) {
 async function frRun() {
     var from = document.getElementById('fr-from').value, to = document.getElementById('fr-to').value;
     var ptype = document.getElementById('fr-ptype').value;
+    if (pkNbOff() && ptype === 'Non-Bill') ptype = '';   // NB SWITCH: Non-Bill is hidden
+    if (pkNbOff() && ptype === 'Non-Bill') ptype = '';   // NB SWITCH: Non-Bill is hidden
     var out = document.getElementById('fr-out'), btn = document.getElementById('fr-run-btn');
     if (!from || !to) { alert('Choose both dates.'); return; }
     if (from > to) { var tmp = from; from = to; to = tmp; document.getElementById('fr-from').value = from; document.getElementById('fr-to').value = to; }
@@ -18094,9 +18207,9 @@ async function frRun() {
         await Promise.all([frLoadRates(), frLoadVehicles()]);
         var slips = [];
         for (var off = 0; ; off += 1000) {
-            var q = supabaseClient.from('packing_slips')
+            var q = pkNbSlips(supabaseClient.from('packing_slips')
                 .select('id, slip_no, packing_type, slip_date, party_name, dispatch_to, tempo_no, driver_name')
-                .gte('slip_date', from).lte('slip_date', to).order('slip_date').order('slip_no').range(off, off + 999);
+                .gte('slip_date', from).lte('slip_date', to).order('slip_date').order('slip_no').range(off, off + 999));   // NB SWITCH: no Non-Bill slips while the NB sections are hidden
             if (ptype) q = q.eq('packing_type', ptype);
             var { data, error } = await q;
             if (error) throw error;
@@ -18751,9 +18864,9 @@ async function lbRun() {
         // contractor list of the shifting picker uses them too)
         var slips = [];
         for (var off = 0; ; off += 1000) {
-            var { data, error } = await supabaseClient.from('packing_slips')
+            var { data, error } = await pkNbSlips(supabaseClient.from('packing_slips')
                 .select('id, slip_no, packing_type, slip_date, party_name, loading_contractor')
-                .gte('slip_date', from).lte('slip_date', to).order('slip_date').order('slip_no').range(off, off + 999);
+                .gte('slip_date', from).lte('slip_date', to).order('slip_date').order('slip_no').range(off, off + 999));   // NB SWITCH
             if (error) throw error;
             slips = slips.concat(data || []);
             if (!data || data.length < 1000) break;
@@ -19159,9 +19272,9 @@ async function slRun(from, to) {
     try {
         var rows = [];
         for (var off = 0; ; off += 1000) {
-            var { data, error } = await supabaseClient.from('slip_labour_sheet').select('*')
+            var { data, error } = await pkNbSlips(supabaseClient.from('slip_labour_sheet').select('*')
                 .gte('slip_date', from).lte('slip_date', to)
-                .order('slip_date').order('slip_no').order('item_row_id').range(off, off + 999);
+                .order('slip_date').order('slip_no').order('item_row_id').range(off, off + 999));   // NB SWITCH
             if (error) throw error;
             rows = rows.concat(data || []);
             if (!data || data.length < 1000) break;
@@ -19729,12 +19842,14 @@ async function dfuLoad() {
     try {
         await dfuLoadSteps_();
         var orders = await pkFetchPaged(function() {
-            var q = supabaseClient.from('orders').select('*').order('order_no', { ascending: true });
+            var q = pkNbOrders(supabaseClient.from('orders').select('*').order('order_no', { ascending: true }));
             if (from) q = q.gte('order_date', from);
             if (to) q = q.lte('order_date', to);
             return q;
         });
         if (seq !== _dfu.seq) return;
+        // NB SWITCH: Non-Bill orders are left out (the query asks for it too; this keeps a stale answer out)
+        if (pkNbOff()) orders = orders.filter(function(o) { return String(o.order_type || '').trim().toUpperCase() !== 'NB'; });
         // Main orders (empty-quality sub-orders are left out, as on the Orders tab)
         var byBase = {};
         orders.forEach(function(o) {
@@ -19755,6 +19870,7 @@ async function dfuLoad() {
             (slipBases[k] = slipBases[k] || {})[b] = true;
         });
         var slips = slipIds.length ? await pkSelectIn('packing_slips', '*', 'id', slipIds) : [];
+        if (pkNbOff()) slips = slips.filter(function(x) { return !pkIsNbType_(x.packing_type); });   // NB SWITCH
         // When the charges were saved (Verify › Save Rates): the newest time stamp on its rows
         var chAt = {};
         if (slipIds.length) {
