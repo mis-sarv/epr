@@ -1751,7 +1751,9 @@
                     <!-- Hydra / Crane Vehicle No (Optional) -->
                     <div>
                         <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Hydra / Vehicle No (Optional)</label>
-                        <input type="text" id="hydraVehicleNo" list="gateVehicleList" autocomplete="off" placeholder="e.g. HR20CR4510" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm uppercase font-mono font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white">
+                        <!-- (2026-12-17) The same vehicle list as the Inward and Dharam Kanta Vehicle No. (Packing › Vehicles, gateDkVehicleList): pick it or type a number
+                             (letters / numbers only), the State / District of its RTO code shows under the box (hydVehRtoPaint); optional, nothing is blocked. -->
+                        <input type="text" id="hydraVehicleNo" list="gateDkVehicleList" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" oninput="dkVehClean(this); hydVehRtoPaint()" onchange="dkVehClean(this); hydVehRtoPaint()" placeholder="e.g. HR20CR4510" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm uppercase font-mono font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white">
                     </div>
 
                     <!-- Approver: only an ERP user (gateCombo over visHostOptions), because that user approves it from the launcher with his PIN -->
@@ -3753,7 +3755,8 @@
             gateCombo({ inputId: 'visFirm', listId: 'visFirmList', options: hydraSupplierOptions, emptyText: 'No such party. Use Add Party if it is new.' });
             gateCombo({ inputId: 'hydraSupplierName', listId: 'hydraSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
             { const ovb = document.getElementById('outTrVehicle'); if (ovb && ovb.form) ovb.form.addEventListener('reset', () => setTimeout(outVehRtoPaint, 0)); }
-            { const ivb = document.getElementById('inVehicle'); if (ivb && ivb.form) ivb.form.addEventListener('reset', () => setTimeout(inwVehRtoPaint, 0)); }   // a cleared form clears the State / District line
+            { const ivb = document.getElementById('inVehicle'); if (ivb && ivb.form) ivb.form.addEventListener('reset', () => setTimeout(inwVehRtoPaint, 0)); }
+            { const hvb = document.getElementById('hydraVehicleNo'); if (hvb && hvb.form) hvb.form.addEventListener('reset', () => setTimeout(hydVehRtoPaint, 0)); }   // a cleared Hydra form clears its State / District line   // a cleared form clears the State / District line
             gsInit();   // 1E UNIVERSAL SEARCH
             gateCombo({ inputId: 'hydraApprover', listId: 'hydraApproverList', options: visHostOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve a Hydra / JCB.' });
             gateCombo({ inputId: 'smpSupplier', listId: 'smpSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
@@ -4219,6 +4222,7 @@
             if (viewId === 'sampleMenu') visRefreshUi();
             if (viewId === 'hydraForm') {
                 initHydraView();
+                try { rtoLoad(false); hydVehRtoPaint(); } catch (e) { }   // the RTO code list (kept on the phone) for the State / District line under Vehicle No.
             }
         }
 
@@ -7042,9 +7046,11 @@
             const off = String(row[3] || '').trim(), dis = String(row[4] || '').trim();
             return row[0] + ' · ' + row[2] + (dis ? ' · ' + dis : '') + (off && off !== dis && !dis.includes(off) ? ' (RTO ' + off + ')' : '') + (row[5] ? ' · older code' : '');
         }
-        function dkRtoPaint() { vehRtoPaint_('dkVehicleNo', 'dkVehRto'); if (document.getElementById('inVehicle')) inwVehRtoPaint(); if (document.getElementById('outTrVehicle')) outVehRtoPaint(); }
+        function dkRtoPaint() { vehRtoPaint_('dkVehicleNo', 'dkVehRto'); if (document.getElementById('inVehicle')) inwVehRtoPaint(); if (document.getElementById('outTrVehicle')) outVehRtoPaint(); if (document.getElementById('hydraVehicleNo')) hydVehRtoPaint(); }
         // the Inward form's Vehicle Number: the same State · District line as the Dharam Kanta box
         function inwVehRtoPaint() { vehRtoPaint_('inVehicle', 'inVehRto'); }
+        // New Hydra / JCB Entry: the same vehicle list and the State · District line of the RTO code (optional box, nothing is blocked)
+        function hydVehRtoPaint() { vehRtoPaint_('hydraVehicleNo', 'hydVehRto'); }
         // Out From Store: the same vehicle list (Packing › Vehicles) and the State · District line of the RTO code (the box stays optional, nothing is blocked)
         function outVehRtoPaint() { vehRtoPaint_('outTrVehicle', 'outTrVehRto'); }
         function vehRtoPaint_(inputId, pid) {
@@ -8203,7 +8209,8 @@
             const view = document.getElementById('view-inwardExisting'), open = view && view.classList.contains('active');
             if (!force && Date.now() - INW_TRK_AT < (open ? 4500 : 20000)) return false;
             const uids = gateEntries.filter(e => e.uid && e._syncedAt && (isInwPending(e) || isInwInside(e) || isInwRecentOut(e)
-                || isSmpPending(e) || isSmpReturnPending(e) || isSmpRecentDone(e))).map(e => e.uid).slice(0, 300);
+                || isSmpPending(e) || isSmpReturnPending(e) || isSmpRecentDone(e)
+                || (isHydra(e) && !isHydPending(e) && e.status === 'IN' && e.hydraStage !== 'STORE_APPROVED'))).map(e => e.uid).slice(0, 300);   // a Hydra / JCB: has the Store booked its bill in the ERP yet? (its Store Entry step)
             if (!uids.length) { INW_TRK_AT = Date.now(); return true; }
             INW_TRK_BUSY = true;
             const r = await gateRpc('gate_inw_track', gateArgs({ p_uids: uids }));
@@ -8222,7 +8229,10 @@
                 }
                 if (nw) INW_TRK[u] = nw; else delete INW_TRK[u];
             });
-            if (changed) inwRefreshUi();
+            if (changed) {
+                inwRefreshUi();
+                try { const hv = document.getElementById('view-hydraExisting'); if (hv && hv.classList.contains('active')) renderHydraExisting(); } catch (e) { }
+            }
             return true;
         }
         // the five steps, each: state (ok / wait / bad / todo), text, time
@@ -8644,7 +8654,9 @@
             }
 
             if (stage === 'STOPPED_STORE_PENDING') {
-                const storeNo = hydStoreNoDraft[h.id] != null ? hydStoreNoDraft[h.id] : 'STR-HYD-' + h.id.replace(/\D/g, '').slice(-4).padStart(4, '0');
+                // the bill the Store booked in the ERP for this entry (Inward / Inward NB, Gate Entry No. = this entry): its number is the Store Entry No.
+                const erpBill = (inwTrkOf(h) && inwTrkOf(h).store && inwTrkOf(h).store.booked) ? inwTrkOf(h).store.no : '';
+                const storeNo = hydStoreNoDraft[h.id] != null ? hydStoreNoDraft[h.id] : (erpBill || 'STR-HYD-' + h.id.replace(/\D/g, '').slice(-4).padStart(4, '0'));
                 return `
                     <div class="p-4 rounded-2xl bg-blue-50/90 border border-blue-200 space-y-3 ios-spring">
                         <div class="flex items-start justify-between gap-2">
@@ -8662,6 +8674,7 @@
 
                         <div>
                             <label class="block text-[10px] font-bold text-blue-800 uppercase mb-1">Store Entry No (For Approval) *</label>
+                            ${erpBill ? `<div class="mb-1.5 text-[11px] font-extrabold text-emerald-700"><i class="fa-solid fa-circle-check"></i> Store has booked the bill in the ERP: ${esc(erpBill)}</div>` : `<div class="mb-1.5 text-[11px] font-bold text-amber-700">The Store has not booked the bill in the ERP yet (ERP › Gate Entry Board).</div>`}
                             <input type="text" id="hydraStoreNo_${id}" value="${esc(storeNo)}" oninput="hydStoreNoDraft['${id}'] = this.value" class="w-full px-3 py-2.5 bg-white border border-blue-300 rounded-xl text-xs font-mono font-extrabold uppercase text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500">
                         </div>
 
@@ -10362,7 +10375,7 @@
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
     <script src="gate-link.js?v=20261216a"></script>
-    <script src="gate-reports.js?v=20261216d"></script>
+    <script src="gate-reports.js?v=20261217e"></script>
     
 </body>
 </html>

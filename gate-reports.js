@@ -343,7 +343,7 @@
      ONE row per Unit Transfer, whichever gate sent it and whichever received it, with every step and its time stamp:
        1 Store Outward  ->  2 Gate Out (TRN)  ->  3 Gate In (RCV)  ->  4 left the receiving gate  ->  5 Store Inward (NB)
      A gate's own register holds only its half of a Transfer, so the rows come from the server (gate_transfer_report joins the four
-     places) and are kept here for a minute; a gate sees the Transfers it SENT or RECEIVED. Each row is shown to the rest of this file as a
+     places) and are kept here for a minute; a gate sees only the Transfers it SENT (its own Store Outward; what it received from the other store is not listed). Each row is shown to the rest of this file as a
      pseudo entry { category:'TRANSFER', id, inTime = its first step, _t = the server row }, so dates, Sort by, column order, CSV / Excel / PDF /
      WhatsApp and the Admin's defaults work as for every other report.
      FUTURE: a new step = one key in steps{} of the SQL + one entry in TRF_STEPS below (its columns are made from it); a new plain column = one
@@ -419,7 +419,8 @@
   function trfRows(from, to) {
     if (TF.key !== from + '|' + to) return [];
     var me = ''; try { me = GATE_ID; } catch (x) { }
-    return TF.rows.filter(function (r) { return !me || r.fromGate === me || r.toGate === me; }).map(function (r) {
+    // only what THIS gate SENT (2026-12-17, the user's rule): a Transfer another store sent to this one is that store's Outward, not this gate's
+    return TF.rows.filter(function (r) { return !me || r.fromGate === me; }).map(function (r) {
       return { category: 'TRANSFER', id: r.ref || r.key, inTime: r.startAt, _t: r };
     }).filter(function (e) { var d = dayOf(e); return d && d >= from && d <= to; }).sort(function (a, b) { return new Date(a.inTime || 0) - new Date(b.inTime || 0); });
   }
@@ -564,7 +565,7 @@
     CFG.busy = gateRpc('gate_report_cfg_get', null, { soft: true }).then(function (r) {
       CFG.busy = null;
       if (r && r.ok && r.data && Array.isArray(r.data.rows)) {
-        var by = {}; r.data.rows.forEach(function (x) { if (x && x.cat) by[x.cat] = { cols: x.cols, fs: x.fs, bind: x.bind, sortKey: x.sortKey, sortDir: x.sortDir, orient: x.orient, by: x.updatedBy || '', at: x.updatedAt || '' }; });
+        var by = {}; r.data.rows.forEach(function (x) { if (x && x.cat) by[x.cat] = { cols: x.cols, fs: x.fs, bind: x.bind, sortKey: x.sortKey, sortDir: x.sortDir, orient: x.orient, labels: x.labels, pdfTitle: x.pdfTitle, by: x.updatedBy || '', at: x.updatedAt || '' }; });
         var changed = JSON.stringify(by) !== JSON.stringify(CFG.byCat);
         CFG.byCat = by; CFG.at = Date.now(); CFG.server = true; CFG.nomig = false;
         try { localStorage.setItem('sarv_gate_rcfg_v1', JSON.stringify({ byCat: by })); } catch (e) { }
@@ -628,7 +629,21 @@
     all.forEach(function (c) { if (!seen[c.k]) out.push(c); });
     return out;
   }
-  function chosenCols() { return orderedCols().filter(function (c) { return S.cols[c.k]; }); }
+  /* COLUMN HEADER NAMES + PDF HEADER (2026-12-17): in "Arrange column order" every selected column has its own name box; the file (CSV / Excel / PDF /
+     WhatsApp) uses that name as its heading. S.labels = {column key: name} (empty = the built-in heading), S.title = the PDF header line
+     ('' = "SARV INDIA GATE-2 · <report> Report"). The Admin's "Save as default" keeps both for the report (gate_report_cfg.labels / pdf_title,
+     sql/GATE_REPORT_LABELS_MIGRATION.sql) and every popup opens with them; a person can still change them for one download. */
+  function defaultLabels() {
+    var cfg = cfgOf(), o = {}, L = cfg && cfg.labels && typeof cfg.labels === 'object' ? cfg.labels : null;
+    if (!L) return o;
+    colsOf().forEach(function (c) { var v = L[c.k]; if (typeof v === 'string' && v.trim() && v.trim() !== c.h) o[c.k] = v.trim().slice(0, 60); });
+    return o;
+  }
+  function defaultTitle() { var cfg = cfgOf(); return cfg && cfg.pdfTitle ? String(cfg.pdfTitle).slice(0, 120) : ''; }
+  function chosenCols() {
+    var L = S.labels || {};
+    return orderedCols().filter(function (c) { return S.cols[c.k]; }).map(function (c) { return Object.assign({}, c, { h: (L[c.k] && String(L[c.k]).trim()) || c.h, h0: c.h }); });
+  }
   // the Admin's saved order of this report ([] = the built-in order)
   function defaultOrder() {
     var cfg = cfgOf(), valid = {}, any = false;
@@ -652,11 +667,12 @@
   function paintOrder() {
     var h = $('grOrdList'); if (!h) return;
     var cs = chosenCols();
+    var pt = $('grPdfTitle'); if (pt && document.activeElement !== pt) pt.value = S.title || '';
     h.innerHTML = cs.map(function (c, i) {
       return '<div class="gr-ord flex items-center gap-2 bg-white border border-gray-200 rounded-xl px-2 py-1.5" data-gr-k="' + esc(c.k) + '">'
         + '<span class="gr-grip w-7 h-7 shrink-0 flex items-center justify-center text-gray-400 text-[15px] font-extrabold" style="touch-action:none;cursor:grab" title="Hold and drag">&#8801;</span>'
         + '<span class="w-6 shrink-0 text-center text-[11px] font-extrabold text-blue-600">' + (i + 1) + '</span>'
-        + '<span class="min-w-0 flex-1 truncate text-[12px] font-bold text-gray-700">' + esc(c.h) + '</span>'
+        + '<input type="text" data-gr-lbl="' + esc(c.k) + '" maxlength="60" value="' + esc((S.labels && S.labels[c.k]) || '') + '" placeholder="' + esc(c.h0) + '" title="Heading used in the file (empty = ' + esc(c.h0) + ')" class="min-w-0 flex-1 px-2 py-1 border border-gray-200 rounded-lg text-[12px] font-bold text-gray-700 bg-white">'
         + '<button type="button" data-gr-mv="-1" class="ios-btn w-7 h-7 rounded-lg bg-gray-100 text-gray-600 text-[11px] font-extrabold' + (i === 0 ? ' opacity-30' : '') + '" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>&#9650;</button>'
         + '<button type="button" data-gr-mv="1" class="ios-btn w-7 h-7 rounded-lg bg-gray-100 text-gray-600 text-[11px] font-extrabold' + (i === cs.length - 1 ? ' opacity-30' : '') + '" aria-label="Move down"' + (i === cs.length - 1 ? ' disabled' : '') + '>&#9660;</button></div>';
     }).join('');
@@ -665,6 +681,13 @@
   function wireOrder() {
     var list = $('grOrdList'); if (!list) return;
     var drag = null;
+    list.addEventListener('input', function (ev) {   // a column's own heading (kept while typing: no redraw)
+      var t = ev.target; if (!t || !t.getAttribute) return;
+      var k = t.getAttribute('data-gr-lbl'); if (!k) return;
+      var v = String(t.value || '').trim(); S.labels = S.labels || {};
+      if (v) S.labels[k] = v; else delete S.labels[k];
+      S.touched = true;
+    });
     list.addEventListener('click', function (ev) {
       var b = ev.target.closest && ev.target.closest('[data-gr-mv]'); if (!b || b.disabled) return;
       var row = b.closest('.gr-ord'); if (row) moveCol(row.getAttribute('data-gr-k'), +b.getAttribute('data-gr-mv'));
@@ -886,7 +909,7 @@
   function closePopup() { var m = $('grModal'); if (m) m.classList.add('hidden'); }
   function openPopup(cat) {
     var L = limits();
-    S.cat = cat; S.series = 'ALL'; S.fs = FS_DEF; S.orient = defaultOrient(); S.orientTouched = false; S.bind = defaultBind(); S.cols = defaultCols(); S.order = defaultOrder(); S.fs = defaultFs(); S.touched = false; S.bindTouched = false; applyDefaultSort();
+    S.cat = cat; S.series = 'ALL'; S.fs = FS_DEF; S.orient = defaultOrient(); S.orientTouched = false; S.bind = defaultBind(); S.cols = defaultCols(); S.order = defaultOrder(); S.labels = defaultLabels(); S.widths = {}; S.title = defaultTitle(); S.fs = defaultFs(); S.touched = false; S.bindTouched = false; applyDefaultSort();
     S.from = S.to = yesterday();   // both dates open on the previous day (2026-12-12); the person can still change them
     var m = ensureModal(); m.classList.remove('hidden');
     $('grBox').innerHTML =
@@ -901,7 +924,9 @@
       + '<div class="mt-3"><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-gray-400 uppercase">Columns (tap to add / remove)</span>'
       + '<button type="button" id="grColDef" class="text-[11px] font-bold text-blue-600">Reset</button></div><div id="grCols" class="flex flex-wrap gap-1.5"></div></div>'
       + '<details id="grOrdBox" class="mt-2.5 bg-gray-50 border border-gray-100 rounded-2xl px-3 py-2.5"><summary class="cursor-pointer text-[11px] font-bold text-gray-500 uppercase">Arrange column order (1st, 2nd, 3rd ...)</summary>'
-      + '<p class="text-[10.5px] font-semibold text-gray-400 mt-1.5">Hold &#8801; and drag a column, or use &#9650; &#9660;. The file follows this order.</p><div id="grOrdList" class="mt-2 flex flex-col gap-1"></div></details>'
+      + '<p class="text-[10.5px] font-semibold text-gray-400 mt-1.5">Hold &#8801; and drag a column, or use &#9650; &#9660;. The file follows this order. Type in a column box to rename its heading in the file (empty = the original name).</p>'
+      + '<label class="block mt-2"><span class="block text-[10.5px] font-bold text-gray-500 uppercase mb-1">PDF header (title line)</span><input type="text" id="grPdfTitle" maxlength="120" placeholder="SARV INDIA ' + esc(gateName()) + ' · ' + esc(catLabel(cat)) + ' Report" class="w-full px-2.5 py-2 border border-gray-200 rounded-lg text-[12px] font-bold text-gray-700 bg-white"></label>'
+      + '<div id="grOrdList" class="mt-2 flex flex-col gap-1"></div></details>'
       + (cat === ALL
         ? '<div class="mt-3.5"><div class="flex items-center justify-between mb-1.5"><span class="text-[11px] font-bold text-gray-400 uppercase">Number series (ascending)</span><span class="text-[10.5px] font-semibold text-gray-400">IN · IN-NB · OUT · PKG · VSN · DK</span></div><div id="grSeries" class="flex flex-wrap gap-1.5"></div></div>'
         : '')
@@ -926,7 +951,8 @@
         + '<p id="grAdmNote" class="text-[10.5px] font-semibold text-amber-700 mt-0.5 leading-snug"></p>'
         + '<div class="grid grid-cols-2 gap-2 mt-2"><button type="button" id="grAdmSave" class="ios-btn py-2 rounded-xl bg-amber-600 text-white text-[11.5px] font-extrabold">Save as default</button>'
         + '<button type="button" id="grAdmClear" class="ios-btn py-2 rounded-xl bg-white border border-amber-200 text-amber-800 text-[11.5px] font-extrabold">Built-in default</button></div></div>' : '')
-      + '<div class="grid grid-cols-2 gap-2.5 mt-4">'
+      + '<button type="button" data-gr-do="preview" class="ios-btn w-full mt-4 py-3 rounded-2xl bg-blue-600 text-white text-[13px] font-extrabold"><i class="fa-solid fa-eye mr-1.5"></i>Preview before download</button>'
+      + '<div class="grid grid-cols-2 gap-2.5 mt-2.5">'
       + '<button type="button" data-gr-do="csv" class="ios-btn py-3 rounded-2xl bg-emerald-600 text-white text-[13px] font-extrabold"><i class="fa-solid fa-file-csv mr-1.5"></i>Download CSV</button>'
       + '<button type="button" data-gr-do="xlsx" class="ios-btn py-3 rounded-2xl bg-green-700 text-white text-[13px] font-extrabold"><i class="fa-solid fa-file-excel mr-1.5"></i>Download Excel</button>'
       + '<button type="button" data-gr-do="pdf" class="ios-btn py-3 rounded-2xl bg-red-600 text-white text-[13px] font-extrabold"><i class="fa-solid fa-file-pdf mr-1.5"></i>Download PDF</button>'
@@ -938,7 +964,7 @@
     f.addEventListener('change', function () { S.from = f.value || today(); if (!t.value || t.value < S.from) { t.value = S.from; S.to = S.from; } refresh(); });
     t.addEventListener('change', function () { S.to = t.value || S.from; refresh(); });
     $('grClose').addEventListener('click', closePopup);
-    $('grColDef').addEventListener('click', function () { S.cols = defaultCols(); S.order = defaultOrder(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); });
+    $('grColDef').addEventListener('click', function () { S.cols = defaultCols(); S.order = defaultOrder(); S.labels = defaultLabels(); S.widths = {}; S.title = defaultTitle(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); });
     $('grFsMinus').addEventListener('click', function () { S.fs = Math.max(FS_MIN, S.fs - 1); S.touched = true; paintFs(); });
     $('grFsPlus').addEventListener('click', function () { S.fs = Math.min(FS_MAX, S.fs + 1); S.touched = true; paintFs(); });
     [].forEach.call($('grBox').querySelectorAll('[data-gr-do]'), function (b) { b.addEventListener('click', function () { run(b.getAttribute('data-gr-do')); }); });
@@ -951,11 +977,12 @@
     var as = $('grAdmSave'); if (as) as.addEventListener('click', function () { admSave(false); });
     var ac = $('grAdmClear'); if (ac) ac.addEventListener('click', function () { admSave(true); });
     wireOrder();
+    var pti = $('grPdfTitle'); if (pti) pti.addEventListener('input', function () { S.title = String(pti.value || '').trim().slice(0, 120); S.touched = true; });
     paintCols(); paintFs(); paintOrient(); paintSort(); paintSeries(); paintAdm(); refresh();
     var openCat = cat;   // pick up a default the Admin changed on another phone (never over what this person has already tapped)
     cfgLoad(false).then(function (changed) {
       if (S.cat !== openCat) return;
-      if (changed && !S.touched) { S.cols = defaultCols(); S.order = defaultOrder(); S.fs = defaultFs(); paintCols(); paintFs(); refresh(); }
+      if (changed && !S.touched) { S.cols = defaultCols(); S.order = defaultOrder(); S.labels = defaultLabels(); S.widths = {}; S.title = defaultTitle(); S.fs = defaultFs(); paintCols(); paintFs(); refresh(); }
       if (changed && !S.orientTouched) S.orient = defaultOrient();
       if (changed && !S.bindTouched) S.bind = defaultBind();
       if (changed) paintOrient();
@@ -966,7 +993,7 @@
   function paintAdm() {
     var n = $('grAdmNote'); if (!n) return;
     var cfg = cfgOf();
-    var how = ' Set the columns (and arrange their order 1st, 2nd, 3rd ...), Sort by, PDF orientation, text size and Top / Left margin above, then Save as default (no orientation chosen = nobody gets one pre-selected).';
+    var how = ' Set the columns (arrange their order 1st, 2nd, 3rd ... and their headings), the PDF header, Sort by, PDF orientation, text size and Top / Left margin above, then Save as default (no orientation chosen = nobody gets one pre-selected).';
     n.textContent = CFG.nomig ? 'The server needs GATE_REPORT_DEFAULTS_MIGRATION.sql (run it in the Supabase SQL Editor).'
       : cfg ? 'Fixed for everyone: ' + (cfg.cols || []).length + ' columns, PDF text ' + cfg.fs + ', Top / Left margin ' + defaultBind() + ' inch, ' + (defaultOrient() ? defaultOrient() + ' PDF' : 'PDF orientation not fixed') + ', ' + (defaultSortKey() ? 'sorted by ' + ((colsOf().filter(function (c) { return c.k === defaultSortKey(); })[0] || {}).h || '') + (defaultSortDir() === 'desc' ? ' Z-A' : ' A-Z') : 'default order') + (cfg.by ? ' · by ' + cfg.by : '') + (cfg.at ? ' · ' + fmt(cfg.at) : '') + '.' + how
       : 'Built-in default is in use (margin ' + BIND_DEF + ' inch).' + how + ' This report then opens with them for everyone.';
@@ -998,8 +1025,15 @@
         if (r.error === 'NO_MIGRATION') { CFG.nomig = true; paintAdm(); }
         return;
       }
+      var lblMiss = false;
+      if (!reset) {   // headings + PDF header ride on the same row (sql/GATE_REPORT_LABELS_MIGRATION.sql); an older server keeps the rest
+        var lab = {}; keys.forEach(function (k) { var v = S.labels && S.labels[k] ? String(S.labels[k]).trim() : ''; if (v) lab[k] = v; });
+        var rl = await gateRpc('gate_report_labels_save', { p_cat: cat, p_labels: lab, p_pdf_title: S.title ? String(S.title).trim() : '', p_pin: pin });
+        if (!rl.ok) { lblMiss = true; if (rl.error !== 'NO_MIGRATION') say('Column headings / PDF header not saved: ' + (rl.detail || rl.error), 'error'); }
+      }
       await cfgLoad(true);
-      if (S.cat === cat) { S.cols = defaultCols(); S.order = defaultOrder(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); paintAdm(); }
+      if (lblMiss) say(label + ': saved, but the column headings and PDF header need GATE_REPORT_LABELS_MIGRATION.sql (Admin: run it in the Supabase SQL Editor)', 'info');
+      if (S.cat === cat) { S.cols = defaultCols(); S.order = defaultOrder(); S.labels = defaultLabels(); S.widths = {}; S.title = defaultTitle(); S.fs = defaultFs(); S.bind = defaultBind(); S.orient = defaultOrient(); S.touched = false; S.bindTouched = false; S.orientTouched = false; applyDefaultSort(); paintCols(); paintFs(); paintOrient(); paintSort(); refresh(); paintAdm(); }
       var MISS = { orient: 'the PDF orientation default needs GATE_REPORT_ORIENT_MIGRATION.sql', sort: 'the PDF orientation and Sort by defaults need GATE_REPORT_ORIENT_MIGRATION.sql and GATE_REPORT_SORT_MIGRATION.sql', margin: 'the margin, Sort by and PDF orientation defaults need GATE_REPORT_BIND_MIGRATION.sql, GATE_REPORT_SORT_MIGRATION.sql and GATE_REPORT_ORIENT_MIGRATION.sql' };
       if (older && reset) say(label + ': built-in default restored', 'success');
       else if (older) say(label + ': saved, but ' + MISS[older] + ' (Admin: run it in the Supabase SQL Editor)', 'info');
@@ -1097,7 +1131,7 @@
     var head = cols.map(function (c) { return c.h; });
     return lib(LIBS.xlsx, function () { return !!window.XLSX; }).then(function () {
       var X = window.XLSX, ws = X.utils.aoa_to_sheet([head].concat(rows)), wb = X.utils.book_new();
-      ws['!cols'] = head.map(function (h, i) { var m = h.length; rows.forEach(function (r) { m = Math.max(m, Math.min(60, String(r[i] || '').length)); }); return { wch: Math.max(8, m + 2) }; });
+      ws['!cols'] = head.map(function (h, i) { var m = h.length; rows.forEach(function (r) { m = Math.max(m, Math.min(60, String(r[i] || '').length)); }); var wmm = S.widths && +S.widths[cols[i].k]; if (!(wmm > 0) && cols[i].k === 'guard') wmm = (+(S.widths && S.widths.guardName) || 0) + (+(S.widths && S.widths.guardShift) || 0); return { wch: wmm > 0 ? Math.max(4, Math.round(wmm * 54) / 100) : Math.max(8, m + 2) }; });
       X.utils.book_append_sheet(wb, ws, (S.cat === ALL ? 'All' : catLabel(S.cat)).replace(/[\\\/?*\[\]:]/g, '-').slice(0, 31) || 'Report');
       return new Blob([X.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     }).catch(function () {
@@ -1135,10 +1169,21 @@
       minW[i] = Math.max(hw, Math.min(lw, 38)) + 2 * PX + 0.8;
       want[i] = Math.max(minW[i], Math.min(Math.max(p90, hw), 80) + 2 * PX + 0.8);
     }
-    var sumMin = minW.reduce(function (a, b) { return a + b; }, 0), sumWant = want.reduce(function (a, b) { return a + b; }, 0), cw = [];
-    if (sumWant <= W) { for (i = 0; i < n; i++) cw[i] = want[i] * W / sumWant; }                       // room to spare: spread it by need
-    else if (sumMin < W) { var k = (W - sumMin) / (sumWant - sumMin); for (i = 0; i < n; i++) cw[i] = minW[i] + (want[i] - minW[i]) * k; }   // wrap the long ones
-    else { for (i = 0; i < n; i++) cw[i] = minW[i] * W / sumMin; }                                     // too many / too big: shrink all (long words then break)
+    /* widths the person typed in the Preview (S.widths, mm by column key) are kept exactly (scaled down together only when they cannot
+       fit the page); the other columns share what is left with the automatic rule above */
+    var cw = [], fixedI = [], autoI = [], scaledFix = false;
+    for (i = 0; i < n; i++) { var ov = S.widths && +S.widths[cols[i].k]; if (ov > 0) fixedI.push(i); else autoI.push(i); }
+    var fixW = function (ix) { return Math.min(W, Math.max(6, +S.widths[cols[ix].k])); };
+    var sumF = fixedI.reduce(function (a, ix) { return a + fixW(ix); }, 0), availF = Math.max(6 * fixedI.length, W - autoI.length * 14);
+    var kF = sumF > availF ? availF / sumF : 1; if (kF < 1) scaledFix = true;
+    fixedI.forEach(function (ix) { cw[ix] = fixW(ix) * kF; });
+    var Wa = W - fixedI.reduce(function (a, ix) { return a + cw[ix]; }, 0);
+    if (autoI.length) {
+      var sumMin = autoI.reduce(function (a, ix) { return a + minW[ix]; }, 0), sumWant = autoI.reduce(function (a, ix) { return a + want[ix]; }, 0);
+      if (sumWant <= Wa) autoI.forEach(function (ix) { cw[ix] = want[ix] * Wa / sumWant; });                       // room to spare: spread it by need
+      else if (sumMin < Wa) { var k = (Wa - sumMin) / (sumWant - sumMin); autoI.forEach(function (ix) { cw[ix] = minW[ix] + (want[ix] - minW[ix]) * k; }); }   // wrap the long ones
+      else autoI.forEach(function (ix) { cw[ix] = minW[ix] * Wa / sumMin; });                                     // too many / too big: shrink all (long words then break)
+    }
     // heights, to put at most MAX_ROWS rows on a page and never more than the page holds
     function lines(txt, w, bold) { doc.setFont('helvetica', bold ? 'bold' : 'normal'); return Math.max(1, doc.splitTextToSize(String(txt), Math.max(2, w - 2 * PX)).length); }
     var lineH = fs * LH * PT, headH = Math.max.apply(null, head.map(function (h, j) { return lines(h, cw[j], true); })) * lineH + 2 * PY;
@@ -1149,7 +1194,7 @@
       cur.push(idx); used += h;
     });
     if (cur.length) pages.push(cur);
-    var title = 'SARV INDIA ' + gateName() + ' · ' + catLabel(S.cat) + ' Report';
+    var title = (S.title && String(S.title).trim()) || ('SARV INDIA ' + gateName() + ' · ' + catLabel(S.cat) + ' Report');
     var sub = dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + data.length + ' record' + (data.length === 1 ? '' : 's');
     var colStyles = {}; for (i = 0; i < n; i++) colStyles[i] = { cellWidth: cw[i] };
     pages.forEach(function (idxs, p) {
@@ -1175,9 +1220,141 @@
       doc.setDrawColor(30, 41, 59); doc.setLineWidth(0.35);
       doc.line(px - 4, py, px + 4, py); doc.line(px, py - 4, px, py + 4);
     }
-    return { blob: doc.output('blob'), pages: total };
+    return { blob: doc.output('blob'), pages: total, cw: cw, W: W, scaled: scaledFix };
   }
 
+  /* PREVIEW (2026-12-17, v2): the real PDF page, exactly what "Download PDF" makes (same makePdf, same columns / headings / widths / text size / margin),
+     full screen, with the controls on the left: orientation, text size, each column's WIDTH in mm, and the download buttons. A change redraws the
+     page at once. S.widths = {column key: mm} (empty = automatic): only for this download, nothing is saved. Where the browser cannot show a PDF
+     inside the page (the Android app) the table below is shown instead of the page. Nothing is downloaded until a button is pressed. */
+  var PV_MAX = 300;
+  var PV = { cols: null, rows: null, url: '', tab: 'pdf', timer: 0, seq: 0 };
+  function pvPdfOk() {
+    try { if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return false; } catch (e) { }
+    return !(navigator.pdfViewerEnabled === false);
+  }
+  function pvTitle() { return (S.title && String(S.title).trim()) || ('SARV INDIA ' + gateName() + ' · ' + catLabel(S.cat) + ' Report'); }
+  function pvTableHtml() {
+    var c2 = PV.cols, r2 = PV.rows;
+    return '<div class="h-full overflow-auto p-3 bg-white"><table class="min-w-full text-[12px] border-collapse"><thead><tr>'
+      + '<th class="sticky top-0 bg-gray-100 border border-gray-200 px-2 py-1.5 text-left font-extrabold text-gray-600">#</th>'
+      + c2.map(function (c) { return '<th class="sticky top-0 bg-gray-100 border border-gray-200 px-2 py-1.5 text-left font-extrabold text-gray-700 whitespace-nowrap">' + esc(c.h) + '</th>'; }).join('')
+      + '</tr></thead><tbody>'
+      + r2.slice(0, PV_MAX).map(function (r, i) { return '<tr class="' + (i % 2 ? 'bg-gray-50' : '') + '"><td class="border border-gray-200 px-2 py-1 text-gray-400 font-bold">' + (i + 1) + '</td>'
+        + r.map(function (v) { return '<td class="border border-gray-200 px-2 py-1 text-gray-800 align-top">' + esc(v) + '</td>'; }).join('') + '</tr>'; }).join('')
+      + '</tbody></table>' + (r2.length > PV_MAX ? '<p class="text-[11px] font-bold text-gray-500 mt-2">First ' + PV_MAX + ' rows shown; the file has all ' + r2.length + '.</p>' : '') + '</div>';
+  }
+  function pvSideHtml() {
+    var btn = 'ios-btn py-2 rounded-xl border text-[12px] font-extrabold';
+    return '<div class="text-[11px] font-bold text-gray-500 uppercase mb-1.5">PDF orientation <span class="text-red-500">*</span></div>'
+      + '<div class="grid grid-cols-2 gap-2"><button type="button" data-pv-or="landscape" class="' + btn + '"><i class="fa-solid fa-tablet-screen-button fa-rotate-90 mr-1"></i>Landscape</button>'
+      + '<button type="button" data-pv-or="portrait" class="' + btn + '"><i class="fa-solid fa-tablet-screen-button mr-1"></i>Portrait</button></div>'
+      + '<div class="mt-2.5 flex items-center justify-between bg-white border border-gray-200 rounded-xl px-3 py-2"><span class="text-[11px] font-bold text-gray-500 uppercase">Text size</span>'
+      + '<div class="flex items-center gap-2"><button type="button" data-pv-fs="-1" class="ios-btn w-7 h-7 rounded-full bg-gray-100 text-gray-700 font-extrabold" aria-label="Smaller">−</button>'
+      + '<span id="grPvFs" class="min-w-[2rem] text-center text-sm font-extrabold text-gray-900"></span>'
+      + '<button type="button" data-pv-fs="1" class="ios-btn w-7 h-7 rounded-full bg-gray-100 text-gray-700 font-extrabold" aria-label="Larger">+</button></div></div>'
+      + '<div class="mt-2.5 grid grid-cols-2 gap-2"><button type="button" data-pv-tab="pdf" class="' + btn + '">PDF page</button><button type="button" data-pv-tab="table" class="' + btn + '">Table</button></div>'
+      + '<div class="mt-3 flex items-center justify-between"><span class="text-[11px] font-bold text-gray-500 uppercase">Column width (mm)</span><button type="button" id="grPvWReset" class="text-[11px] font-bold text-blue-600">All automatic</button></div>'
+      + '<p id="grPvWNote" class="text-[10.5px] font-semibold text-gray-400 mt-0.5 leading-snug"></p>'
+      + '<div id="grPvWList" class="mt-1.5 flex flex-col gap-1">'
+      + PV.cols.map(function (c) {
+        return '<label class="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-2 py-1"><span class="min-w-0 flex-1 truncate text-[11.5px] font-bold text-gray-700" title="' + esc(c.h) + '">' + esc(c.h) + '</span>'
+          + '<input type="number" min="6" max="290" step="1" inputmode="decimal" data-pv-w="' + esc(c.k) + '" value="' + (S.widths && S.widths[c.k] ? esc(S.widths[c.k]) : '') + '" placeholder="auto" class="w-[4.6rem] px-1.5 py-1 border border-gray-200 rounded-md text-[12px] text-center bg-white"></label>';
+      }).join('') + '</div>'
+      + '<div class="mt-3 grid grid-cols-2 gap-2">'
+      + '<button type="button" data-pv-do="pdf" class="ios-btn py-2.5 rounded-xl bg-red-600 text-white text-[12px] font-extrabold"><i class="fa-solid fa-file-pdf mr-1"></i>Download PDF</button>'
+      + '<button type="button" data-pv-do="wa" class="ios-btn py-2.5 rounded-xl bg-[#25D366] text-white text-[12px] font-extrabold"><i class="fa-brands fa-whatsapp mr-1"></i>WhatsApp</button>'
+      + '<button type="button" data-pv-do="csv" class="ios-btn py-2.5 rounded-xl bg-emerald-600 text-white text-[12px] font-extrabold"><i class="fa-solid fa-file-csv mr-1"></i>CSV</button>'
+      + '<button type="button" data-pv-do="xlsx" class="ios-btn py-2.5 rounded-xl bg-green-700 text-white text-[12px] font-extrabold"><i class="fa-solid fa-file-excel mr-1"></i>Excel</button></div>'
+      + '<p class="text-[10.5px] font-semibold text-gray-400 mt-2 leading-snug">The page on the right is exactly the PDF that is downloaded. Widths are only for this download.</p>';
+  }
+  function pvPaintState() {
+    var side = $('grPvSide'); if (!side) return;
+    [].forEach.call(side.querySelectorAll('[data-pv-or]'), function (b) {
+      var on = S.orient === b.getAttribute('data-pv-or');
+      b.className = 'ios-btn py-2 rounded-xl border text-[12px] font-extrabold ' + (on ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-gray-200 text-gray-600');
+    });
+    [].forEach.call(side.querySelectorAll('[data-pv-tab]'), function (b) {
+      var on = PV.tab === b.getAttribute('data-pv-tab');
+      b.className = 'ios-btn py-2 rounded-xl border text-[12px] font-extrabold ' + (on ? 'bg-gray-800 border-gray-800 text-white' : 'bg-white border-gray-200 text-gray-600');
+    });
+    var f = $('grPvFs'); if (f) f.textContent = S.fs;
+    var h = $('grPvTitle'); if (h) h.textContent = pvTitle();
+    var i = $('grPvInfo'); if (i) i.textContent = dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + PV.rows.length + ' record' + (PV.rows.length === 1 ? '' : 's') + ' · ' + PV.cols.length + ' column' + (PV.cols.length === 1 ? '' : 's');
+  }
+  function pvLater() { clearTimeout(PV.timer); PV.timer = setTimeout(pvRender, 450); }
+  async function pvRender() {
+    var view = $('grPvView'); if (!view) return;
+    var my = ++PV.seq;
+    pvPaintState();
+    var haveOr = S.orient === 'landscape' || S.orient === 'portrait';
+    if (PV.tab !== 'pdf' || !pvPdfOk() || !haveOr) {
+      var why = PV.tab !== 'pdf' ? '' : !pvPdfOk() ? 'This device cannot show the PDF page inside the app: the table is shown. The downloaded PDF is made the same way.'
+        : 'Choose Landscape or Portrait on the left to see the PDF page layout.';
+      view.innerHTML = (why ? '<div class="px-4 py-2 text-[12px] font-bold text-amber-800 bg-amber-50 border-b border-amber-100">' + why + '</div>' : '') + '<div style="height:' + (why ? 'calc(100% - 38px)' : '100%') + '">' + pvTableHtml() + '</div>';
+      return;
+    }
+    try {
+      await pdfReady();
+      if (my !== PV.seq) return;
+      var p = makePdf(PV.cols, PV.rows, S.fs, S.orient, S.bind);
+      if (my !== PV.seq) return;
+      var old = PV.url; PV.url = URL.createObjectURL(p.blob);
+      var fr = view.querySelector('iframe');
+      if (!fr) { view.innerHTML = '<iframe id="grPvFrame" title="PDF preview" class="w-full h-full border-0 bg-gray-300"></iframe>'; fr = view.querySelector('iframe'); }
+      fr.src = PV.url + '#view=FitH';
+      if (old) setTimeout(function () { try { URL.revokeObjectURL(old); } catch (e) { } }, 3000);
+      // the widths the PDF really uses, shown as the boxes' hint, and what they add up to
+      var side = $('grPvSide'), tot = 0;
+      PV.cols.forEach(function (c, i) {
+        tot += p.cw[i] || 0;
+        var inp = side && side.querySelector('[data-pv-w="' + c.k + '"]'); if (inp) inp.placeholder = (p.cw[i] || 0).toFixed(1);
+      });
+      var n = $('grPvWNote'); if (n) n.textContent = 'Page ' + (S.orient === 'portrait' ? 'portrait' : 'landscape') + ': table width ' + p.W.toFixed(0) + ' mm, now ' + tot.toFixed(0) + ' mm, ' + p.pages + ' page' + (p.pages === 1 ? '' : 's') + '.' + (p.scaled ? ' The typed widths were reduced to fit the page.' : '');
+    } catch (e) { view.innerHTML = '<div class="p-4 text-[12px] font-bold text-red-600">Could not make the preview: ' + esc(e && e.message ? e.message : e) + '</div>'; }
+  }
+  function pvClose() { var m = $('grPrev'); if (m) m.classList.add('hidden'); PV.seq++; var u = PV.url; PV.url = ''; if (u) try { URL.revokeObjectURL(u); } catch (e) { } var v = $('grPvView'); if (v) v.innerHTML = ''; }
+  function showPreview(cols, rows) {
+    var pc = splitGuard(cols, rows);   // the PDF splits Guard into Guard Name + Shift: the preview shows what the PDF will have
+    PV.cols = pc.cols; PV.rows = pc.rows; PV.tab = 'pdf';
+    var m = $('grPrev');
+    if (!m) {
+      m = document.createElement('div'); m.id = 'grPrev';
+      m.className = 'fixed inset-0 z-50 bg-white';
+      m.innerHTML = '<div class="bg-white w-full h-full flex flex-col overflow-hidden" role="dialog" aria-modal="true">'
+        + '<div class="flex items-start justify-between gap-3 px-5 py-3 border-b border-gray-200 bg-gray-50 shrink-0"><div class="min-w-0"><div class="text-[11px] font-bold text-gray-400 uppercase">Preview · exactly the file that is downloaded</div>'
+        + '<div id="grPvTitle" class="text-[15px] font-extrabold text-gray-900 leading-tight break-words"></div><div id="grPvInfo" class="text-[11px] font-semibold text-gray-500 mt-0.5"></div></div>'
+        + '<button type="button" id="grPrevX" class="ios-btn px-4 h-9 rounded-full bg-gray-800 text-white text-[12px] font-extrabold shrink-0"><i class="fa-solid fa-xmark mr-1.5"></i>Close preview</button></div>'
+        + '<div class="flex flex-col md:flex-row flex-1 min-h-0"><div id="grPvSide" class="md:w-80 md:shrink-0 max-h-[42vh] md:max-h-none overflow-y-auto border-b md:border-b-0 md:border-r border-gray-200 bg-gray-50 p-3"></div>'
+        + '<div id="grPvView" class="flex-1 min-h-0 min-w-0 bg-gray-200"></div></div></div>';
+      document.body.appendChild(m);
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !m.classList.contains('hidden')) { pvClose(); e.stopPropagation(); } }, true);
+      $('grPrevX').addEventListener('click', pvClose);
+      var side = $('grPvSide');
+      side.addEventListener('click', function (ev) {
+        var t = ev.target.closest && ev.target.closest('button'); if (!t) return;
+        var o = t.getAttribute('data-pv-or'), f = t.getAttribute('data-pv-fs'), tb = t.getAttribute('data-pv-tab'), d = t.getAttribute('data-pv-do');
+        if (o) { S.orient = o; S.orientTouched = true; S.bind = defaultBind(); S.bindTouched = false; try { paintOrient(); } catch (e) { } pvRender(); }
+        else if (f) { S.fs = Math.min(FS_MAX, Math.max(FS_MIN, S.fs + (+f))); S.touched = true; try { paintFs(); } catch (e) { } pvRender(); }
+        else if (tb) { PV.tab = tb; pvRender(); }
+        else if (t.id === 'grPvWReset') { S.widths = {}; [].forEach.call(side.querySelectorAll('[data-pv-w]'), function (i) { i.value = ''; }); pvRender(); }
+        else if (d) {
+          if ((d === 'pdf' || d === 'wa') && S.orient !== 'landscape' && S.orient !== 'portrait') return say('Choose Landscape or Portrait first', 'error');
+          run(d);
+        }
+      });
+      side.addEventListener('input', function (ev) {
+        var t = ev.target, k = t && t.getAttribute && t.getAttribute('data-pv-w'); if (!k) return;
+        var v = parseFloat(t.value); S.widths = S.widths || {};
+        if (isFinite(v) && v > 0) S.widths[k] = Math.min(290, Math.max(6, v)); else delete S.widths[k];
+        pvLater();
+      });
+    }
+    $('grPvSide').innerHTML = pvSideHtml();
+    $('grPvView').innerHTML = '';
+    m.classList.remove('hidden');
+    pvRender();
+  }
   async function run(kind) {
     if (S.busy) return;
     var r = clampRange(); S.from = r.from; S.to = r.to; refresh();
@@ -1212,6 +1389,7 @@
       var rows = matrix(list, cols);
       if (noStore) say('Store Bill No. of some Inward entries could not be read (no internet?): those cells may be empty.', 'info');
       if (unread) say(unread + ' dispatch' + (unread === 1 ? '' : 'es') + ': the ERP packing slips could not be read (no internet?), so Party / Items / Qty come from what the gate entry kept.', 'info');
+      if (kind === 'preview') { showPreview(cols, rows); return; }
       if (kind === 'csv') { save(new Blob([makeCsv(cols, rows)], { type: 'text/csv;charset=utf-8' }), baseName('csv')); say('CSV downloaded (' + rows.length + ' records)', 'success'); }
       else if (kind === 'xlsx') {
         say('Making the Excel file...', 'info'); xlsFallback = false;
