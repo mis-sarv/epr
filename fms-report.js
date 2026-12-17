@@ -264,7 +264,7 @@
         head: [head], body: idxs.map(function (ix) { return data[ix]; }), startY: TOP - 2, margin: { left: ML, right: MR, top: TOP - 2, bottom: BOT }, tableWidth: W,
         theme: 'grid', columnStyles: colStyles, rowPageBreak: 'avoid',
         styles: { font: 'helvetica', fontSize: fs, cellPadding: { top: PY, bottom: PY, left: PX, right: PX }, overflow: 'linebreak', valign: 'top', lineWidth: 0.1, lineColor: [170, 178, 189], textColor: [15, 23, 42], lineHeightFactor: LH },
-        headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold', halign: 'left' }, alternateRowStyles: { fillColor: [247, 248, 250] }
+        headStyles: (window.SarvReportStyle ? SarvReportStyle.head('fms') : { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold', halign: 'left' }), alternateRowStyles: { fillColor: [247, 248, 250] }
       });
     });
     var total = doc.getNumberOfPages(), stamp = full(new Date()), who = (S.me && S.me.name) || '';
@@ -422,6 +422,13 @@
       + '<button type="button" class="fr-b pdf" id="frPdf">Download PDF</button><button type="button" class="fr-b wa" id="frWa">Send WhatsApp</button></div>'
       + '<div class="fr-note">PDF: A4, fitted to the page width, at most ' + MAX_ROWS + ' rows a page; a "+" punching mark is printed at the centre of the binding margin on every page.</div>';
     m.style.display = 'flex'; paintCols(); paintOpts(); paintAdm(); paintCount();
+    try {   // table header colours of the PDF: white / black unless the Admin chose others (report-style.js)
+      if (window.SarvReportStyle) {
+        SarvReportStyle.load(SUPABASE_URL, SUPABASE_ANON);
+        var admBox = Q('frBox').querySelector('.fr-adm');
+        if (admBox) admBox.appendChild(SarvReportStyle.widget('fms', { url: SUPABASE_URL, key: SUPABASE_ANON, onChange: function () { if (Q('frPrev')) pvRender(); } }));
+      }
+    } catch (e) { }
     if (window.FmsCF) { FmsCF.setAll(R.all); FmsCF.paintBar(R.all); FmsCF.onChange = function () { readRows(); paintCount(); }; }
     cfgLoad(false).then(function (changed) { if (changed && !R.touched && Q('frModal') && Q('frModal').style.display !== 'none') { applyDefaults(); paintCols(); paintOpts(); paintAdm(); } else paintAdm(); });
   }
@@ -498,7 +505,8 @@
   var PV = { cols: null, rows: null, url: '', tab: 'pdf', timer: 0, seq: 0 };
   function pvPdfOk() { if (isNative()) return false; return !(navigator.pdfViewerEnabled === false); }
   function pvTable() {
-    return '<div class="fr-tbl"><table><thead><tr><th>#</th>' + PV.cols.map(function (c) { return '<th>' + E(c.h) + '</th>'; }).join('') + '</tr></thead><tbody>'
+    var hs = window.SarvReportStyle ? SarvReportStyle.style('fms') : { bg: '#ffffff', text: '#000000' }, hcss = ' style="background:' + hs.bg + ';color:' + hs.text + '"';
+    return '<div class="fr-tbl"><table><thead><tr><th' + hcss + '>#</th>' + PV.cols.map(function (c) { return '<th' + hcss + '>' + E(c.h) + '</th>'; }).join('') + '</tr></thead><tbody>'
       + PV.rows.slice(0, PV_MAX).map(function (r, i) { return '<tr><td>' + (i + 1) + '</td>' + r.map(function (v) { return '<td>' + E(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>'
       + (PV.rows.length > PV_MAX ? '<p style="padding:8px;font-weight:700;color:var(--muted)">First ' + PV_MAX + ' rows shown; the file has all ' + PV.rows.length + '.</p>' : '') + '</div>';
   }

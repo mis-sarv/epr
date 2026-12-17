@@ -186,12 +186,59 @@
     hay: r => [r.docNo, r.party, r.nature, r.items]
   };
 
-  G.flows = { ginward, storeout, dispatchout, visitor, returnable };
+  /* ── 6. STORE TRANSFER (2026-12-17, sql/FMS_TRACKING_STORE_TRANSFER_MIGRATION.sql → fmt_store_transfer) ───────────────────────────
+     One row per Store Inter-Transfer from Store X to Store Y (store-transfer.html + the gates' Transfer), every step from the records:
+       Store Outward (TF/OUT, store X) → Gate Out (TRN, gate X) → Gate In (RCV, gate Y) → Store Inward (TF/IN, store Y)
+     and, as information, when the vehicle left the receiving gate. The four places are joined by the Store Gate Pass No. (the TF/OUT number).
+     A step not done yet is the one the row waits at; a Transfer received short shows the short quantity; a cancelled Outward = Cancelled row. */
+  const sName = s => s === 'STORE 1' ? 'Store 1' : s === 'STORE 2' ? 'Store 2' : (s || '?');
+  const route = r => sName(r.fromStore) + ' → ' + sName(r.toStore);
+  const lineTxt = l => (l.item || '-') + ' · ' + num(l.qty) + (l.uom ? ' ' + l.uom : '') + (l.wt ? ' · ' + num(l.wt) + ' Kg' : '') + (l.lot ? ' · Lot ' + l.lot : '');
+  const itemsOf = (lines, at, by) => (lines || []).map(l => ({ at: tim(at), by, txt: lineTxt(l) }));
+  const stransfer = {
+    label: 'Store Transfer', color: '#ff9500', noun: 'transfers', one: 'store transfer', head: 'Transfer No.',
+    about: 'Store X Outward → Gate Out → Gate In → Store Y Inward',
+    chips: { all: 'All', list: null, label: 'Route', of: r => route(r) },
+    info: r => [['Transfer No. (Store Gate Pass)', r.ref || '-'], ['From → To', route(r)], ['Status', r.status || '-'], ['Invoice No.', r.invoice || '-'],
+      ['Items sent', (r.outLines || []).map(lineTxt).join(' | ') || '-'], ['Quantity sent / received', num(r.sentQty) + ' / ' + (r.recvQty == null ? 'not received yet' : num(r.recvQty))],
+      ['Transport / Vehicle', [r.transport, r.vehicle].filter(Boolean).join(' · ') || '-'], ['Driver / Person', r.driver || '-'], ['Receiver (named at Send)', r.receiver || '-'],
+      ['Gate Out (TRN)', (st_(r, 'gateOut') || {}).no || 'Not out yet'], ['Gate In (RCV)', (st_(r, 'gateIn') || {}).no || 'Not at the gate yet'],
+      ['Store Inward (Receive)', (st_(r, 'storeIn') || {}).no || 'Not received yet']].concat(r.remarks ? [['Remarks', r.remarks]] : []),
+    steps: [
+      { code: 'TF_OUT', label: 'Store Outward (Send)', doer: 'Sending store', read: r => { const s = st_(r, 'outward');
+          if (!s) return { st: 'na', lines: ['No Store Outward on record for this gate entry'] };
+          return { st: 'done', at: tim(s.at), by: s.by, lines: [(s.no || '') + ' · ' + route(r) + (r.cancelled ? ' · CANCELLED' + (s.cancelNote ? ': ' + String(s.cancelNote).replace(/^CANCELLED:?\s*/i, '') : '') : '')], items: itemsOf(r.outLines, s.at, s.by) }; } },
+      { code: 'GATE_OUT', label: 'Gate Out (sending gate)', doer: 'Gate guard', read: r => { const s = st_(r, 'gateOut');
+          if (!s) return { st: 'wait', lines: ['The vehicle has not gone out of ' + gateName(r.fromGate) + ' yet'] };
+          return { st: 'done', at: tim(s.at), by: s.by || s.guard, lines: [(s.no || '') + ' · ' + gateName(s.gate || r.fromGate) + (s.vehicle && s.vehicle !== 'N/A' ? ' · ' + s.vehicle : '') + (s.driver ? ' · ' + s.driver : '')] }; } },
+      { code: 'GATE_IN', label: 'Gate In (receiving gate)', doer: 'Gate guard', read: r => { const s = st_(r, 'gateIn');
+          if (!s) return { st: 'wait', lines: [st_(r, 'gateOut') ? 'On the way to ' + gateName(r.toGate) : 'Not sent yet'] };
+          return { st: 'done', at: tim(s.at), by: s.guard, lines: [(s.no || '') + ' · ' + gateName(s.gate || r.toGate)] }; } },
+      { code: 'STORE_IN', label: 'Store Inward (Receive)', doer: 'Receiving store', read: r => { const s = st_(r, 'storeIn');
+          if (!s) return { st: 'wait', lines: [st_(r, 'gateIn') ? 'At ' + gateName(r.toGate) + ': ' + sName(r.toStore) + ' can Receive it now' : sName(r.toStore) + ' receives it after the gate-in'] };
+          if (s.cancelled) return { st: 'rej', at: tim(s.at), by: s.by, lines: [(s.no || '') + ' · Receipt CANCELLED'] };
+          const short = r.sentQty != null && r.recvQty != null ? Number(r.sentQty) - Number(r.recvQty) : 0;
+          const ls = [(s.no || '') + ' · received ' + num(r.recvQty) + ' of ' + num(r.sentQty) + (short > 0 ? ' · SHORT ' + num(short) : short < 0 ? ' · EXCESS ' + num(-short) : '')];
+          if (s.remarks) ls.push(s.remarks);
+          return { st: 'done', at: tim(s.at), by: s.by, lines: ls, items: itemsOf(r.inLines, s.at, s.by) }; } },
+      { code: 'GATE_Y_OUT', label: 'Vehicle left the receiving gate', doer: 'Gate guard', read: r => { const s = st_(r, 'gateIn');
+          if (!s) return { st: 'na' };
+          return s.outAt ? { st: 'info', at: tim(s.outAt), by: s.outGuard, lines: ['Left ' + gateName(s.gate || r.toGate)] } : { st: 'info', lines: ['Still inside ' + gateName(s.gate || r.toGate)] }; } }
+    ],
+    title: r => r.ref || (st_(r, 'outward') || {}).no || (st_(r, 'gateOut') || {}).no || '-',
+    sub: r => [route(r), r.status, (r.outLines || []).slice(0, 2).map(l => l.item).filter(Boolean).join(', ') + ((r.outLines || []).length > 2 ? ' +' + ((r.outLines || []).length - 2) : ''), r.sentQty != null ? 'Qty ' + num(r.sentQty) : ''].filter(Boolean).join(' · '),
+    party: r => 'To ' + sName(r.toStore) + (r.receiver ? ' · ' + r.receiver : ''),
+    hay: r => [r.ref, r.invoice, r.receiver, r.vehicle, r.transport, r.driver, r.party, r.status, route(r), (r.outLines || []).map(l => l.item).join(' '),
+      (st_(r, 'gateOut') || {}).no, (st_(r, 'gateIn') || {}).no, (st_(r, 'storeIn') || {}).no]
+  };
+
+  G.flows = { ginward, storeout, dispatchout, visitor, returnable, stransfer };
   G.tat = {
     ginward:     { IN_KANTA: 1, APPR: 1, UNLOADER: 2, STORE: 4, OUT_TARE: 2, GATE_OUT: 1 },
     storeout:    { GATE_OUT: 2 },
     dispatchout: { QUICK_PACK: 2, SLIP: 6, OUT_DK: 2, TEMPO_BILL: 24, TRIPLICATE: 2, GATE_OUT: 1, RECEIVING: 168 },
     visitor:     { APPR: 1, GATE_OUT: 4 },
-    returnable:  { TARGET: 24, REVISE: 0, GATE_IN: 720, UNLOADER: 2, STORE: 4 }
+    returnable:  { TARGET: 24, REVISE: 0, GATE_IN: 720, UNLOADER: 2, STORE: 4 },
+    stransfer:   { GATE_OUT: 2, GATE_IN: 8, STORE_IN: 4 }
   };
 })(window.FMS_GATE = window.FMS_GATE || {});

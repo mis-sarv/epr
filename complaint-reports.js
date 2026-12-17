@@ -392,7 +392,7 @@
         head: [head], body: idxs.map(function (ix) { return data[ix]; }), startY: TOP - 2, margin: { left: ML, right: MR, top: TOP - 2, bottom: BOT }, tableWidth: W,
         theme: 'grid', columnStyles: colStyles, rowPageBreak: 'avoid',
         styles: { font: 'helvetica', fontSize: fs, cellPadding: { top: PY, bottom: PY, left: PX, right: PX }, overflow: 'linebreak', valign: 'top', lineWidth: 0.1, lineColor: [170, 178, 189], textColor: [15, 23, 42], lineHeightFactor: LH },
-        headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold', halign: 'left' },
+        headStyles: (window.SarvReportStyle ? SarvReportStyle.head('complaints') : { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold', halign: 'left' }),
         alternateRowStyles: { fillColor: [247, 248, 250] }
       });
     });
@@ -543,6 +543,14 @@
       + '<p class="crp-note">PDF: A4, fitted to the page width, at most ' + MAX_ROWS + ' rows a page; long text wraps and the row grows. A "+" punching mark is printed at the centre of the binding margin on every page. Hindi text prints as [Hindi] in the PDF (the PDF font has no Hindi); CSV and Excel keep it.</p>';
     $('crpBox').innerHTML = h;
     wire();
+    try {   // table header colours of the PDF: white / black unless the Admin chose others (report-style.js); the colour box is for the Admin only
+      if (window.SarvReportStyle && C && C.sb) {
+        var u = C.sb.supabaseUrl || 'https://jdlzgjgxxjkjejkhvdij.supabase.co', k = C.sb.supabaseKey || '';
+        SarvReportStyle.load(u, k);
+        var acts = $('crpBox').querySelector('.crp-acts');
+        if (acts && C.profile && C.profile.role === 'Admin') acts.parentNode.insertBefore(SarvReportStyle.widget('complaints', { url: u, key: k }), acts);
+      }
+    } catch (e) { }
   }
   function wire() {
     var B = $('crpBox');

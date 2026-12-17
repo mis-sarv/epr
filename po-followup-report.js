@@ -258,7 +258,7 @@
         head: [head], body: idxs.map(function (ix) { return data[ix]; }), startY: TOP - 2, margin: { left: ML, right: MR, top: TOP - 2, bottom: BOT }, tableWidth: W,
         theme: 'grid', columnStyles: colStyles, rowPageBreak: 'avoid',
         styles: { font: 'helvetica', fontSize: fs, cellPadding: { top: PY, bottom: PY, left: PX, right: PX }, overflow: 'linebreak', valign: 'top', lineWidth: 0.1, lineColor: [170, 178, 189], textColor: [15, 23, 42], lineHeightFactor: LH },
-        headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold', halign: 'left' },
+        headStyles: (window.SarvReportStyle ? SarvReportStyle.head('pofu') : { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold', halign: 'left' }),
         alternateRowStyles: { fillColor: [247, 248, 250] },
         didParseCell: function (d) { if (d.section === 'body' && red[d.column.index] && Number(d.cell.raw) > 0) { d.cell.styles.textColor = [185, 28, 28]; d.cell.styles.fontStyle = 'bold'; } }
       });
@@ -382,6 +382,13 @@
       + 'PDF: A4, fitted to the page width, at most ' + MAX_ROWS + ' rows a page; long text wraps. A "+" punching mark is printed at the centre of the binding margin on every page. Hindi text prints as [Hindi] in the PDF; CSV and Excel keep it.</p>';
     $('pfrBox').innerHTML = h;
     wire();
+    try {   // table header colours of the PDF: white / black unless the Admin chose others (report-style.js); the colour box is for the Admin only
+      if (window.SarvReportStyle && typeof SUPABASE_URL !== 'undefined') {
+        SarvReportStyle.load(SUPABASE_URL, SUPABASE_ANON_KEY);
+        var acts = $('pfrBox').querySelector('.pfr-acts');
+        if (acts && typeof isAdmin === 'function' && isAdmin()) acts.parentNode.insertBefore(SarvReportStyle.widget('pofu', { url: SUPABASE_URL, key: SUPABASE_ANON_KEY }), acts);
+      }
+    } catch (e) { }
   }
   function wire() {
     var B = $('pfrBox');

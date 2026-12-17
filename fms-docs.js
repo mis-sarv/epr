@@ -52,6 +52,10 @@
       const slips = (((st_(r, 'SLIP') || {}).slips) || []).map(x => D('SLIP', x.no));
       return code === '*' || ['SLIP', 'OUT_DK', 'TRIPLICATE', 'RECEIVING'].indexOf(code) >= 0 ? slips : [];
     },
+    stransfer: (r, code) => {
+      const out = D('OUTWARD', (st_(r, 'outward') || {}).no || r.ref), inw = D('INWARD', (st_(r, 'storeIn') || {}).no);
+      return code === '*' ? [out, inw] : code === 'TF_OUT' ? [out] : code === 'GATE_OUT' ? [D('GATEPASS', (st_(r, 'outward') || {}).no || r.ref)] : code === 'STORE_IN' ? [inw] : [];
+    },
     returnable: (r, code) => {
       const out = D('OUTWARD', r.docNo), inw = D('INWARD', (st_(r, 'STORE') || {}).docNo);
       return code === '*' ? [out, inw] : code === 'OUTWARD' ? [out] : code === 'STORE' ? [inw] : [];
