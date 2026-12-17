@@ -204,7 +204,7 @@ textarea.inp{resize:vertical;display:block}
 <div class="nav" id="nav"><div class="nav-in">
   <button class="icon-btn" id="bHome" title="All FMS" aria-label="All FMS" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
   <h1 id="title">FMS Tracking</h1>
-  <button class="icon-btn" id="bCsv" title="Download CSV" aria-label="Download CSV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></button>
+  <button class="icon-btn" id="bCsv" title="Download report (CSV / Excel / PDF)" aria-label="Download report"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></button>
   <button class="icon-btn" id="bTat" title="Settings of this FMS (Admin)" aria-label="Settings of this FMS" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></button>
   <button class="icon-btn" id="bRefresh" title="Refresh" aria-label="Refresh"><svg id="refIco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
   <button class="icon-btn" id="bTheme" type="button" title="Switch Dark / Light" aria-label="Switch Dark / Light"><svg class="sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/></svg></button>
@@ -231,6 +231,7 @@ textarea.inp{resize:vertical;display:block}
     <div class="fl"><label for="fUnit">Unit</label><select class="inp" id="fUnit"><option value="">Both units</option><option value="1">Unit 1 (Gate-1 / Store 1)</option><option value="2">Unit 2 (Gate-2 / Store 2)</option></select></div>
     <div class="fl"><label for="fStep">Waiting at</label><select class="inp" id="fStep"><option value="">Any step</option></select></div>
     <div class="fl"><label for="fSort">Sort</label><select class="inp" id="fSort"><option value="new">Newest first</option><option value="delay">Most delayed first</option><option value="old">Oldest first</option></select></div>
+    <div class="fl" style="grid-column:1/-1" id="cfWrap"><label>Filter by any column</label><div id="cfBar"></div></div>
     <div class="fl" style="grid-column:1/-1"><label for="fQ">Search</label><input class="inp" id="fQ" placeholder="Number, party, vehicle, person…" autocomplete="off"></div>
   </div>
   <div class="chips" id="quick" style="margin-top:10px"></div>
@@ -253,6 +254,8 @@ textarea.inp{resize:vertical;display:block}
 <script src="fms-docs.js?v=20261216a"></script>
 <script src="fms-shutdown.js?v=20261210a"></script>
 <script src="fms-score.js?v=20261210a"></script>
+<script src="fms-report.js?v=20261217c"></script>
+<script src="fms-colfilter.js?v=20261217c"></script>
 <script>
 const SUPABASE_URL = "https://jdlzgjgxxjkjejkhvdij.supabase.co";
 const SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk";
@@ -650,13 +653,24 @@ function toast(m, bad) { const t = $('toast'); t.textContent = m; t.className = 
 
 /* ── server ── */
 const SESSION_ERR = { NO_TOKEN:1, NO_SESSION:1, SESSION_REVOKED:1, SESSION_EXPIRED:1, USER_INACTIVE:1, NO_APP_ACCESS:1 };
+/* NO REQUEST CAN HANG THE PAGE (2026-12-17): every call is aborted after RPC_TIMEOUT_MS; the errors carry flags the callers use:
+   e.timeout = the database stopped it (57014, "canceling statement due to statement timeout") or it was aborted here, e.transient = the gateway was
+   busy (429 / 502 / 503 / 504), e.net = no connection. */
+const RPC_TIMEOUT_MS = 40000;
 async function rpc(fn, args) {
-  let r;
+  let r, ctl = typeof AbortController === 'function' ? new AbortController() : null, tm = ctl ? setTimeout(() => ctl.abort(), RPC_TIMEOUT_MS) : 0;
   try { r = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: 'Bearer ' + SUPABASE_ANON },
-      body: JSON.stringify(Object.assign({ p_token: SARV_GATE.token }, args || {})) }); }
-  catch (e) { const er = new Error('No internet connection.'); er.net = true; throw er; }
+      body: JSON.stringify(Object.assign({ p_token: SARV_GATE.token }, args || {})), signal: ctl ? ctl.signal : undefined }); }
+  catch (e) { clearTimeout(tm); const ab = !!(e && e.name === 'AbortError'); const er = new Error(ab ? 'The server took too long to answer.' : 'No internet connection.'); er.net = !ab; er.timeout = ab; throw er; }
   const d = await r.json().catch(() => null);
-  if (!r.ok) { const e = new Error((d && (d.message || d.hint)) || ('HTTP ' + r.status)); e.code = d && d.code; e.missing = e.code === 'PGRST202' || e.code === '42883' || e.code === '42P01'; throw e; }
+  clearTimeout(tm);
+  if (d == null && ctl && ctl.signal.aborted) { const er = new Error('The server took too long to answer.'); er.timeout = true; throw er; }
+  if (!r.ok) {
+    const e = new Error((d && (d.message || d.hint)) || ('HTTP ' + r.status)); e.code = d && d.code; e.missing = e.code === 'PGRST202' || e.code === '42883' || e.code === '42P01';
+    e.timeout = e.code === '57014' || /statement timeout|canceling statement/i.test(e.message || '');
+    e.transient = !e.timeout && (r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504 || r.status === 546);
+    throw e;
+  }
   if (d && d.success === false) {
     if (SESSION_ERR[d.error]) { location.replace('launcher.html?why=' + d.error); return new Promise(() => {}); }
     const e = new Error({ BAD_DATES: 'Choose a date range of at most 62 days', NO_APP_ACCESS: 'No access', WRONG_PIN: 'Incorrect PIN', NOT_ALLOWED: 'Admin only', BAD_DATA: 'A value is not valid' }[d.error] || d.error); e.code = d.error; throw e;
@@ -670,13 +684,14 @@ const lsGet = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') 
 const lsSet = v => { try { localStorage.setItem(LS, JSON.stringify(v)); } catch (e) {} };
 const HOME_MS = 5 * 60000;   // the home counts: four reports, so less often
 // flow null = the home screen
-const S = { flow: null, view: 'list', quick: 'all', showDead: false, fx: {}, fu: {}, rows: {}, err: {}, at: {}, run: {}, ev: [], cfg: null, me: null, maintFrom: null, sig: '', pushed: false, gen: 0 };
+const S = { prog: {}, fail: {}, calls: {}, flow: null, view: 'list', quick: 'all', showDead: false, fx: {}, fu: {}, rows: {}, err: {}, at: {}, run: {}, ev: [], cfg: null, me: null, maintFrom: null, sig: '', pushed: false, gen: 0 };
 
 /* ── load ── */
 const GATE_FLOW = { ginward: 1, storeout: 1, dispatchout: 1, visitor: 1, returnable: 1 };
 const SQL_OF = f => f === 'shutdown' ? 'sql/FMS_TRACKING_SHUTDOWN_MIGRATION.sql' : GATE_FLOW[f] ? 'sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql' : FLOWS[f].complaint ? 'sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql' : 'sql/FMS_TRACKING_MIGRATION.sql';
-function ask(f) { return askWith(f, $('fFrom').value, $('fTo').value, $('fUnit').value); }
-function askWith(f, from, to, unit) {
+function ask(f, o) { return askWith(f, $('fFrom').value, $('fTo').value, $('fUnit').value, o); }
+// ONE database call for one date window
+function askOnce(f, from, to, unit) {
   if (f === 'inward') return rpc('fmt_inward', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
   if (f === 'dispatch') return rpc('fmt_dispatch', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
   if (f === 'ginward') return rpc('fmt_gate_inward', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
@@ -687,19 +702,100 @@ function askWith(f, from, to, unit) {
   if (f === 'returnable') return rpc('fmt_returnable', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
   return rpc('fmt_complaint', { p_domain: f, p_from: from, p_to: to, p_unit: unit ? 'Unit-' + unit : null });
 }
+/* NO "canceling statement due to statement timeout" TO THE USER (2026-12-17). The database stops any call of the page's login at 3 seconds (a
+   function-level SET statement_timeout does NOT lift it: tested), and a long date range can need longer. So a range is read in DATE WINDOWS:
+     - the whole range first (or the window size learned before for this FMS, FMS_WIN); a window the database stops is cut in two, again and
+       again down to one day; a window size that worked is remembered (localStorage fmt_win_v1) so the next refresh starts there, and after
+       30 minutes the next run tries twice as big again;
+     - the windows are read ONE AT A TIME, newest first, through one queue for the whole page (HEAVY), so the small database server never gets
+       several of these reads at once, and a refresh that is not wanted any more (dates changed) stops between windows (o.alive);
+     - one day that still fails (busy server, gateway error, lost connection) is tried again after 2 / 4 / 8 / 15 / 30 seconds;
+     - the rows of the windows are put together without doubles (a row listed whatever its date, e.g. an open complaint, comes in every window
+       but is kept once; the key is the row's key / id). The first answer gives me / cfg / maintFrom.
+   Progress is in S.prog[f] ("day 5 of 30" style) and shown by paintSub / the home button. o.part(rows) gets the rows so far (first load only). */
+const FMS_WIN_KEY = 'fmt_win_v1', WIN_MAX = 60, WIN_REGROW_MS = 30 * 60000, WAITS = [2000, 4000, 8000, 15000, 30000];
+const FMS_WIN = (() => { try { return JSON.parse(localStorage.getItem(FMS_WIN_KEY) || '{}') || {}; } catch (e) { return {}; } })();
+const winSave = () => { try { localStorage.setItem(FMS_WIN_KEY, JSON.stringify(FMS_WIN)); } catch (e) { } };
+const daysIn = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000) + 1;
+const rowKeyOf = r => String(r && r.key != null ? r.key : r && r.id != null ? r.id : '');
+const sleepAlive = (ms, alive) => new Promise(res => { const t0 = Date.now(), tick = () => (!alive || alive()) && Date.now() - t0 < ms ? setTimeout(tick, 250) : res(); tick(); });
+const cancelErr = () => { const e = new Error('cancelled'); e.cancelled = true; return e; };
+let HEAVY = Promise.resolve();
+const heavy = fn => { const run = HEAVY.then(fn, fn); HEAVY = run.then(() => {}, () => {}); return run; };
+function mkWins(from, to, w) {   // newest window first
+  const out = []; let hi = to;
+  while (hi >= from) { let lo = addDays(hi, -(w - 1)); if (lo < from) lo = from; out.push([lo, hi]); hi = addDays(lo, -1); }
+  return out;
+}
+async function askWin(f, a, b, unit, alive) {   // one window, with the retries of a busy server
+  for (let at = 0; ; at++) {
+    if (alive && !alive()) throw cancelErr();
+    try { return await askOnce(f, a, b, unit); }
+    catch (e) {
+      if (e.timeout && daysIn(a, b) > 1) throw e;                       // the caller cuts the window in two
+      if (!(e.timeout || e.transient || e.net) || at >= WAITS.length || navigator.onLine === false) throw e;
+      await sleepAlive(WAITS[at] + Math.random() * 500, alive);
+    }
+  }
+}
+function askWith(f, from, to, unit, o) {
+  o = o || {};
+  return heavy(async () => {
+    const alive = o.alive, total = daysIn(from, to);
+    let win = Math.min(WIN_MAX, total);
+    const rec = FMS_WIN[f];
+    if (rec && rec.w) win = Math.min(win, Date.now() - rec.at > WIN_REGROW_MS ? rec.w * 2 : rec.w);
+    const queue = mkWins(from, to, win), seen = new Set(), rows = [];
+    let first = null, calls = 0, daysDone = 0, failedAt = 0;
+    while (queue.length) {
+      if (alive && !alive()) throw cancelErr();
+      const [a, b] = queue.shift(), n = daysIn(a, b);
+      let d;
+      try { d = await askWin(f, a, b, unit, alive); }
+      catch (e) {
+        if (e.timeout && n > 1) {   // cut it in two (newest half first) and remember that the size was too big
+          const mid = addDays(a, Math.floor(n / 2) - 1);
+          queue.unshift([addDays(mid, 1), b], [a, mid]);
+          failedAt = Date.now(); FMS_WIN[f] = { w: Math.max(1, Math.floor(n / 2)), at: failedAt }; winSave();
+          continue;
+        }
+        throw e;
+      }
+      calls++; daysDone += n;
+      if (!first) first = d;
+      (d.rows || []).forEach(r => { const k = rowKeyOf(r); if (k === '' || !seen.has(k)) { if (k !== '') seen.add(k); rows.push(r); } });
+      if (o.progress) o.progress({ done: daysDone, total, calls });
+      if (o.part && queue.length) o.part(rows);
+    }
+    if (!failedAt) { FMS_WIN[f] = { w: win, at: rec && rec.w === win ? rec.at : Date.now() }; if (win >= total) delete FMS_WIN[f]; winSave(); }
+    const out = Object.assign({}, first || {}, { rows });
+    out.calls = calls;
+    return out;
+  });
+}
 // one read of one FMS at a time; a second caller gets the same one
 function loadFlow(f) {
   const gen = S.gen, key = f + ':' + gen;
   if (S.run[key]) return S.run[key];
-  S.run[key] = ask(f).then(d => {
+  const first = !S.rows[f];
+  S.run[key] = ask(f, {
+    alive: () => gen === S.gen,
+    progress: p => { if (gen !== S.gen) return; S.prog[f] = p.total > 1 && p.done < p.total ? 'day ' + p.done + ' of ' + p.total : ''; if (S.flow === f || !S.flow) paintSub(); if (!S.flow && first) paintHome(); },
+    part: first ? (rows => { if (gen !== S.gen) return; S.rows[f] = rows; if (S.flow === f && !S.partT) { S.partT = setTimeout(() => { S.partT = 0; if (S.flow === f && S.run[key]) paint(); }, 1500); } }) : null
+  }).then(d => {
     if (gen !== S.gen) return;            // the dates / unit changed meanwhile
+    S.fail[f] = 0; S.calls[f] = d.calls || 1; S.prog[f] = '';
     S.me = d.me; if (f === 'shutdown') S.sdMe = d.me; S.cfg = d.cfg || null; if ('maintFrom' in d) S.maintFrom = d.maintFrom;
     S.rows[f] = d.rows || []; S.at[f] = Date.now(); delete S.err[f];
     // the follow-ups of these rows, and the manual steps of the flow (neither ever fails the report)
     return Promise.all([fuLoad(f), FLOWS[f] && FLOWS[f].steps.some(x => x.manual) ? mnLoad(f) : null]);
   }, e => {
-    if (gen !== S.gen) return;
-    S.err[f] = e.missing ? 'Not set up on the server yet. Admin: run ' + SQL_OF(f) + ' in the Supabase SQL Editor.' : e.message;
+    if (gen !== S.gen || e.cancelled) return;
+    S.prog[f] = '';
+    if (!e.missing) S.fail[f] = (S.fail[f] || 0) + 1;
+    S.err[f] = e.missing ? 'Not set up on the server yet. Admin: run ' + SQL_OF(f) + ' in the Supabase SQL Editor.'
+      : (e.timeout || e.transient) ? 'The server is busy: trying again by itself.' : e.message;
+    e.message = S.err[f];
     throw e;
   }).finally(() => delete S.run[key]);
   return S.run[key];
@@ -734,7 +830,7 @@ async function loadHome() {
 }
 function paintSub() {
   const at = S.flow ? S.at[S.flow] : Math.max(0, ...FLOW_KEYS.map(f => S.at[f] || 0));
-  $('navSub').textContent = [S.me && S.me.name, at ? 'Updated ' + fmt(new Date(at)).slice(6) : '', S.flow ? (officeOn(S.flow) ? 'office time' : '24-hour time') : 'Choose an FMS'].filter(Boolean).join(' · ');
+  $('navSub').textContent = [S.me && S.me.name, at ? 'Updated ' + fmt(new Date(at)).slice(6) : '', S.flow ? (officeOn(S.flow) ? 'office time' : '24-hour time') : 'Choose an FMS', (S.flow ? S.prog[S.flow] : FLOW_KEYS.map(k => S.prog[k]).find(Boolean)) ? 'reading ' + (S.flow ? S.prog[S.flow] : FLOW_KEYS.map(k => S.prog[k]).find(Boolean)) : ''].filter(Boolean).join(' · ');
 }
 const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>';
 function paintHome() {
@@ -745,7 +841,7 @@ function paintHome() {
     if (rows) {
       const ev = rows.map(r => evalRow(f, r, now)), running = ev.filter(e => e.status === 'run' || e.status === 'over').length, over = ev.filter(e => e.status === 'over').length;
       body = '<span class="fms-nums"><span><b>' + running + '</b><span>Running</span></span><span class="' + (over ? 'bad' : '') + '"><b>' + over + '</b><span>Delayed</span></span></span>';
-    } else body = '<span class="fms-msg">' + esc(S.err[f] || 'Counting…') + '</span>';
+    } else body = '<span class="fms-msg">' + esc(S.err[f] || (S.prog[f] ? 'Counting… ' + S.prog[f] : 'Counting…')) + '</span>';
     return '<div class="fms" style="--c:' + F.color + '"><button type="button" class="fms-go" data-go="' + f + '"><span class="fms-name">' + esc(F.label) + '</span><span class="fms-sub">' + esc(F.about) + '</span>' + body + '</button>'
       + (S.me && S.me.admin ? '<button type="button" class="icon-btn fms-set" data-set="' + f + '" title="Settings of ' + esc(F.label) + '" aria-label="Settings of ' + esc(F.label) + '">' + GEAR + '</button>' : '') + '</div>';
   }).join('');
@@ -793,6 +889,7 @@ function filtered() {
   const fx = (F.chips && S.fx[S.flow]) || '';
   let list = all.filter(e => (!step || (e.cur && e.cur.code === step)) && matchQuick(e) && !(S.quick === 'all' && !S.showDead && isDead(e)) && (!fx || F.chips.of(e.r) === fx)
     && (!words.length || (() => { const h = F.hay(e.r).concat(e.steps.map(s => s.by)).filter(Boolean).join(' ').toUpperCase(); return words.every(w => h.indexOf(w) >= 0); })()));
+  if (window.FmsCF) list = FmsCF.apply(S.flow, list);   // the filters by column (fms-colfilter.js)
   const so = $('fSort').value;
   list.sort((a, b) => so === 'delay' ? (b.delay - a.delay) || ((b.startAt || 0) - (a.startAt || 0))
     : so === 'old' ? (a.startAt || 0) - (b.startAt || 0) : (b.startAt || 0) - (a.startAt || 0));
@@ -813,6 +910,7 @@ function paint() {
   $('quick').innerHTML = QUICK.filter(([k]) => !F.complaint || (k !== 'hold' && k !== 'cancel')).map(([k, l]) => '<button class="chip' + (S.quick === k ? ' on' : '') + (k === 'over' ? ' warn' : '') + '" data-q="' + k + '">' + esc(l) + ' <b>' + cnt(k) + '</b></button>').join('')
     + (() => { const n = all.filter(isDead).length; return n || S.showDead ? '<button class="chip' + (S.showDead ? ' on' : '') + '" data-dead="1" title="Rejected, Cancelled and Closed rows are hidden from the All list until you show them">' + (S.showDead ? 'Hide' : 'Show') + ' Rejected / Cancelled / Closed <b>' + n + '</b></button>' : ''; })();
   $('quick2').innerHTML = chips2Html();
+  if (window.FmsCF) FmsCF.paintBar(all);
   { const fa = $('flowAct'), h = F.actions ? F.actions() : ''; fa.innerHTML = h; fa.hidden = !h; }   // a flow's own button above the list (Shutdown: Start Shutdown)
   // tiles: where the running rows wait
   const wait = {}; vis.forEach(e => { if (e.cur && !e.done && e.status !== 'cancel') { const k = e.cur.code; wait[k] = wait[k] || { n: 0, over: 0 }; wait[k].n++; if (e.cur.over) wait[k].over++; } });
@@ -1085,7 +1183,7 @@ function saveUi() { lsSet({ view: S.view, unit: $('fUnit').value, sort: $('fSort
   $('dim').addEventListener('click', closeSheet);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
   $('bRefresh').addEventListener('click', () => S.score ? scRun() : load());
-  $('bCsv').addEventListener('click', csv);
+  $('bCsv').addEventListener('click', () => { if (window.FmsReport) FmsReport.open(); else csv(); });   // the report popup (fms-report.js); the plain CSV only if that file is missing
   $('bTat').addEventListener('click', () => openSettings(S.flow));
   $('bScore').addEventListener('click', () => { S.pushed = true; location.hash = 'score'; });
   $('scGo').addEventListener('click', scRun); $('scXls').addEventListener('click', scExcel); $('scPdf').addEventListener('click', scPdf);
@@ -1094,7 +1192,8 @@ function saveUi() { lsSet({ view: S.view, unit: $('fUnit').value, sort: $('fSort
   // office hours before the first delay is worked out (a device copy opens it at once)
   if (window.OfficeTime) await OfficeTime.load(() => rpc('tm_office_hours_get'));
   show();
-  const due = () => !S.flow ? Date.now() - Math.min(...FLOW_KEYS.map(f => S.at[f] || 0)) > HOME_MS : Date.now() - (S.at[S.flow] || 0) > REFRESH_MS - 1000;
+  const slow = f => Math.min(10, Math.max(1 << Math.min(S.fail[f] || 0, 4), Math.ceil((S.calls[f] || 1) / 3)));   // a failing / many-window FMS is read less often
+  const due = () => !S.flow ? Date.now() - Math.min(...FLOW_KEYS.map(f => S.at[f] || 0)) > HOME_MS * Math.max(...FLOW_KEYS.map(slow)) : Date.now() - (S.at[S.flow] || 0) > REFRESH_MS * slow(S.flow) - 1000;
   const idle = () => !document.hidden && !sheetOpen() && navigator.onLine !== false && !(document.activeElement && document.activeElement.id === 'fQ');
   setInterval(() => { if (idle() && due()) load(true); }, REFRESH_MS);
   document.addEventListener('visibilitychange', () => { if (idle() && due()) load(true); });

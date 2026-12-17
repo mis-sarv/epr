@@ -38847,6 +38847,7 @@ function gbCss_(){
    +'#gbOv .gb-fetch{padding:6px 12px;border:0;border-radius:6px;background:#6d28d9;color:#fff;font-weight:800;font-size:12px;cursor:pointer;}'
    +'#gbOv .gb-fetch:hover{background:#5b21b6;}#gbOv .gb-note{font-size:11px;color:#94a3b8;font-weight:600;}'
    +'#gbOv .gb-cx,#gbOv .gb-restore{padding:5px 10px;border:1px solid #fca5a5;border-radius:6px;background:#fff;color:#b91c1c;font-weight:800;font-size:11.5px;cursor:pointer;}'
+   +'#gbOv .gb-foc{padding:5px 10px;border:1px solid #fcd34d;border-radius:6px;background:#fffbeb;color:#92400e;font-weight:800;font-size:11.5px;cursor:pointer;}#gbOv .gb-foc:hover{background:#fef3c7;}'
    +'#gbOv .gb-cx:hover{background:#fef2f2;}#gbOv .gb-restore{border-color:#cbd5e1;color:#334155;}#gbOv .gb-restore:hover{background:#f1f5f9;}'
    +'#gbOv .gb-why{margin-top:6px;padding:6px 8px;border-radius:6px;background:#f1f5f9;color:#334155;font-size:11.5px;font-weight:600;word-break:break-word;}'
    +'#gbOv .gb-empty{font-size:12px;color:#94a3b8;text-align:center;padding:18px 6px;}'
@@ -38868,6 +38869,7 @@ function gbEnsure_(){
   byId('gbClose').addEventListener('click',gbClose_);
   byId('gbCols').addEventListener('click',e=>{
     const b=e.target.closest('.gb-fetch');if(b)return gbFetch_(b.getAttribute('data-v'));
+    const fo=e.target.closest('.gb-foc');if(fo)return gbAdjustFoc_(fo.getAttribute('data-id'));
     const cp=e.target.closest('.gb-cxp');if(cp)return gbCancelInp_(cp.getAttribute('data-id'));
     const c=e.target.closest('.gb-cx');if(c)return gbCancel_(c.getAttribute('data-uid'));
     const r=e.target.closest('.gb-restore');if(r)return gbRestore_(r.getAttribute('data-uid'));
@@ -38964,7 +38966,7 @@ function gbItems_(){
   });
   (S.chl||[]).forEach(r=>{
     const due=inwChallanDue_(r), nb=String(r.entry_type||'').toUpperCase()==='INWARD NB', ci=r.challan_info||{};
-    out.push({kind:'CHL',col:'CHL',val:CHL_PFX+r.id,nb,nature:'Purchase',no:r.document_no||'-',title:r.supplier_name||'-',
+    out.push({kind:'CHL',cid:r.id,canFoc:true,col:'CHL',val:CHL_PFX+r.id,nb,nature:'Purchase',no:r.document_no||'-',title:r.supplier_name||'-',
       lines:[r.invoice_no?'Challan '+r.invoice_no:'',r.receiving_date?'Received '+gbD_(r.receiving_date):'',
         ci.billDue?'Bill due '+gbD_(ci.billDue):'',pNum(ci.amount)?'Amount ₹ '+nNum_(ci.amount):'',r.po_number?'PO '+r.po_number:''].filter(Boolean),
       pill:due.txt,pillCls:due.late?'bad':'wait',tag:nb?'NB':'',late:!!due.late,btn:'Add Bill ▸'});
@@ -39012,6 +39014,7 @@ function gbCard_(i,c){
     +(i.kind==='CX'||i.kind==='CXP'?'<div class="gb-why"><b>Remarks:</b> '+escText(i.remarks||'-')+'</div>':'')
     +'<div class="gb-act">'+(i.fetchable?'<button type="button" class="gb-fetch" data-v="'+escText(i.val)+'">'+escText(i.btn||'Fetch Data ▸')+'</button>'
       :i.why?'<span class="gb-note">'+escText(i.why)+'</span>':'')
+    +(i.canFoc&&isAdmin()?'<button type="button" class="gb-foc" data-id="'+escText(String(i.cid))+'" title="No bill will come: close this challan entry as FOC (Admin, with a reason + your PIN)">Adjust as FOC</button>':'')
     +(i.canCancel&&isAdmin()?'<button type="button" class="gb-cx" data-uid="'+escText(i.uid)+'" title="Cancel this gate entry (Admin, with remarks + PIN)">Cancel</button>':'')
     +(i.canCancelInp&&isAdmin()?'<button type="button" class="gb-cx gb-cxp" data-id="'+escText(String(i.pid))+'" title="Cancel this Store Inward No. (Admin, with remarks + your PIN). The number is not used again.">Cancel</button>':'')
     +(i.kind==='CX'&&isAdmin()?'<button type="button" class="gb-restore" data-uid="'+escText(i.uid)+'" title="Take the cancel back (Admin + PIN)">Restore</button>':'')
@@ -39082,6 +39085,43 @@ async function gbCancelInp_(id){
   catch(e){return showToast(e.code==='PIN_INVALID'?'Wrong PIN':e.code==='NOT_OPEN'?'It is not open any more ('+escText((e.data&&e.data.status)||'')+')':'Not cancelled: '+escText(e.message||e),'error');}
   if(sarvInwPendActive&&String(sarvInwPendActive.id)===String(id))clearInwardForm();
   showToast('Store Inward No. '+escText(it.no)+' cancelled');
+  sarvInwGate.at=0;GB.sig='';
+  await gbLoad_(true);
+}
+
+/* ADJUST AS FOC (2026-12-17): a Challan · Bill pending entry whose bill will never come (the material was free of cost) is cleared from the
+   board by the Admin: a reason (5+ letters) and the Admin's own PIN, then the entry's challan_info is closed (billAt / billNo 'FOC (no bill)',
+   so every reader that lists "bill pending" drops it) with the note challan_info.foc {at, by, reason}, and foc_info is set like an FOC entry
+   (Bill Check shows the FOC pill and the reason). Stock, rates and the PDF are not touched. Nothing is booked in Bill Check by this. */
+async function gbAdjustFoc_(id){
+  const it=GB.items.find(i=>i.kind==='CHL'&&String(i.cid)===String(id));
+  if(!it)return;
+  if(!isAdmin())return showToast('Only the Admin can adjust a challan entry as FOC','warn');
+  const reason=await sarvAskText_({title:'Adjust challan entry '+it.no+' as FOC',
+    message:it.title+'. No bill will come for this challan: the entry leaves "Challan · Bill pending" and is kept as a FOC entry. Stock and the PDF stay as they are.',
+    label:'Why is it FOC (no bill)?',placeholder:'Reason (compulsory)',okText:'Continue',required:true,minLen:5});
+  if(reason==null)return;
+  const pin=await askSecret({title:'Confirm with your PIN',subtitle:'Adjust challan entry '+it.no+' as FOC',recordInfo:it.title,label:'Your PIN',confirmText:'Adjust as FOC'});
+  if(pin==null||!String(pin).trim())return;
+  try{
+    const v=await SB.rpc('verify_app_user_pin',{p_user_id:String(sarvCurrentUser&&sarvCurrentUser.id||''),p_pin:String(pin).trim()});
+    if(v.error)throw v.error;
+    if(!v.data)return showToast('Incorrect PIN; nothing changed','error');
+    // read it again: the bill may have been booked meanwhile
+    const cur=await SB.from('inward_entries').select('id,challan_info,foc_info').eq('id',it.cid).maybeSingle();
+    if(cur.error)throw cur.error;
+    const ci=cur.data&&cur.data.challan_info;
+    if(!ci||ci.billAt){sarvInwGate.at=0;GB.sig='';await gbLoad_(true);return showToast('This challan entry is not pending any more (its bill is booked or it is already adjusted).','warn');}
+    const now=new Date().toISOString(), by=inwChallanMe_();
+    const newCi=Object.assign({},ci,{billAt:now,billBy:by,billNo:'FOC (no bill)',billDate:null,foc:{at:now,by:by,reason:String(reason).trim()}});
+    const focInfo={on:true,reason:String(reason).trim(),by:by,at:now,items:[],paidAmount:0,via:'CHALLAN_ADJUST'};
+    let u=await SB.from('inward_entries').update({challan_info:newCi,foc_info:cur.data.foc_info&&cur.data.foc_info.on?cur.data.foc_info:focInfo}).eq('id',it.cid).select('id');
+    if(u.error&&(u.error.code==='42703'||/foc_info/i.test(u.error.message||'')))   // the FOC column is not there: the challan part alone
+      u=await SB.from('inward_entries').update({challan_info:newCi}).eq('id',it.cid).select('id');
+    if(u.error)throw u.error;
+    if(!u.data||!u.data.length)return showToast('Not saved: no permission to change this entry.','error');
+  }catch(e){return dbError(e);}
+  showToast('Challan entry <b>'+escText(it.no)+'</b> adjusted as FOC: it left Challan · Bill pending');
   sarvInwGate.at=0;GB.sig='';
   await gbLoad_(true);
 }

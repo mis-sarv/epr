@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>Sarv India Gate</title>
+<!-- ROOT PAGE OF THE GATE REPOSITORY (2026-12-17). Put THIS file at the root of the gate repo, beside gate-1/, gate-2/ and gate-common/.
+     It shows one button for each gate folder that really is in the repo: it asks the site for gate-1/index.html and gate-2/index.html and
+     shows a button only for the one(s) found, so a repo that holds only gate-1/ shows only Gate-1, a repo with only gate-2/ shows only Gate-2.
+     When the page cannot ask (opened as a file from a disk, no internet) both buttons are shown. The links are relative, so it also works
+     under a sub-folder address such as https://user.github.io/REPO/. Nothing here talks to the database. -->
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--text:#f8fafc;--mut:#94a3b8;--g1:#0d9488;--g2:#4f46e5}
+  @media (prefers-color-scheme:light){:root{--bg:#f1f5f9;--card:#fff;--line:#e2e8f0;--text:#0f172a;--mut:#64748b}}
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+  .card{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:28px 22px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+  h1{margin:0;font-size:21px;font-weight:800;letter-spacing:.2px}
+  .sub{margin:6px 0 22px;font-size:13px;color:var(--mut);font-weight:600}
+  .btns{display:flex;flex-direction:column;gap:12px}
+  a.btn{display:block;padding:16px 14px;border-radius:16px;color:#fff;text-decoration:none;font-size:17px;font-weight:800;letter-spacing:.3px;-webkit-tap-highlight-color:transparent;transition:transform .12s,filter .12s}
+  a.btn small{display:block;margin-top:3px;font-size:11.5px;font-weight:600;opacity:.85}
+  a.btn:active{transform:scale(.98);filter:brightness(.92)}
+  a.btn:focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
+  a.g1{background:var(--g1)}a.g2{background:var(--g2)}
+  .note{margin:0;font-size:13px;color:var(--mut);font-weight:600;line-height:1.45}
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>Sarv India Gate</h1>
+  <p class="sub" id="sub">Choose your gate</p>
+  <div class="btns" id="btns"><p class="note">Checking…</p></div>
+</main>
+<script>
+(function () {
+  var GATES = [
+    { n: '1', name: 'Gate-1', hint: 'Unit-1 · Store 1', cls: 'g1', path: 'gate-1/' },
+    { n: '2', name: 'Gate-2', hint: 'Unit-2 · Store 2', cls: 'g2', path: 'gate-2/' }
+  ];
+  var box = document.getElementById('btns'), sub = document.getElementById('sub');
+  // is that gate's login page really on this site? (a missing folder answers 404; no answer at all = unknown)
+  function has(g) {
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    var done = false;
+    return new Promise(function (resolve) {
+      var t = setTimeout(function () { if (!done) { done = true; resolve(null); } }, 6000);
+      fetch(g.path + 'index.html', { method: 'GET', cache: 'no-store' }).then(function (r) {
+        if (done) return; done = true; clearTimeout(t); resolve(!!r.ok);
+      }, function () { if (done) return; done = true; clearTimeout(t); resolve(null); });
+    });
+  }
+  function paint(list) {
+    if (!list.length) { sub.textContent = ''; box.innerHTML = '<p class="note">No gate is installed here.</p>'; return; }
+    sub.textContent = list.length === 1 ? 'Tap to open your gate' : 'Choose your gate';
+    box.innerHTML = list.map(function (g) {
+      return '<a class="btn ' + g.cls + '" href="' + g.path + '">' + g.name + '<small>' + g.hint + '</small></a>';
+    }).join('');
+  }
+  Promise.all(GATES.map(has)).then(function (res) {
+    var found = GATES.filter(function (g, i) { return res[i] === true; });
+    var unknown = res.every(function (r) { return r === null; });   // could not ask at all: show both
+    paint(unknown ? GATES : found);
+  });
+})();
+</script>
+</body>
+</html>
