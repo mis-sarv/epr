@@ -37127,6 +37127,13 @@ function inwGateIsRetEntry_(r){return !!r&&/^REPAIR$/i.test(String(r.refType||''
    TRANSFER OUT while it is still on the way, transit), each with its pipeline Store X Outward -> Gate X Out -> Gate Y In -> Store Y entry. Every other
    form leaves them out. Booked like a gate Inward: inward_entries.gate_entry_no = the TRANSFER IN entry's number. */
 function inwIsTrForm_(){return (byId('inwNatureOfInward')?.value||'')==='Transfer';}
+/* NATURE OF INWARD IN THE GATE ENTRY NO. LIST (2026-12-18): the store's own entries in the box (a Challan · Bill pending row, a Store Inward No.) are offered only on
+   a form of the SAME Nature of Inward as they were made with (and, as before, the same Entry Type): a Purchase challan is not offered on an Expense (or Return /
+   Transfer) form, an Expense one only on Expense. The Nature is compared without case (the data holds EXPENSE, the dropdown Expense; Return = 'Repaired'); a
+   record with no nature is a Purchase (older rows). The gate's own entries (Inward, Visitor, Sample, Hydra) have no nature and follow the rules above. */
+const inwNatKey_=v=>{const k=String(v||'').trim().toLowerCase();return k==='return'?'repaired':(k||'purchase');};
+const inwFormNat_=()=>inwNatKey_(byId('inwNatureOfInward')?.value);
+const inwNatOk_=v=>inwNatKey_(v)===inwFormNat_();
 function inwGateIsTrEntry_(r){return !!r&&r.kind==='TRANSFER';}
 /* HYDRA / JCB (2026-12-17, sql/GATE_HYDRA_STORE_LIST_MIGRATION.sql): a gate Hydra / JCB entry (gate › Hydra / JCB › New Entry) is listed here once its approver
    approves it, so the Store books its bill (Inward / Inward NB, Gate Entry No. = HYD-xxxx) like any gate entry; it shows as pending on the Gate Entry Board until then.
@@ -37251,7 +37258,7 @@ async function inwGateLoad_(force){
       }catch(e){S.inpErr=e.message||String(e);S.inp=S.inp||[];}
       // CHALLAN ENTRY: this store's Inwards booked against a challan whose bill is not in yet
       try{
-        let q=SB.from('inward_entries').select('id,document_no,entry_type,supplier_name,invoice_no,invoice_date,receiving_date,notes,gate_entry_no,po_number,challan_info,created_at')
+        let q=SB.from('inward_entries').select('id,document_no,entry_type,nature_of_inward,supplier_name,invoice_no,invoice_date,receiving_date,notes,gate_entry_no,po_number,challan_info,created_at')
           .not('challan_info','is',null).is('challan_info->>billAt',null).order('id',{ascending:false}).limit(200);
         if(sarvHasStoreCol!==false)q=q.eq('store',store);
         const c=await q;
@@ -37280,7 +37287,7 @@ function inwGateRender_(){
   /* A Return form (Nature of Inward = Return) offers ONLY the gate's Pending Return entries (2026-11-27): no other gate
      entry, Store Inward No., challan or unloading bill; the Store Inward No. loaded on the form stays (its link). */
   const isActive=p=>!!(sarvInwPendActive&&String(p.id)===String(sarvInwPendActive.id));
-  const inp=inpAll.filter(p=>(!ret&&typeOk(p.entryType))||isActive(p));
+  const inp=inpAll.filter(p=>(!ret&&typeOk(p.entryType)&&inwNatOk_(p.payload&&p.payload.natureOfInward))||isActive(p));   // + the same Nature of Inward (inwNatOk_)
   /* (2026-11-27) A gate entry the guard made as INWARD NB (gate In Entry Type, inEntryType from gate_inward_list) is
      offered only on an INWARD NB form, and one made through the gate's Pending Returnable (refType REPAIR) only while
      Nature of Inward = Return ('Repaired'), which then offers nothing else; the record being edited keeps its own. */
@@ -37296,7 +37303,7 @@ function inwGateRender_(){
        :ret?' is not a Pending Return: with Nature of Inward = Return only the gate\'s <b>Pending Return</b> entries are offered.'
        :' is a <b>Pending Returnable</b> (Repair Return) at the gate: it is offered only when the Nature of Inward is Return.'),'warn');
    }}
-  S.renderRet=ret;S.renderTr=tr;
+  S.renderRet=ret;S.renderTr=tr;S.renderNat=inwFormNat_();
   const ulOpts=nb&&!ret?(S.ulList||[]).filter(r=>!r.usedBy||r.usedBy.id===mine):[];
   S.renderNb=nb;
   const inpHtml=inp.length?'<optgroup label="Store Inward No. · submitted, waiting / approved">'+inp.map(p=>
@@ -37307,7 +37314,7 @@ function inwGateRender_(){
     return '<option value="'+escText(INW_UL_PFX+r.no)+'">UL · '+escText(r.no)+(sup?' · Supplier '+escText(sup):'')+' · Unloader '+escText(w.name||'-')+' · '+escText((r.inward||{}).no||'-')
       +' · '+t.n+' item(s)'+(t.wt?' · '+escText(inwGateUlNum_(t.wt))+' Kg':'')+'</option>';}).join('')+'</optgroup>':'';
   // CHALLAN ENTRY: the Inwards booked against a challan, waiting for their bill
-  const chl=mine||ret?[]:(S.chl||[]).filter(r=>typeOk(r.entry_type));
+  const chl=mine||ret?[]:(S.chl||[]).filter(r=>typeOk(r.entry_type)&&inwNatOk_(r.nature_of_inward));   // a Purchase challan is not offered on an Expense form (inwNatOk_)
   const chlHtml=chl.length?'<optgroup label="Challan · Bill pending (add the Original Invoice)">'+chl.map(r=>{
     const due=inwChallanDue_(r);
     return '<option value="'+escText(CHL_PFX+r.id)+'">'+escText(r.document_no||'-')+' · '+escText(r.supplier_name||'-')
@@ -37393,8 +37400,8 @@ function inwGateInfo_(){
     }
     // counted like the list: only this form's Entry Type (inwGateRender_)
     const nbF=inwIsNbForm_(), tOk=t=>(String(t||'INWARD').toUpperCase()==='INWARD NB')===nbF;
-    const chlT=(S.chl||[]).filter(r=>tOk(r.entry_type));
-    const ni=(S.inp||[]).filter(p=>tOk(p.entryType)).length, nc=chlT.length, nco=chlT.filter(r=>inwChallanDue_(r).late).length;
+    const chlT=(S.chl||[]).filter(r=>tOk(r.entry_type)&&inwNatOk_(r.nature_of_inward));
+    const ni=(S.inp||[]).filter(p=>tOk(p.entryType)&&inwNatOk_(p.payload&&p.payload.natureOfInward)).length, nc=chlT.length, nco=chlT.filter(r=>inwChallanDue_(r).late).length;
     box.innerHTML=(nc?'<div style="margin-bottom:4px;color:'+(nco?'#b91c1c':'#92400e')+';font-weight:700;">'+nc+' Inward'+(nc===1?'':'s')+' booked against a challan wait for the bill'+(nco?' ('+nco+' overdue)':'')+'. Choose one under "Challan · Bill pending" to add its Original Invoice.</div>':'')
       +(ni?'<div style="margin-bottom:4px;color:#1e3a8a;font-weight:700;">'+ni+' entr'+(ni===1?'y':'ies')+' submitted and waiting / approved under a Store Inward No. (at the top of the list). Choose one to see its step, or to Submit it once approved.</div>':'')
       +(S.inpNoMig&&isAdmin()?'<div style="margin-bottom:4px;color:#92400e;font-weight:700;">The Store Inward No. on Submit needs sql/INWARD_PENDING_MIGRATION.sql (Admin).</div>':'')
@@ -37630,7 +37637,7 @@ async function inwGateRefresh_(force){
   const before=sarvInwGate.list, beforeUl=sarvInwGate.ulList, beforeInp=sarvInwGate.inp;
   await inwGateLoad_(force);
   inpFollow_();
-  if(force||before!==sarvInwGate.list||beforeUl!==sarvInwGate.ulList||beforeInp!==sarvInwGate.inp||sarvInwGate.renderNb!==inwIsNbForm_()||sarvInwGate.renderRet!==inwIsRetForm_()||sarvInwGate.renderTr!==inwIsTrForm_()||!byId('inwGateEntryNo').options.length)inwGateRender_();
+  if(force||before!==sarvInwGate.list||beforeUl!==sarvInwGate.ulList||beforeInp!==sarvInwGate.inp||sarvInwGate.renderNb!==inwIsNbForm_()||sarvInwGate.renderRet!==inwIsRetForm_()||sarvInwGate.renderTr!==inwIsTrForm_()||sarvInwGate.renderNat!==inwFormNat_()||!byId('inwGateEntryNo').options.length)inwGateRender_();
   else inwGateInfo_();
   // the Unloader uploaded while the Store waited on the form: their photos come in by themselves
   const r=(sarvInwGate.list||[]).find(x=>x.no===inwGateVal_());

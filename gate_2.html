@@ -3188,6 +3188,7 @@
             await gateSync(false);
             await visPollNow(false);
             await inwTrackNow(false);
+            nbCfgLoad(false);   // NB SECTIONS SWITCH: checked with every auto sync (it asks the server at most every 30 s)
         }
         // "10:42:15 am" today, "23 Nov, 10:42:15 am" on an older day
         function gateSyncStamp(iso) {
@@ -6481,7 +6482,7 @@
                 const canDone = st === 'APPROVED' || (VIS_NOMIG && !a);
                 acts = `<button onclick="openPassModal('${esc(e.id)}')" class="ios-btn flex-1 py-2 rounded-xl ${st === 'APPROVED' ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700'} text-[11px] font-extrabold flex items-center justify-center gap-1"><i class="fa-solid fa-print"></i> Digital Pass</button>`
                     + (canDone ? `<button onclick="visMarkDone('${esc(e.id)}')" class="ios-btn flex-1 py-2 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold flex items-center justify-center gap-1"><i class="fa-solid fa-check"></i> Done</button>` : '')
-                    + (st === 'REJECTED' || st === 'PENDING' || !a ? `<button onclick="openVisitorOut('${esc(e.id)}')" class="ios-btn px-3 py-2 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-extrabold flex items-center justify-center gap-1"><i class="fa-solid fa-right-from-bracket"></i> Out</button>` : '');
+                    + (st === 'REJECTED' || (VIS_NOMIG && !a) ? `<button onclick="openVisitorOut('${esc(e.id)}')" class="ios-btn px-3 py-2 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-extrabold flex items-center justify-center gap-1"><i class="fa-solid fa-right-from-bracket"></i> Out</button>` : '');
                 return `<div class="rounded-2xl border ${st === 'APPROVED' ? 'border-emerald-300 bg-emerald-50/40' : st === 'REJECTED' ? 'border-red-200 bg-red-50/40' : 'border-gray-200 bg-white'} p-3 space-y-2.5">
                     <div class="flex items-start gap-3">
                         ${visThumb(e, 'w-12 h-12 rounded-xl shrink-0')}
@@ -6556,9 +6557,20 @@
         }
 
         // ── Out: photo + remarks, both compulsory ──
+        /* NO OUT BEFORE THE HOST DECIDES (2026-12-18): a visitor sent for approval cannot be marked Out while the request is still waiting (or not yet made on the
+           server): going out first cancelled the request ("Went out before a decision") and a Working visitor then never reached the ERP Gate Entry list (VSN-0019).
+           Approved, Rejected (and any older cancelled request) may go out; a server without the approval system (VIS_NOMIG) keeps the old rule. Every Out (list, pass,
+           Verify, scan) passes openVisitorOut, saveVisitorOut checks again. Hydra / JCB, Sample and Inward have their own rules and are not touched. */
+        function visOutBlocked_(e) {
+            if (!isVisitor(e) || !e.needApproval || e.visDoneAt || VIS_NOMIG) return false;
+            const st = visAprStatus(e);
+            return !st || st === 'PENDING';
+        }
+        function visOutBlockMsg_(e) { const a = visApr(e); return 'Out only after ' + ((a && (a.host || e.host)) || e.host || 'the host') + ' approves or rejects (Approval Pending)'; }
         function openVisitorOut(id) {
             const e = gateEntries.find(x => x.id === id);
             if (!e || e.status !== 'IN') return;
+            if (visOutBlocked_(e)) { closePassModal(); closeQrVerifyModal(); showView('visitorPending'); showIosBanner(visOutBlockMsg_(e), 'error'); return; }
             // a Hydra / JCB goes out only from Existing Hydra once its store entry is done, or straight away when it never started work (pending / rejected)
             const hyd = isHydra(e);
             if (hyd && !isHydPending(e) && e.hydraStage !== 'STORE_APPROVED') {
@@ -6622,6 +6634,7 @@
         function saveVisitorOut() {
             const e = gateEntries.find(x => x.id === VIS_OUT_ID);
             if (!e) { closeVisitorOut(); return; }
+            if (visOutBlocked_(e)) { closeVisitorOut(); showIosBanner(visOutBlockMsg_(e), 'error'); return; }
             const remarks = document.getElementById('visOutRemarks').value.trim();
             const hyd = isHydra(e), inw = isInward(e);
             // Inward with a weighbridge Gross: the empty vehicle's Tare (compulsory, not above the Gross; a Tare from In may be changed)
@@ -6859,8 +6872,8 @@
             try { if (document.getElementById('inwExistList')) renderInwardExisting(); } catch (e) { }
         }
         async function nbCfgLoad(force) {
-            if (!force && NB_CFG && NB_CFG.server && Date.now() - (NB_CFG.at || 0) < 5 * 60000) return NB_CFG;
-            if (!force && Date.now() - (nbCfgLoad.lastTry || 0) < 60000) return NB_CFG;   // a failed read is not repeated on every redraw
+            if (!force && NB_CFG && NB_CFG.server && Date.now() - (NB_CFG.at || 0) < 30000) return NB_CFG;   // 30 s: an Un-hide / Hide reaches the phones within about half a minute
+            if (!force && Date.now() - (nbCfgLoad.lastTry || 0) < 20000) return NB_CFG;   // a failed read is not repeated on every redraw
             if (!GATE_USER || GATE_OFFLINE || navigator.onLine === false) return NB_CFG;
             if (nbCfgLoad.busy) return nbCfgLoad.busy;
             nbCfgLoad.lastTry = Date.now();
@@ -8446,8 +8459,8 @@
                                     The request reaches the server with the entry (gate_entry_save; the same
                                     gate_visitor_approvals table as the visitors, GATE2_VISITOR_APPROVAL_MIGRATION.sql)
                                     and the approver approves it on the launcher with his own PIN, or rejects it.
-             Approval Pending       the decision (same quick poll as the visitors); Approved -> Start Work starts the
-                                    minute timer (workStart); Pending / Rejected -> Out straight away.
+             Approval Pending       the decision (same quick poll as the visitors); Approved -> the work starts BY ITSELF
+                                    (hydAutoStart: minute timer from the approval time); Pending / Rejected -> Out straight away.
              Existing Hydra / JCB   Inside: Running timer -> Stop (work complete photo) -> Store Entry -> Out with a
                                     photo + remarks (the Visitor Out popup); Out: the last VIS_OUT_DAYS days.
            The decision (entry.visApproval) is SERVER-OWNED, exactly as for a visitor. Hydra entries from before this flow
@@ -8523,13 +8536,14 @@
 
         // badges of the Hydra menu + whichever Hydra list is open (called from visRefreshUi)
         function hydRefreshUi() {
+            if (!hydNoApproval()) hydAutoStart();   // approved = work started + timer running, no Start Work button
             const pend = gateEntries.filter(isHydPending), inside = gateEntries.filter(isHydInside);
             const ready = pend.filter(e => visAprStatus(e) === 'APPROVED').length;
             const pb = document.getElementById('hydPendBadge'), ib = document.getElementById('hydInsideBadge');
             if (pb) { pb.textContent = pend.length; pb.classList.toggle('hidden', !pend.length); }
             if (ib) { ib.textContent = inside.length; ib.classList.toggle('hidden', !inside.length); }
             const sub = document.getElementById('hydPendSub');
-            if (sub) sub.textContent = ready ? `${ready} approved: press Start Work` : "Waiting for the approver's PIN";
+            if (sub) sub.textContent = ready ? `${ready} approved: starting...` : "Waiting for the approver's PIN · work starts by itself on approval";
             const active = id => { const v = document.getElementById(id); return v && v.classList.contains('active'); };
             if (active('view-hydraPending')) renderHydraPending();
             // a Store Entry No being typed in a card is not thrown away by a redraw
@@ -8609,6 +8623,31 @@
             }).join('');
         }
 
+        /* AUTO START ON APPROVAL (2026-12-18): a Hydra / JCB sent for approval starts work BY ITSELF the moment the approver APPROVES: no Start Work button any more
+           (the button stays only as a fallback). The timer counts from the APPROVED time (the approval's decidedAt, the same on every phone, so two phones that both
+           notice it write the same workStart); an approval older than HYD_AUTO_MAX_MS (a phone that was off, or an entry approved before this rule) starts now instead,
+           so no old entry shows a huge timer. Same fields as hydStartWork writes (hydDoneAt / hydDoneBy / workStart / hydraStage RUNNING / host). Only an entry the
+           server knows (_syncedAt) with an APPROVED answer; a server without the Hydra approval (hydNoApproval) keeps the manual Start Work. Run from hydRefreshUi. */
+        const HYD_AUTO_MAX_MS = 12 * 3600000;
+        let HYD_AUTO_BUSY = false;
+        function hydAutoStart() {
+            if (HYD_AUTO_BUSY) return;
+            HYD_AUTO_BUSY = true;
+            try {
+                gateEntries.filter(e => isHydPending(e) && e._syncedAt && visAprStatus(e) === 'APPROVED').forEach(e => {
+                    if (!isHydPending(e)) return;
+                    const a = visApr(e) || {}, dt = a.decidedAt ? new Date(a.decidedAt).getTime() : NaN;
+                    const t = !isNaN(dt) && Date.now() - dt <= HYD_AUTO_MAX_MS && dt <= Date.now() ? new Date(dt).toISOString() : new Date().toISOString();
+                    e.hydDoneAt = t;
+                    e.hydDoneBy = 'AUTO (approved)';
+                    e.workStart = t;
+                    e.hydraStage = 'RUNNING';
+                    e.host = `Approver: ${e.approver || '-'} • Timer Running`;
+                    touchEntry(e);
+                    showIosBanner(`${e.name}: approved, work started and timer running`, 'success');
+                });
+            } finally { HYD_AUTO_BUSY = false; }
+        }
         // Approved -> the work starts now: the minute timer counts from here, the entry moves to Existing Hydra / JCB
         function hydStartWork(id) {
             const e = gateEntries.find(x => x.id === id);
@@ -8918,7 +8957,7 @@
                                        the next Inward No. (series IN, taken at Save). The request reaches the server with
                                        the entry (gate_entry_save, the same gate_visitor_approvals table) and the approver
                                        decides on the launcher with his own PIN.
-             Approval Pending          Approved -> Done = inward complete: a NON-RETURNABLE one is closed (status CLOSED,
+             Approval Pending          Approved -> Done by ITSELF (smpAutoDone; only a Dharam Kanta Tare waits for the guard) = inward complete: a NON-RETURNABLE one is closed (status CLOSED,
                                        nothing goes back), a RETURNABLE one waits in Return Pending (status IN).
                                        Pending / Rejected -> Close (sent back, status OUT, with a reason).
              Return Pending            the returnable items still with us -> Return · Outward: item photo (compulsory) and
@@ -8947,12 +8986,13 @@
 
         // badges of the tile / menu + whichever Sample list is open (called from visRefreshUi)
         function smpRefreshUi() {
+            if (!hydNoApproval()) smpAutoDone();   // approved = Done · Inward by itself (not while a Dharam Kanta Tare is still to be weighed)
             const pend = gateEntries.filter(isSmpPending), ret = gateEntries.filter(isSmpReturnPending);
             const ready = pend.filter(e => visAprStatus(e) === 'APPROVED').length;
             const set = (id, n) => { const b = document.getElementById(id); if (b) { b.textContent = n; b.classList.toggle('hidden', !n); } };
             set('smpPendBadge', pend.length); set('smpRetBadge', ret.length); set('smpRetBadge2', ret.length);
             const sub = document.getElementById('smpPendSub');
-            if (sub) sub.textContent = ready ? `${ready} approved: press Done to complete the inward` : "Waiting for the approver's PIN";
+            if (sub) sub.textContent = ready ? `${ready} approved: enter the Tare and press Done` : "Waiting for the approver's PIN · inward is done by itself on approval";
             const mb = document.getElementById('smpMainBadge');
             if (mb) {
                 const txt = ready ? ready + ' APPROVED' : pend.length ? pend.length + ' PENDING' : ret.length ? ret.length + ' RETURN' : '';
@@ -9157,6 +9197,38 @@
                 </div>`;
         }
 
+        /* AUTO DONE · INWARD ON APPROVAL (2026-12-18): a Sample & Other entry sent for approval is completed BY ITSELF the moment the approver APPROVES, exactly as the
+           Done · Inward button would: NON-RETURNABLE = status CLOSED (closedAt), RETURNABLE = stays IN and waits in Return Pending. Done time = the APPROVED time (the
+           approval's decidedAt, the same on every phone); an approval older than SMP_AUTO_MAX_MS (a phone that was off, or an entry approved before this rule) is done now.
+           ONE EXCEPTION: an entry with a Dharam Kanta Gross but no Tare yet (inwDkNeedsTare) still waits for the guard: the empty vehicle is weighed after unloading and
+           the Tare is asked by the Done · Inward button. Only an entry the server knows (_syncedAt) with an APPROVED answer; a server without the approval system
+           (hydNoApproval) keeps the manual Done. Run from smpRefreshUi. */
+        const SMP_AUTO_MAX_MS = 12 * 3600000;
+        let SMP_AUTO_BUSY = false;
+        function smpAutoDone() {
+            if (SMP_AUTO_BUSY) return;
+            SMP_AUTO_BUSY = true;
+            try {
+                gateEntries.filter(e => isSmpPending(e) && e._syncedAt && visAprStatus(e) === 'APPROVED' && !inwDkNeedsTare(e)).forEach(e => {
+                    if (!isSmpPending(e)) return;
+                    const a = visApr(e) || {}, dt = a.decidedAt ? new Date(a.decidedAt).getTime() : NaN;
+                    const now = !isNaN(dt) && Date.now() - dt <= SMP_AUTO_MAX_MS && dt <= Date.now() ? new Date(dt).toISOString() : new Date().toISOString();
+                    e.smpDoneAt = now;
+                    e.smpDoneBy = 'AUTO (approved)';
+                    if (smpReturnable(e)) {
+                        e.smpStage = 'RETURN_PENDING';
+                        e.host = `Approver: ${e.approver || '-'} • Return Pending`;
+                    } else {
+                        e.smpStage = 'DONE';
+                        e.status = 'CLOSED';
+                        e.closedAt = now;
+                        e.host = `Approver: ${e.approver || '-'} • Inward Done (Non-Returnable)`;
+                    }
+                    touchEntry(e);
+                    showIosBanner(smpReturnable(e) ? `${e.id}: approved, inward done, waiting to go back` : `${e.id}: approved, inward done and closed`, 'success');
+                });
+            } finally { SMP_AUTO_BUSY = false; }
+        }
         // Approved -> the inward is complete: non-returnable = closed, returnable = waits in Return Pending
         async function smpMarkDone(id) {
             const e = gateEntries.find(x => x.id === id);
