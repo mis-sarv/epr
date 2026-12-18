@@ -33,7 +33,7 @@
   /* ── 1. GATE INWARD ─────────────────────────────────────────────────────────────────────── */
   const KIND = { IN: 'Inward', NB: 'Inward NB', SAMPLE: 'Sample / Other', TRANSFER: 'Unit Transfer In' };
   const ginward = {
-    label: 'Gate Inward', color: '#34c759', noun: 'inward entries', one: 'gate inward entry', head: 'Gate Inward No.',
+    label: 'Gate Inward to Store Bill', color: '#34c759', noun: 'inward entries', one: 'gate inward entry', head: 'Gate Inward No.',
     about: 'Gate → Kanta Gross → Approval → Unloader → Store Bill → Out Tare → Gate Out',
     chips: { all: 'All', list: [['IN', 'IN'], ['NB', 'NB'], ['SAMPLE', 'Sample'], ['TRANSFER', 'Transfer']], of: r => r.kind },
     info: r => [['Gate Inward No.', r.gateNo || '-'], ['Type', KIND[r.kind] || r.kind || '-'], ['Party', r.party || '-'], ['PR / PO', (r.refType ? r.refType + ' ' : '') + (r.ref || '-')],
@@ -158,7 +158,7 @@
   // the latest promised date of the Follow-ups moves the planned time of the return (fuLatest = fms-followup.js)
   const latestPromise = r => (typeof fuLatest === 'function' ? fuLatest('returnable', r) : null);
   const returnable = {
-    label: 'Returnable', color: '#5ac8fa', noun: 'returnables', one: 'returnable outward', head: 'Outward No.',
+    label: 'Store Out to Return Inward', color: '#5ac8fa', noun: 'returnables', one: 'returnable outward', head: 'Outward No.',
     about: 'Outward → Target Return → Follow-up → Gate Inward → Unloader → Store Bill',
     info: r => [['Outward No.', r.docNo || '-'], ['Store', r.store || '-'], ['Party', r.party || '-'], ['Nature of Dispatch', r.nature || '-'], ['Items', r.items || '-'],
       ['Quantity sent', num(r.outQty)], ['Target Return', r.target ? dmy(r.target) : 'Not set'], ['Latest promise', (latestPromise(r) ? dmy(latestPromise(r)) : '-')],

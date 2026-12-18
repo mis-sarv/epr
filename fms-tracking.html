@@ -14,8 +14,11 @@
 <script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
 <!--
   FMS TRACKING (launcher app HOME_FMS_TRACKING; server sql/FMS_TRACKING_MIGRATION.sql, read only)
-    The page opens on HOME: one button per FMS with its Running / Delayed counts (#inward, #dispatch, #machine, #fabric).
-    Four flows, one row per document, every step with PLANNED time, ACTUAL time, who did it / who has to, and delay:
+    The page opens on HOME: one button per FMS with its Running / Delayed counts (#inward, #machine, #fabric ...).
+    NAMES (2026-12-18): the flow keys / addresses are unchanged, only the names on the screen: inward = "PR to Bill-Check", ginward = "Gate Inward to Store Bill",
+    returnable = "Store Out to Return Inward". The old Dispatch FMS (#dispatch, fmt_dispatch) was REMOVED from this page (the server function stays);
+    "Dispatch to Gate Outward" (#dispatchout) is a different flow and stays.
+    One row per document, every step with PLANNED time, ACTUAL time, who did it / who has to, and delay:
       MACHINE / FABRIC (2026-12-08, sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql, fmt_complaint): Complaint Raised → Host
                 Assign → Material (only with an Item Request) → Work Completed (planned = the Host's expected date) →
                 Maintenance Info (machine only) → User OK. Open complaints are listed whatever their date.
@@ -25,8 +28,6 @@
                 PR Entry → Vendor Info → PO Generated → MD Approval (PO) → Sent to Vendor (delivery date +
                 every follow-up, received / ordered) → Gate In → Gate Approval → Unloader → Store Inward → MD Approval (if asked) → GM Bill Check →
                 EA Bill Check → MD-1 Bill Check → Debit Note (if raised; the Accounts Check waits for it) → Accounts Check        (fmt_inward)
-      DISPATCH  Dharam Kanta (Tare) → Loading (every packing slip / waste bill with its time) → Outward Dharam
-                Kanta (Gross) → Dispatch Approval (if asked) → Gate Out                            (fmt_dispatch)
       NEW (2026-12-10, fms-flows-gate.js + sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql), the flows that start at the GATE / Store:
       GATE INWARD   Gate Inward → In Kanta Gross → Approval → Unloader → Store Bill Entry → Out Kanta Tare → Gate Out  (IN / NB / Sample / Transfer chips)
       STORE TO GATE OUTWARD   Store Entry → Gate Outward                                    (Nature of Dispatch chips, Unit = Store)
@@ -248,7 +249,7 @@ textarea.inp{resize:vertical;display:block}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" style="display:none"></div>
 <div class="toast" id="toast"></div>
 
-<script src="fms-flows-gate.js?v=20261216a"></script>
+<script src="fms-flows-gate.js?v=20261218a"></script>
 <script src="fms-followup.js?v=20261216a"></script>
 <script src="fms-manual.js?v=20261216a"></script>
 <script src="fms-docs.js?v=20261216a"></script>
@@ -272,7 +273,6 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&am
      are worked out after, from the planned time and the later steps). */
 const TAT_DEF = {
   inward:   { REQ_ACTION: 4, FB_PICK: 24, FB_APPR: 24, VENDOR: 24, PO_GEN: 24, PO_MD: 24, PO_SENT: 12, GATE_IN: 72, GATE_APPR: 1, UNLOADER: 2, STORE: 4, REQ_INFORM: 4, MD_APPR: 4, GM: 24, EA: 24, MD1: 24, AC: 24, DEBIT: 48 },
-  dispatch: { LOADING: 6, DK_GROSS: 2, DISP_APPR: 1, GATE_OUT: 1 },
   machine:  { ASSIGN: 1, MATERIAL: 48, WORK: 24, MAINT: 4, USER_OK: 24 },
   fabric:   { ASSIGN: 1, MATERIAL: 48, WORK: 24, USER_OK: 24 }
 };
@@ -480,7 +480,7 @@ const complaintFlow = (domain, label, color) => {
 };
 const FLOWS = {
   inward: {
-    label: 'Inward', color: 'var(--blue)', noun: 'inwards', one: 'inward', head: 'Inward / Gate', about: 'Store Request → PR → PO → Gate → Store → Bill Check',
+    label: 'PR to Bill-Check', color: 'var(--blue)', noun: 'inwards', one: 'inward', head: 'Inward / Gate', about: 'Store Request → PR → PO → Gate → Store → Bill Check',
     info: r => [['Inward No.', r.docNo || 'Not booked yet'], ['PR', prsOf(r).map(p => p.no).join(', ') || '-'], ['PO', posOf(r).map(p => p.no + ' (' + (p.status || '') + ')').join(', ') || '-'], ['Gate Entry', r.gateNo || (r.preGate ? 'Not at the gate yet' : '-')], ['Unit', r.store || '-'], ['Party', r.party || '-'], ['Bill / Invoice', r.invoiceNo || '-'], ['PO / Ref', r.ref || '-'], ['Vehicle', r.vehicle || '-']],
     steps: PURCHASE_STEPS.concat([
       { code: 'GATE_IN', label: 'Gate Inward', doer: 'Gate guard', read: r => {
@@ -535,38 +535,6 @@ const FLOWS = {
       .concat(prsOf(r).flatMap(p => [p.no, p.by, p.dept, p.notes]), posOf(r).flatMap(p => [p.no, p.vendor])),
     stepActions: (e, s) => mnStepActions('inward', 'REQ_INFORM', e, s),
     onSheetAction: (e, token) => mnAct('inward', e, token)
-  },
-  dispatch: {
-    label: 'Dispatch', color: 'var(--teal)', noun: 'vehicles', one: 'Dharam Kanta slip', head: 'Vehicle / DK', about: 'Dharam Kanta → Loading → Weighing → Gate Out',
-    info: r => [['Vehicle', r.vehicle || '-'], ['Dharam Kanta slip', r.dkNo], ['Gate', r.gate === 'G1' ? 'Gate-1' : 'Gate-2'], ['Tare', num(r.tare) + ' Kg'], ['Dispatch entry', (r.dispNo || '-') + (r.outwardNo ? ' · ' + r.outwardNo : '')], ['Next DK slip of the vehicle', r.nextDkAt ? fmt(tim(r.nextDkAt)) : '-']],
-    steps: [
-      { code: 'DK_TARE', label: 'Dharam Kanta (Tare)', doer: 'Gate guard', read: r => {
-          const s = r.steps.DK_TARE; return { st: 'done', at: tim(s.at), by: s.by, lines: ['Slip ' + r.dkNo + ' · Tare ' + num(s.tare) + ' Kg'] }; } },
-      { code: 'LOADING', label: 'Loading (Packing / Waste)', doer: 'Packing', read: r => {
-          const L = r.steps.LOADING || {}, slips = L.slips || [], waste = L.waste || [];
-          const items = slips.map(x => ({ at: tim(x.at), txt: 'Packing slip ' + x.no + ' · ' + (x.party || '-') + (x.to ? ' → ' + x.to : '') + ' · ' + num(x.qty) + ' packs · ' + num(x.weight) + ' Kg', by: x.by }))
-            .concat(waste.map(x => ({ at: tim(x.at), txt: 'Waste Sale ' + x.no + ' · ' + (x.party || '-') + ' · ' + num(x.kg) + ' Kg', by: x.by })))
-            .sort((a, b) => a.at - b.at);
-          const last = items.length ? items[items.length - 1] : null, gross = r.steps.DK_GROSS;
-          const lines = items.length ? [items.length + ' loading entr' + (items.length === 1 ? 'y' : 'ies')] : [];
-          if (gross && !items.length) return { st: 'na', lines: ['Nothing booked on this trip'], items };
-          if (gross) return { st: 'done', at: last.at, by: [...new Set(items.map(x => x.by).filter(Boolean))].join(', '), lines, items };
-          return { st: 'wait', running: !!items.length, lines: items.length ? lines.concat(['Last at ' + fmt(last.at)]) : [], items }; } },
-      { code: 'DK_GROSS', label: 'Outward Dharam Kanta', doer: 'Gate guard', read: r => {
-          const s = r.steps.DK_GROSS; if (!s) return { st: 'wait' };
-          return { st: 'done', at: tim(s.at), by: s.by, lines: [(r.dispNo || '') + (r.outwardNo ? ' · ' + r.outwardNo : '') + ' · Gross ' + num(s.gross) + ' · Net ' + num(s.net) + ' Kg' + (s.diff != null ? ' · Diff ' + num(s.diff) + ' Kg' : '')] }; } },
-      { code: 'DISP_APPR', label: 'Dispatch Approval', doer: 'Approver group', read: r => {
-          const s = r.steps.DISP_APPR; if (!s) return { st: r.steps.DK_GROSS ? 'na' : 'wait' }; if (s.na) return { st: 'na' };
-          if (s.status === 'APPROVED') return { st: 'done', at: tim(s.at), by: s.by };
-          if (s.status === 'REJECTED') return { st: 'rej', at: tim(s.at), by: s.by, lines: ['Rejected' + (s.remarks ? ': ' + s.remarks : '')] };
-          return { st: 'wait', who: s.by }; } },
-      { code: 'GATE_OUT', label: 'Gate Out', doer: 'Gate guard', read: r => {
-          const s = r.steps.GATE_OUT; return s ? { st: 'done', at: tim(s.at), by: s.by } : { st: 'wait' }; } }
-    ],
-    title: r => r.vehicle || '-',
-    sub: r => ['DK ' + r.dkNo, r.gate === 'G1' ? 'Gate-1' : 'Gate-2', r.dispNo ? 'Dispatch ' + r.dispNo : ''].filter(Boolean).join(' · '),
-    party: r => { const L = (r.steps.LOADING || {}); const p = [...new Set([...(L.slips || []), ...(L.waste || [])].map(x => x.party).filter(Boolean))]; return p.length ? p.join(', ') : 'No loading yet'; },
-    hay: r => { const L = (r.steps.LOADING || {}); return [r.vehicle, r.dkNo, r.dispNo, r.outwardNo].concat([...(L.slips || []), ...(L.waste || [])].flatMap(x => [x.no, x.party, x.to, x.by])); }
   },
   machine: complaintFlow('machine', 'Machine Complaint', 'var(--orange)'),
   fabric: complaintFlow('fabric', 'Fabric Complaint', 'var(--indigo)')
@@ -719,6 +687,11 @@ async function rpc(fn, args) {
 const LS = 'fmt_ui_v1';
 const lsGet = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) { return {}; } };
 const lsSet = v => { try { localStorage.setItem(LS, JSON.stringify(v)); } catch (e) {} };
+/* UNIT-WISE (2026-12-18): the launcher's "FMS · Unit 1" / "FMS · Unit 2" buttons open fms-tracking.html?unit=1 / ?unit=2.
+   Every FMS of that unit only: the Unit boxes (here and in Score Master) are set to it and locked, and the unit is never
+   written to the saved screen choices (the plain FMS-Tracking button keeps its own). No ?unit = as before. */
+const UNIT_LOCK = (() => { try { const u = new URLSearchParams(location.search).get('unit'); return u === '1' || u === '2' ? u : ''; } catch (e) { return ''; } })();
+const TTL = 'FMS Tracking' + (UNIT_LOCK ? ' · Unit ' + UNIT_LOCK : '');
 const HOME_MS = 5 * 60000;   // the home counts: four reports, so less often
 // flow null = the home screen
 const S = { prog: {}, fail: {}, calls: {}, flow: null, view: 'list', quick: 'all', showDead: false, fx: {}, fu: {}, rows: {}, err: {}, at: {}, run: {}, ev: [], cfg: null, me: null, maintFrom: null, sig: '', pushed: false, gen: 0 };
@@ -730,7 +703,6 @@ function ask(f, o) { return askWith(f, $('fFrom').value, $('fTo').value, $('fUni
 // ONE database call for one date window
 function askOnce(f, from, to, unit) {
   if (f === 'inward') return rpc('fmt_inward', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
-  if (f === 'dispatch') return rpc('fmt_dispatch', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
   if (f === 'ginward') return rpc('fmt_gate_inward', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
   if (f === 'storeout') return rpc('fmt_store_out', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
   if (f === 'dispatchout') return rpc('fmt_dispatch_out', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
@@ -804,8 +776,20 @@ async function mergeStoreRequests(out, from, to, unit, alive) {
   });
   out.rows = out.rows.filter(r => !claimed.has(r)).concat(extra);
 }
+/* DATA FLOOR PER FMS (2026-12-18): Store Transfer shows nothing from before 12-12-2026. Two things, because the server (fmt_store_transfer) lists a
+   Transfer that is not received yet WHATEVER ITS DATE: the date range is cut at the floor, and the rows are filtered by the day (India) of their own
+   startAt. askWith is the one door of every read (flow screen, home counts, Score Master, follow-ups), so nothing older gets in anywhere.
+   A new floor = one line here. */
+const FLOW_FLOOR = { stransfer: { from: '2026-12-12', at: r => r.startAt } };
+/* ROW FILTER PER FMS (2026-12-18): "Store Out to Return Inward" shows only the outwards whose Nature of Dispatch is Repair (the server also lists the
+   other returnable natures and any outward with a Target Return date). Same door as the floor above, so the home counts, Score Master and
+   follow-ups agree with the list. A new filter = one line here. */
+const FLOW_KEEP = { returnable: r => String(r.nature || '').trim().toLowerCase() === 'repair' };
+const istDay = v => { try { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); } catch (e) { return ''; } };
 function askWith(f, from, to, unit, o) {
   o = o || {};
+  const floor = FLOW_FLOOR[f];
+  if (floor) { if (from < floor.from) from = floor.from; if (to < from) to = from; }
   return heavy(async () => {
     const alive = o.alive, total = daysIn(from, to);
     let win = Math.min(WIN_MAX, total);
@@ -834,7 +818,8 @@ function askWith(f, from, to, unit, o) {
       if (o.part && queue.length) o.part(rows);
     }
     if (!failedAt) { FMS_WIN[f] = { w: win, at: rec && rec.w === win ? rec.at : Date.now() }; if (win >= total) delete FMS_WIN[f]; winSave(); }
-    const out = Object.assign({}, first || {}, { rows });
+    const keep = FLOW_KEEP[f];
+    const out = Object.assign({}, first || {}, { rows: rows.filter(r => (!floor || (() => { const d = istDay(floor.at(r)); return d && d >= floor.from; })()) && (!keep || keep(r))) });
     out.calls = calls;
     if (f === 'inward') await mergeStoreRequests(out, from, to, unit, alive);
     return out;
@@ -925,7 +910,7 @@ function show() {
   $('bHome').hidden = !f && !isScore; $('bCsv').hidden = !f;
   if (isScore) { $('bTat').hidden = true; $('title').textContent = 'Score Master'; $('navSub').textContent = 'User-wise Plan vs Actual of all FMS'; scOpen(); return; }
   $('bTat').hidden = !(f && S.me && S.me.admin);
-  $('title').textContent = f ? FLOWS[f].label : 'FMS Tracking';
+  $('title').textContent = f ? FLOWS[f].label + (UNIT_LOCK ? ' · Unit ' + UNIT_LOCK : '') : TTL;
   if (changed) { S.quick = 'all'; $('fStep').value = ''; $('fQ').value = ''; $('noMig').style.display = 'none'; S.sig = ''; window.scrollTo(0, 0); }
   if (!f) { loadHome(); return; }
   if (S.rows[f]) paint(); else { $('out').innerHTML = '<div class="card empty">Loading…</div>'; $('stats').innerHTML = ''; $('quick').innerHTML = ''; $('countTxt').textContent = 'Rows'; paintSub(); }
@@ -1218,7 +1203,7 @@ function flowMeta() {
 window.addEventListener('message', ev => {
   if (ev.data && ev.data.type === 'sarv-flow-meta?' && ev.source) { try { ev.source.postMessage({ type: 'sarv-flow-meta', flows: flowMeta() }, '*'); } catch (e) { } }
 });
-function saveUi() { lsSet({ view: S.view, unit: $('fUnit').value, sort: $('fSort').value }); }
+function saveUi() { lsSet({ view: S.view, unit: UNIT_LOCK ? (lsGet().unit || '') : $('fUnit').value, sort: $('fSort').value }); }
 (async function boot() {
   try { await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'FMS Tracking' }); }
   finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
@@ -1229,6 +1214,10 @@ function saveUi() { lsSet({ view: S.view, unit: $('fUnit').value, sort: $('fSort
   const u = lsGet();
   S.view = u.view === 'table' ? 'table' : (window.innerWidth >= 1100 && !u.view ? 'table' : 'list');
   $('fUnit').value = u.unit || ''; $('fSort').value = u.sort || 'new';
+  if (UNIT_LOCK) {   // unit-wise button: this unit only, the boxes cannot be changed
+    document.title = TTL;
+    ['fUnit', 'scUnit'].forEach(id => { const el = $(id); if (el) { el.value = UNIT_LOCK; el.disabled = true; el.title = 'This screen is for Unit ' + UNIT_LOCK + ' only (open FMS-Tracking for both units)'; } });
+  }
   $('fTo').value = today(); $('fFrom').value = addDays(today(), -6);
   $('home').addEventListener('click', ev => {
     const set = ev.target.closest('[data-set]'); if (set) return openSettings(set.getAttribute('data-set'));

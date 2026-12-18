@@ -910,6 +910,9 @@
               <select id="transferSkuSelect" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm focus:outline-none"></select>
             </div>
 
+            <!-- Brand Master details of the chosen Item / SKU (Packing Pcs, Master Pack Type), In / Transfer / Out -->
+            <div id="scanBrandInfo" class="hidden rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600"></div>
+
             <!-- Quantity (Packs + loose Pcs; Pcs = Packs x the item's Std PCS + loose) & Operator -->
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
               <div>
@@ -932,6 +935,14 @@
               </div>
             </div>
             <p id="scanQtyCalc" class="text-[11px] font-semibold text-slate-500 -mt-2"></p>
+
+            <!-- Lot No. of the goods put into the rack: Stock In (+) only (wh_moves.lot_no, sql/WAREHOUSE_LOT_NO_MIGRATION.sql) -->
+            <div id="scanLotWrapper">
+              <label for="scanLotInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
+                Lot No.
+              </label>
+              <input type="text" id="scanLotInput" maxlength="40" autocomplete="off" placeholder="Lot No. of this stock (optional)" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none" />
+            </div>
 
             <!-- Current Rack Stock Hint -->
             <div id="scanCurrentStockHint" class="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600">
@@ -1082,6 +1093,7 @@
                 <th class="py-2.5 px-3">SKU &amp; Item</th>
                 <th class="py-2.5 px-3">From Rack</th>
                 <th class="py-2.5 px-3">To Rack</th>
+                <th class="py-2.5 px-3">Lot No.</th>
                 <th class="py-2.5 px-3 text-right">Qty</th>
                 <th class="py-2.5 px-3">Operator</th>
               </tr>
@@ -1143,7 +1155,7 @@
               </div>
               <div>
                 <label for="rackAdminCapacity" class="block text-xs font-semibold text-slate-700 mb-1">Capacity (Packs)</label>
-                <input type="number" id="rackAdminCapacity" min="1" value="200" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
+                <input type="number" id="rackAdminCapacity" min="1" value="800" required class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
               </div>
             </div>
             <div>
@@ -1620,7 +1632,7 @@
      */
     (function () {
       const DB_NAME = 'SarvIndiaStockDB';
-      const DEFAULT_RACK_CAPACITY = 200;
+      const DEFAULT_RACK_CAPACITY = 800;
 
       // UI / modal handles
       let pendingConfirmCallback = null;
@@ -1832,13 +1844,14 @@
         return {
           id: m.id, at: m.at, time: whenText(m.at), type: m.type, sku: m.sku, name: m.quality,
           fromRack: m.fromRack || (m.type === 'IN' ? 'INBOUND' : ''), toRack: m.toRack || (m.type === 'OUT' ? 'OUTBOUND' : ''),
-          qty: Number(m.pcs) || 0, packs: m.packs, loosePcs: m.loosePcs, stdPcs: m.stdPcs, operator: m.operator || m.byName || '', remarks: m.remarks || ''
+          qty: Number(m.pcs) || 0, packs: m.packs, loosePcs: m.loosePcs, stdPcs: m.stdPcs, operator: m.operator || m.byName || '', remarks: m.remarks || '', lotNo: m.lotNo || ''
         };
       }
       function applyServer(d) {
         const items = (d.items || []).map((i) => ({
           id: i.id, sku: String(i.sku || ('Q-' + i.id)).toUpperCase(), name: i.quality, unit: i.unit || 'pcs',
           stdPcs: Math.max(1, Number(i.stdPcs) || 1), customFields: i.fields || {},
+          brand: i.brand || null,   // Brand Master: packingPcs / masterPackType (+ 2nd) (sql/WAREHOUSE_BRAND_DETAILS_MIGRATION.sql); null = server without it
           active: i.isActive !== false   // Brand Master: Inactive (sql/WAREHOUSE_ITEM_ACTIVE_MIGRATION.sql); a server without it = every item active
         }));
         const byId = {}; SKU_MAP = {};
@@ -2490,6 +2503,7 @@
         const skuWrapper = document.getElementById('skuSelectWrapper');
         const transferSkuRow = document.getElementById('transferSkuRow');
         const submitBtn = document.getElementById('btnSubmitScan');
+        document.getElementById('scanLotWrapper').classList.toggle('hidden', mode !== 'IN');   // Lot No. is asked on Stock In only
 
         document.querySelectorAll('.mode-btn').forEach((btn) => {
           const m = btn.getAttribute('data-mode');
@@ -2540,7 +2554,23 @@
         document.getElementById('stickerBarcodeContainer').innerHTML = generateCode39Svg(rackCode, 44);
         document.getElementById('scanCurrentStockHint').innerHTML =
           `Current stock of <strong class="text-slate-900">${escapeHtml(info.name || sku)}</strong> <span class="font-mono">(${escapeHtml(sku)})</span> in rack <strong class="text-slate-900">${escapeHtml(rackCode)}</strong>: <strong class="text-brand-700">${escapeHtml(qtyText(sku, currentQty))}</strong> <span class="text-slate-500">(${currentQty} pcs)</span>`;
+        updateBrandInfo(sku);
         updateQtyCalc();
+      }
+      // Brand Master details of the chosen item: Packing Pcs + Master Pack Type (a second pair only when the Brand Master has one)
+      function updateBrandInfo(sku) {
+        const el = document.getElementById('scanBrandInfo'); if (!el) return;
+        const item = SKU_MAP[String(sku || '').toUpperCase()];
+        if (!item || !item.brand) { el.classList.add('hidden'); el.innerHTML = ''; return; }   // nothing chosen / server without the Brand details SQL
+        const b = item.brand, dash = '<span class="text-slate-400">—</span>';
+        const num = (v) => { const n = Number(v); return v == null || !isFinite(n) ? '' : String(Math.round(n * 1000) / 1000); };
+        const join = (a, b2, f) => [a, b2].map(f).filter(Boolean).join(' / ');
+        const pcs = join(b.packingPcs, b.packingPcs2, num);
+        const mtype = join(b.masterPackType, b.masterPackType2, (v) => (v == null ? '' : escapeHtml(String(v).trim())));
+        el.innerHTML = `<span class="font-semibold text-slate-500 uppercase tracking-wider">Brand Master</span> · `
+          + `Packing Pcs: <strong class="text-slate-900">${pcs || dash}</strong> · `
+          + `Master Pack Type: <strong class="text-slate-900">${mtype || dash}</strong>`;
+        el.classList.remove('hidden');
       }
       // Packs x Std PCS + loose = the pcs that will be moved
       function scanQty() {
@@ -2675,7 +2705,7 @@
         document.getElementById('logCountBadge').textContent = `${state.logs.length} Entries`;
 
         if (state.logs.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-500">No stock movements recorded yet.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-500">No stock movements recorded yet.</td></tr>`;
           return;
         }
 
@@ -2702,6 +2732,7 @@
               </td>
               <td class="py-2.5 px-3 font-mono text-xs font-semibold text-slate-700">${escapeHtml(entry.fromRack)}</td>
               <td class="py-2.5 px-3 font-mono text-xs font-semibold text-slate-700">${escapeHtml(entry.toRack)}</td>
+              <td class="py-2.5 px-3 font-mono text-xs font-semibold text-slate-700 whitespace-nowrap">${escapeHtml(entry.lotNo || '')}</td>
               <td class="py-2.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap" title="${entry.qty} pcs · Std PCS ${entry.stdPcs || ''}">${sign}${escapeHtml(pkText(entry.qty, entry.stdPcs))}</td>
               <td class="py-2.5 px-3 text-xs text-slate-600 whitespace-nowrap">${escapeHtml(entry.operator)}</td>
             </tr>`;
@@ -2781,6 +2812,7 @@
           ItemName: l.name || getSkuInfo(l.sku).name,
           FromRack: l.fromRack,
           ToRack: l.toRack,
+          LotNo: l.lotNo || '',
           StdPcs: l.stdPcs,
           Packs: l.packs,
           LoosePcs: l.loosePcs,
@@ -3421,6 +3453,9 @@
             p_from: mode === 'IN' ? null : primaryCode, p_to: mode === 'IN' ? primaryCode : (mode === 'TRANSFER' ? destCode : null),
             p_packs: q.packs, p_loose: q.loose, p_operator: operator, p_remarks: ''
           };
+          // Lot No. only on Stock In and only when typed, so a server without the Lot No. SQL still saves every other move
+          const lotNo = mode === 'IN' ? (document.getElementById('scanLotInput').value || '').replace(/\s+/g, ' ').trim().toUpperCase() : '';
+          if (lotNo) args.p_lot_no = lotNo;
           const btn = document.getElementById('btnSubmitScan');
           srv.saving = true; btn.disabled = true; btn.classList.add('opacity-60');
           try {
@@ -3436,9 +3471,10 @@
             const what = `${pkText(q.pcs, q.std)} (${q.pcs} pcs) ${info.name}`;
             showNotification(mode === 'IN' ? `Stock-In saved: +${what} into ${primaryCode}.`
               : mode === 'OUT' ? `Stock-Out saved: −${what} from ${primaryCode}.` : `Transferred ${what}: ${primaryCode} → ${destCode}.`, 'success');
+            if (mode === 'IN') document.getElementById('scanLotInput').value = '';
             playScanBeep('success');
           } catch (err) {
-            showNotification(errText(err), 'error');
+            showNotification(err && err.missing && args.p_lot_no ? 'The server has no Lot No. column yet: the Admin must run sql/WAREHOUSE_LOT_NO_MIGRATION.sql (or save without a Lot No.).' : errText(err), 'error');
             if (!err.net) reloadAll(false);   // someone else may have moved this stock meanwhile
           } finally {
             srv.saving = false; btn.disabled = false; btn.classList.remove('opacity-60');
