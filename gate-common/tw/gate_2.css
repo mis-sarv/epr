@@ -766,6 +766,8 @@ video {
   max-height: 16rem;
 }.max-h-72 {
   max-height: 18rem;
+}.max-h-\[42vh\] {
+  max-height: 42vh;
 }.max-h-\[86vh\] {
   max-height: 86vh;
 }.max-h-\[88vh\] {
@@ -778,6 +780,8 @@ video {
   max-height: 94vh;
 }.max-h-full {
   max-height: 100%;
+}.min-h-0 {
+  min-height: 0px;
 }.min-h-\[1em\] {
   min-height: 1em;
 }.min-h-full {
@@ -814,6 +818,8 @@ video {
   width: 2.25rem;
 }.w-\[4\.5rem\] {
   width: 4.5rem;
+}.w-\[4\.6rem\] {
+  width: 4.6rem;
 }.w-\[92\%\] {
   width: 92%;
 }.w-full {
@@ -828,8 +834,12 @@ video {
   min-width: 22px;
 }.min-w-\[24px\] {
   min-width: 24px;
+}.min-w-\[2rem\] {
+  min-width: 2rem;
 }.min-w-\[420px\] {
   min-width: 420px;
+}.min-w-full {
+  min-width: 100%;
 }.max-w-3xl {
   max-width: 48rem;
 }.max-w-\[110px\] {
@@ -862,6 +872,8 @@ video {
   flex-shrink: 0;
 }.basis-full {
   flex-basis: 100%;
+}.border-collapse {
+  border-collapse: collapse;
 }.-translate-x-1\/2 {
   --tw-translate-x: -50%;
   transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
@@ -1023,6 +1035,8 @@ video {
   border-top-right-radius: 28px;
 }.border {
   border-width: 1px;
+}.border-0 {
+  border-width: 0px;
 }.border-2 {
   border-width: 2px;
 }.border-b {
@@ -1115,6 +1129,9 @@ video {
   border-color: rgb(209 213 219 / 0.6);
 }.border-gray-300\/80 {
   border-color: rgb(209 213 219 / 0.8);
+}.border-gray-800 {
+  --tw-border-opacity: 1;
+  border-color: rgb(31 41 55 / var(--tw-border-opacity, 1));
 }.border-indigo-100 {
   --tw-border-opacity: 1;
   border-color: rgb(224 231 255 / var(--tw-border-opacity, 1));
@@ -1474,9 +1491,14 @@ video {
 }.bg-slate-800 {
   --tw-bg-opacity: 1;
   background-color: rgb(30 41 59 / var(--tw-bg-opacity, 1));
+}.bg-teal-100 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(204 251 241 / var(--tw-bg-opacity, 1));
 }.bg-teal-50 {
   --tw-bg-opacity: 1;
   background-color: rgb(240 253 250 / var(--tw-bg-opacity, 1));
+}.bg-teal-50\/60 {
+  background-color: rgb(240 253 250 / 0.6);
 }.bg-teal-50\/70 {
   background-color: rgb(240 253 250 / 0.7);
 }.bg-teal-500\/10 {
@@ -1518,10 +1540,6 @@ video {
   --tw-gradient-from: #fffbeb var(--tw-gradient-from-position);
   --tw-gradient-to: rgb(255 251 235 / 0) var(--tw-gradient-to-position);
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
-}.from-blue-50 {
-  --tw-gradient-from: #eff6ff var(--tw-gradient-from-position);
-  --tw-gradient-to: rgb(239 246 255 / 0) var(--tw-gradient-to-position);
-  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
 }.from-blue-500 {
   --tw-gradient-from: #3b82f6 var(--tw-gradient-from-position);
   --tw-gradient-to: rgb(59 130 246 / 0) var(--tw-gradient-to-position);
@@ -1532,8 +1550,6 @@ video {
   --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
 }.to-blue-50 {
   --tw-gradient-to: #eff6ff var(--tw-gradient-to-position);
-}.to-indigo-50 {
-  --tw-gradient-to: #eef2ff var(--tw-gradient-to-position);
 }.to-indigo-600 {
   --tw-gradient-to: #4f46e5 var(--tw-gradient-to-position);
 }.to-orange-50 {
@@ -2205,6 +2221,9 @@ video {
 }.focus\:ring-sky-500:focus {
   --tw-ring-opacity: 1;
   --tw-ring-color: rgb(14 165 233 / var(--tw-ring-opacity, 1));
+}.focus\:ring-teal-400:focus {
+  --tw-ring-opacity: 1;
+  --tw-ring-color: rgb(45 212 191 / var(--tw-ring-opacity, 1));
 }.focus\:ring-violet-500:focus {
   --tw-ring-opacity: 1;
   --tw-ring-color: rgb(139 92 246 / var(--tw-ring-opacity, 1));
@@ -2262,6 +2281,31 @@ video {
   .sm\:p-4 {
     padding: 1rem;
   }
+}@media (min-width: 768px) {
+
+  .md\:max-h-none {
+    max-height: none;
+  }
+
+  .md\:w-80 {
+    width: 20rem;
+  }
+
+  .md\:shrink-0 {
+    flex-shrink: 0;
+  }
+
+  .md\:flex-row {
+    flex-direction: row;
+  }
+
+  .md\:border-b-0 {
+    border-bottom-width: 0px;
+  }
+
+  .md\:border-r {
+    border-right-width: 1px;
+  }
 }
 /* not Tailwind (known to tw-guard.js) */
-.\!box,.\!h,.\!list,.\!m,.\!me,.\!p,.\!row,.\!text,.\!touch,.\!w,.-ms-overflow-style,.-webkit-backdrop-filter\:blur,.align,.align-items,.backdrop,.backdrop-filter\:blur,.basis,.bg,.bg-,.border-,.border-bottom,.border-bottom-color,.border-bottom-left-radius,.border-bottom-right-radius,.border-box,.border-color,.border-left,.border-radius,.border-right,.border-top,.border-top-left-radius,.border-top-right-radius,.bottom,.bottom-right,.box,.box-shadow,.box-sizing,.box-sizing\:border-box,.break,.caret,.clear,.col,.columns,.content,.cursor,.display\:block,.display\:flex,.display\:inline-block,.display\:inline-flex,.ease,.end,.fill,.fill-mode,.font,.font-family,.font-size,.font-weight,.from,.from-to,.gap,.h,.items,.justify-content,.left,.list,.list-only,.m,.max-w-\[calc,.mb,.me,.ms,.mt,.mx,.my-requests\.html,.object,.object-fit,.opacity,.opacity-0\/\.test,.order,.order-form\.html,.origin,.overflow,.overflow-x,.overflow-y,.overflow\:hidden,.overflow\:visible,.p,.pb,.pb-\[max,.pe,.pl,.place,.position\:absolute,.position\:fixed,.position\:relative,.pr,.ps,.pt-\[max,.px,.py,.right,.row,.saturate,.scale,.scroll,.scroll-behavior,.select,.self,.shadow-2xs,.shadow-\[0_4px_20px_rgba,.shadow-\[0_8px_30px_rgba,.shadow-xs,.size,.snap,.sr,.stacked,.start,.start-up,.stroke,.stroke-linecap,.stroke-linejoin,.stroke-width,.text,.text-,.text-align,.text-like,.text-transform,.text-transform\:uppercase,.to,.top,.top-left,.top-level,.top-most,.touch,.touch-down,.transform\:rotate,.transform\:scale,.transform\:translate,.transition\:opacity,.transition\:transform,.via,.w,.word-break\:break-word,.z,.z-index{}
+.\!box,.\!h,.\!items,.\!list,.\!m,.\!me,.\!p,.\!row,.\!text,.\!touch,.\!w,.-ms-overflow-style,.-webkit-backdrop-filter\:blur,.align,.align-items,.backdrop,.backdrop-filter\:blur,.basis,.bg,.bg-,.border-,.border-bottom,.border-bottom-color,.border-bottom-left-radius,.border-bottom-right-radius,.border-box,.border-color,.border-left,.border-radius,.border-right,.border-top,.border-top-left-radius,.border-top-right-radius,.bottom,.bottom-right,.box,.box-shadow,.box-sizing,.box-sizing\:border-box,.break,.caret,.clear,.col,.columns,.content,.cursor,.display\:block,.display\:flex,.display\:inline-block,.display\:inline-flex,.ease,.end,.fill,.fill-mode,.font,.font-family,.font-size,.font-weight,.from,.from-to,.gap,.h,.hyphens,.items,.justify-content,.left,.list,.list-only,.m,.max-w-\[calc,.mb,.me,.ms,.mt,.mx,.my,.my-requests\.html,.object,.object-fit,.opacity,.opacity-0\/\.test,.order,.order-form\.html,.origin,.overflow,.overflow-x,.overflow-y,.overflow\:hidden,.overflow\:visible,.p,.pb,.pb-\[max,.pe,.pl,.place,.position\:absolute,.position\:fixed,.position\:relative,.pr,.ps,.pt,.pt-\[max,.px,.py,.right,.row,.saturate,.scale,.scroll,.scroll-behavior,.select,.self,.shadow-2xs,.shadow-\[0_4px_20px_rgba,.shadow-\[0_8px_30px_rgba,.shadow-xs,.size,.snap,.sr,.stacked,.start,.start-up,.stroke,.stroke-linecap,.stroke-linejoin,.stroke-width,.text,.text-,.text-align,.text-like,.text-transform,.text-transform\:uppercase,.to,.top,.top-left,.top-level,.top-most,.touch,.touch-down,.transform\:rotate,.transform\:scale,.transform\:translate,.transition\:opacity,.transition\:transform,.via,.w,.word-break\:break-word,.z,.z-index{}

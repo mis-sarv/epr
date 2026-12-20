@@ -596,15 +596,6 @@
                         </div>
                     </div>
 
-                    <!-- Auto Generated Store Entry No -->
-                    <div class="bg-gradient-to-r from-blue-50 to-indigo-50 p-3.5 rounded-2xl border border-blue-100 flex items-center justify-between">
-                        <div>
-                            <span class="block text-[10px] font-bold text-blue-500 uppercase">Auto-Generated From Store</span>
-                            <span class="text-xs font-semibold text-gray-700">Store Entry No:</span>
-                        </div>
-                        <span id="autoStoreNo" class="font-mono text-sm font-extrabold bg-white text-blue-700 px-3 py-1.5 rounded-xl shadow-sm border border-blue-100">STR-IN-0000</span>
-                    </div>
-
                     <button type="submit" id="inwSubmitBtn" class="ios-btn w-full bg-blue-600 text-white font-bold py-3.5 rounded-2xl shadow-lg shadow-blue-500/30 flex items-center justify-center gap-2 text-sm">
                         <i class="fa-solid fa-paper-plane"></i> Send for Approval
                     </button>
@@ -634,6 +625,20 @@
                             </div>
                         </div>
                         <i class="fa-solid fa-chevron-right text-orange-500"></i>
+                    </button>
+
+                    <!-- OUT THROUGH APPROVAL BASIS (2026-12-20): the vehicle leaves WITHOUT a Store Outward yet; the Store entry is made later. The Gate Out needs an approval -->
+                    <button onclick="showView('outApprList')" class="ios-btn w-full p-4 bg-teal-500/10 border border-teal-500/25 rounded-2xl flex items-center justify-between">
+                        <div class="flex items-center gap-3.5">
+                            <div class="w-11 h-11 rounded-xl bg-teal-600 text-white flex items-center justify-center text-lg shadow-sm">
+                                <i class="fa-solid fa-stamp"></i>
+                            </div>
+                            <div class="text-left">
+                                <h3 class="text-sm font-extrabold text-gray-900">OUT THROUGH APPROVAL BASIS</h3>
+                                <p class="text-[11px] text-gray-500">Out first on approval · Store entry later</p>
+                            </div>
+                        </div>
+                        <span class="flex items-center gap-2"><span id="oaMenuBadge" class="hidden min-w-[22px] h-5 px-1.5 rounded-full bg-amber-500 text-white text-[10px] font-extrabold flex items-center justify-center"></span><i class="fa-solid fa-chevron-right text-teal-600"></i></span>
                     </button>
 
                     <!-- OUT FROM DISPATCH -->
@@ -778,11 +783,11 @@
                         <div id="outTrVehRow" class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle No</label>
-                                <input type="text" id="outTrVehicle" list="gateDkVehicleList" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" oninput="dkVehClean(this); outVehRtoPaint()" onchange="dkVehClean(this); outVehRtoPaint()" placeholder="Blank = by hand" style="text-transform:uppercase" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white">
+                                <div class="relative"><input type="text" id="outTrVehicle" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" oninput="dkVehClean(this); outVehRtoPaint()" onchange="dkVehClean(this); outVehRtoPaint()" placeholder="Blank = by hand" style="text-transform:uppercase" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white"><div id="outTrVehicleList" class="gate-combo hidden"></div></div>
                             </div>
                             <div>
                                 <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Driver / Person</label>
-                                <input type="text" id="outTrDriver" autocomplete="off" placeholder="Name" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white">
+                                <input type="text" id="outTrDriver" oninput="this.dataset.auto=''" autocomplete="off" placeholder="Name" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white">
                             </div>
                         </div>
                         <div>
@@ -813,6 +818,90 @@
 
                     <button type="submit" id="outwardSubmitBtn" disabled class="ios-btn w-full bg-gray-300 text-gray-500 font-bold py-3.5 rounded-2xl flex items-center justify-center gap-2 text-sm transition-all">
                         <i class="fa-solid fa-lock"></i> Choose the Store Gate Pass No
+                    </button>
+                </form>
+            </div>
+
+            <!-- VIEW 4C: OUT THROUGH APPROVAL BASIS · STATUS LIST (2026-12-20) -->
+            <div id="view-outApprList" class="view-section bg-white rounded-[24px] p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] ios-sheet">
+                <div class="flex items-center justify-between pb-3.5 mb-4 border-b border-gray-100">
+                    <button onclick="showView('outwardMenu')" class="ios-btn flex items-center gap-1 text-blue-600 font-semibold text-sm">
+                        <i class="fa-solid fa-chevron-left"></i> Back
+                    </button>
+                    <h2 class="text-[16px] font-bold text-gray-900">Out Through Approval</h2>
+                    <button onclick="visPollNow(true)" class="ios-btn text-blue-600 text-sm" title="Check the approvals now"><i id="oaPollIcon" class="fa-solid fa-rotate"></i></button>
+                </div>
+                <button onclick="showView('outApprForm')" class="ios-btn w-full mb-3 bg-teal-600 text-white font-bold py-3 rounded-2xl shadow-lg shadow-teal-500/30 flex items-center justify-center gap-2 text-sm">
+                    <i class="fa-solid fa-plus"></i> New Out Entry (Approval basis)
+                </button>
+                <p class="text-[11px] font-semibold text-gray-500 mb-3 leading-snug">The vehicle can go out only after the approver approves. The Store makes its Outward entry afterwards: an approved entry appears on the ERP Gate Entry Board of this gate's Store.</p>
+                <p id="oaNote" class="hidden text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-3"></p>
+                <div id="oaList" class="space-y-3"></div>
+            </div>
+
+            <!-- VIEW 4D: OUT THROUGH APPROVAL BASIS · NEW ENTRY (the same boxes as Out From Store; there is no Store Gate Pass yet) -->
+            <div id="view-outApprForm" class="view-section bg-white rounded-[24px] p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] ios-sheet">
+                <div class="flex items-center justify-between pb-3.5 mb-4 border-b border-gray-100">
+                    <button onclick="showView('outApprList')" class="ios-btn flex items-center gap-1 text-blue-600 font-semibold text-sm">
+                        <i class="fa-solid fa-chevron-left"></i> Back
+                    </button>
+                    <h2 class="text-[16px] font-bold text-gray-900">Out Entry · Approval Basis</h2>
+                    <span class="w-10"></span>
+                </div>
+                <form id="formOutApproval" class="space-y-3.5">
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase">Out Entry No *</label>
+                            <span id="oaNoHint" class="text-[10px] font-semibold text-teal-600">Auto · next serial</span>
+                        </div>
+                        <input type="text" id="oaNo" readonly tabindex="-1" placeholder="Getting next no..." class="w-full px-3.5 py-3 bg-gray-100 border border-gray-200 rounded-xl text-sm font-mono font-bold uppercase text-gray-900 cursor-not-allowed select-none focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Party Name *</label>
+                        <input type="text" id="oaParty" list="oaPartyList" autocomplete="off" placeholder="Party / person the material goes to" class="w-full px-3.5 py-3 bg-teal-50/60 border border-teal-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-teal-400">
+                        <datalist id="oaPartyList"></datalist>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Receiver / Person Name</label>
+                        <div class="relative"><input type="text" id="oaPerson" autocomplete="off" placeholder="Type to search the employee..." class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-400"><div id="oaPersonList" class="gate-combo hidden"></div></div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="col-span-2">
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Item / Description *</label>
+                            <input type="text" id="oaItems" autocomplete="off" placeholder="What is going out" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-400">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Quantity *</label>
+                            <input type="text" id="oaQty" autocomplete="off" placeholder="e.g. 5 Pcs" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-400">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle No</label>
+                            <div class="relative"><input type="text" id="oaVehicle" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" placeholder="Optional" oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9]/g,'')" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium uppercase focus:outline-none focus:ring-2 focus:ring-teal-400"><div id="oaVehicleList" class="gate-combo hidden"></div></div>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Driver / Person</label>
+                            <input type="text" id="oaDriver" oninput="this.dataset.auto=''" autocomplete="off" placeholder="Name" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-400">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Gate Item Remarks *</label>
+                        <textarea id="oaRemarks" rows="2" placeholder="Condition / what the guard saw, why it goes out before the Store entry" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-teal-400"></textarea>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Item Photo *</label>
+                        <label class="ios-btn flex flex-col items-center justify-center p-3 bg-teal-50/70 border-2 border-dashed border-teal-200 rounded-2xl cursor-pointer text-center">
+                            <i class="fa-solid fa-box text-teal-600 text-lg mb-1"></i>
+                            <span id="oaItemLabel" class="text-[11px] font-semibold text-teal-700 truncate w-full">Mandatory Photo</span>
+                            <input type="file" id="oaItemPhoto" accept="image/*" capture="environment" class="hidden" onchange="handleCompressedUpload(this, 'oaItemLabel', 'oaItemPreview', 'oaItem', 'oaPreviewRow')">
+                        </label>
+                    </div>
+                    <div id="oaPreviewRow" class="hidden rounded-xl overflow-hidden border border-teal-200 bg-gray-50 h-24 flex items-center justify-center">
+                        <img id="oaItemPreview" class="gp-fit hidden" alt="Item">
+                    </div>
+                    <button type="submit" id="oaSubmitBtn" class="ios-btn w-full bg-teal-600 text-white font-bold py-3.5 rounded-2xl shadow-lg shadow-teal-500/30 flex items-center justify-center gap-2 text-sm">
+                        <i class="fa-solid fa-paper-plane"></i> Send for Approval
                     </button>
                 </form>
             </div>
@@ -1477,8 +1566,8 @@
                     <span class="w-10"></span>
                 </div>
                 <form id="formSample" class="space-y-3.5">
-                    <div>
-                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Inward No <span id="smpInwardNoHint" class="normal-case font-semibold text-rose-600">· Auto</span></label>
+                    <div id="smpTokenRow">   <!-- shown as "Inward No" like before; the number in it is the temporary TOKEN, which the Store entry turns into the Inward No. (2026-12-20) -->
+                        <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Inward No <span id="smpInwardNoHint" class="normal-case font-semibold text-rose-600">· Auto</span> <span class="normal-case font-semibold text-gray-400">· the number is confirmed when the Store books it</span></label>
                         <input type="text" id="smpInwardNo" readonly tabindex="-1" placeholder="Getting next no..." class="w-full px-3.5 py-3 bg-gray-100 border border-gray-200 rounded-xl text-sm font-mono font-bold uppercase text-gray-900 cursor-not-allowed select-none focus:outline-none">
                     </div>
 
@@ -1734,6 +1823,15 @@
                     <div class="flex items-center justify-between px-0.5">
                         <span class="text-xs font-extrabold text-gray-800 uppercase tracking-wide">Approval Request</span>
                         <span class="text-[10px] font-semibold text-amber-600">Timer starts after approval</span>
+                    </div>
+
+                    <!-- Hydra / JCB No.: the next number of its own series (2026-12-20), taken when the entry is sent -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase">Hydra / JCB No. *</label>
+                            <span id="hydNoHint" class="text-[10px] font-semibold text-teal-600">Auto · next serial</span>
+                        </div>
+                        <input type="text" id="hydNo" readonly tabindex="-1" placeholder="Getting next no..." class="w-full px-3.5 py-3 bg-gray-100 border border-gray-200 rounded-xl text-sm font-mono font-bold uppercase text-gray-900 cursor-not-allowed select-none focus:outline-none">
                     </div>
 
                     <!-- Supplier Name (Fixed Party Dropdown) -->
@@ -2547,7 +2645,7 @@
            passes are random VIS-1234). Hydra numbers are not a typed series and stay as
            they were (genGateId). Keep GATE_SERIES = gate_series_prefix_(). */
         // INNB = the Inward NB No. (IN-NB-0001), its own series beside IN (sql/GATE_INWARD_NB_SERIES_MIGRATION.sql)
-        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', PKGNB: GATE_PFX + 'PKG-NB-', WSG: GATE_PFX + 'WSG-', DK: GATE_PFX + 'DK-', VIS: GATE_PFX + 'VSN-', TRN: GATE_PFX + 'TRN-', RCV: GATE_PFX + 'RCV-' };
+        const GATE_SERIES = { IN: GATE_PFX + 'IN-', INNB: GATE_PFX + 'IN-NB-', OUT: GATE_PFX + 'OUT-', PKG: GATE_PFX + 'PKG-', PKGNB: GATE_PFX + 'PKG-NB-', WSG: GATE_PFX + 'WSG-', DK: GATE_PFX + 'DK-', VIS: GATE_PFX + 'VSN-', TRN: GATE_PFX + 'TRN-', RCV: GATE_PFX + 'RCV-', TKN: GATE_PFX + 'TKN-', OAP: GATE_PFX + 'OAP-', HYD: GATE_PFX + 'HYD-' };   // HYD = the Hydra / JCB No. (sql/GATE_HYDRA_SERIES_MIGRATION.sql; older Hydra entries keep their random HYD-1234)   // OAP = the Out Entry No. of OUT THROUGH APPROVAL BASIS (sql/GATE_OUT_APPROVAL_MIGRATION.sql)   // TKN = the temporary TOKEN No. of a Sample & Other entry (its Inward No. comes when the Store books it: sql/GATE_SAMPLE_TOKEN_MIGRATION.sql)
         // TRN = the Transfer No. of Unit Transfer › Send to Unit-X, RCV = the Receive No. of Arriving › Receive (sql/GATE_TRANSFER_SERIES_MIGRATION.sql); both can be changed in ERP › Admin Panel › Number Series
         // the server's series name (= gate_series_prefix_): Gate-2 IN / OUT ..., Gate-1 G1IN / G1OUT ...
         const gateSeriesName = s => (GATE_ID === 'G1' ? 'G1' : '') + s;
@@ -2557,7 +2655,7 @@
            first number of each series are the Admin's saved setting. gate_series_cfg_get gives them for this gate; the last answer is kept on the phone
            (gate2_series_cfg_v1) so an offline phone numbers the same way. Until the first answer the built-in text above / 4 digits are used (the old numbers).
            A number is asked ONLY after the setting is known (gateSeriesCfgEnsure): a phone must not send its minimum figure counted under an old prefix. */
-        const GATE_PAD = { IN: 4, INNB: 4, OUT: 4, PKG: 4, PKGNB: 4, WSG: 4, DK: 4, VIS: 4, TRN: 4, RCV: 4 }, GATE_START = { IN: 1, INNB: 1, OUT: 1, PKG: 1, PKGNB: 1, WSG: 1, DK: 1, VIS: 1, TRN: 1, RCV: 1 };
+        const GATE_PAD = { IN: 4, INNB: 4, OUT: 4, PKG: 4, PKGNB: 4, WSG: 4, DK: 4, VIS: 4, TRN: 4, RCV: 4, TKN: 4, OAP: 4, HYD: 4 }, GATE_START = { IN: 1, INNB: 1, OUT: 1, PKG: 1, PKGNB: 1, WSG: 1, DK: 1, VIS: 1, TRN: 1, RCV: 1, TKN: 1, OAP: 1, HYD: 1 };
         function gateSeriesCfgApply(m) {
             if (!m) return;
             Object.keys(GATE_SERIES).forEach(k => {
@@ -2578,7 +2676,7 @@
         const gateRxEsc = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         function gateSeriesLocalMax(s) {
             const re = new RegExp('^' + gateRxEsc(GATE_SERIES[s]) + '(\\d{1,15})$'); let mx = 0;
-            gateEntries.forEach(e => [e.id, s === 'OUT' ? e.outwardNo : null, s === 'PKGNB' ? e.nbNo : null, s === 'DK' ? gateDkSlipOf(e) : null].forEach(v => { const m = re.exec(String(v || '')); if (m) mx = Math.max(mx, +m[1]); }));
+            gateEntries.forEach(e => { if (s === 'HYD' && e.hydSeq !== '1') return; [e.id, s === 'OUT' ? e.outwardNo : null, s === 'PKGNB' ? e.nbNo : null, s === 'DK' ? gateDkSlipOf(e) : null].forEach(v => { const m = re.exec(String(v || '')); if (m) mx = Math.max(mx, +m[1]); }); });
             return mx;
         }
         async function gateNextNo(s, reserve) {
@@ -2651,10 +2749,10 @@
             visOut: null,
             smpBill: null,
             smpItem: null,
-            smpRet: null
+            smpRet: null,
+            oaItem: null
         };
 
-        let generatedStoreNo = '';
         let generatedPackingSlipNo = '';
         let matchedDispatchDkEntry = null;
         let isInwardDkActive = false;
@@ -2953,6 +3051,16 @@
                 if (k && !seen.has(k) && !VEH_OFF.has(k)) { seen.add(k); out.push({ no: String(v.no).trim(), note: [v.driver, v.type].filter(Boolean).join(' · ') }); }
             });
             return out.sort((a, b) => a.no.localeCompare(b.no));
+        }
+
+        /* VEHICLE No. LIST POPUP (2026-12-20): Out From Store and Out Through Approval Basis show the Packing › Vehicles list in the gates' search popup (the same list as the
+           Dharam Kanta Vehicle No., dkVehicleOptions); a number that is not in it can still be typed. Picking a vehicle fills the Driver / Person box with the driver on file
+           (gate_masters.vehicles[].driver) while that box is empty or still holds an earlier auto-filled name. */
+        const vehComboOptions = () => dkVehicleOptions().map(v => ({ value: v.no, sub: v.note }));
+        function vehPickDriver_(no, driverId, after) {
+            const k = vehKey(no), v = (GATE_MASTERS.vehicles || []).find(x => x && vehKey(x.no) === k), d = document.getElementById(driverId);
+            if (d && v && v.driver && (!d.value.trim() || d.dataset.auto === '1')) { d.value = v.driver; d.dataset.auto = '1'; }
+            if (after) after();
         }
 
         // ── PO / PR details under the number: header + items table ──
@@ -3694,7 +3802,7 @@
                 },
                 close() { list.classList.add('hidden'); },
                 set(v, silent) {
-                    const hit = api.match(v); const val = hit ? hit.value : '';
+                    const hit = api.match(v); const val = hit ? hit.value : (cfg.free ? String(v || '').trim() : '');
                     input.value = val; api.committed = val; api.close();
                     if (!silent && cfg.onPick) cfg.onPick(val);
                 }
@@ -3703,13 +3811,14 @@
             input.addEventListener('input', () => api.render(input.value));
             input.addEventListener('keydown', e => {
                 if (e.key === 'Escape') { api.close(); input.blur(); }
-                if (e.key === 'Enter') { e.preventDefault(); const first = list.querySelector('.opt'); if (first && !api.match(input.value)) api.set(first.dataset.v); else { const m = api.match(input.value); if (m) api.set(m.value); } }
+                if (e.key === 'Enter') { e.preventDefault(); const first = list.querySelector('.opt'); if (first && !api.match(input.value) && !(cfg.free && input.value.trim())) api.set(first.dataset.v); else { const m = api.match(input.value); if (m) api.set(m.value); else if (cfg.free) { api.close(); input.blur(); } } }
             });
             // pointerdown, not click: the box loses focus before a click would land
             list.addEventListener('pointerdown', e => { const o = e.target.closest('.opt'); if (!o) return; e.preventDefault(); api.set(o.dataset.v); });
             input.addEventListener('blur', () => setTimeout(() => {
                 const m = api.match(input.value);
                 if (m) { if (m.value !== api.committed) api.set(m.value); else { input.value = m.value; api.close(); } }
+                else if (cfg.free) { const t = input.value.trim(); input.value = t; api.close(); if (t !== api.committed) { api.committed = t; if (cfg.onPick) cfg.onPick(t); } }   // free typing (a new vehicle, an outside receiver): kept as typed
                 else { input.value = api.committed; api.close(); }   // not in the list: back to what was chosen
             }, 160));
             if (input.form) input.form.addEventListener('reset', () => { api.committed = ''; api.close(); });
@@ -3783,6 +3892,9 @@
             gateCombo({ inputId: 'hydraApprover', listId: 'hydraApproverList', options: visHostOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve a Hydra / JCB.' });
             gateCombo({ inputId: 'smpSupplier', listId: 'smpSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
             gateCombo({ inputId: 'smpPerson', listId: 'smpPersonList', options: smpEmpOptions, emptyText: 'No such employee in the Employee Master.', onPick: smpPersonPicked });
+            gateCombo({ inputId: 'outTrVehicle', listId: 'outTrVehicleList', options: vehComboOptions, free: true, emptyText: 'No such vehicle in Packing › Vehicles: type the number.', onPick: v => vehPickDriver_(v, 'outTrDriver', outVehRtoPaint) });   // Out From Store / Send to Unit
+            gateCombo({ inputId: 'oaVehicle', listId: 'oaVehicleList', options: vehComboOptions, free: true, emptyText: 'No such vehicle in Packing › Vehicles: type the number.', onPick: v => vehPickDriver_(v, 'oaDriver') });   // Out Through Approval Basis
+            gateCombo({ inputId: 'oaPerson', listId: 'oaPersonList', options: smpEmpOptions, free: true, emptyText: 'No such employee: type the name.' });   // Receiver / Person of an Out entry on approval basis
             const rn = document.getElementById('inRefNo'), rt = document.getElementById('inRefType');
             if (rn) { rn.addEventListener('input', refDetailSoon); rn.addEventListener('change', loadRefDetail); }
             if (rt) rt.addEventListener('change', () => { document.getElementById('inRefNo').value = ''; clearRefDetail(); });
@@ -4136,6 +4248,8 @@
                 'view-inwardForm',
                 'view-outwardMenu',
                 'view-outwardStoreForm',
+                'view-outApprList',
+                'view-outApprForm',
                 'view-outwardDispatchForm',
                 'view-dispatchMenu',
                 'view-dsOut',
@@ -4182,6 +4296,8 @@
             if (viewId === 'inwardMenu') { inwResetType(); repairLoad(false); repairBadge(); }   // left the form: the next entry asks its type (and NB PIN) again
 
             if (viewId === 'inwardPending') renderInwardPending();
+            if (viewId === 'outApprForm') oaInitForm();
+            if (viewId === 'outApprList') { renderOutApprList(); visPollNow(false); }
             if (viewId === 'inwardExisting') renderInwardExisting();
             if (viewId === 'outwardStoreForm') {
                 OUT_STORE_TR = OUT_STORE_TR_NEXT; OUT_STORE_TR_NEXT = false;   // gateOpenTransferOut() asks for the transfer mode
@@ -4381,8 +4497,6 @@
         const inwEntryTypeOf = e => e.inEntryType || (String(e.id || '').indexOf(GATE_SERIES.INNB) === 0 ? 'INWARD NB' : 'INWARD');
         const inwTypeTag = e => inwEntryTypeOf(e) === 'INWARD NB'
             ? '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 text-[9px] font-extrabold uppercase">Inward NB</span>' : '';
-        // STR-IN-0007 for IN-0007 / G1-IN-0007, STR-IN-NB-0007 for IN-NB-0007
-        const inwStoreRefOf = no => 'STR-' + String(no || '').slice(GATE_PFX.length);
         function inwResetType() { INW_ENTRY_TYPE = 'INWARD'; INW_NB_AUTH = null; }
 
         function inwOpenNew() {
@@ -4414,8 +4528,6 @@
             const s = INW_SERIES[INW_ENTRY_TYPE];
             gateFillNo(s, 'inwardNo', 'inwardNoHint', no => {
                 if (INW_SERIES[INW_ENTRY_TYPE] !== s) { inwSetType(INW_ENTRY_TYPE); return; }   // switched meanwhile: the late answer is not this type's
-                generatedStoreNo = inwStoreRefOf(no);
-                document.getElementById('autoStoreNo').textContent = generatedStoreNo;
             });
         }
         /* ── LOCKED WEIGHT BOXES ──
@@ -4714,8 +4826,6 @@
                     dkSummary = inwDkSummary(dk);
                 }
             } finally { gateSaving.IN = false; }
-            generatedStoreNo = inwStoreRefOf(customInwardNo);
-            document.getElementById('autoStoreNo').textContent = generatedStoreNo;
 
             const newEntry = {
                 id: customInwardNo,
@@ -4724,8 +4834,8 @@
                 name: partyName,
                 mobile: 'Store Inward',
                 vehicle: vehicle,
-                host: `${refType}: ${refNo} | ${generatedStoreNo}`,
-                refType: refType, refNo: refNo, storeRef: generatedStoreNo, inwardType: inwardType,   // read by the ERP Inward (gate_inward_list)
+                host: `${refType}: ${refNo}`,
+                refType: refType, refNo: refNo, inwardType: inwardType,   // read by the ERP Inward (gate_inward_list). The old auto "Store Entry No" (STR-IN-x) was removed 2026-12-20: nothing used it
                 inReturnable: refType === 'REPAIR' || undefined,   // 5B PENDING RETURNABLE: repaired items back on their Repair Outward(s)
                 // the first part (before •) is what the launcher's approval card shows: the type goes there
                 purpose: `${inEntryType} · ${refType === 'REPAIR' ? 'Repair Return · ' : ''}${inwardType} • Bill & Item Photo Attached${dkSummary}`,
@@ -4764,7 +4874,7 @@
             if (isInwardDkActive) toggleInwardDharamKanta();
 
             showView('inwardPending');
-            showIosBanner(`${inEntryType === 'INWARD NB' ? 'Inward NB' : 'Inward'} ${customInwardNo} (${generatedStoreNo})${dk ? ' · DK Slip ' + dk.slip : ''} sent to ${inAp.apName || inAp.value} for approval`, 'success');
+            showIosBanner(`${inEntryType === 'INWARD NB' ? 'Inward NB' : 'Inward'} ${customInwardNo}${dk ? ' · DK Slip ' + dk.slip : ''} sent to ${inAp.apName || inAp.value} for approval`, 'success');
         });
 
         // ==========================================
@@ -5005,6 +5115,169 @@
             showIosBanner(`Store Exit ${customOutwardNo} Recorded (${passNo})`, 'success');
             openPassModal(newOutward.id);
         });
+
+        // ==========================================
+        // 6C-OA. OUT THROUGH APPROVAL BASIS (2026-12-20, sql/GATE_OUT_APPROVAL_MIGRATION.sql)
+        // ==========================================
+        /* Outward menu › OUT THROUGH APPROVAL BASIS: the same boxes as Out From Store, but the Store has NOT made its Outward yet (so there is no Store Gate Pass
+           to pick): the guard types the party / item / qty / vehicle / driver and the Gate Item Remarks, takes the Item Photo and sends it to an approver.
+           category 'OUT APPROVAL', its own number series OAP (OAP-0001; Gate-1 G1-OAP-0001), needApproval = true, so the server makes the usual approval request
+           (gate_visitor_approvals); the approver decides on the launcher with his PIN. The vehicle may go out ONLY after APPROVED (Gate Out = the shared Out
+           sheet, openVisitorOut, with a photo + remarks). Once APPROVED the entry is listed on the ERP Gate Entry Board of this gate's Store (gate_outward_list:
+           approver, time, Gate Item Remarks) until the Store books its Outward against it (outward_entries.gate_out_no). */
+        const OA_CAT = 'OUT APPROVAL';
+        const isOa = e => !!e && e.category === OA_CAT;
+        const isOaOpen = e => isOa(e) && e.status === 'IN';
+        function oaThumb(e, cls) {
+            return gateThumb(e, ['itemPhoto'], cls, { bg: 'bg-teal-100 text-teal-600 text-lg', inner: '<i class="fa-solid fa-box-open"></i>' });
+        }
+        function oaResetForm() {
+            ['oaParty', 'oaPerson', 'oaItems', 'oaQty', 'oaVehicle', 'oaDriver', 'oaRemarks'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+            tempPhotos.oaItem = null;
+            const f = document.getElementById('oaItemPhoto'); if (f) f.value = '';
+            const l = document.getElementById('oaItemLabel'); if (l) l.textContent = 'Mandatory Photo';
+            ['oaPreviewRow', 'oaItemPreview'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+        }
+        function oaInitForm() {
+            oaResetForm();
+            try { refreshMasterDropdowns(); } catch (x) { }
+            const dl = document.getElementById('oaPartyList');
+            if (dl) dl.innerHTML = allPartiesAndBuyers().map(p => '<option value="' + esc(p) + '"></option>').join('');
+            gateFillNo('OAP', 'oaNo', 'oaNoHint');
+            inwApLoad(false);   // ready for the Whom to Approve popup after Send
+        }
+        document.getElementById('formOutApproval').addEventListener('submit', async function (ev) {
+            ev.preventDefault();
+            if (gateSaving.OA) return;
+            const val = id => (document.getElementById(id).value || '').trim();
+            const party = val('oaParty'), items = val('oaItems'), qty = val('oaQty'), remarks = val('oaRemarks');
+            if (!party) { showIosBanner('Write the Party Name', 'error'); document.getElementById('oaParty').focus(); return; }
+            if (!items) { showIosBanner('Write the Item / Description', 'error'); document.getElementById('oaItems').focus(); return; }
+            if (!qty) { showIosBanner('Write the Quantity', 'error'); document.getElementById('oaQty').focus(); return; }
+            if (!remarks) { showIosBanner('Write the Gate Item Remarks', 'error'); document.getElementById('oaRemarks').focus(); return; }
+            if (!tempPhotos.oaItem) { showIosBanner('The Item Photo is required!', 'error'); return; }
+            // WHOM TO APPROVE: the last question, in a popup; closed without a choice = nothing is sent, no number taken
+            gateSaving.OA = true;
+            let apOpt = null;
+            try { apOpt = await apPickAsk(); } finally { gateSaving.OA = false; }
+            if (!apOpt) return;
+            gateSaving.OA = true;
+            let no;
+            try { no = await gateTakeNo('OAP', 'oaNo'); } finally { gateSaving.OA = false; }
+            if (!no) { showIosBanner('Could not get an Out Entry No. Try again.', 'error'); return; }
+            const person = val('oaPerson'), veh = val('oaVehicle').toUpperCase(), drv = val('oaDriver');
+            const entry = {
+                id: no,
+                category: OA_CAT,
+                name: party,
+                personName: person,
+                mobile: drv || 'Out on approval',
+                vehicle: veh || 'N/A',
+                items: items, qty: qty, driver: drv, remarks: remarks,   // remarks = the Gate Item Remarks (the ERP board shows them)
+                approver: apOpt.apName || apOpt.value,   // list values are "NAME (EMP CODE)": the name is kept, the code goes in hostEmpCode
+                host: `Approver: ${apOpt.apName || apOpt.value} • Approval Pending`,
+                purpose: `${items} • Qty ${qty} • Item Photo ✓ • ${remarks}`,
+                itemPhoto: tempPhotos.oaItem,
+                guard: `${appSettings.guardName} (${appSettings.shiftName})`,
+                inTime: new Date().toISOString(),
+                outTime: null,
+                status: 'IN',
+                oaStage: 'APPROVAL',
+                needApproval: true,
+                hostUserId: apOpt.id || null,
+                hostEmpCode: apOpt.emp || null,
+                hostDept: apOpt.dept || null
+            };
+            commitEntry(entry);
+            oaResetForm();
+            showView('outApprList');
+            showIosBanner(`${no} sent to ${apOpt.apName || apOpt.value} for approval: Gate Out only after it is approved`, 'success');
+        });
+
+        // ── status list ──
+        function oaCard(e) {
+            const a = visApr(e), st = a ? a.status : '';
+            let badge, line;
+            if (e.status === 'OUT') {
+                badge = visBadge('Gone out', 'bg-gray-200 text-gray-700');
+                line = 'Out ' + esc(formatDateTimeShort(e.outTime)) + (e.outGuard ? ' · ' + esc(e.outGuard) : '') + (e.outRemarks ? '<br>' + esc(e.outRemarks) : '');
+            } else if (!e._syncedAt) {
+                badge = visBadge('Waiting to send', 'bg-gray-200 text-gray-700');
+                line = 'On this phone only: it goes to ' + esc(e.approver) + ' with the next sync.';
+            } else if (!a) {
+                badge = visBadge('Sending', 'bg-gray-200 text-gray-700');
+                line = 'Request is being made on the server...';
+            } else if (st === 'PENDING') {
+                badge = visBadge('Approval Pending', 'bg-amber-100 text-amber-800');
+                line = a.hostFound ? 'Waiting for ' + esc(a.host || e.approver) + ' (PIN on the launcher). The vehicle must wait.' : esc(e.approver) + ' has no ERP login: the Admin can approve it.';
+            } else if (st === 'APPROVED') {
+                badge = visBadge('Approved · Gate Out allowed', 'bg-emerald-100 text-emerald-800');
+                line = 'By <b>' + esc(a.decidedBy || a.host) + '</b>' + (a.decidedDesig ? ' · ' + esc(a.decidedDesig) : '') + ' · ' + esc(formatDateTimeShort(a.decidedAt)) + (a.via === 'ADMIN' ? ' (Admin)' : '')
+                    + '<br><span class="text-gray-500">The Store books the Outward later from the ERP Gate Entry Board.</span>';
+            } else if (st === 'REJECTED') {
+                badge = visBadge('Rejected', 'bg-red-100 text-red-700');
+                line = 'By <b>' + esc(a.decidedBy || a.host) + '</b>: ' + esc(a.remarks || '-') + '<br><span class="text-red-600">The vehicle must not go out.</span>';
+            } else {
+                badge = visBadge(st || '-', 'bg-gray-200 text-gray-700');
+                line = esc(a.remarks || '');
+            }
+            const canOut = e.status === 'IN' && st === 'APPROVED';
+            const acts = `<button onclick="openPassModal('${esc(e.id)}')" class="ios-btn flex-1 py-2 rounded-xl bg-blue-50 text-blue-700 text-[11px] font-extrabold flex items-center justify-center gap-1"><i class="fa-solid fa-id-card"></i> Pass</button>`
+                + (canOut ? `<button onclick="openVisitorOut('${esc(e.id)}')" class="ios-btn flex-[2] py-2 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold flex items-center justify-center gap-1"><i class="fa-solid fa-right-from-bracket"></i> Gate Out</button>` : '')
+                + (e.status === 'IN' && (st === 'REJECTED' || st === 'PENDING' || !a) ? `<button onclick="oaClose('${esc(e.id)}')" class="ios-btn px-3 py-2 rounded-xl bg-gray-100 text-gray-700 text-[11px] font-extrabold flex items-center justify-center gap-1"><i class="fa-solid fa-xmark"></i> Close</button>` : '');
+            return `<div class="rounded-2xl border ${st === 'APPROVED' && e.status === 'IN' ? 'border-emerald-300 bg-emerald-50/40' : st === 'REJECTED' ? 'border-red-200 bg-red-50/40' : 'border-gray-200 bg-white'} p-3 space-y-2.5">
+                <div class="flex items-start gap-3">
+                    ${oaThumb(e, 'w-12 h-12 rounded-xl shrink-0')}
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center justify-between gap-2"><span class="text-[13px] font-extrabold text-gray-900 truncate">${esc(e.name)}</span>${badge}</div>
+                        <p class="text-[11px] font-semibold text-gray-500 truncate">${esc(e.id)}${e.vehicle && e.vehicle !== 'N/A' ? ' · ' + esc(e.vehicle) : ''}${e.driver ? ' · ' + esc(e.driver) : ''}</p>
+                        <p class="text-[11px] font-semibold text-gray-600">${esc(e.items || '')} · Qty ${esc(e.qty || '')}</p>
+                        <p class="text-[11px] font-semibold text-gray-500">Gate remarks: ${esc(e.remarks || '-')}</p>
+                        <p class="text-[11px] font-semibold text-gray-700 mt-0.5">${line}</p>
+                    </div>
+                </div>
+                <div class="flex gap-2">${acts}</div>
+            </div>`;
+        }
+        function renderOutApprList() {
+            const box = document.getElementById('oaList'), note = document.getElementById('oaNote');
+            if (!box) return;
+            const offline = !GATE_USER || GATE_OFFLINE || navigator.onLine === false;
+            const msg = VIS_NOMIG ? 'The server needs GATE2_VISITOR_APPROVAL_MIGRATION.sql and GATE_OUT_APPROVAL_MIGRATION.sql (Admin: run them in the Supabase SQL Editor).'
+                : offline ? 'No internet: new entries are sent for approval as soon as the net is back.' : '';
+            note.textContent = msg; note.classList.toggle('hidden', !msg);
+            const all = gateEntries.filter(isOa);
+            const open = all.filter(e => e.status === 'IN').sort((a, b) => new Date(b.inTime) - new Date(a.inTime));
+            const recent = all.filter(e => e.status !== 'IN' && e.outTime && (Date.now() - new Date(e.outTime).getTime()) <= VIS_OUT_DAYS * 86400000).sort((a, b) => new Date(b.outTime) - new Date(a.outTime));
+            if (!open.length && !recent.length) { box.innerHTML = '<p class="text-center text-xs font-semibold text-gray-400 py-10">No Out entry on approval basis yet.</p>'; return; }
+            const sec = (t, n) => n ? `<p class="text-[10px] font-extrabold text-gray-400 uppercase tracking-wide pt-1">${t} · ${n}</p>` : '';
+            box.innerHTML = sec('Waiting / ready', open.length) + open.map(oaCard).join('') + sec('Gone out (last ' + VIS_OUT_DAYS + ' days)', recent.length) + recent.map(oaCard).join('');
+        }
+        async function oaClose(id) {
+            const e = gateEntries.find(x => x.id === id);
+            if (!e || !isOaOpen(e)) return;
+            const why = (window.IosDialog && IosDialog.prompt)
+                ? await IosDialog.prompt(`Close ${e.id} without sending it out? Write the reason.`, '')
+                : window.prompt(`Close ${e.id} without sending it out? Write the reason.`, '');
+            if (why == null) return;
+            if (!String(why).trim()) { showIosBanner('Write the reason to close it', 'error'); return; }
+            e.status = 'CLOSED';
+            e.outTime = new Date().toISOString();
+            e.oaStage = 'CLOSED';
+            e.outRemarks = String(why).trim();
+            e.outGuard = `${appSettings.guardName} (${appSettings.shiftName})`;
+            e.host = `Approver: ${e.approver || '-'} • Closed, not sent out`;
+            touchEntry(e);
+            showIosBanner(`${e.id} closed`, 'success');
+        }
+        // badges of the menu button + the open list (called from visRefreshUi)
+        function oaRefreshUi() {
+            const open = gateEntries.filter(isOaOpen), ready = open.filter(e => visAprStatus(e) === 'APPROVED').length;
+            const b = document.getElementById('oaMenuBadge');
+            if (b) { b.textContent = ready ? ready + ' READY' : open.length; b.classList.toggle('hidden', !open.length); b.classList.toggle('bg-amber-500', !ready); b.classList.toggle('bg-emerald-600', !!ready); }
+            const v = document.getElementById('view-outApprList');
+            if (v && v.classList.contains('active')) renderOutApprList();
+        }
 
         // ==========================================
         // 6B. OUTWARD FROM DISPATCH (PACKING SLIP)
@@ -6383,7 +6656,7 @@
         function visDecisionNote(e, was) {
             const apr = visApr(e) || {};
             if (was !== 'PENDING' || (apr.status !== 'APPROVED' && apr.status !== 'REJECTED')) return false;
-            showIosBanner(`${e.name}: ${apr.status === 'APPROVED' ? 'approved' : 'rejected'} by ${apr.decidedBy || apr.host}`, apr.status === 'APPROVED' ? 'success' : 'error');
+            showIosBanner(`${e.name}: ${apr.status === 'APPROVED' ? 'approved' : 'rejected'} by ${apr.decidedBy || apr.host}${apr.status === 'APPROVED' && isVisitor(e) ? ' · moved to Existing Visitor' : ''}`, apr.status === 'APPROVED' ? 'success' : 'error');
             return true;
         }
         // ── approval poll: gateAutoTick runs it every 5 s on every screen; opening Approval Pending checks at once ──
@@ -6392,7 +6665,7 @@
         async function visPollNow(manual) {
             if (visPollBusy) return;
             // visitors and Hydra / JCB entries waiting for a decision (one call for both)
-            const uids = gateEntries.filter(e => (isVisPending(e) || isHydPending(e) || isSmpPending(e) || isInwPending(e) || isDspPending(e)) && e._syncedAt && e.uid).map(e => e.uid);
+            const uids = gateEntries.filter(e => (isVisPending(e) || isHydPending(e) || isSmpPending(e) || isInwPending(e) || isDspPending(e) || isOaOpen(e)) && e._syncedAt && e.uid).map(e => e.uid);
             if (manual) gateSync(false);   // sends what is waiting (a new visitor / Hydra) and pulls the rest
             if (!uids.length || !GATE_USER || GATE_OFFLINE || navigator.onLine === false) { if (manual && !uids.length) { renderVisitorPending(); renderHydraPending(); renderSamplePending(); renderInwardPending(); renderDispatchPending(); } return; }
             visPollBusy = true;
@@ -6419,8 +6692,21 @@
             if (decided) gateSyncSoon();
         }
 
+        /* AUTO DONE (2026-12-20): a visitor whose host APPROVED moves to Existing Visitor by itself, as if the guard pressed Done (visMarkDone): nothing waits for a tap.
+           Runs from visRefreshUi, i.e. after every sync / approval poll / local change, on every phone of this gate; the same fields are written (visDoneAt, visDoneBy),
+           so two phones doing it together only repeat each other. A server without the visitor migration (VIS_NOMIG) never has an approval, so nothing happens there. */
+        function visAutoDone() {
+            gateEntries.filter(e => isVisPending(e) && visAprStatus(e) === 'APPROVED').forEach(e => {
+                if (!isVisPending(e)) return;   // a nested run (touchEntry → gateRegUi → here) already did it
+                e.visDoneAt = (visApr(e) || {}).decidedAt || new Date().toISOString();
+                e.visDoneBy = 'AUTO (approved by ' + ((visApr(e) || {}).decidedBy || (visApr(e) || {}).host || 'host') + ')';
+                touchEntry(e);
+            });
+        }
+
         // ── badges + whichever visitor list is open ──
         function visRefreshUi() {
+            visAutoDone();
             const pend = gateEntries.filter(isVisPending), inside = gateEntries.filter(isVisInside);
             const ready = pend.filter(e => visAprStatus(e) === 'APPROVED').length;
             const pb = document.getElementById('visPendBadge'), ib = document.getElementById('visInsideBadge'), mb = document.getElementById('visMainBadge');
@@ -6430,13 +6716,14 @@
             const goN = inside.length + gateEntries.filter(e => e.category === 'EMPLOYEE' && e.status === 'IN').length;   // + employees from the other unit
             const gb = document.getElementById('glGoBadge'); if (gb) { gb.textContent = goN; gb.classList.toggle('hidden', !goN); }
             const sub = document.getElementById('visPendSub');
-            if (sub) sub.textContent = ready ? `${ready} approved: print the pass and press Done` : "Waiting for the host's PIN approval";
+            if (sub) sub.textContent = ready ? `${ready} approved: moving to Existing Visitor` : "Waiting for the host's PIN approval";
             if (mb) { mb.textContent = ready ? ready + ' APPROVED' : pend.length ? pend.length + ' PENDING' : ''; mb.classList.toggle('hidden', !pend.length); mb.classList.toggle('bg-amber-500', !ready); mb.classList.toggle('bg-emerald-600', !!ready); }
             const active = id => { const v = document.getElementById(id); return v && v.classList.contains('active'); };
             if (active('view-visitorPending')) renderVisitorPending();
             if (active('view-visitorExisting')) renderVisitorExisting();
             hydRefreshUi();
             smpRefreshUi();
+            oaRefreshUi();
             inwRefreshUi();
             dspRefreshUi();
             // an open visitor / Hydra pass shows the decision / signature as soon as it arrives
@@ -6576,6 +6863,8 @@
             const e = gateEntries.find(x => x.id === id);
             if (!e || e.status !== 'IN') return;
             if (visOutBlocked_(e)) { closePassModal(); closeQrVerifyModal(); showView('visitorPending'); showIosBanner(visOutBlockMsg_(e), 'error'); return; }
+            // OUT THROUGH APPROVAL BASIS: the vehicle goes out only after the approver APPROVED (6C-OA)
+            if (isOa(e) && visAprStatus(e) !== 'APPROVED') { closePassModal(); closeQrVerifyModal(); showView('outApprList'); showIosBanner('Gate Out needs the approver\'s approval first (' + (visAprStatus(e) ? visAprStatus(e).toLowerCase() : 'waiting for the approval') + ')', 'error'); return; }
             // a Hydra / JCB goes out only from Existing Hydra once its store entry is done, or straight away when it never started work (pending / rejected)
             const hyd = isHydra(e);
             if (hyd && !isHydPending(e) && e.hydraStage !== 'STORE_APPROVED') {
@@ -6593,12 +6882,12 @@
             tempPhotos.visOut = null;
             const inp = document.getElementById('visOutPhoto');
             inp.value = '';
-            inp.setAttribute('capture', hyd || inw ? 'environment' : 'user');
-            document.getElementById('visOutTitle').textContent = hyd ? 'Hydra / JCB Out' : inw ? 'Inward Vehicle Out' : 'Visitor Out';
-            document.getElementById('visOutPhotoTitle').textContent = hyd ? 'Hydra / Vehicle Photo at Out *' : inw ? 'Vehicle Photo at Out (after unloading) *' : 'Visitor Photo at Out *';
-            document.getElementById('visOutSaveTxt').textContent = hyd ? 'Mark Hydra / JCB Out' : inw ? 'Mark Vehicle Out' : 'Mark Visitor Out';
-            document.getElementById('visOutRemarks').placeholder = hyd ? 'e.g. Work done, nothing taken out' : inw ? 'e.g. Material unloaded, vehicle empty' : 'e.g. Meeting done, no material taken';
-            document.getElementById('visOutPhotoLabel').textContent = hyd ? 'Tap to capture the Hydra / JCB' : inw ? 'Tap to capture the vehicle' : 'Tap to capture the visitor';
+            inp.setAttribute('capture', hyd || inw || isOa(e) ? 'environment' : 'user');
+            document.getElementById('visOutTitle').textContent = isOa(e) ? 'Gate Out · Approved' : hyd ? 'Hydra / JCB Out' : inw ? 'Inward Vehicle Out' : 'Visitor Out';
+            document.getElementById('visOutPhotoTitle').textContent = isOa(e) ? 'Vehicle with the Item Photo at Out *' : hyd ? 'Hydra / Vehicle Photo at Out *' : inw ? 'Vehicle Photo at Out (after unloading) *' : 'Visitor Photo at Out *';
+            document.getElementById('visOutSaveTxt').textContent = isOa(e) ? 'Mark Gate Out' : hyd ? 'Mark Hydra / JCB Out' : inw ? 'Mark Vehicle Out' : 'Mark Visitor Out';
+            document.getElementById('visOutRemarks').placeholder = isOa(e) ? 'e.g. Material checked with the item photo, vehicle left' : hyd ? 'e.g. Work done, nothing taken out' : inw ? 'e.g. Material unloaded, vehicle empty' : 'e.g. Meeting done, no material taken';
+            document.getElementById('visOutPhotoLabel').textContent = isOa(e) ? 'Tap to capture the vehicle with the item' : hyd ? 'Tap to capture the Hydra / JCB' : inw ? 'Tap to capture the vehicle' : 'Tap to capture the visitor';
             document.getElementById('visOutPreviewBox').classList.add('hidden');
             document.getElementById('visOutRemarks').value = '';
             // every Inward with a weighbridge Gross: the Tare here, compulsory; one weighed at In comes pre-filled and can be changed
@@ -6611,7 +6900,11 @@
                 ? 'Tare weighed at In: ' + dk.tare + ' Kg' + (dk.tareAuth && dk.tareAuth.by ? ' (unlocked by ' + dk.tareAuth.by + ')' : '') + '. Change it if the empty vehicle was weighed again.'
                 : 'Weigh the empty vehicle after unloading and enter its Tare.';
             visOutDkCalc();
-            document.getElementById('visOutWho').innerHTML = inw ? `${inwThumb(e, 'w-12 h-12 rounded-xl shrink-0')}
+            document.getElementById('visOutWho').innerHTML = isOa(e) ? `${oaThumb(e, 'w-12 h-12 rounded-xl shrink-0')}
+                <div class="min-w-0"><p class="text-sm font-extrabold text-gray-900 truncate">${esc(e.name)}</p>
+                <p class="text-[11px] font-semibold text-gray-500 truncate">${esc(e.id)} · ${esc(e.vehicle)} · ${esc(e.items || '')} · Qty ${esc(e.qty || '')}</p>
+                <p class="text-[11px] font-semibold text-emerald-700">Approved by ${esc((visApr(e) || {}).decidedBy || e.approver || '-')} · ${esc(formatDateTimeShort((visApr(e) || {}).decidedAt))}</p></div>`
+                : inw ? `${inwThumb(e, 'w-12 h-12 rounded-xl shrink-0')}
                 <div class="min-w-0"><p class="text-sm font-extrabold text-gray-900 truncate">${esc(e.name)}</p>
                 <p class="text-[11px] font-semibold text-gray-500 truncate">${esc(e.id)} · ${esc(e.vehicle)} · ${esc(inwRef(e))}</p>
                 <p class="text-[11px] font-semibold text-gray-500">In ${esc(formatDateTimeShort(e.inTime))}${e.approver ? ' · Approver: ' + esc(e.approver) : ''}</p></div>`
@@ -6628,7 +6921,7 @@
             document.getElementById('visOutModal').classList.remove('hidden');
             // the Store bill booked against this entry (a visitor or an inward vehicle; a Hydra has its own Store Entry step)
             document.getElementById('visOutBillBox').classList.add('hidden');
-            if (!hyd) visOutBillLoad(id);
+            if (!hyd && !isOa(e)) visOutBillLoad(id);
         }
         function closeVisitorOut() { document.getElementById('visOutModal').classList.add('hidden'); VIS_OUT_ID = null; }
         function visOutDkCalc() {
@@ -6650,7 +6943,7 @@
                 if (!(tare > 0)) { showIosBanner('Enter the Tare Weight of the empty vehicle', 'error'); document.getElementById('visOutDkTare').focus(); return; }
                 if (tare > dk.gross) { showIosBanner('Tare Weight cannot exceed Gross Weight (' + dk.gross + ' Kg)!', 'error'); document.getElementById('visOutDkTare').focus(); return; }
             }
-            if (!tempPhotos.visOut) { showIosBanner(hyd ? 'Capture the Hydra / JCB photo at Out' : inw ? 'Capture the vehicle photo at Out' : 'Capture the visitor photo at Out', 'error'); return; }
+            if (!tempPhotos.visOut) { showIosBanner(isOa(e) ? 'Capture the vehicle with the item at Out' : hyd ? 'Capture the Hydra / JCB photo at Out' : inw ? 'Capture the vehicle photo at Out' : 'Capture the visitor photo at Out', 'error'); return; }
             if (!remarks) { showIosBanner('Write the remarks', 'error'); document.getElementById('visOutRemarks').focus(); return; }
             if (dk) {
                 const changed = !(dk.tare > 0) || Math.abs(dk.tare - tare) > 0.001;
@@ -6668,6 +6961,7 @@
             { const ob = VIS_OUT_BILL[e.id], bb = ob && ob.no ? STORE_BILL[ob.no] : null;
               if (ob && ob.no) { e.storeEntryNo = ob.no; if (bb && bb.url) e.storeEntryPdf = bb.url; } }   // VISITOR OUT STORE BILL
             if (inw) e.inStage = 'EXITED';
+            if (isOa(e)) { e.oaStage = 'OUT'; e.host = `Approver: ${e.approver || '-'} • Gone out`; }
             if (hyd) {
                 e.hydraStage = 'EXITED';
                 e.purpose = `${e.purpose || ''} • Exited ${GATE_CFG.name}`;
@@ -6687,7 +6981,7 @@
             const a = needsApr(entry) ? visApr(entry) : null;
             if (!needsApr(entry)) { box.classList.add('hidden'); box.innerHTML = ''; return; }
             box.classList.remove('hidden');
-            const who = isHydra(entry) || isSample(entry) || isInward(entry) || isDispatch(entry) ? entry.approver : entry.host;
+            const who = isHydra(entry) || isSample(entry) || isInward(entry) || isDispatch(entry) || isOa(entry) ? entry.approver : entry.host;
             if (!a || a.status === 'PENDING') {
                 box.innerHTML = `<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-center text-xs font-bold text-amber-800">Waiting for ${esc((a && a.host) || who)}'s approval: not valid until approved</div>`;
                 return;
@@ -6699,7 +6993,7 @@
             const sign = photoOf(entry, 'hostSign');
             box.innerHTML = `<div class="rounded-xl border border-emerald-300 bg-emerald-50/60 p-3 flex items-end justify-between gap-3">
                 <div class="min-w-0">
-                    <p class="text-[10px] font-bold text-emerald-700 uppercase">Approved by (${isHydra(entry) || isSample(entry) || isInward(entry) || isDispatch(entry) ? 'Approver' : 'Whom to Meet'})</p>
+                    <p class="text-[10px] font-bold text-emerald-700 uppercase">Approved by (${isHydra(entry) || isSample(entry) || isInward(entry) || isDispatch(entry) || isOa(entry) ? 'Approver' : 'Whom to Meet'})</p>
                     <p class="text-sm font-extrabold text-gray-900 break-words">${esc(a.decidedBy || a.host)}</p>
                     <p class="text-[11px] font-semibold text-gray-600">${esc([a.decidedDesig, a.decidedEmp].filter(Boolean).join(' · '))}</p>
                     <p class="text-[11px] font-semibold text-gray-600">${esc(formatDateTimeShort(a.decidedAt))} · PIN verified${a.via === 'ADMIN' ? ' (Admin for ' + esc(a.host || who) + ')' : ''}</p>
@@ -8234,7 +8528,7 @@
                         ${inwThumb(e, 'w-12 h-12 rounded-xl shrink-0')}
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center justify-between gap-2"><span class="text-[13px] font-extrabold text-gray-900 truncate">${esc(e.name)}</span>${badge}</div>
-                            <p class="text-[11px] font-semibold text-gray-500 truncate flex items-center gap-1.5">${inwTypeTag(e)}<span class="truncate">${esc(e.id)} · ${esc(e.vehicle)} · ${esc(e.storeRef || '')}</span></p>
+                            <p class="text-[11px] font-semibold text-gray-500 truncate flex items-center gap-1.5">${inwTypeTag(e)}<span class="truncate">${esc(e.id)} · ${esc(e.vehicle)}${e.storeRef ? ' · ' + esc(e.storeRef) : ''}</span></p>
                             <p class="text-[11px] font-semibold text-gray-600 truncate">${esc(inwRef(e))}${e.approver ? ' · Approved by ' + esc((a && a.decidedBy) || e.approver) : ''}</p>
                             ${a && a.unloader ? `<p class="text-[11px] font-bold ${a.unloader.status === 'DONE' ? 'text-emerald-700' : 'text-orange-700'} truncate">Unloader: ${esc(a.unloader.to || '-')} · ${a.unloader.status === 'DONE' ? esc(a.unloader.photoCount || 0) + ' photo(s) uploaded' : 'photos not uploaded yet'}</p>` : ''}
                             <p class="text-[11px] font-semibold text-gray-500">In ${esc(formatDateTimeShort(e.inTime))}${!inTab && e.status === 'IN' && e.inDoneAt ? ' · Unloading allowed ' + esc(formatDateTimeShort(e.inDoneAt)) : ''}${!inTab && e.outTime ? ' · Out ' + esc(formatDateTimeShort(e.outTime)) : ''}${!inTab && e.outRemarks ? ' · ' + esc(e.outRemarks) : ''}</p>
@@ -8481,7 +8775,7 @@
         const HYD_APPROVER_KEY = gk('gate2_hyd_approver_v1');   // the last approver chosen on this phone (most days the same person)
         const isHydra = e => !!e && e.category === 'HYDRA / JCB';
         // an entry the launcher decides on (Whom to Meet for a visitor, the Approver for a Hydra)
-        const needsApr = e => (isVisitor(e) || isHydra(e) || isSample(e) || isInward(e) || isDispatch(e)) && !!e.needApproval;
+        const needsApr = e => (isVisitor(e) || isHydra(e) || isSample(e) || isInward(e) || isDispatch(e) || isOa(e)) && !!e.needApproval;
         const isHydPending = e => isHydra(e) && e.needApproval && e.status === 'IN' && !e.hydDoneAt;
         const isHydInside = e => isHydra(e) && e.status === 'IN' && (!e.needApproval || !!e.hydDoneAt);
         const isHydRecentOut = e => isHydra(e) && e.status === 'OUT' && e.outTime && (Date.now() - new Date(e.outTime).getTime()) <= VIS_OUT_DAYS * 86400000;
@@ -8577,6 +8871,7 @@
             document.getElementById('hydraInPreviewImg').classList.add('hidden');
 
             refreshMasterDropdowns();
+            gateFillNo('HYD', 'hydNo', 'hydNoHint');   // shows the next Hydra / JCB No.; Send takes it
             // the Approver is never filled by itself: picked by hand every time
             if (GATE_COMBOS.hydraApprover) GATE_COMBOS.hydraApprover.set('', true);
             updateHydraLiveUI();
@@ -8826,8 +9121,9 @@
         }
 
         // ── New Hydra / JCB Entry: sent for approval (the timer starts with Start Work) ──
-        document.getElementById('formHydraInward').addEventListener('submit', function(e) {
+        document.getElementById('formHydraInward').addEventListener('submit', async function(e) {
             e.preventDefault();
+            if (gateSaving.HYD) return;
             // only a name from the list (the box throws anything else back on blur; checked again here)
             const supHit = GATE_COMBOS.hydraSupplierName ? GATE_COMBOS.hydraSupplierName.match(document.getElementById('hydraSupplierName').value) : null;
             const supplier = supHit ? supHit.value : (GATE_COMBOS.hydraSupplierName ? '' : document.getElementById('hydraSupplierName').value.trim());
@@ -8853,11 +9149,15 @@
             }
 
             const vehicle = document.getElementById('hydraVehicleNo').value.trim().toUpperCase() || 'HYDRA-CRANE';
-            const hydId = genGateId('HYD-');
+            gateSaving.HYD = true;
+            let hydId;
+            try { hydId = await gateTakeNo('HYD', 'hydNo'); } finally { gateSaving.HYD = false; }
+            if (!hydId) { showIosBanner('Could not get a Hydra / JCB No. Try again.', 'error'); return; }
             const nowIso = new Date().toISOString();
 
             const newHydra = {
                 id: hydId,
+                hydSeq: '1',   // made in the Hydra / JCB No. series (the older random HYD-1234 are not counted in it)
                 category: 'HYDRA / JCB',
                 name: supplier,
                 mobile: 'Hydra / JCB Crane',
@@ -9065,7 +9365,7 @@
         function initSampleForm() {
             smpResetForm();
             refreshMasterDropdowns();
-            gateFillNo('IN', 'smpInwardNo', 'smpInwardNoHint');
+            gateFillNo('IN', 'smpInwardNo', 'smpInwardNoHint');   // the box shows the next Inward No. (a preview: nothing is taken); Save takes a TOKEN, the Store entry gives the real number
             inwApLoad(false);   // ready for the Whom to Approve popup after Send
         }
 
@@ -9109,21 +9409,23 @@
             try { apOpt = await apPickAsk(); } finally { gateSaving.SMP = false; }
             if (!apOpt) return;
 
-            // Everything checked: now TAKE the Inward No. (the entry is an inward of the IN series) and the DK Slip No.
+            // Everything checked: now TAKE the temporary Token No. (series TKN; the serial Inward No. IN-x / IN-NB-x is given by the ERP when the Store entry is submitted) and the DK Slip No.
             gateSaving.SMP = true;
             let inNo;
+            const shownInNo = (document.getElementById('smpInwardNo').value || '').trim();   // the Inward No. the box showed
             try {
-                inNo = await gateTakeNo('IN', 'smpInwardNo');
+                inNo = await gateTakeNo('TKN');   // the token: no box (the Inward No. box keeps showing the Inward No.)
                 if (inNo && dk) {
                     dk.slip = await gateTakeNo('DK', 'smpDkSlipNo');
                     if (!dk.slip) { showIosBanner('Could not get a Dharam Kanta Slip No. Try again.', 'error'); return; }
                 }
             } finally { gateSaving.SMP = false; }
-            if (!inNo) { showIosBanner('Could not get an Inward No. Try again.', 'error'); return; }
+            if (!inNo) { showIosBanner('Could not get a Token No. Try again.', 'error'); return; }
             const typeLbl = SMP_TYPE === 'RETURNABLE' ? 'Returnable' : 'Non-Returnable';
 
             const entry = {
                 id: inNo,
+                tokenNo: inNo,   // the Pass ID is this token until the Store entry gives the Inward No. (server: gate_assign_inward_no_)
                 category: 'SAMPLE / OTHER',
                 returnType: SMP_TYPE,
                 name: supplier,
@@ -9151,7 +9453,7 @@
             commitEntry(entry);
             smpResetForm();
             showView('samplePending');
-            showIosBanner(`Inward ${inNo} (${typeLbl}) sent to ${apOpt.apName || apOpt.value} for approval`, 'success');
+            showIosBanner(`Inward ${shownInNo || inNo}${shownInNo ? ' (token ' + inNo + ')' : ''} (${typeLbl}) sent to ${apOpt.apName || apOpt.value} for approval`, 'success');
         });
 
         // ── Approval Pending ──
@@ -9201,7 +9503,7 @@
                         ${smpThumb(e, 'w-12 h-12 rounded-xl shrink-0')}
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center justify-between gap-2"><span class="text-[13px] font-extrabold text-gray-900 truncate">${esc(e.name)}</span>${badge}</div>
-                            <p class="text-[11px] font-semibold text-gray-500 truncate">${esc(e.id)} · ${esc(e.personName || '-')} · ${esc(e.mobile)}</p>
+                            <p class="text-[11px] font-semibold text-gray-500 truncate">${esc(e.id)}${e.tokenNo && e.tokenNo !== e.id ? ' (token ' + esc(e.tokenNo) + ')' : ''} · ${esc(e.personName || '-')} · ${esc(e.mobile)}</p>
                             <p class="text-[11px] font-semibold text-gray-600 truncate">${smpTypeBadge(e)} ${esc(smpItemText(e))} · Approver: ${esc(e.approver || '-')}</p>
                             <p class="text-[11px] font-semibold text-gray-700 mt-0.5">${line}</p>
                         </div>
@@ -9834,6 +10136,7 @@
             if (isInward(entry)) { closeQrVerifyModal(); if (isInwPending(entry)) showView('inwardPending'); else openVisitorOut(id); return; }   // Out with the vehicle photo
             if (isSample(entry)) { closeQrVerifyModal(); if (isSmpPending(entry)) showView('samplePending'); else smpOpenReturn(id); return; }   // its own Return (Outward No. + item photo)   // so does a Hydra / JCB (or it is sent to its next step)
             if (isDspPending(entry)) { closeQrVerifyModal(); closePassModal(); showView('dispatchPending'); showIosBanner(visAprStatus(entry) === 'APPROVED' ? 'Approved: press Done (PIN) first, then Mark Out' : 'Waiting for approval: the vehicle cannot go out yet', 'error'); return; }
+            if (isOa(entry)) { closeQrVerifyModal(); closePassModal(); openVisitorOut(id); return; }   // OUT THROUGH APPROVAL BASIS: only after the approval (openVisitorOut checks it), with a photo + remarks
             if (dkNoMarkOut(entry)) { showIosBanner('A Dharam Kanta slip has no Mark Out: make its Outward Dispatch Packing slip (or delete the slip).', 'error'); return; }
             entry.status = 'OUT';
             entry.outTime = new Date().toISOString();
@@ -9995,7 +10298,7 @@
 
         // A Gate-2 pass: the next step of that entry
         function gateScanGateEntry(id) {
-            const e = gateEntries.find(x => normKey(x.id) === normKey(id));
+            const e = gateEntries.find(x => normKey(x.id) === normKey(id)) || gateEntries.find(x => x.tokenNo && normKey(x.tokenNo) === normKey(id));   // a token printed before the Inward No. was given still finds it
             if (!e) { gateSync(false); showIosBanner(`Pass ${id} is not on this phone yet. Syncing: scan again in a moment.`, 'error'); return; }
             const say = t => showIosBanner(`${e.id}: ${t}`, 'info');
             if (isVisitor(e)) {
