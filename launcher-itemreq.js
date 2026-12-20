@@ -77,12 +77,13 @@
   // the item's fields, in the order of the ERP Item Master form (kind: t text, n number, c category list, u UOM list, g GST list)
   var FIELDS = [
     { k: 'name', l: 'Item Name', t: 't', full: 1 },
+    { k: 'uom', l: 'UOM', t: 'u' },
+    { k: 'track_stock', l: 'Stock (Yes / No)', t: 's' },
     { k: 'description', l: 'Item Description', t: 't', full: 1 },
     { k: 'category', l: 'Category', t: 'c' },
     { k: 'make', l: 'Make / Brand', t: 't' },
     { k: 'item_size', l: 'Item Size', t: 't' },
     { k: 'material_type', l: 'Material Type', t: 't' },
-    { k: 'uom', l: 'UOM', t: 'u' },
     { k: 'sub_category', l: 'Minimum Stock Qty (MSV)', t: 'n' },
     { k: 'std_order_qty', l: 'Standard Order Qty', t: 'n' },
     { k: 'excess_tol_pct', l: 'PO Excess Allowed %', t: 'n' },
@@ -285,8 +286,10 @@
   }
   function fieldHtml(f, v) {
     var val = v == null ? '' : String(v), d = lists(), ctl;
+    if (f.t === 's') val = stockVal(v);
     if (f.t === 'c') ctl = '<select data-f="' + f.k + '">' + opt(d.categories, String(val).toUpperCase(), true) + '</select>';
     else if (f.t === 'u') ctl = '<select data-f="' + f.k + '">' + opt(d.uoms.length ? d.uoms : ['PCS'], String(val).toUpperCase() || 'PCS', false) + '</select>';
+    else if (f.t === 's') ctl = '<select data-f="' + f.k + '"><option value="YES"' + (val === 'YES' ? ' selected' : '') + '>YES - keeps stock</option><option value="NO"' + (val === 'NO' ? ' selected' : '') + '>NO - name only, no stock</option></select>';
     else if (f.t === 'g') ctl = '<select data-f="' + f.k + '">' + opt(GST, String(Number(val)), false) + '</select>';
     else if (f.t === 'n') ctl = '<input data-f="' + f.k + '" type="number" min="0" step="any" inputmode="decimal" value="' + esc(val) + '">';
     else ctl = '<input data-f="' + f.k + '" type="text" maxlength="200" autocomplete="off" style="text-transform:uppercase"' + (DL_FIELDS.indexOf(f.k) >= 0 ? ' list="irdl-' + f.k + '"' : '') + ' value="' + esc(val) + '">';
@@ -297,8 +300,10 @@
     FIELDS.forEach(function (f) { var e = SHEET.body.querySelector('[data-f="' + f.k + '"]'); o[f.k] = e ? String(e.value).trim() : ''; });
     return o;
   }
+  // Stock Yes / No: a request made before the field existed (no key) is Yes; false / 'NO' is No
+  function stockVal(v) { var s = String(v == null ? 'YES' : v).trim().toUpperCase(); return (s === 'FALSE' || s === 'NO' || s === 'N' || s === '0') ? 'NO' : 'YES'; }
   var norm = function (v) { var s = v == null ? '' : String(v).trim().toUpperCase(); return s !== '' && !isNaN(Number(s)) ? String(Number(s)) : s; };
-  function changedFields(now, orig) { return FIELDS.filter(function (f) { return norm(now[f.k]) !== norm(orig[f.k]); }); }
+  function changedFields(now, orig) { return FIELDS.filter(function (f) { return f.t === 's' ? stockVal(now[f.k]) !== stockVal(orig[f.k]) : norm(now[f.k]) !== norm(orig[f.k]); }); }
 
   function renderDetail() {
     if (!SHEET || !DET) return;
@@ -321,7 +326,7 @@
         + '<div class="lv-acts"><button class="ls-btn red lv-rej">Reject</button><button class="ls-btn green lv-apr">Approve</button></div>';
     } else {
       h += '<div class="lv-sec">Item</div><div class="lv-group">'
-        + FIELDS.map(function (f) { var v = it[f.k]; return kv(f.l, v == null || v === '' ? '' : esc(v)); }).join('') + '</div>';
+        + FIELDS.map(function (f) { var v = f.t === 's' ? stockVal(it[f.k]) : it[f.k]; return kv(f.l, v == null || v === '' ? '' : esc(v)); }).join('') + '</div>';
       h += '<div class="lv-sec">Request</div><div class="lv-group">'
         + kv('Status', esc(st[0]))
         + kv('Sent to', r.approver ? esc(r.approver) + (r.approverEmp ? ' (' + esc(r.approverEmp) + ')' : '') : '')
@@ -337,6 +342,18 @@
     }
     SHEET.body.innerHTML = h;
     var q = function (s) { return SHEET.body.querySelector(s); };
+    // Stock = No: only Item Name, UOM and Stock stay (a name only, nothing else is asked)
+    var stk = q('[data-f="track_stock"]');
+    if (stk) {
+      var syncStock = function () {
+        FIELDS.forEach(function (f) {
+          if (f.k === 'name' || f.k === 'uom' || f.k === 'track_stock') return;
+          var e = SHEET.body.querySelector('[data-f="' + f.k + '"]'), box = e && e.closest('.ir-f');
+          if (box) box.style.display = stk.value === 'NO' ? 'none' : '';
+        });
+      };
+      stk.addEventListener('change', syncStock); syncStock();
+    }
     q('.lv-back').addEventListener('click', backToList);
     if (q('.lv-back2')) q('.lv-back2').addEventListener('click', backToList);
     if (q('.lv-wd')) q('.lv-wd').addEventListener('click', withdraw);

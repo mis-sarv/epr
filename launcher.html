@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261207a"></script><script src="sync-button.js?v=20261208a" defer></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script>
@@ -570,7 +570,7 @@ a.app:active{transform:scale(.965);}
 .view-btn.is-grid .ic-wheel{opacity:1; transform:none;}
 </style>
 <script src="ios-ui.js?v=20261118a" defer></script>
-<script src="ios-dropdown.js?v=20261203a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 </head>
 <body>
@@ -1079,6 +1079,45 @@ const APPS = [
   { key:'HOME_FMS_TRACKING', href:'fms-tracking.html?unit=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 6h4a3 3 0 0 1 3 3v0a3 3 0 0 0 3 3M7 18h4a3 3 0 0 0 3-3v0a3 3 0 0 1 3-3"/></svg>', accent:'#8b5cf6',
     defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN'],
     title:'FMS · Unit 2', sub:'All FMS of Unit 2 only' },
+  /* Print Check List (print-checklist.html): the Printing Lot start-up wizard (Lot No. + Brand, Design + matching photo, recipe + camera photo) that ends in the Lot Card.
+     Server sql/PRINT_CHECKLIST_MIGRATION.sql (its steps are also the Printing Lot FMS in fms.html). Admin only by default, same as HOME_PRINT_CHECKLIST in store-core.js's SARV_TABS. */
+  { key:'HOME_PRINT_CHECKLIST', href:'print-checklist.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1"/><path d="m8.5 11 1.6 1.6L13 9.8"/><path d="M8.5 16.5h7"/></svg>', accent:'#ff9f0a',
+    defRoles:['ADMIN_PIN'],
+    title:'Print Check List', sub:'Lot, brand, design & matching' },
+  /* Printing Lot Card (printing-lot-card.html): the lot card of the ERP (printing-lot.html) as a phone app: Order Parameters that save by themselves like a sheet, Add Design from the
+     Design Master, the Printing Master part. Same tables as the ERP card. Server sql/PRINTING_LOT_CARD_APP_MIGRATION.sql; Admin / MD by default, same as HOME_PRINTING_LOT_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_PRINTING_LOT_APP', href:'printing-lot-card.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h6M9 16h6M9 8.5h3"/></svg>', accent:'#5856d6',
+    defRoles:['ADMIN_PIN','USER_MD_PIN'],
+    title:'Printing Lot Card', sub:'Order parameters, designs, printing master' },
+  /* Fabric Master (fabric-master.html): the ERP's Fabric Master as a phone app: find a fabric, make a new one section by section in pop windows, every box saved by itself like a sheet
+     (offline too), A4 PDF + CSV. Same table as the ERP (fabric_master); server sql/FABRIC_MASTER_APP_MIGRATION.sql; Admin / MD by default, same as HOME_FABRIC_MASTER_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_FABRIC_MASTER_APP', href:'fabric-master.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 9h16M4 14h16M9 4v16M15 4v16"/></svg>',
+    defRoles:['ADMIN_PIN','USER_MD_PIN'],
+    title:'Fabric Master', sub:'Fabrics, sizes, machine settings' },
+  /* Brand Master (brand-master.html): the ERP's Brand Master as a phone app, the same engine as the Fabric Master app (master-app.js). Same table as the ERP (brand_master); server
+     sql/BRAND_MASTER_APP_MIGRATION.sql; Admin / MD by default, same as HOME_BRAND_MASTER_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_BRAND_MASTER_APP', href:'brand-master.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg>',
+    defRoles:['ADMIN_PIN','USER_MD_PIN'],
+    title:'Brand Master', sub:'Brands, sizes, packing, trims' },
+  /* Previous Stock (previous-stock.html): books material taken over with the old company (never entered in the ERP) into the stock of Store 1 / Store 2: item, quantity, weight, rate; a new item is requested with the usual approval.
+     Admin only by default, same as HOME_PREVIOUS_STOCK in store-core.js's SARV_TABS (the Admin ticks it for a Store Incharge in Users > Manage access). */
+  { key:'HOME_PREVIOUS_STOCK', href:'previous-stock.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/><path d="M16.5 5.5 7.5 10.5"/></svg>',
+    defRoles:['ADMIN_PIN'],
+    title:'Previous Stock', sub:'Book old company stock' },
+  /* Yarn Planning (yarn-planning.html): choose a brand, type the pieces: the fabric's details, the Raschel rolls and the PC PO / Micro yarn come out. Reads the Brand Master + Fabric Master only (no SQL);
+     Admin / MD by default, same as HOME_YARN_PLAN_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_YARN_PLAN_APP', href:'yarn-planning.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4.5 9c4 1.5 9 1.5 15 0M4.5 15c4-1.5 9-1.5 15 0M9 4.3c1.5 4 1.5 11.400 0 15.400"/></svg>',
+    defRoles:['ADMIN_PIN','USER_MD_PIN'],
+    title:'Yarn Planning', sub:'Rolls and yarn for a quantity' },
+  /* Employee Data (employee-data.html): Unit-1 / Unit-2, search / list the HR & Payroll employees, portrait ID card with PDF, mobile Add New Employee; Admin edits the ID-card templates.
+     Admin / MD / GM / Accountant by default, same as HOME_EMPLOYEE_DATA in store-core.js's SARV_TABS (server: sql/EMPLOYEE_DATA_MIGRATION.sql). */
+  { key:'HOME_EMPLOYEE_DATA', href:'employee-data.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="9.5" r="2.5"/><path d="M8 16c.8-1.8 2.3-2.7 4-2.7s3.2.9 4 2.7M9 19h6"/></svg>',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN','USER_AC_PIN'],
+    title:'Employee Data', sub:'Employees, ID cards' },
+  /* PDF Viewer (pdf-viewer.html): open a PDF from the device or a link and preview / download / print it inside the software. For everyone (no defRoles). The same viewer (pdf-viewer.js)
+     opens every PDF of the ERP and the apps (offline-sync.js hands them over). */
+  { key:'HOME_PDF_VIEWER', href:'pdf-viewer.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 13h6M9 17h4"/></svg>',
+    title:'PDF Viewer', sub:'Preview, download and print PDFs' },
   /* Design Frames (design-frames.html): every LIVE Design Master design, one card per Design No, with its SMALL / MEDIUM /
      LARGE frame counts editable (design_master). Admin only by default, same as HOME_DESIGN_FRAMES in store-core.js's SARV_TABS. */
   { key:'HOME_DESIGN_FRAMES', href:'design-frames.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="m9 15 2.5-3 2 2 1.5-1.5"/></svg>', accent:'#ec4899',
@@ -1090,11 +1129,13 @@ const APPS = [
   { key:'HOME_WAREHOUSE_STOCK', href:'wharehouse_stk.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8M7 17h10"/></svg>', accent:'#0ea5e9',
     defRoles:['ADMIN_PIN'],
     title:'Warehouse Stock', sub:'Rack-wise stock, In / Transfer / Out' },
-  /* Store Inter-Transfer (store-transfer.html): the full mobile (iOS look) page of the ERP's Store 1 <-> Store 2 Send / Receive / Track. Same key as the ERP
-     sidebar leaf, HOME_STORE_TRANSFER in store-core.js's SARV_TABS (Store Incharge + Admin by default; the Admin changes it in Manage access / Tab Visibility). */
-  { key:'HOME_STORE_TRANSFER', href:'store-transfer.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/><path d="M17 8v0M7 16v0"/></svg>', accent:'#5856d6',
+  /* Store Inter-Transfer (store-transfer.html): the full mobile (iOS look) page of the ERP's Store 1 <-> Store 2 Send / Receive / Track. One app per store (2026-12-20): HOME_STORE_TRANSFER_S1 / _S2 in store-core.js's SARV_TABS (Store Incharge + Admin by default; the Admin switches each ON / OFF per user in Manage access, or changes the role default in Tab Visibility). */
+  { key:'HOME_STORE_TRANSFER_S1', href:'store-transfer.html#store=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/><path d="M17 8v0M7 16v0"/></svg>', accent:'#0a84ff',
     defRoles:['USER_IC_PIN','ADMIN_PIN'],
-    title:'Store Inter-Transfer', sub:'Send / Receive between Store 1 and 2' }
+    title:'Store 1 Inter-Transfer', sub:'Send / Receive for Store 1 only' },
+  { key:'HOME_STORE_TRANSFER_S2', href:'store-transfer.html#store=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/><path d="M17 8v0M7 16v0"/></svg>', accent:'#f97316',
+    defRoles:['USER_IC_PIN','ADMIN_PIN'],
+    title:'Store 2 Inter-Transfer', sub:'Send / Receive for Store 2 only' }
 ];
 
 const ROLE_LABEL = {
@@ -2333,7 +2374,7 @@ async function fillEmpDatalist(){
 <script src="launcher-reminders.js?v=20261202a"></script>
 <script src="web-push.js?v=20261202a"></script>
 <!-- Item Requests (launcher-itemreq.js, sql/ITEM_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new Item Master item -->
-<script src="launcher-itemreq.js?v=20261210b"></script>
+<script src="launcher-itemreq.js?v=20261219b"></script>
 <!-- Machine Requests (launcher-machreq.js, sql/MACHINE_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new machine -->
 <script src="launcher-machreq.js?v=20261209a"></script>
 <!-- Brand Requests (launcher-qualreq.js, sql/QUALITY_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new quality -->

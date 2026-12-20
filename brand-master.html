@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<title>Brand Master</title>
+<!-- the launcher's Dark / Light choice (localStorage sarv_theme; none = follow the phone / PC), set before the first paint -->
+<script>(function(){try{var t=localStorage.getItem('sarv_theme'),d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');document.querySelector('meta[name="theme-color"]').content=d?'#000000':'#f2f2f7';}catch(e){}})();</script>
+<script>window.IOS_UI = { overlays: false };   // the sheets below animate themselves</script>
+<script src="sso-preboot.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<link rel="stylesheet" href="ios-ui.css?v=20261118a">
+<link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<script src="ios-ui.js?v=20261118a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script>
+<script src="brand-fields.js?v=20261218a"></script>
+<!--
+  BRAND MASTER (launcher app HOME_BRAND_MASTER_APP; server sql/BRAND_MASTER_APP_MIGRATION.sql): the ERP's Brand Master as a phone app, the same engine as the Fabric Master app
+  (master-app.js + master-app.css; the page only says what is different). It SHARES the ERP table brand_master and its column list (brand-fields.js).
+    LIST     every brand, search, + New Brand (Admin), CSV of all.   NEW     pop windows one section after the other: Identity first (Confirm makes the brand), Specification,
+             Packing 1, Packing 2, Labels / Tags / Trims; Skip leaves a section.   SHEET   every box saves by itself (offline too).   OUTPUT   A4 PDF + CSV per brand.
+  Rights (server-checked, the ERP's own): BRAND_EDIT changes a brand; a NEW brand is the Admin's here (everybody else sends a request from the ERP); anyone with the app may view.
+-->
+<link rel="stylesheet" href="master-app.css?v=20261218d">
+</head>
+<body>
+<script>
+(function () {
+  const fab3 = v => (v == null || v === '' || !isFinite(Number(v))) ? '' : Number(v).toFixed(3), up = s => String(s == null ? '' : s).toUpperCase(), norm = s => up(s).replace(/\s+/g, ' ').trim();
+  const LIGHT = ['SARV-SECOND', 'SARV-MENDING', 'SARV-BORDERCUT'];       // these SKU types need only the Item Code + Category (the ERP's light rule)
+  window.MASTER_CFG = {
+    px: 'bmx', appKey: 'HOME_BRAND_MASTER_APP', title: 'Brand Master', label: 'Brand', noun: 'brand', hash: 'brand', lead: 'Find a brand, or make a new one.', searchPh: 'Search item code, fabric, category or size',
+    table: 'brand_master', rpcMe: 'brand_me', rpcSave: 'brand_save', rightNew: 'BRAND_NEW', rightEdit: 'BRAND_EDIT', sql: 'BRAND_MASTER_APP_MIGRATION.sql',
+    fields: window.SARV_BR_FIELDS_DEF, groups: window.SARV_BR_GROUPS_DEF, noApp: [], identLock: ['item_code'],
+    ddDefaults: window.SARV_BR_DD_DEF,
+    existsMsg: 'This Item Code already exists.', identMsg: 'Item Code, Fabric Name, Category and SKU Type are required.',
+    name: r => String(r.item_code || '-'),
+    pills: r => (r.fabric_name != null ? '<span class="pill u">' + fab3(r.fabric_name) + ' KG</span>' : '') + (r.category ? '<span class="pill">' + norm(r.category) + '</span>' : ''),
+    sub: r => [r.sku_type, r.bed_size, r.blanket_ply, r.sattan].filter(Boolean).join(' · '),
+    hay: r => [r.item_code, fab3(r.fabric_name), r.category, r.sku_type, r.size, r.bed_size, r.blanket_ply, r.sattan, r.sattan_type, r.master_pack_type, r.slave_pack_type, r.notes].filter(Boolean).join(' '),
+    sort: (a, b) => String(a.item_code || '').localeCompare(String(b.item_code || ''), undefined, { numeric: true, sensitivity: 'base' }),
+    dupKey: r => norm(r.item_code),
+    identOk: r => !!norm(r.item_code) && !!String(r.category || '').trim() && !!String(r.sku_type || '').trim() && (LIGHT.includes(norm(r.sku_type)) || (r.fabric_name != null && r.fabric_name !== '' && Number(r.fabric_name) > 0)),
+    load: async (SB, pages) => { const fm = await pages('fabric_master', 'id,fabric_name', q => q.or('is_active.is.null,is_active.eq.true')); return { fabrics: [...new Set(fm.map(f => Number(f.fabric_name)).filter(n => n > 0))].sort((a, b) => a - b) }; },
+    // top filters (a pop window asks the value): Active / Inactive (default Active), SKU Type (default SARV-FIRST, every SKU Type of the Dropdown Master is offered)
+    filters: [
+      { id: 'st', label: 'Status', title: 'Which brands do you want?', get: r => r.is_active === false ? 'INACTIVE' : 'ACTIVE', def: 'ACTIVE', all: 'Active + Inactive', show: v => v === 'ACTIVE' ? 'Active' : 'Inactive', sort: (a, b) => a.v === 'ACTIVE' ? -1 : 1 },
+      { id: 'sku', label: 'SKU Type', title: 'Which SKU Type of brand do you want?', get: r => norm(r.sku_type), def: 'SARV-FIRST', all: 'All SKU Types', field: 'sku_type', show: v => v || '(no SKU Type)' }
+    ],
+    rpcActive: 'brand_set_active', rpcDelete: 'brand_delete',
+    fname: r => 'Brand-' + String(r.item_code || '').replace(/[^A-Za-z0-9._-]+/g, '-'), csvAll: n => 'Brand-Master-' + n + '-brands.csv'
+  };
+})();
+</script>
+<script src="master-app.js?v=20261218f"></script>
+</body>
+</html>

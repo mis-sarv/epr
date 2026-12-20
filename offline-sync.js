@@ -191,9 +191,49 @@
     } catch (e) {}
     return false;
   }
-  function openOut(u, name, feat) {
-    if (native && isPdfUrl(u) && openPdfNative(u)) return;   // APK: the system chooser
+  /* ── EVERY PDF OPENS IN THE SOFTWARE (2026-12-19) ─────────────────────────────────────────────────────────────────────────────────
+     A PDF (a link, window.open, a page-built blob: / data: PDF, a jsPDF .save()) opens in pdf-viewer.js's full-screen viewer (SarvPdf, loaded on first use into the
+     TOP window), never in Chrome / a new tab / Android's "Open with" chooser. Download and Print are buttons of that viewer. If the viewer cannot load (no
+     internet the first time) the old way is used as a fallback. Off for a browser with localStorage sarv_pdf_inapp = 0. */
+  var INAPP = ls('sarv_pdf_inapp') !== '0', blobTypes = {};
+  try {
+    var cou0 = URL.createObjectURL;
+    URL.createObjectURL = function (o) { var u = cou0.apply(URL, arguments); try { if (o && o.type) blobTypes[u] = String(o.type).toLowerCase(); } catch (e) {} return u; };
+  } catch (e) {}
+  function isPdfBlob(u) { return typeof u === 'string' && u.indexOf('blob:') === 0 && blobTypes[u] === 'application/pdf'; }
+  function isPdfData(u) { return typeof u === 'string' && /^data:application\/pdf/i.test(u); }
+  function isPdfPath(p) { return /\.pdf$/i.test(String(p || '')); }
+  function pdfLike(u) { u = u == null ? '' : String(u); if (!u) return false; if (isPdfBlob(u) || isPdfData(u)) return true; var m = parse(u) || parseShare(u); return m ? isPdfPath(m.path) : isPdfUrl(u); }
+  function viewerHost() { try { if (window.top && window.top !== window && window.top.document) return window.top; } catch (e) {} return window; }
+  var viewerJob = {};
+  function ensureViewer(host) {
+    if (host.SarvPdf) return Promise.resolve(host.SarvPdf);
+    if (!viewerJob.p) viewerJob.p = new Promise(function (res, rej) {
+      try {
+        var sc = host.document.createElement('script'); sc.src = new host.URL('pdf-viewer.js?v=20261219a', host.location.href).href;
+        sc.onload = function () { host.SarvPdf ? res(host.SarvPdf) : rej(new Error('no viewer')); }; sc.onerror = function () { viewerJob.p = null; rej(new Error('viewer did not load')); };
+        (host.document.head || host.document.documentElement).appendChild(sc);
+      } catch (e) { viewerJob.p = null; rej(e); }
+    });
+    return viewerJob.p;
+  }
+  function openInApp(src, name) {
+    if (!INAPP) return Promise.reject(new Error('off'));
+    var host = viewerHost();
+    return ensureViewer(host).then(function (v) { return v.open(src, { name: name }); });
+  }
+  window.sarvOpenPdf = function (src, name) { return openInApp(src, name).catch(function () { var u = typeof src === 'string' ? src : ''; if (u) legacyOpen(u); }); };
+  function stubWin() {
+    var noop = function () {}, loc = { href: '', replace: noop, assign: noop };
+    return { closed: false, close: noop, focus: noop, blur: noop, print: noop, postMessage: noop, location: loc, document: { write: noop, writeln: noop, open: noop, close: noop } };
+  }
+  function legacyOpen(u, name, feat) {
+    if (native && isPdfUrl(u) && openPdfNative(u)) return;   // old way: the system chooser
     open0.call(window, u, name, feat);
+  }
+  function openOut(u, name, feat) {
+    if (pdfLike(u)) { openInApp(u).catch(function () { legacyOpen(u, name, feat); }); return; }
+    legacyOpen(u, name, feat);
   }
 
   /* SAVE A PAGE-GENERATED PDF (2026-12-07): the WebView cannot save a blob: / data: download (a.download / doc.save
@@ -223,14 +263,20 @@
       else toBlob = Promise.reject(new Error('sarvSavePdf: unsupported source'));
     } catch (e) { toBlob = Promise.reject(e); }
     return toBlob.then(function (blob) {
+      if (INAPP) return openInApp(blob, name).then(function () {                    // shown in the software; a browser also saves the file
+        if (!native) { try { var u0 = URL.createObjectURL(blob), a0 = document.createElement('a'); a0.__sarvSkip = true; a0.__sarvStamped = true; a0.href = u0; a0.download = name; a0.style.display = 'none'; document.body.appendChild(a0); a0.click(); a0.remove(); setTimeout(function () { try { URL.revokeObjectURL(u0); } catch (e) {} }, 30000); } catch (e) {} }
+      }, function () { return saveOld(blob); });
+      return saveOld(blob);
+    });
+    function saveOld(blob) {
       var P = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SarvAlarm;
       if (native && P && P.savePdf) {                           // APK with the new plugin: file + "Open with"
         return blobToB64_(blob).then(function (d) { var c = d.indexOf(','); return P.savePdf({ name: name, base64: c >= 0 ? d.slice(c + 1) : d }); });
       }
       var url = URL.createObjectURL(blob), a = document.createElement('a');   // browser (or old APK): normal download
-      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      a.__sarvSkip = true; a.__sarvStamped = true; a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 30000);
-    });
+    }
   };
 
   var RE1 = /^https?:\/\/jdlzgjgxxjkjejkhvdij\.supabase\.co\/storage\/v1\/object\/public\/([^\/?#]+)\/([^?#]+)/;
@@ -321,6 +367,11 @@
   var open0 = window.open;
   window.open = function (url, name, feat) {
     var s = url == null ? '' : String(url), m = parse(s), wa = isWa(s) && hasFile(s);
+    if (INAPP && pdfLike(s) && !wa) {                                   // a PDF: in the software's own viewer, not a new tab
+      if (m) sign(m, VIEW_SEC).then(function (u) { openInApp(u).catch(function () { legacyOpen(u, name, feat); }); });
+      else openInApp(s).catch(function () { legacyOpen(s, name, feat); });
+      return stubWin();
+    }
     if (!m && !wa) return open0.apply(window, arguments);
     var job = m ? sign(m, VIEW_SEC) : signText(s, SHARE_SEC);
     if (native) { job.then(function (u) { openOut(u, name, feat); }); return null; }
@@ -331,6 +382,39 @@
     });
     return w;
   };
+
+  /* a PDF link (or a download link of a PDF) opens in the viewer; runs BEFORE the signing handler below (same capture phase, registered first) */
+  function pdfBlobOf(u) { return fetch(u).then(function (r) { return r.blob(); }); }
+  function saveCopy(a, href) { try { var d = document.createElement('a'); d.__sarvSkip = true; d.__sarvStamped = true; d.href = href; d.download = a.download || 'document.pdf'; d.style.display = 'none'; document.body.appendChild(d); d.click(); d.remove(); } catch (e) {} }
+  function pdfLink(a) {
+    var href = a.getAttribute('href') || a.href || '', name = a.getAttribute('download') || '';
+    if (isPdfBlob(a.href) || isPdfData(href)) {
+      return pdfBlobOf(a.href || href).then(function (b) { return openInApp(b, name || 'document.pdf'); }).then(function () { if (!native && a.hasAttribute('download')) saveCopy(a, a.href || href); });
+    }
+    var m = parse(href) || parseShare(href);
+    return (m ? sign(m, VIEW_SEC) : Promise.resolve(href)).then(function (u) { return openInApp(u, name || undefined); });
+  }
+  document.addEventListener('click', function (e) {
+    if (!INAPP || e.button !== 0 || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || a.__sarvSkip || a.hasAttribute('data-no-inapp') || !pdfLike(a.getAttribute('href') || a.href)) return;
+    try { if (window.sarvStampsLink_ && window.sarvStampsLink_(a)) return; } catch (x) {}   // the ERP stamps this one itself (store-core.js) and then hands it to the viewer
+    e.preventDefault(); e.stopImmediatePropagation();
+    pdfLink(a).catch(function () { var h = a.getAttribute('href') || ''; legacyOpen(h); });
+  }, true);
+  /* a download made by code: jsPDF's .save() / FileSaver click a DETACHED <a download href=blob:...>; such a PDF opens in the viewer, and a browser also saves the file */
+  (function () {
+    var click0 = HTMLAnchorElement.prototype.click, disp0 = EventTarget.prototype.dispatchEvent;
+    function mine(a) { return INAPP && a && !a.__sarvSkip && a.hasAttribute && a.hasAttribute('download') && (isPdfBlob(a.href) || isPdfData(a.getAttribute('href') || '')); }
+    HTMLAnchorElement.prototype.click = function () {
+      if (mine(this) && !this.isConnected) { var a = this; pdfLink(a).catch(function () { a.__sarvSkip = true; click0.call(a); }); return; }
+      return click0.apply(this, arguments);
+    };
+    EventTarget.prototype.dispatchEvent = function (ev) {
+      if (ev && ev.type === 'click' && this instanceof HTMLAnchorElement && !this.isConnected && mine(this)) { var a = this; pdfLink(a).catch(function () { a.__sarvSkip = true; disp0.call(a, ev); }); return true; }
+      return disp0.apply(this, arguments);
+    };
+  })();
 
   /* ── <a href> ──
      Pages build their PDF links as <a href="…public…" target="_blank" onclick="event.stopPropagation()">, so a click
@@ -1305,8 +1389,17 @@
     ['HOME_WASTE_SALE', 'Waste Sale Entry', 'wasteentry.html'],
     ['HOME_FMS_TRACKING', 'FMS Tracking', 'fms-tracking.html'],
     ['HOME_DESIGN_FRAMES', 'Design Frames', 'design-frames.html'],
+    ['HOME_PRINT_CHECKLIST', 'Print Check List', 'print-checklist.html'],
+    ['HOME_PRINTING_LOT_APP', 'Printing Lot Card', 'printing-lot-card.html'],
+    ['HOME_FABRIC_MASTER_APP', 'Fabric Master', 'fabric-master.html'],
+    ['HOME_BRAND_MASTER_APP', 'Brand Master', 'brand-master.html'],
+    ['HOME_YARN_PLAN_APP', 'Yarn Planning', 'yarn-planning.html'],
+    ['HOME_EMPLOYEE_DATA', 'Employee Data', 'employee-data.html'],
+    ['HOME_PDF_VIEWER', 'PDF Viewer', 'pdf-viewer.html'],
+    ['HOME_PREVIOUS_STOCK', 'Previous Stock', 'previous-stock.html'],
     ['HOME_WAREHOUSE_STOCK', 'Warehouse Stock', 'wharehouse_stk.html'],
-    ['HOME_STORE_TRANSFER', 'Store Inter-Transfer', 'store-transfer.html'],
+    ['HOME_STORE_TRANSFER_S1', 'Store 1 Inter-Transfer', 'store-transfer.html#store=1'],
+    ['HOME_STORE_TRANSFER_S2', 'Store 2 Inter-Transfer', 'store-transfer.html#store=2'],
     ['HOME_PRICE_LIST', 'Price List', 'price_list_generator.html'],
     ['HOME_SOP_MASTER', 'SOP Master', 'sop.html#master'],
     ['APP_MY_SOPS', 'My SOPs', 'sop.html'],

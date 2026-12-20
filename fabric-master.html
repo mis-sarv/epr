@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<title>Fabric Master</title>
+<!-- the launcher's Dark / Light choice (localStorage sarv_theme; none = follow the phone / PC), set before the first paint -->
+<script>(function(){try{var t=localStorage.getItem('sarv_theme'),d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');document.querySelector('meta[name="theme-color"]').content=d?'#000000':'#f2f2f7';}catch(e){}})();</script>
+<script>window.IOS_UI = { overlays: false };   // the sheets below animate themselves</script>
+<script src="sso-preboot.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<link rel="stylesheet" href="ios-ui.css?v=20261118a">
+<link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<script src="ios-ui.js?v=20261118a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script>
+<script src="fabric-fields.js?v=20261218h"></script>
+<!--
+  FABRIC MASTER (launcher app HOME_FABRIC_MASTER_APP; server sql/FABRIC_MASTER_APP_MIGRATION.sql + FABRIC_DB_TP_ / FABRIC_PROCESS_SETTINGS_MIGRATION.sql):
+  the ERP's Fabric Master as a phone app. It SHARES the ERP table fabric_master and its column list (fabric-fields.js): a fabric made here is the same row
+  in ERP > Masters > Fabric Master, and a new column added to fabric-fields.js shows up here by itself.
+    LIST     every fabric, search (every word anywhere), + New Fabric, CSV of all.
+    NEW      + New Fabric = pop windows one section after the other: Fabric Identity first (Confirm makes the fabric), then Roll Weight, Process-wise Size,
+             Grey Stenter Details (only when Grey Stenter = YES), Pcs Weight, Repeat, Pcs Printed, Emboss (only when a brand of this fabric has Emboss = YES),
+             Grey Polish / Brushing, Final Finishing, Yarn Planning, Cutting / Sattan / Bora, Notes. Confirm = the next section; Skip = leave it.
+    SHEET    every box saves by itself (350 ms after the last key, only that column, last write wins: fab_save). A change made with no internet is kept on this
+             phone (localStorage fmx_pend_v1) and goes when the net is back; other phones' changes come in every 8 s (never over a box you are typing in).
+    DEPENDENT  a box with showIf (fabric-fields.js) shows only while its YES / NO box says YES; turning it off empties what depended on it.
+    OUTPUT   one fabric: A4 PDF (a table per section) with Preview / Download, and a CSV with the ERP's own headers.
+  Rights (server-checked, the ERP's own): FABRIC_NEW makes a fabric, FABRIC_EDIT changes one; anyone with the app may view every fabric.
+-->
+<link rel="stylesheet" href="master-app.css?v=20261218d">
+</head>
+<body>
+<script>
+(function () {
+  const fab3 = v => (v == null || v === '' || !isFinite(Number(v))) ? '' : Number(v).toFixed(3), up = s => String(s == null ? '' : s).toUpperCase(), norm = s => up(s).replace(/\s+/g, ' ').trim();
+  const num = v => (v == null || v === '' || !isFinite(Number(v))) ? '' : String(Math.round(Number(v) * 1000) / 1000);
+  window.MASTER_CFG = {
+    px: 'fmx', appKey: 'HOME_FABRIC_MASTER_APP', title: 'Fabric Master', label: 'Fabric', noun: 'fabric', hash: 'fabric', lead: 'Find a fabric, or make a new one.', searchPh: 'Search fabric, unit or quality',
+    table: 'fabric_master', rpcMe: 'fab_me', rpcSave: 'fab_save', rightNew: 'FABRIC_NEW', rightEdit: 'FABRIC_EDIT', sql: 'FABRIC_MASTER_APP_MIGRATION.sql',
+    fields: window.SARV_FAB_FIELDS_DEF, groups: window.SARV_FAB_GROUPS_DEF, noApp: ['brands'], identLock: ['fabric_name', 'unit'],
+    kg: ['fabric_name'], adminIdent: ['fabric_name', 'unit'], rpcActive: 'fab_set_active', rpcDelete: 'fab_delete',
+    bpOptions: [['sb_sp', 'Single Bed · Single Ply'], ['sb_dp', 'Single Bed · Double Ply'], ['db_sp', 'Double Bed · Single Ply'], ['db_dp', 'Double Bed · Double Ply'], ['db_tp', 'Double Bed · Three Ply']],       // the Fabric Name box shows 3 decimals + KG by itself, like the ERP
+    ddDefaults: window.SARV_FAB_DD_DEF,
+    existsMsg: 'This Fabric Name already exists in this Unit.', identMsg: 'Fabric Name, Unit and Fabric Quality are required.',
+    name: r => fab3(r.fabric_name) + ' KG', pills: r => '<span class="pill u">' + norm(r.unit) + '</span>',
+    sub: r => [r.fabric_quality, r.raschel_gauge ? 'Gauge ' + num(r.raschel_gauge) : ''].filter(Boolean).join(' · '),
+    hay: r => [fab3(r.fabric_name), num(r.fabric_name), r.unit, r.fabric_quality, (r.brands || []).join(' '), r.notes].filter(Boolean).join(' '),
+    sort: (a, b) => (Number(a.fabric_name) - Number(b.fabric_name)) || String(a.unit || '').localeCompare(String(b.unit || ''), undefined, { numeric: true }),
+    dupKey: r => Number(r.fabric_name) + '|' + norm(r.unit),
+    identOk: r => Number(r.fabric_name) > 0 && !!String(r.unit || '').trim() && !!String(r.fabric_quality || '').trim(),
+    // Grey Stenter Details only while Grey Stenter = YES; Emboss only when a brand of this fabric has Emboss = YES (the Brand Master)
+    stepOk: (gk, r, X, secOn) => gk === 'gst' ? secOn('gst', r) : gk === 'emb' ? (X.emb || []).includes(fab3(r.fabric_name)) : undefined,
+    offNote: gk => gk === 'gst' ? 'Turn Grey Stenter YES in Process-wise Size' : '',
+    secNote: (gk, r, X) => gk === 'emb' && !(X.emb || []).includes(fab3(r.fabric_name)) ? 'No brand of this fabric has Emboss = YES in the Brand Master' : '',
+    load: async (SB, pages) => { const br = await pages('brand_master', 'id,fabric_name,emboss', q => q.or('is_active.is.null,is_active.eq.true')); return { emb: [...new Set(br.filter(b => up(b.emboss).trim() === 'YES' && b.fabric_name != null).map(b => fab3(b.fabric_name)))] }; },
+    // top filters (a pop window asks the value): Unit (default both), Fabric Quality, Raschel Gauge; each one's choices and counts follow the other filters
+    filters: [
+      { id: 'st', label: 'Status', title: 'Which fabrics do you want?', get: r => r.is_active === false ? 'INACTIVE' : 'ACTIVE', def: 'ACTIVE', all: 'Active + Inactive', show: v => v === 'ACTIVE' ? 'Active' : 'Inactive', sort: (a, b) => a.v === 'ACTIVE' ? -1 : 1 },
+      { id: 'unit', label: 'Unit', title: 'Which Unit?', get: r => norm(r.unit), def: '', all: 'Both Units', field: 'unit' },
+      { id: 'q', label: 'Fabric Quality', title: 'Which Fabric Quality?', get: r => norm(r.fabric_quality), def: '', all: 'All Qualities', field: 'fabric_quality' },
+      { id: 'g', label: 'Raschel Gauge', title: 'Which Raschel Gauge?', get: r => num(r.raschel_gauge), def: '', all: 'All Gauges', sort: (a, b) => Number(a.v) - Number(b.v), show: v => v ? 'Gauge ' + v : '(no gauge)' }
+    ],
+    fname: r => 'Fabric-' + fab3(r.fabric_name) + '-' + String(r.unit || '').replace(/\s+/g, ''), csvAll: n => 'Fabric-Master-' + n + '-fabrics.csv'
+  };
+})();
+</script>
+<script src="master-app.js?v=20261218f"></script>
+</body>
+</html>

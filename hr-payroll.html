@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261207a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -243,8 +243,8 @@ textarea.paste{width:100%;min-height:120px;padding:10px;border:1.5px dashed var(
 <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a">
 <script src="ios-ui.js?v=20261118a" defer></script>
-<script src="ios-dropdown.js?v=20261203a" defer></script>
-<script src="ios-dialog.js?v=20261120a"></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script><script src="photo-cam.js?v=20261220a"></script><script src="aadhaar-tools.js?v=20261220b"></script>
 </head>
 <body>
 
@@ -1083,6 +1083,7 @@ function hrPhotoBox(key, label, req){
   return `<div class="hr-ph" id="hrph_${key}"><div class="hr-ph-lbl">${esc(label)}${req ? ' *' : ''}</div>`
     + `<div class="hr-ph-view">${thumb}</div>`
     + `<div class="hr-ph-btns"><button type="button" class="btn sm pri" onclick="hrCam('${key}')">${key === 'photo' ? '📷 Live Photo' : '📷 Camera'}</button>${gallery}`
+    + (v && key === 'photo' ? `<button type="button" class="btn sm" onclick="hrAdjustPhoto('${key}')">Adjust</button>` : '')
     + (v ? `<button type="button" class="btn sm" onclick="hrClearPhoto('${key}')">Remove</button>` : '') + `</div>`
     + `<input type="file" accept="image/*" id="hrfile_${key}" data-native style="display:none" onchange="hrFileChosen('${key}',this)"></div>`;
 }
@@ -1105,8 +1106,42 @@ function hrDownscale_(dataUrl, max, cb){
   img.onerror = () => cb(dataUrl);
   img.src = dataUrl;
 }
+// Aadhaar QR: read the card, check UIDAI's signature, fill what the card holds (the number itself is not in a Secure QR: it is typed)
+let HR_AQ_CERTS = null;
+window.hrScanAadhaar = async function(){
+  const T = window.AadhaarTools; if (!T) return toast('The Aadhaar reader is not loaded: reload the page.', 'err');
+  try {
+    hrWizCollect();
+    const txt = await T.scan({}); if (!txt) return;
+    const p = await T.parse(txt);
+    if (HR_AQ_CERTS === null) { try { const d = await rpc('ed_aadhaar_certs'); HR_AQ_CERTS = d.certs || []; } catch (e) { HR_AQ_CERTS = []; } }
+    const v = await T.verify(p, HR_AQ_CERTS), typed = String(HR_WIZ.p.aadhaar || '');
+    if (typed.length === 12 && p.last4 && typed.slice(-4) !== p.last4) return await IosDialog.alert('The last 4 digits of the Aadhaar number typed (' + typed.slice(-4) + ') do not match this card (' + p.last4 + '). Scan the right card or correct the number.');
+    if (v.state === 'INVALID') return await IosDialog.alert(v.text);
+    const msg = (v.state === 'VALID' ? 'UIDAI signature verified.\n' : v.text + '\n') + '\nName: ' + p.name + '\nDate of birth: ' + (p.dob || p.yob || '') + '\nGender: ' + p.gender + '\nAddress: ' + p.address + '\n\nFill the form with this?';
+    if (!(await IosDialog.confirm(msg))) return;
+    if (p.name) HR_WIZ.p.name = p.name; if (p.dob) HR_WIZ.p.dob = p.dob; if (p.gender) HR_WIZ.p.gender = p.gender; if (p.address) HR_WIZ.p.address = p.address;
+    if (p.kind === 'XML' && p.aadhaar && !HR_WIZ.p.aadhaar) HR_WIZ.p.aadhaar = p.aadhaar;
+    HR_WIZ.aqr = { state: v.state, kind: p.kind, last4: p.last4, name: p.name, dob: p.dob || '', by: v.by || '', at: new Date().toISOString() };
+    hrWizRender(); toast(v.state === 'VALID' ? 'Filled from the Aadhaar QR (signature verified)' : 'Filled from the Aadhaar QR');
+  } catch (e) { toast((e && e.message) || 'The Aadhaar QR could not be read', 'err'); }
+};
 // Live in-app camera (getUserMedia). On failure, falls back to the file picker.
+// The employee photo uses the passport-frame camera (photo-cam.js): the frame is 35 x 45 mm, so no cropping is needed, and Brightness / Contrast / Levels can be set after the shot.
+window.hrAdjustPhoto = async function(key){
+  try {
+    let src = HR_PHOTOS[key]; if (!src) return;
+    if (window.sarvIsPhotoLink && sarvIsPhotoLink(src) && window.sarvPhotoData) src = await sarvPhotoData(src);
+    const d = await SarvPhotoCam.adjust(src, { title: 'Adjust employee photo' });
+    if (d) { HR_PHOTOS[key] = d; hrWizRender(); }
+  } catch (e) { toast('The photo could not be opened for adjusting (' + (e.message || e) + ')', 'err'); }
+};
 window.hrCam = async function(key){
+  if (key === 'photo' && window.SarvPhotoCam) {
+    try { const d = await SarvPhotoCam.open({ title: 'Employee live photo (passport size)', facing: 'environment' }); if (d) { HR_PHOTOS[key] = d; hrWizRender(); } }
+    catch (e) { toast('Camera not available (' + (e.message || e) + ')', 'err'); }
+    return;
+  }
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
   catch (e) { toast('Camera not available (' + (e.message || e) + ')' + (key === 'photo' ? '' : ' — use Upload instead'), 'err'); if (key !== 'photo') hrPickFile(key); return; }
@@ -1153,6 +1188,7 @@ function hrNomCollect_(){
     if (HR_NOMS[i]) { HR_NOMS[i].name = ins[0].value; HR_NOMS[i].relation = ins[1].value; HR_NOMS[i].contact = ins[2].value; HR_NOMS[i].aadhaar = ins[3].value; }
   });
 }
+function hrNomOrig_(){ return new Set(((HR_WIZ && HR_WIZ.e && HR_WIZ.e.extra && HR_WIZ.e.extra.nominees) || []).map(x => x && x.aadhaar)); }
 function hrNomError(isNew){
   hrNomCollect_();
   const rows = HR_NOMS.filter(n => (n.name || n.relation || n.contact || n.aadhaar));
@@ -1162,6 +1198,7 @@ function hrNomError(isNew){
     if (!String(n.relation || '').trim()) return 'Nominee: Relation is required.';
     if (!/^\d{10}$/.test(n.contact || '')) return 'Nominee: Contact No. must be 10 digits.';
     if (!/^\d{12}$/.test(n.aadhaar || '')) return 'Nominee: Aadhaar must be 12 digits.';
+    if (window.AadhaarTools && !hrNomOrig_().has(n.aadhaar)) { const nc = AadhaarTools.check(n.aadhaar); if (!nc.ok) return 'Nominee: ' + nc.error; }
   }
   HR_NOMS = rows.length ? rows : HR_NOMS;
   return '';
@@ -1181,6 +1218,8 @@ function hrStepBody(st){
   const e = HR_WIZ.e, isNew = !HR_WIZ.isEdit;
   let h = '';
   if (st.custom === 'identity') h += '<div class="hr-ph-row">' + hrPhotoBox('photo', 'Employee Photo', true) + '</div>';
+  if (st.custom === 'identity' && !HR_WIZ.isEdit) h += '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0"><button type="button" class="btn sm pri" onclick="hrScanAadhaar()">📷 Scan Aadhaar QR</button><span class="muted" style="font-size:12px">Fills name, date of birth, gender and address from the card and checks UIDAI&#39;s digital signature.</span></div>'
+    + (HR_WIZ.aqr ? '<div class="note" style="margin:0 0 8px">' + esc((HR_WIZ.aqr.state === 'VALID' ? '✓ UIDAI signature verified' : HR_WIZ.aqr.state === 'INVALID' ? '✗ UIDAI signature does NOT match' : '! Signature not checked') + ' · card of ' + HR_WIZ.aqr.name + ' (Aadhaar ending ' + HR_WIZ.aqr.last4 + ')') + '</div>' : '');
   if (st.fields && st.fields.length) h += '<div class="fgrid">' + st.fields.map(f => fieldHtml(f, hrCur(f[0]), isNew)).join('') + '</div>';
   if (st.custom === 'identity') h += '<div class="fsec">Aadhaar Card (Front &amp; Back)</div>'
     + '<div class="hr-ph-row">' + hrPhotoBox('aadhaar_front', 'Aadhaar Front', true) + hrPhotoBox('aadhaar_back', 'Aadhaar Back', true) + '</div>';
@@ -1236,6 +1275,10 @@ function hrFieldErr(f, p, isNew, keepOf){
   const [k, label, type, opt] = f, o = (opt && !Array.isArray(opt)) ? opt : {}, v = p[k];
   if (v == null || v === '') { if (o.req || ((o.req || o.reqNew) && isNew)) return label + ' is required.'; return ''; }
   if (type === 'digits' && !new RegExp('^\\d{' + o.len + '}$').test(v)) return label + ' must be exactly ' + o.len + ' digits ("' + v + '").';
+  if (k === 'aadhaar' && window.AadhaarTools && v !== keepOf(k)) {     // a CHANGED number is checked (Verhoeff), so older saved numbers never block an edit
+    const ac = AadhaarTools.check(v); if (!ac.ok) return ac.error;
+    if (HR_WIZ && HR_WIZ.aqr && HR_WIZ.aqr.last4 && String(v).slice(-4) !== HR_WIZ.aqr.last4) return 'The last 4 digits of this Aadhaar number do not match the card QR that was scanned (' + HR_WIZ.aqr.last4 + ').';
+  }
   if (type === 'pan' && !/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) return 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter, e.g. ABCDE1234F ("' + v + '").';
   if (type === 'dd' && !ddAllowed(k, v, keepOf(k))) return label + ' "' + v + '" is not in the Dropdown Master list.';
   return '';
@@ -1304,6 +1347,7 @@ window.hrWizSave = async function(btn){
     const p = Object.assign({}, HR_WIZ.p);
     p.extra = Object.assign({}, (HR_WIZ.e && HR_WIZ.e.extra) || {}, {
       reporting_to: HR_WIZ.reporting_to || '', photo: photo, aadhaar_front: af, aadhaar_back: ab, nominees: HR_NOMS });
+    if (HR_WIZ.aqr) p.extra.aadhaar_qr = HR_WIZ.aqr;
     const isEdit = HR_WIZ.isEdit;
     if (!isEdit) {
       await loadEmployees();

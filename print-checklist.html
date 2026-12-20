@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<title>Print Check List</title>
+<!-- the launcher's Dark / Light choice (localStorage sarv_theme; none = follow the phone / PC), set before the first paint -->
+<script>(function(){try{var t=localStorage.getItem('sarv_theme'),d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');document.querySelector('meta[name="theme-color"]').content=d?'#000000':'#f2f2f7';}catch(e){}})();</script>
+<script>window.IOS_UI = { overlays: false };   // the sheets below animate themselves</script>
+<script src="sso-preboot.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<link rel="stylesheet" href="ios-ui.css?v=20261118a">
+<link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<script src="ios-ui.js?v=20261118a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script>
+<!--
+  PRINT CHECK LIST (launcher app HOME_PRINT_CHECKLIST; server sql/PRINT_CHECKLIST_MIGRATION.sql; its FMS = fms.html#view "Printing Lot FMS").
+  Opens straight on a wizard of big iOS sheets (easy mode: large type, large buttons, one question at a time):
+    1  LOT NO. + BRAND   Lot No.; the Brand is searched (Google style: every word anywhere) in the ERP Brand Master. Choosing it shows, at once,
+                         the Fabric Name (Brand Master), the Fabric Quality and Repeat (Fabric Master, unit-wise; the repeat of the brand's bed / ply
+                         first) and the Blanket Weight (Brand Master).
+    2  DESIGN + MATCHING Design No. from the Design Frames list (every unit); a tap on a design opens its photo (the MASTER matching) as a preview;
+                         tapping the preview (or Select) chooses it; then the matching photo (camera or upload) is compulsory.
+    3  RECIPE + CAMERA   the matching recipe (optional image / PDF) and a compulsory CAMERA photo of the matching. Confirm opens the Lot Card
+                         (printing-lot.html?lot=<Lot No.>).
+  SPEED: the masters are read once, kept on the device (localStorage pcl_cache_v1) and the wizard opens from that copy while a fresh read runs
+  in the background; every photo is shrunk (1600 px JPEG) and uploaded the moment it is taken, in parallel with whatever the person does next, so
+  Confirm only waits for the upload still running; each step is ONE small token-checked call (pcl_step). Steps are rows of SHEETS / STEPS below
+  and of the server registry public.pcl_steps: a new step = one more sheet + one registry row (that also puts it in the FMS).
+-->
+<style>
+  :root{
+    --bg:#f2f2f7; --card:#fff; --fill:rgba(120,120,128,.12); --fill2:rgba(120,120,128,.2); --label:#000; --label2:rgba(60,60,67,.62);
+    --sep:rgba(60,60,67,.16); --blue:#007aff; --indigo:#5856d6; --green:#34c759; --red:#ff3b30; --orange:#ff9500; --bar:rgba(242,242,247,.78);
+    --sheet:#f2f2f7; --scrim:rgba(0,0,0,.36); --shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06); color-scheme:light;
+    --spring:cubic-bezier(.32,.72,0,1); --pop:cubic-bezier(.2,.9,.25,1.12);
+  }
+  :root[data-theme="dark"]{
+    --bg:#000; --card:#1c1c1e; --fill:rgba(120,120,128,.24); --fill2:rgba(120,120,128,.36); --label:#fff; --label2:rgba(235,235,245,.6);
+    --sep:rgba(84,84,88,.6); --blue:#0a84ff; --indigo:#5e5ce6; --green:#30d158; --red:#ff453a; --orange:#ff9f0a; --bar:rgba(0,0,0,.7);
+    --sheet:#1c1c1e; --scrim:rgba(0,0,0,.55); --shadow:none; color-scheme:dark;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html{-webkit-text-size-adjust:100%}
+  body{background:var(--bg);color:var(--label);font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;letter-spacing:-.011em;min-height:100vh;padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+  body.noscroll{overflow:hidden}
+  button,input{font:inherit;color:inherit;letter-spacing:inherit}
+  button{background:none;border:0;cursor:pointer;touch-action:manipulation}
+  [hidden]{display:none!important}
+  :focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 55%,transparent);outline-offset:2px}
+  .wrap{width:100%;max-width:760px;margin:0 auto;padding:0 18px}
+
+  /* header + large title */
+  #head{position:sticky;top:0;z-index:20;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(22px);backdrop-filter:saturate(180%) blur(22px);
+    border-bottom:.5px solid transparent;padding-top:env(safe-area-inset-top);transition:border-color .2s}
+  #head.scrolled{border-bottom-color:var(--sep)}
+  .nav{display:flex;align-items:center;justify-content:space-between;height:52px}
+  .back{display:flex;align-items:center;gap:2px;color:var(--blue);text-decoration:none;font-size:19px;margin-left:-8px;min-height:48px;padding-right:10px}
+  .theme{width:42px;height:42px;border-radius:50%;background:var(--fill);display:grid;place-items:center;color:var(--blue);transition:transform .2s var(--pop)}
+  .theme:active{transform:scale(.88)}
+  .theme .moon,:root[data-theme="dark"] .theme .sun{display:none}
+  :root[data-theme="light"] .theme .moon,.theme .sun{display:none}
+  :root[data-theme="light"] .theme .moon,:root[data-theme="dark"] .theme .sun{display:block}
+  h1{font-size:40px;font-weight:800;letter-spacing:-.03em;line-height:1.05;padding-top:6px}
+  .lead{color:var(--label2);font-size:17px;padding:8px 0 22px}
+
+  /* buttons: big, easy to hit */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:60px;padding:0 26px;border-radius:18px;font-size:20px;font-weight:700;
+    transition:transform .22s var(--pop),filter .2s,opacity .2s,box-shadow .2s;position:relative;user-select:none;-webkit-user-select:none}
+  .btn:active{transform:scale(.965)}
+  .btn.block{width:100%}
+  .btn.primary{color:#fff;background:linear-gradient(135deg,var(--blue),var(--indigo));box-shadow:0 8px 22px color-mix(in srgb,var(--blue) 38%,transparent)}
+  .btn.primary:disabled,.btn.primary[aria-disabled="true"]{background:var(--fill2);color:var(--label2);box-shadow:none;cursor:not-allowed}
+  .btn.soft{background:var(--fill);color:var(--blue)}
+  .btn.green{color:#fff;background:linear-gradient(135deg,#34c759,#30b0c7);box-shadow:0 8px 22px rgba(52,199,89,.32)}
+  .btn.xl{min-height:68px;font-size:22px;border-radius:20px}
+  .btn .spin{width:22px;height:22px;border-radius:50%;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;animation:sp .7s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* recent list */
+  h2{font-size:13px;font-weight:700;color:var(--label2);text-transform:uppercase;letter-spacing:.06em;padding:30px 4px 10px}
+  .recent{display:grid;gap:12px}
+  .lotc{background:var(--card);border-radius:20px;box-shadow:var(--shadow);animation:rise .5s var(--spring) both;content-visibility:auto;contain-intrinsic-size:auto 96px;overflow:hidden}
+  .lmain{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;text-align:left;width:100%;padding:16px 18px;transition:transform .22s var(--pop),background .15s}
+  .lmain:active{background:var(--fill)}
+  .lotc .rev{font-size:13px;font-weight:800;color:var(--orange);background:color-mix(in srgb,var(--orange) 16%,transparent);border-radius:99px;padding:2px 9px;vertical-align:middle;margin-left:6px;letter-spacing:0}
+  .lacts{display:flex;gap:8px;flex-wrap:wrap;padding:0 14px 14px}
+  .lacts .chip{min-height:46px;font-size:16px}
+  .lacts .chip.del{color:var(--red)}
+  .lotc .no{font-size:24px;font-weight:800;letter-spacing:-.02em;overflow-wrap:anywhere}
+  .lotc .sub{grid-column:1;color:var(--label2);font-size:15px;overflow-wrap:anywhere}
+  .lotc .go{grid-row:1/3;grid-column:2;color:var(--blue);font-size:15px;font-weight:700;display:flex;align-items:center;gap:2px}
+  .pills{display:flex;gap:6px;grid-column:1/3;flex-wrap:wrap;padding-top:4px}
+  .pill{font-size:13px;font-weight:700;padding:4px 11px;border-radius:99px;background:var(--fill);color:var(--label2)}
+  .pill.ok{background:color-mix(in srgb,var(--green) 18%,transparent);color:var(--green)}
+  .empty{text-align:center;color:var(--label2);padding:42px 10px;background:var(--card);border-radius:20px}
+  @keyframes rise{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+  /* the lot card of a lot (Printing Lot Card app), read only here */
+  .lcd{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding-top:12px}
+  .lcd .it{background:var(--card);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+  .lcd .it img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:var(--fill)}
+  .lcd .it b{display:block;padding:6px 8px 8px;font-size:15px;overflow-wrap:anywhere}
+  .kv{background:var(--card);border-radius:20px;box-shadow:var(--shadow);overflow:hidden;margin-top:12px}
+  .kv div{display:grid;grid-template-columns:minmax(110px,40%) 1fr;gap:8px;padding:11px 16px;border-bottom:.5px solid var(--sep);font-size:16px}
+  .kv div:last-child{border-bottom:0}.kv span{color:var(--label2);font-weight:700;font-size:14px}.kv b{font-weight:700;overflow-wrap:anywhere}
+  .h3{font-size:13px;font-weight:800;color:var(--label2);text-transform:uppercase;letter-spacing:.06em;padding:18px 4px 0}
+
+  /* sheet: a bottom sheet on a phone, a centred card on a wide screen; spring in / out */
+  .scrim{position:fixed;inset:0;z-index:40;background:var(--scrim);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);opacity:0;pointer-events:none;transition:opacity .35s ease}
+  .scrim.on{opacity:1;pointer-events:auto}
+  .sheet{position:fixed;z-index:41;left:0;right:0;bottom:0;max-height:96dvh;display:flex;flex-direction:column;background:var(--sheet);border-radius:28px 28px 0 0;
+    box-shadow:0 -10px 50px rgba(0,0,0,.28);transform:translateY(105%);transition:transform .5s var(--spring);will-change:transform;overscroll-behavior:contain}
+  .sheet.on{transform:none}
+  @media (min-width:760px){
+    .sheet{left:50%;right:auto;bottom:auto;top:50%;width:min(680px,92vw);max-height:90vh;border-radius:30px;transform:translate(-50%,-46%) scale(.9);opacity:0;
+      transition:transform .5s var(--pop),opacity .3s ease;box-shadow:0 30px 90px rgba(0,0,0,.4)}
+    .sheet.on{transform:translate(-50%,-50%) scale(1);opacity:1}
+  }
+  .grab{width:44px;height:5px;border-radius:3px;background:var(--fill2);margin:9px auto 0;flex:none}
+  @media (min-width:760px){.grab{display:none}}
+  .shead{display:flex;align-items:center;gap:12px;padding:12px 16px 8px 18px;flex:none}
+  .shead .ttl{flex:1;min-width:0}
+  .shead .t1{font-size:23px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+  .shead .t2{font-size:14px;color:var(--label2);padding-top:2px}
+  .x{width:44px;height:44px;border-radius:50%;background:var(--fill);color:var(--label2);display:grid;place-items:center;flex:none;transition:transform .2s var(--pop)}
+  .x:active{transform:scale(.88)}
+  .dots{display:flex;gap:7px;padding:0 18px 8px;flex:none}
+  .dots i{height:6px;flex:1;border-radius:3px;background:var(--fill2);transition:background .35s,transform .35s var(--pop)}
+  .dots i.on{background:var(--blue)} .dots i.now{background:var(--blue);transform:scaleY(1.5)}
+  .sbody{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:6px 18px 16px;flex:1 1 auto;min-height:120px}
+  .pane{animation:paneF .42s var(--spring) both}
+  .pane.back{animation-name:paneB}
+  @keyframes paneF{from{opacity:0;transform:translateX(34px)}to{opacity:1;transform:none}}
+  @keyframes paneB{from{opacity:0;transform:translateX(-34px)}to{opacity:1;transform:none}}
+  .sfoot{display:flex;gap:12px;padding:12px 18px calc(14px + env(safe-area-inset-bottom));flex:none;border-top:.5px solid var(--sep);background:var(--sheet)}
+  .sfoot .btn{flex:1}
+  .sfoot .btn.soft{flex:0 0 auto;min-width:112px}
+
+  /* form bits */
+  .lab{display:block;font-size:15px;font-weight:700;color:var(--label2);padding:16px 2px 8px}
+  .lab small{font-weight:500}
+  .inp{width:100%;min-height:64px;border:2px solid transparent;border-radius:18px;background:var(--card);font-size:24px;font-weight:700;padding:0 18px;outline:none;
+    transition:border-color .2s,box-shadow .2s;-webkit-appearance:none;appearance:none;text-transform:uppercase}
+  .inp.plain{text-transform:none;font-weight:600;font-size:21px}
+  .inp:focus{border-color:var(--blue);box-shadow:0 0 0 5px color-mix(in srgb,var(--blue) 18%,transparent)}
+  .inp::placeholder{color:var(--label2);font-weight:500;text-transform:none}
+  .sel{position:relative}
+  .sel .clr{position:absolute;right:8px;top:50%;translate:0 -50%;width:46px;height:46px;border-radius:50%;background:var(--fill);color:var(--label2);display:grid;place-items:center}
+  .sel .inp{padding-right:64px}
+  .results{margin-top:12px;border-radius:20px;background:var(--card);overflow:hidden;max-height:min(46dvh,420px);overflow-y:auto;-webkit-overflow-scrolling:touch;box-shadow:var(--shadow)}
+  .rrow{display:flex;align-items:center;gap:12px;width:100%;min-height:68px;padding:10px 18px;text-align:left;border-bottom:.5px solid var(--sep);transition:background .15s;content-visibility:auto;contain-intrinsic-size:auto 68px}
+  .rrow:last-child{border-bottom:0}
+  .rrow:active,.rrow.hot{background:var(--fill)}
+  .rrow .rt{flex:1;min-width:0}
+  .rrow .r1{font-size:20px;font-weight:700;overflow-wrap:anywhere}
+  .rrow .r2{font-size:14px;color:var(--label2)}
+  .rrow .chev{color:var(--label2);flex:none}
+  .more{padding:14px;text-align:center;color:var(--label2);font-size:14px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;padding-top:12px}
+  .chip{min-height:44px;padding:0 18px;border-radius:99px;background:var(--fill);font-size:16px;font-weight:700;transition:background .2s,color .2s,transform .2s var(--pop)}
+  .chip:active{transform:scale(.94)}
+  .chip[aria-pressed="true"]{background:var(--blue);color:#fff}
+
+  /* what the masters said about the brand */
+  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:16px}
+  .tile{background:var(--card);border-radius:20px;padding:15px 16px;box-shadow:var(--shadow);animation:rise .5s var(--spring) both;min-width:0}
+  .tile:nth-child(2){animation-delay:.05s}.tile:nth-child(3){animation-delay:.1s}.tile:nth-child(4){animation-delay:.15s}
+  .tile .k{font-size:12.5px;font-weight:700;color:var(--label2);text-transform:uppercase;letter-spacing:.05em}
+  .tile .v{font-size:26px;font-weight:800;letter-spacing:-.02em;padding-top:4px;overflow-wrap:anywhere;line-height:1.15}
+  .tile .v small{font-size:15px;font-weight:700;color:var(--label2)}
+  .tile .n{font-size:13px;color:var(--label2);padding-top:4px;overflow-wrap:anywhere}
+  .tile.wide{grid-column:1/3}
+  .tile .v.sm{font-size:21px}
+  .got{display:flex;align-items:center;gap:10px;margin-top:16px;padding:14px 16px;border-radius:18px;background:color-mix(in srgb,var(--green) 14%,var(--card));font-weight:700;animation:rise .4s var(--spring) both}
+  .got b{overflow-wrap:anywhere}
+
+  /* design preview */
+  .prev{position:relative;border-radius:22px;overflow:hidden;background:var(--card);box-shadow:var(--shadow);cursor:pointer;display:grid;place-items:center;min-height:240px}
+  .prev img{display:block;width:100%;max-height:min(58dvh,560px);object-fit:contain;animation:fade .35s ease both}
+  .prev .tap{position:absolute;left:50%;bottom:12px;translate:-50% 0;background:rgba(0,0,0,.62);color:#fff;font-size:15px;font-weight:700;padding:9px 18px;border-radius:99px;white-space:nowrap;
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);pointer-events:none}
+  .prev .none{padding:60px 20px;color:var(--label2);text-align:center}
+  .prev.sk::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.28) 50%,transparent 70%);animation:shine 1.2s linear infinite}
+  @keyframes shine{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .dcap{padding:14px 4px 0}
+  .dcap .dn{font-size:30px;font-weight:800;letter-spacing:-.02em;overflow-wrap:anywhere}
+  .dcap .ds{color:var(--label2);font-size:16px;padding-top:2px}
+  .mini{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:18px;padding:10px 14px 10px 10px;box-shadow:var(--shadow);margin-top:6px}
+  .mini .th{width:60px;height:60px;border-radius:12px;background:var(--fill);overflow:hidden;flex:none}
+  .mini .th img{width:100%;height:100%;object-fit:cover;display:block}
+  .mini .mt{flex:1;min-width:0}.mini .mt b{font-size:21px;display:block;overflow-wrap:anywhere}.mini .mt span{color:var(--label2);font-size:14px}
+  .mini .ch{color:var(--blue);font-weight:700;font-size:16px;min-height:44px;padding:0 6px}
+
+  /* photo slots */
+  .slot{background:var(--card);border-radius:22px;padding:16px;margin-top:6px;box-shadow:var(--shadow)}
+  .slot .st{font-size:20px;font-weight:800;letter-spacing:-.015em;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .req{font-size:12px;font-weight:800;color:#fff;background:var(--red);border-radius:99px;padding:3px 10px;letter-spacing:.03em}
+  .opt{font-size:12px;font-weight:800;color:var(--label2);background:var(--fill);border-radius:99px;padding:3px 10px}
+  .slot .sd{color:var(--label2);font-size:15px;padding:4px 0 12px}
+  .acts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .acts.one{grid-template-columns:1fr}
+  .acts label.btn{cursor:pointer}
+  .acts input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}
+  .shot{position:relative;margin-top:14px;border-radius:18px;overflow:hidden;background:var(--fill);animation:pop .45s var(--pop) both}
+  .shot img{display:block;width:100%;max-height:38dvh;object-fit:contain}
+  .shot .badge{position:absolute;left:10px;top:10px;font-size:14px;font-weight:800;padding:6px 12px;border-radius:99px;color:#fff;background:rgba(0,0,0,.6);
+    -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);display:flex;align-items:center;gap:7px}
+  .shot .badge.ok{background:rgba(52,199,89,.92)} .shot .badge.err{background:rgba(255,59,48,.94)}
+  .shot .badge .spin{width:14px;height:14px;border-radius:50%;border:2.5px solid rgba(255,255,255,.45);border-top-color:#fff;animation:sp .7s linear infinite}
+  .shot .rm{position:absolute;right:10px;top:10px;width:40px;height:40px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:grid;place-items:center}
+  .shot .retry{position:absolute;right:10px;bottom:10px;min-height:44px;padding:0 18px;border-radius:99px;background:#fff;color:var(--red);font-weight:800}
+  .file{display:flex;align-items:center;gap:10px;margin-top:14px;padding:12px 14px;border-radius:16px;background:var(--fill);font-weight:600;overflow-wrap:anywhere}
+  .file .fx{margin-left:auto;color:var(--label2);min-width:40px;min-height:40px}
+  @keyframes pop{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+  .note{font-size:14px;color:var(--label2);padding:10px 4px 0}
+  .err{color:var(--red);font-weight:700;padding:10px 4px 0;font-size:15px}
+
+  /* done */
+  .done{display:grid;place-items:center;text-align:center;padding:30px 10px 20px;gap:12px}
+  .done .tick{width:96px;height:96px;border-radius:50%;background:linear-gradient(135deg,#34c759,#30b0c7);display:grid;place-items:center;color:#fff;animation:pop .6s var(--pop) both;box-shadow:0 14px 36px rgba(52,199,89,.4)}
+  .done .tick svg{stroke-dasharray:40;stroke-dashoffset:40;animation:draw .5s .25s ease forwards}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  .done b{font-size:26px;letter-spacing:-.02em}.done span{color:var(--label2)}
+
+  /* the small question box (a reason, a PIN): above the sheet */
+  .dscrim{position:fixed;inset:0;z-index:60;background:var(--scrim);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);opacity:0;pointer-events:none;transition:opacity .25s ease}
+  .dscrim.on{opacity:1;pointer-events:auto}
+  .dlg{position:fixed;z-index:61;left:50%;top:50%;width:min(440px,92vw);max-height:92dvh;overflow-y:auto;background:var(--sheet);border-radius:28px;padding:24px 22px 20px;box-shadow:0 30px 90px rgba(0,0,0,.45);
+    transform:translate(-50%,-46%) scale(.88);opacity:0;pointer-events:none;transition:transform .45s var(--pop),opacity .25s ease}
+  .dlg.on{transform:translate(-50%,-50%) scale(1);opacity:1;pointer-events:auto}
+  .dlg .dt{font-size:25px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+  .dlg .dx{color:var(--label2);font-size:16px;padding:8px 0 16px}
+  .dlg .inp{margin-bottom:12px}
+  .dlg .dbt{display:flex;gap:12px;padding-top:6px}.dlg .dbt .btn{flex:1}
+  .btn.danger{color:#fff;background:linear-gradient(135deg,#ff453a,#ff2d55);box-shadow:0 8px 22px rgba(255,59,48,.35)}
+  .btn.danger:disabled{background:var(--fill2);color:var(--label2);box-shadow:none;cursor:not-allowed}
+  .toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));translate:-50% -140%;z-index:80;max-width:min(92vw,520px);padding:14px 20px;border-radius:18px;background:rgba(40,40,44,.94);color:#fff;
+    font-weight:700;font-size:16px;text-align:center;transition:translate .5s var(--pop);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);pointer-events:none}
+  .toast.show{translate:-50% 0}.toast.err{background:rgba(255,59,48,.96)}
+  .skel{height:68px;border-radius:0;background:linear-gradient(100deg,var(--fill) 30%,var(--fill2) 50%,var(--fill) 70%);background-size:200% 100%;animation:sk 1.1s linear infinite}
+  @keyframes sk{to{background-position:-200% 0}}
+  @media (max-width:380px){.tile .v{font-size:22px}.btn{padding:0 16px;font-size:18px}}
+  @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<header id="head">
+  <div class="wrap">
+    <div class="nav">
+      <a class="back" href="launcher.html"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Apps</a>
+      <button type="button" class="theme" id="themeBtn" aria-label="Dark / Light">
+        <svg class="sun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="moon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <h1>Print Check List</h1>
+  <p class="lead">Lot, brand, design and matching — step by step.</p>
+  <button type="button" class="btn primary xl block" id="startBtn">＋ New Check List</button>
+  <h2>Recent</h2>
+  <div class="recent" id="recent"></div>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT1">
+  <div class="grab"></div>
+  <div class="shead">
+    <div class="ttl"><div class="t1" id="shT1"></div><div class="t2" id="shT2"></div></div>
+    <button type="button" class="x" id="shX" aria-label="Close"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="dots" id="dots" aria-hidden="true"></div>
+  <div class="sbody" id="sbody"></div>
+  <div class="sfoot" id="sfoot"><button type="button" class="btn soft" id="shBack">Back</button><button type="button" class="btn primary" id="shNext">Confirm</button></div>
+</div>
+<div class="dscrim" id="dscrim"></div><div class="dlg" id="dlg" role="alertdialog" aria-modal="true"></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+  'use strict';
+  const SUPABASE_URL = 'https://jdlzgjgxxjkjejkhvdij.supabase.co';
+  const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
+  const APP_KEY = 'HOME_PRINT_CHECKLIST';
+  const CACHE = 'pcl_cache_v1', RECENT = 'pcl_recent_v1';
+  const ERR = {
+    NO_SESSION: 'Your session ended. Log in again from the Apps page.', NOT_ALLOWED: 'You are not allowed to use this app.', BAD_LOT: 'Lot No.: letters, numbers, - . / only (max 30).',
+    BRAND_REQUIRED: 'Choose the brand.', DESIGN_REQUIRED: 'Choose the design.', PHOTO_REQUIRED: 'The photo is not uploaded yet. Take it again.', BAD_FILE: 'This recipe file cannot be used. Choose it again.',
+    STEP_ORDER: 'Finish the earlier step first.', BAD_VALUE: 'A value is not valid. Check and try again.', NET: 'No internet. Try again.',
+    NO_MIGRATION: 'The server needs PRINT_CHECKLIST_MIGRATION.sql (Admin).', BAD_STEP: 'This step is not known to the server.',
+    LOCKED: 'This lot is complete: only the Admin can change it.', ADMIN_ONLY: 'Only the Admin can do this.', REASON_REQUIRED: 'Write the reason (at least 5 letters).',
+    WRONG_PIN: 'The PIN is wrong.', NOT_FOUND: 'This check list is no longer there.'
+  };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const up = s => String(s == null ? '' : s).toUpperCase();
+  const norm = s => up(s).replace(/\s+/g, ' ').trim();
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+  const f3 = v => (v == null || v === '' || !isFinite(Number(v))) ? '' : Number(v).toFixed(3);
+  const nat = (a, b) => String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
+  const buzz = n => { try { navigator.vibrate && navigator.vibrate(n || 8); } catch (e) { } };
+  const CHEV = '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>';
+
+  let SB = null;
+  /* the masters, prepared once: every row carries its upper-case haystack `h`, so a keystroke is a few thousand substring tests and nothing else */
+  const D = { brands: [], fabrics: new Map(), designs: [], photo: new Map(), units: [], ready: false };
+  /* the wizard: step 1 / 2 / 3, pane = which screen of the step */
+  const S = { open: false, step: 1, pane: 'form', lot: '', brand: null, dsel: null, dq: '', unit: '', row: null, busy: false, recent: read(RECENT) || [],
+    admin: false, edit: false, revise: false, revNo: 0, lc: null };   // lc = the lot card summary is on the sheet   // admin = Edit / Revise / Delete buttons (the server checks again)
+  /* photo slots: match (step 2), cam + recipe (step 3). {url (local preview), link (uploaded), state idle|up|ok|err, p (the running upload)} */
+  const PH = { match: null, cam: null, recipe: null };
+
+  /* ── toast + rpc ── */
+  let tt = 0;
+  function toast(msg, err) { const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : ''); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), err ? 4600 : 2200); }
+  async function rpc(fn, args) {
+    try {
+      const { data, error } = await SB.rpc(fn, Object.assign({ p_token: SARV_GATE.token }, args || {}));
+      if (error) return { ok: false, error: error.code === 'PGRST202' || error.code === '42883' ? 'NO_MIGRATION' : /fetch|network|Failed to/i.test(error.message || '') ? 'NET' : error.message };
+      if (!data || data.success === false) return { ok: false, error: (data && data.error) || 'UNKNOWN' };
+      return { ok: true, data };
+    } catch (e) { return { ok: false, error: 'NET' }; }
+  }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function step(code, data) {      // one step = ONE call; a lost connection is tried again twice before the person hears of it
+    let r;
+    for (let i = 0; i < 3; i++) {
+      r = await rpc('pcl_step', { p_step: code, p_lot_no: S.lot, p_data: data });
+      if (r.ok || r.error !== 'NET') break;
+      await sleep(i ? 1500 : 600);
+    }
+    return r;
+  }
+
+  /* ── masters: from the device copy at once, fresh in the background ── */
+  async function pages(table, cols, filter) {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      let q = SB.from(table).select(cols); if (filter) q = filter(q);
+      const { data, error } = await q.order('id').range(from, from + 999);
+      if (error) throw error;
+      out.push(...data); if (data.length < 1000) return out;
+    }
+  }
+  const live = q => q.or('is_active.is.null,is_active.eq.true');
+  function prepare(raw) {
+    D.brands = raw.brands.map(b => ({ id: b.id, c: b.c, f: b.f, w: b.w, p: b.p || '', b: b.b || '', h: up(b.c) + ' ' + f3(b.f) })).sort((a, b) => nat(a.c, b.c));
+    D.fabrics = new Map();
+    raw.fabrics.forEach(x => { const k = String(Number(x.n)); if (!D.fabrics.has(k)) D.fabrics.set(k, []); D.fabrics.get(k).push(x); });
+    D.photo = new Map(raw.photos);
+    D.designs = raw.designs.map(d => ({ id: d.id, n: d.n, u: d.u || '', b: d.b || '', s: d.s || '', h: up(d.n) + ' ' + up(d.u) + ' ' + up(d.b) + ' ' + up(d.s) + ' ' + up(d.br || '') })).sort((a, b) => nat(a.n, b.n));
+    D.units = [...new Set(D.designs.map(d => d.u).filter(Boolean))].sort(nat);
+    D.ready = true;
+  }
+  async function loadMasters() {
+    const [bm, fm, dm, mt] = await Promise.all([
+      pages('brand_master', 'id,item_code,fabric_name,blanket_weight,blanket_ply,bed_size', live),
+      pages('fabric_master', 'id,fabric_name,unit,fabric_quality,sb_sp_repeat,sb_dp_repeat,db_sp_repeat,db_dp_repeat,db_tp_repeat', live).catch(() => pages('fabric_master', 'id,fabric_name,unit,fabric_quality,sb_sp_repeat,sb_dp_repeat,db_sp_repeat,db_dp_repeat', live)),
+      pages('design_master', 'id,design_no,design_unit,bed_size,supplier_name,brand_name', q => q.eq('status', 'LIVE')),
+      pages('design_matchings', 'design_id,image_path,matching_type,sort_order', null)
+    ]);
+    // the MASTER matching's photo, else the first matching that has one (the same pick as Design Frames)
+    const rank = m => [m.image_path ? 0 : 1, m.matching_type === 'MASTER' ? 0 : 1, Number(m.sort_order) || 0];
+    const best = new Map();
+    mt.slice().sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }).forEach(m => { if (m.image_path && !best.has(m.design_id)) best.set(m.design_id, m.image_path); });
+    const raw = {
+      brands: bm.map(b => ({ id: b.id, c: b.item_code, f: b.fabric_name == null ? null : Number(b.fabric_name), w: b.blanket_weight == null ? null : Number(b.blanket_weight), p: b.blanket_ply, b: b.bed_size })),
+      fabrics: fm.map(f => ({ n: Number(f.fabric_name), u: f.unit || '', q: f.fabric_quality || '', r: { sb_sp: f.sb_sp_repeat, sb_dp: f.sb_dp_repeat, db_sp: f.db_sp_repeat, db_dp: f.db_dp_repeat, db_tp: f.db_tp_repeat } })),
+      designs: dm.map(d => ({ id: d.id, n: d.design_no, u: d.design_unit, b: d.bed_size, s: d.supplier_name, br: d.brand_name })),
+      photos: [...best]
+    };
+    prepare(raw); write(CACHE, { at: Date.now(), raw });
+  }
+  const designUrl = path => path ? SUPABASE_URL + '/storage/v1/object/public/sarv-pdfs/' + String(path).split('/').map(encodeURIComponent).join('/') : '';
+  const preload = path => { if (!path) return; try { const i = new Image(); i.decoding = 'async'; i.src = designUrl(path); } catch (e) { } };
+
+  /* what the masters say about a brand's fabric: Fabric Name (Brand Master), Quality + Repeat (Fabric Master, one row per unit) */
+  // the Fabric Master's Bed + Ply columns in plain words (no SB-SP style codes on screen)
+  const bedPlyWords = k => ({ sb_sp: 'SINGLE BED SINGLE PLY', sb_dp: 'SINGLE BED DOUBLE PLY', db_sp: 'DOUBLE BED SINGLE PLY', db_dp: 'DOUBLE BED DOUBLE PLY', db_tp: 'DOUBLE BED THREE PLY' }[k] || String(k).replace('_', ' ').toUpperCase());
+  function fabricOf(b) {
+    const rows = b && b.f != null ? (D.fabrics.get(String(Number(b.f))) || []) : [];
+    const bed = /DOUBLE/i.test(b.b || '') ? 'db' : /SINGLE/i.test(b.b || '') ? 'sb' : '', ply = /DOUBLE/i.test(b.p || '') ? 'dp' : /SINGLE/i.test(b.p || '') ? 'sp' : /THREE|^\s*3\b/i.test(b.p || '') ? 'tp' : '';
+    const key = bed && ply && !(ply === 'tp' && bed !== 'db') ? bed + '_' + ply : '';
+    const label = bedPlyWords;
+    const units = rows.map(r => ({ unit: r.u, quality: r.q, key, repeat: key ? r.r[key] : null, all: r.r }));
+    return { has: rows.length > 0, units, key, keyText: key ? label(key) : '' };
+  }
+  const nz = v => v != null && v !== '' && Number(v) !== 0;
+  const num0 = v => String(Math.round(Number(v) * 1000) / 1000);
+  const uShort = u => { const m = String(u).match(/(\d+)/); return m ? 'Unit ' + m[1] : (u || '-'); };
+  function qualityText(fo) {
+    const q = [...new Set(fo.units.map(u => u.quality).filter(Boolean))];
+    if (!q.length) return '';
+    if (q.length === 1) return q[0];
+    return fo.units.filter(u => u.quality).map(u => uShort(u.unit) + ': ' + u.quality).join(' · ');
+  }
+  function repeatText(fo) {
+    if (!fo.has) return { v: '', n: '' };
+    if (fo.key) {
+      const vals = fo.units.filter(u => nz(u.repeat));
+      if (!vals.length) return { v: '', n: 'No ' + fo.keyText + ' repeat in the Fabric Master' };
+      const same = vals.every(u => num0(u.repeat) === num0(vals[0].repeat));
+      return { v: same ? num0(vals[0].repeat) : vals.map(u => uShort(u.unit) + ': ' + num0(u.repeat)).join(' · '), n: fo.keyText + ' repeat' + (same && vals.length < fo.units.length ? '' : '') };
+    }
+    const parts = []; fo.units.forEach(u => Object.keys(u.all).forEach(k => { if (nz(u.all[k])) parts.push(uShort(u.unit) + ' ' + bedPlyWords(k) + ' ' + num0(u.all[k])); }));
+    return { v: parts.join(' · '), n: parts.length ? '' : 'No repeat in the Fabric Master' };
+  }
+
+  /* ── search: every word anywhere, best match first ── */
+  function search(list, q, limit, rankKey) {
+    const w = norm(q).split(' ').filter(Boolean);
+    if (!w.length) return list.slice(0, limit);
+    const hit = []; const Q = norm(q);
+    for (let i = 0; i < list.length && hit.length < 600; i++) {
+      const it = list[i]; let ok = true;
+      for (let j = 0; j < w.length; j++) if (it.h.indexOf(w[j]) < 0) { ok = false; break; }
+      if (ok) { const k = up(it[rankKey]); hit.push([k === Q ? 0 : k.indexOf(Q) === 0 ? 1 : 2, it]); }
+    }
+    hit.sort((a, b) => a[0] - b[0]);
+    return hit.slice(0, limit).map(x => x[1]);
+  }
+
+  /* ── photos: shrink, upload at once, in parallel ── */
+  // a photo that cannot be decoded (or whose decode never ends) is sent as it is: it must never hold the upload back
+  const shrink = file => Promise.race([shrinkNow(file), new Promise(r => setTimeout(() => r(file), 6000))]).catch(() => file);
+  async function shrinkNow(file) {
+    try {
+      let bmp;
+      if (window.createImageBitmap) { try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { bmp = await createImageBitmap(file); } }
+      else bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+      const w0 = bmp.width || bmp.naturalWidth, h0 = bmp.height || bmp.naturalHeight, k = Math.min(1, 1600 / Math.max(w0, h0));
+      const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      if (bmp.close) bmp.close();
+      return await new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', .82));
+    } catch (e) { return file; }
+  }
+  const safeName = s => String(s || 'x').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 40) || 'x';
+  async function uploadBlob(slot, blob, file) {
+    if (file && file.type === 'application/pdf') {
+      if (file.size > 15 * 1024 * 1024) throw new Error('This PDF is over 15 MB.');
+      const path = 'print-checklist/' + safeName(S.lot) + '/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7) + '.pdf';
+      const { error } = await SB.storage.from('sarv-pdfs').upload(path, file, { contentType: 'application/pdf', upsert: false });
+      if (error) throw error;
+      return SB.storage.from('sarv-pdfs').getPublicUrl(path).data.publicUrl;
+    }
+    for (let i = 0; i < 3; i++) {
+      const l = window.sarvPhotoUpload ? await window.sarvPhotoUpload(blob, slot === 'recipe' ? 'print-recipe' : 'print-checklist') : null;
+      if (l) return l;
+      await sleep(500 * (i + 1));
+    }
+    throw new Error('The photo could not be uploaded. Check the internet and tap Try again.');
+  }
+  function takePhoto(slot, file) {
+    if (!file) return;
+    const old = PH[slot]; if (old && old.url && old.blobUrl) { try { URL.revokeObjectURL(old.url); } catch (e) { } }
+    const isPdf = file.type === 'application/pdf', url = isPdf ? '' : URL.createObjectURL(file);
+    const p = PH[slot] = { url, blobUrl: !!url, link: '', state: 'up', name: file.name || '', isPdf, file, err: '' };
+    paintSlot(slot);
+    p.p = (async () => {
+      try { const blob = isPdf ? file : await shrink(file); p.link = await uploadBlob(slot, blob, file); p.state = 'ok'; }
+      catch (e) { p.state = 'err'; p.err = (e && e.message) || 'Upload failed'; }
+      if (PH[slot] === p) paintSlot(slot); updateNext();
+      return p;
+    })();
+    updateNext();
+  }
+  const retryPhoto = slot => { const p = PH[slot]; if (p && p.file) takePhoto(slot, p.file); };
+  async function settle(slot) {                 // Confirm waits only for the upload still running
+    const p = PH[slot]; if (!p) return true;
+    if (p.state === 'up' && p.p) await p.p;
+    return p.state === 'ok';
+  }
+  const slotReady = slot => { const p = PH[slot]; return !!(p && (p.state === 'ok' || p.state === 'up')); };
+
+  function slotHtml(slot, o) {
+    const p = PH[slot];
+    let inner = '';
+    if (p) {
+      inner = p.isPdf
+        ? `<div class="file"><span>📄</span><span>${esc(p.name || 'Recipe.pdf')}</span><span class="${p.state === 'ok' ? '' : 'sd'}">${p.state === 'ok' ? '✓' : p.state === 'err' ? '✗' : '…'}</span><button type="button" class="fx" data-act="rm" data-slot="${slot}" aria-label="Remove">✕</button></div>${p.state === 'err' ? `<p class="err">${esc(p.err)} <button type="button" class="chip" data-act="retry" data-slot="${slot}">Try again</button></p>` : ''}`
+        : `<div class="shot"><img src="${esc(p.url)}" alt="" data-no-lazy><span class="badge ${p.state === 'ok' ? 'ok' : p.state === 'err' ? 'err' : ''}">${p.state === 'up' ? '<i class="spin"></i>Uploading…' : p.state === 'ok' ? '✓ Uploaded' : '✗ Not uploaded'}</span><button type="button" class="rm" data-act="rm" data-slot="${slot}" aria-label="Remove photo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>${p.state === 'err' ? `<button type="button" class="retry" data-act="retry" data-slot="${slot}">Try again</button>` : ''}</div>${p.state === 'err' ? `<p class="err">${esc(p.err)}</p>` : ''}`;
+    }
+    const btns = (o.camera ? `<label class="btn ${o.upload ? 'primary' : 'primary block'}"><span>📷 ${p ? 'Retake' : 'Take Photo'}</span><input type="file" accept="image/*" capture="environment" data-up="${o.key}" data-slot="${slot}"></label>` : '')
+      + (o.upload ? `<label class="btn soft"><span>🖼 ${o.fileLabel || 'Upload'}</span><input type="file" accept="${o.accept || 'image/*'}" data-up="${o.key}" data-slot="${slot}"></label>` : '');
+    return `<div class="slot" id="slot-${slot}"><div class="st">${esc(o.title)} ${o.req ? '<span class="req">REQUIRED</span>' : '<span class="opt">OPTIONAL</span>'}</div><div class="sd">${esc(o.desc)}</div><div class="acts ${o.camera && o.upload ? '' : 'one'}">${btns}</div>${inner}</div>`;
+  }
+  const SLOT_OPT = {
+    match: { key: 'pcl-matching-photo', camera: true, upload: true, req: true, title: 'Matching Photo', desc: 'Photo of this design’s matching — take it now or upload it.' },
+    cam: { key: 'pcl-matching-camera', camera: true, upload: false, req: true, title: 'Matching — Camera Photo', desc: 'Take the photo of the matching with the camera.' },
+    recipe: { key: 'pcl-recipe-file', camera: false, upload: true, req: false, title: 'Matching Recipe', desc: 'Upload the matching recipe (photo or PDF).', fileLabel: 'Upload Recipe', accept: 'image/*,application/pdf' }
+  };
+  function paintSlot(slot) { const el = $('slot-' + slot); if (!el) return; const t = document.createElement('div'); t.innerHTML = slotHtml(slot, SLOT_OPT[slot]); el.replaceWith(t.firstElementChild); }
+
+  /* ── the wizard ── */
+  const SHEETS = [
+    { n: 1, t1: 'Lot & Brand', t2: 'Step 1 of 3' },
+    { n: 2, t1: 'Design & Matching', t2: 'Step 2 of 3' },
+    { n: 3, t1: 'Recipe & Camera', t2: 'Step 3 of 3' }
+  ];
+  function openSheet() { S.open = true; $('scrim').classList.add('on'); $('sheet').classList.add('on'); document.body.classList.add('noscroll'); }
+  function closeSheet() {
+    S.open = false; S.lc = null; $('scrim').classList.remove('on'); $('sheet').classList.remove('on'); document.body.classList.remove('noscroll');
+    try { document.activeElement && document.activeElement.blur(); } catch (e) { }
+    loadRecent();
+  }
+  function go(stepNo, pane, back) { S.step = stepNo; S.pane = pane; paint(back); }
+  function paint(back) {
+    const sh = SHEETS[S.step - 1];
+    $('shT1').textContent = S.pane === 'preview' ? 'Design Preview' : S.pane === 'matching' ? 'Matching Photo' : sh.t1;
+    $('shT2').textContent = (S.edit ? (S.revise ? 'Revision ' + S.revNo + ' · ' : 'Editing · ') : '') + (S.lot ? 'Lot ' + S.lot + ' · ' : '') + sh.t2;
+    $('dots').innerHTML = SHEETS.map(x => `<i class="${x.n < S.step ? 'on' : x.n === S.step ? 'now' : ''}"></i>`).join('');
+    const body = $('sbody'); body.innerHTML = `<div class="pane ${back ? 'back' : ''}">${paneHtml()}</div>`; body.scrollTop = 0;
+    footer(); afterPaint();
+  }
+  function paneHtml() {
+    if (S.step === 1) return step1Html();
+    if (S.step === 2) return S.pane === 'list' ? listHtml() : S.pane === 'preview' ? previewHtml() : matchingHtml();
+    return step3Html();
+  }
+  /* footer: Back (soft) + the main button; each pane says what its main button does */
+  function footer() {
+    const back = $('shBack'), next = $('shNext');
+    back.hidden = S.step === 1; next.className = 'btn primary xl'; next.hidden = false;
+    next.dataset.label = S.step === 1 ? 'Confirm' : S.pane === 'preview' ? '✓ Select this Design' : S.step === 2 ? 'Confirm' : S.edit ? 'Save Changes' : 'Confirm & Open Lot Card';
+    if (S.step === 2 && S.pane === 'list') next.hidden = true;   // a design is chosen by tapping its row
+    if (S.step === 3) next.className = 'btn green xl';
+    updateNext();
+  }
+  function canNext() {
+    if (S.busy) return false;
+    if (S.step === 1) return /^[A-Z0-9][A-Z0-9 ./_-]{0,29}$/.test(norm(S.lot)) && !!S.brand;
+    if (S.step === 2) return S.pane === 'preview' ? !!S.dsel : S.pane === 'matching' ? slotReady('match') : false;
+    return slotReady('cam') && (!PH.recipe || PH.recipe.state !== 'err');
+  }
+  function updateNext() {
+    const n = $('shNext'); if (!n || S.lc) return;
+    const ok = canNext(); n.setAttribute('aria-disabled', ok ? 'false' : 'true');
+    if (S.busy) { n.disabled = true; if (!n.querySelector('.spin')) n.innerHTML = '<i class="spin"></i>Saving…'; }
+    else { n.disabled = !ok; if (n.dataset.label && (n.querySelector('.spin') || n.textContent !== n.dataset.label)) n.textContent = n.dataset.label; }
+  }
+
+  /* step 1: Lot No. + Brand */
+  function brandCard() {
+    const b = S.brand; if (!b) return '';
+    const fo = fabricOf(b), rt = repeatText(fo), q = qualityText(fo);
+    return `<div class="got"><span>✓</span><span>Fabric Name <b>${f3(b.f) ? esc(f3(b.f)) + ' KG' : '—'}</b></span></div>
+      <div class="tiles">
+        <div class="tile"><div class="k">Fabric Name</div><div class="v">${f3(b.f) ? esc(f3(b.f)) + ' <small>KG</small>' : '—'}</div><div class="n">Brand Master</div></div>
+        <div class="tile"><div class="k">Blanket Weight</div><div class="v">${f3(b.w) ? esc(f3(b.w)) + ' <small>Kg</small>' : '—'}</div><div class="n">Brand Master</div></div>
+        <div class="tile"><div class="k">Fabric Quality</div><div class="v ${q.length > 14 ? 'sm' : ''}">${q ? esc(q) : '—'}</div><div class="n">${fo.has ? 'Fabric Master' : 'Not in the Fabric Master'}</div></div>
+        <div class="tile"><div class="k">Repeat</div><div class="v ${rt.v.length > 12 ? 'sm' : ''}">${rt.v ? esc(rt.v) : '—'}</div><div class="n">${esc(rt.n || (fo.has ? 'Fabric Master' : ''))}${b.b || b.p ? ' · ' + esc([b.b, b.p].filter(Boolean).join(' · ')) : ''}</div></div>
+      </div>`;
+  }
+  function step1Html() {
+    return `<label class="lab" for="lot">Enter Lot No.</label>
+      <input id="lot" class="inp" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="30" placeholder="e.g. 1233-A" value="${esc(S.lot)}" ${S.edit ? 'readonly' : ''}>${S.edit ? '<p class="note">The Lot No. cannot be changed. Delete this check list and make a new one for another Lot No.</p>' : ''}
+      <label class="lab" for="bq">Brand Name <small>(search the Brand Master)</small></label>
+      <div class="sel"><input id="bq" class="inp plain" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type any part of the brand…" value="${S.brand ? esc(S.brand.c) : ''}" ${S.brand ? 'readonly' : ''}>
+        <button type="button" class="clr" id="bclr" data-act="bclr" aria-label="Change brand" ${S.brand ? '' : 'hidden'}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div id="bres"></div><div id="bcard">${brandCard()}</div>`;
+  }
+  function brandResults() {
+    const box = $('bres'); if (!box) return;
+    if (S.brand) { box.innerHTML = ''; return; }
+    if (!D.ready) { box.innerHTML = '<div class="results"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>'; return; }
+    const list = search(D.brands, ($('bq') || {}).value || '', 60, 'c');
+    box.innerHTML = list.length
+      ? '<div class="results" id="bresl">' + list.map(b => `<button type="button" class="rrow" data-act="brand" data-id="${esc(b.id)}"><span class="rt"><span class="r1">${esc(b.c)}</span><span class="r2">${f3(b.f) ? esc(f3(b.f)) + ' KG' : 'no fabric'}${f3(b.w) ? ' · ' + esc(f3(b.w)) + ' Kg' : ''}</span></span>${CHEV}</button>`).join('') + '</div>'
+      : '<div class="results"><div class="more">No brand matches. Check the spelling.</div></div>';
+  }
+  function pickBrand(id) {
+    const b = D.brands.find(x => String(x.id) === String(id)); if (!b) return;
+    S.brand = b; buzz(); const bq = $('bq'); bq.value = b.c; bq.readOnly = true; $('bclr').hidden = false;
+    $('bres').innerHTML = ''; $('bcard').innerHTML = brandCard(); try { bq.blur(); } catch (e) { }
+    updateNext();
+    setTimeout(() => { try { $('bcard').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { } }, 60);
+  }
+
+  /* step 2: design list -> preview -> matching photo */
+  function listHtml() {
+    return `<label class="lab" for="dq">Design No.</label>
+      <input id="dq" class="inp" inputmode="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type the design no…" value="${esc(S.dq)}">
+      ${D.units.length > 1 ? `<div class="chips" id="dunits"><button type="button" class="chip" data-act="unit" data-u="" aria-pressed="${S.unit === ''}">All Units</button>${D.units.map(u => `<button type="button" class="chip" data-act="unit" data-u="${esc(u)}" aria-pressed="${S.unit === u}">${esc(uShort(u))}</button>`).join('')}</div>` : ''}
+      <div id="dres"></div>`;
+  }
+  function designResults() {
+    const box = $('dres'); if (!box) return;
+    if (!D.ready) { box.innerHTML = '<div class="results"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>'; return; }
+    const src = S.unit ? D.designs.filter(d => d.u === S.unit) : D.designs;
+    const list = search(src, S.dq, 80, 'n');
+    box.innerHTML = list.length
+      ? '<div class="results" id="dresl">' + list.map(d => `<button type="button" class="rrow" data-act="design" data-id="${d.id}"><span class="rt"><span class="r1">${esc(d.n)}</span><span class="r2">${esc(uShort(d.u))}${d.b ? ' · ' + esc(d.b) : ''}${D.photo.has(d.id) ? '' : ' · no photo'}</span></span>${CHEV}</button>`).join('') + (src.length > list.length && !S.dq ? '<div class="more">Type the design no. to narrow the list</div>' : '') + '</div>'
+      : '<div class="results"><div class="more">No design matches.</div></div>';
+  }
+  const designById = id => D.designs.find(d => String(d.id) === String(id));
+  function previewHtml() {
+    const d = S.dsel; if (!d) return '';
+    const path = D.photo.get(d.id);
+    return `<div class="prev ${path ? 'sk' : ''}" id="prevbox" data-act="select" role="button" tabindex="0" aria-label="Select this design">
+        ${path ? `<img src="${esc(designUrl(path))}" alt="Design ${esc(d.n)}" data-no-lazy onload="this.parentNode.classList.remove('sk')" onerror="this.parentNode.classList.remove('sk');this.replaceWith(Object.assign(document.createElement('div'),{className:'none',textContent:'The photo could not be loaded'}))">` : '<div class="none">This design has no photo.<br>You can still select it.</div>'}
+        <span class="tap">Tap the photo to select</span></div>
+      <div class="dcap"><div class="dn">${esc(d.n)}</div><div class="ds">${esc([uShort(d.u), d.b, d.s].filter(Boolean).join(' · '))}</div></div>`;
+  }
+  function matchingHtml() {
+    const d = S.dsel; const path = d && D.photo.get(d.id);
+    return `<div class="mini"><div class="th">${path ? `<img src="${esc(designUrl(path))}" alt="" data-no-lazy>` : ''}</div><div class="mt"><b>${esc(d ? d.n : '')}</b><span>${esc(d ? [uShort(d.u), d.b].filter(Boolean).join(' · ') : '')}</span></div><button type="button" class="ch" data-act="chdesign">Change</button></div>
+      ${slotHtml('match', SLOT_OPT.match)}`;
+  }
+
+  /* step 3: recipe (optional) + camera photo (compulsory) */
+  function step3Html() {
+    const d = S.dsel;
+    return `<div class="mini"><div class="th">${d && D.photo.get(d.id) ? `<img src="${esc(designUrl(D.photo.get(d.id)))}" alt="" data-no-lazy>` : ''}</div><div class="mt"><b>${esc(d ? d.n : '')}</b><span>Lot ${esc(S.lot)} · ${esc(S.brand ? S.brand.c : '')}</span></div></div>
+      ${slotHtml('recipe', SLOT_OPT.recipe)}
+      <div style="height:12px"></div>
+      ${slotHtml('cam', SLOT_OPT.cam)}
+      <p class="note">${S.edit ? 'Save Changes keeps this check list and goes back to the list.' : 'Confirm saves everything and opens the Lot Card of Lot ' + esc(S.lot) + '.'}</p>`;
+  }
+
+  function afterPaint() {
+    if (S.step === 1) { brandResults(); if (!S.lot) { const l = $('lot'); if (l) setTimeout(() => l.focus(), 380); } }
+    else if (S.step === 2 && S.pane === 'list') { designResults(); }
+  }
+
+  /* ── events (delegated, one listener per kind) ── */
+  $('sbody').addEventListener('input', e => {
+    const t = e.target;
+    if (t.id === 'lot') { const v = up(t.value).replace(/[^A-Z0-9 ./_-]/g, ''); if (v !== t.value) t.value = v; S.lot = v.trim(); $('shT2').textContent = (S.lot ? 'Lot ' + S.lot + ' · ' : '') + SHEETS[0].t2; updateNext(); }
+    else if (t.id === 'bq') brandResults();
+    else if (t.id === 'dq') { S.dq = t.value; designResults(); }
+  });
+  $('sbody').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      if (e.target.id === 'lot') { e.preventDefault(); const b = $('bq'); b && !S.brand ? b.focus() : canNext() && next(); }
+      else if (e.target.id === 'bq' && !S.brand) { e.preventDefault(); const f = document.querySelector('#bresl .rrow'); if (f) pickBrand(f.dataset.id); }
+      else if (e.target.id === 'dq') { e.preventDefault(); const f = document.querySelector('#dresl .rrow'); if (f) openPreview(f.dataset.id); }
+      else if (e.target.id === 'prevbox') selectDesign();
+    }
+  });
+  $('sbody').addEventListener('click', e => {
+    const a = e.target.closest('[data-act]'); if (!a) return;
+    const act = a.dataset.act;
+    if (act === 'brand') pickBrand(a.dataset.id);
+    else if (act === 'bclr') { S.brand = null; $('bcard').innerHTML = ''; const bq = $('bq'); bq.readOnly = false; bq.value = ''; a.hidden = true; brandResults(); bq.focus(); updateNext(); }
+    else if (act === 'unit') { S.unit = a.dataset.u; document.querySelectorAll('#dunits .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.u === S.unit))); designResults(); }
+    else if (act === 'design') openPreview(a.dataset.id);
+    else if (act === 'select') selectDesign();
+    else if (act === 'chdesign') go(2, 'list', true);
+    else if (act === 'rm') { const p = PH[a.dataset.slot]; if (p && p.blobUrl) { try { URL.revokeObjectURL(p.url); } catch (x) { } } PH[a.dataset.slot] = null; paintSlot(a.dataset.slot); updateNext(); }
+    else if (act === 'retry') retryPhoto(a.dataset.slot);
+  });
+  $('sbody').addEventListener('change', e => {
+    const t = e.target;
+    if (t.type === 'file' && t.dataset.slot) { const f = t.files && t.files[0]; if (f) takePhoto(t.dataset.slot, f); t.value = ''; }
+  });
+  function openPreview(id) {
+    const d = designById(id); if (!d) return;
+    S.dsel = d; preload(D.photo.get(d.id)); buzz(4); go(2, 'preview');
+  }
+  function selectDesign() { if (!S.dsel) return; buzz(12); go(2, 'matching'); }
+  // a finger on a row starts loading its photo before the tap is even finished
+  $('sbody').addEventListener('pointerdown', e => { const r = e.target.closest('[data-act="design"]'); if (r) { const d = designById(r.dataset.id); if (d) preload(D.photo.get(d.id)); } }, { passive: true });
+
+  $('shX').addEventListener('click', closeSheet);
+  $('scrim').addEventListener('click', () => { if (!S.busy) closeSheet(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open && !S.busy) closeSheet(); });
+  $('shBack').addEventListener('click', () => {
+    if (S.busy) return;
+    if (S.step === 2) { if (S.pane === 'list') go(1, 'form', true); else if (S.pane === 'preview') go(2, 'list', true); else go(2, 'preview', true); }
+    else if (S.step === 3) go(2, 'matching', true);
+  });
+  $('shNext').addEventListener('click', next);
+
+  async function next() {
+    if (S.lc) return openLotCard(S.lc.lotNo);
+    if (S.busy || !canNext()) { if (!S.busy) toast(S.step === 1 ? 'Enter the Lot No. and choose the brand.' : 'The photo is required.', true); return; }
+    if (S.step === 1) return doStep1();
+    if (S.step === 2) { if (S.pane === 'preview') return selectDesign(); return doStep2(); }
+    return doStep3();
+  }
+  const busy = on => { S.busy = on; updateNext(); };
+  function fail(r, back) {
+    busy(false);
+    toast(ERR[r.error] || r.error || 'Something went wrong. Try again.', true);
+    if (back === 'step1') go(1, 'form', true);
+  }
+
+  async function doStep1() {
+    S.lot = norm(S.lot); const b = S.brand, fo = fabricOf(b), rt = repeatText(fo);
+    busy(true);
+    const r = await step('LOT_BRAND', {
+      brandId: b.id, brandName: b.c, fabricName: b.f == null ? '' : String(b.f), fabricQuality: qualityText(fo), blanketWeight: b.w == null ? '' : String(b.w),
+      fabricInfo: { units: fo.units.map(u => ({ unit: u.unit, quality: u.quality, repeat: u.repeat })), repeatKey: fo.keyText, repeat: rt.v, ply: b.p, bed: b.b }
+    });
+    if (!r.ok) {
+      if (r.error === 'LOCKED') { busy(false); toast('Lot ' + S.lot + ' is already complete: opening its Lot Card.'); setTimeout(() => openLotCard(S.lot), 900); return; }
+      return fail(r);
+    }
+    S.row = r.data.lot; busy(false); buzz(10);
+    if (S.edit) return go(2, S.dsel ? 'matching' : 'list');   // Edit / Revise: every step is shown again with what it holds
+    // this Lot No. was started before: carry on where it stopped
+    if (S.row.s2At && !S.dsel) { S.dsel = designById(S.row.designId) || { id: S.row.designId, n: S.row.designNo, u: S.row.designUnit, b: '', s: '' }; if (S.row.matchingPhoto && !PH.match) PH.match = { url: S.row.matchingPhoto, link: S.row.matchingPhoto, state: 'ok', blobUrl: false }; }
+    if (S.row.s3At) { toast('Lot ' + S.lot + ' is already complete.'); return go(3, 'form'); }
+    if (S.row.s2At) { toast('Lot ' + S.lot + ' was started: carrying on.'); return go(2, 'matching'); }
+    go(2, 'list');
+  }
+  async function doStep2() {
+    const d = S.dsel; busy(true);
+    if (!(await settle('match'))) return fail({ error: 'PHOTO_REQUIRED' });
+    const r = await step('DESIGN', { designId: String(d.id || ''), designNo: d.n, designUnit: d.u, designPhoto: D.photo.get(d.id) || '', matchingPhoto: PH.match.link });
+    if (!r.ok) return fail(r, r.error === 'STEP_ORDER' ? 'step1' : '');
+    S.row = r.data.lot; busy(false); buzz(10); go(3, 'form');
+  }
+  async function doStep3() {
+    busy(true);
+    if (!(await settle('cam'))) return fail({ error: 'PHOTO_REQUIRED' });
+    if (PH.recipe && !(await settle('recipe'))) { busy(false); toast('The recipe is not uploaded. Remove it or try again.', true); return; }
+    const r = await step('RECIPE', { matchingCamPhoto: PH.cam.link, recipeFile: PH.recipe && PH.recipe.state === 'ok' ? PH.recipe.link : '', recipeName: PH.recipe ? PH.recipe.name : '' });
+    if (!r.ok) return fail(r, r.error === 'STEP_ORDER' ? 'step1' : '');
+    S.row = r.data.lot; buzz([12, 40, 12]);
+    if (S.edit) { busy(false); toast(S.revise ? 'Revision ' + S.revNo + ' saved' : 'Changes saved'); closeSheet(); return; }
+    $('dots').innerHTML = SHEETS.map(() => '<i class="on"></i>').join('');
+    $('sbody').innerHTML = `<div class="pane"><div class="done"><div class="tick"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div><b>Check list saved</b><span>Opening the Lot Card of Lot ${esc(S.lot)}…</span></div></div>`;
+    $('shNext').hidden = true; $('shBack').hidden = true; S.busy = false;
+    setTimeout(() => openLotCard(S.lot), 650);
+  }
+  // the Printing Lot Card app: that lot's card, or a new one with what this check list already knows (brand, fabric, the design chosen)
+  const openLotCard = lot => { location.href = 'printing-lot-card.html?lot=' + encodeURIComponent(lot) + '&from=pcl'; };
+
+  /* ── start / resume ── */
+  function reset() { Object.keys(PH).forEach(k => { const p = PH[k]; if (p && p.blobUrl) { try { URL.revokeObjectURL(p.url); } catch (e) { } } PH[k] = null; }); S.lot = ''; S.brand = null; S.dsel = null; S.dq = ''; S.unit = ''; S.row = null; S.busy = false; S.edit = false; S.revise = false; S.revNo = 0; }
+  function startNew() { reset(); openSheet(); go(1, 'form'); }
+  function resume(lotNo) {
+    const r = S.recent.find(x => x.lotNo === lotNo); if (!r) return startNew();
+    loadRow(r);
+    if (r.s3At) return openLotCard(r.lotNo);
+    openSheet();
+    if (!r.s1At) go(1, 'form'); else if (!r.s2At) go(2, 'list'); else go(3, 'form');
+  }
+  // EDIT / REVISE (Admin): the wizard on a finished (or unfinished) check list, every step holding what it holds now; each Confirm saves the step again (the server logs it)
+  function editLot(r, revise) { loadRow(r); S.edit = true; S.revise = !!revise; S.revNo = r.revNo || 0; openSheet(); go(1, 'form'); }
+  function loadRow(r) {
+    reset(); S.lot = r.lotNo; S.row = r;
+    S.brand = D.brands.find(b => String(b.id) === String(r.brandId)) || { id: r.brandId, c: r.brandName, f: r.fabricName, w: r.blanketWeight, p: (r.fabricInfo || {}).ply || '', b: (r.fabricInfo || {}).bed || '' };
+    if (r.designNo) S.dsel = designById(r.designId) || { id: r.designId, n: r.designNo, u: r.designUnit, b: '', s: '' };
+    if (r.matchingPhoto) PH.match = { url: r.matchingPhoto, link: r.matchingPhoto, state: 'ok', blobUrl: false };
+    if (r.matchingCamPhoto) PH.cam = { url: r.matchingCamPhoto, link: r.matchingCamPhoto, state: 'ok', blobUrl: false };
+    if (r.recipeFile) { const pdf = /\.pdf$/i.test(r.recipeFile); PH.recipe = { url: pdf ? '' : r.recipeFile, link: r.recipeFile, state: 'ok', name: r.recipeName || 'Recipe', isPdf: pdf, blobUrl: false }; }
+  }
+
+  /* ── recent ── */
+  const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }); };
+  function paintRecent() {
+    const box = $('recent'), rows = S.recent;
+    if (!rows.length) { box.innerHTML = '<div class="empty">No check list yet.<br>Tap “New Check List” to start.</div>'; return; }
+    box.innerHTML = rows.slice(0, 40).map((r, i) => `<div class="lotc" style="animation-delay:${Math.min(i, 8) * 40}ms"><button type="button" class="lmain" data-lot="${esc(r.lotNo)}">
+      <span class="no">Lot ${esc(r.lotNo)}${r.revNo ? ` <span class="rev">Rev ${r.revNo}</span>` : ''}</span><span class="go">${r.s3At ? 'Lot Card' : 'Continue'} ${CHEV}</span>
+      <span class="sub">${esc([r.brandName, r.designNo ? 'Design ' + r.designNo : ''].filter(Boolean).join(' · '))} · ${esc(ago(r.createdAt))}</span>
+      <span class="pills"><span class="pill ${r.s1At ? 'ok' : ''}">${r.s1At ? '✓ ' : ''}Brand</span><span class="pill ${r.s2At ? 'ok' : ''}">${r.s2At ? '✓ ' : ''}Design</span><span class="pill ${r.s3At ? 'ok' : ''}">${r.s3At ? '✓ ' : ''}Recipe</span></span></button><div class="lacts">${r.s1At ? `<button type="button" class="chip" data-lc="${esc(r.lotNo)}">${r.lotCardId ? '📄 Lot Card' : '＋ Make Lot Card'}</button>` : ''}${S.admin ? `<button type="button" class="chip" data-ad="edit" data-lot="${esc(r.lotNo)}">✎ Edit</button><button type="button" class="chip" data-ad="revise" data-lot="${esc(r.lotNo)}">⟳ Revise</button><button type="button" class="chip del" data-ad="delete" data-lot="${esc(r.lotNo)}">🗑 Delete</button>` : ''}</div></div>`).join('');
+  }
+  $('recent').addEventListener('click', e => {
+    const a = e.target.closest('[data-ad]'); if (a) return adminAct(a.dataset.ad, a.dataset.lot);
+    const lc = e.target.closest('[data-lc]'); if (lc) { const r = S.recent.find(x => x.lotNo === lc.dataset.lc); return r && r.lotCardId ? showLotCard(r) : openLotCard(lc.dataset.lc); }
+    const b = e.target.closest('[data-lot]'); if (b) resume(b.dataset.lot);
+  });
+
+  /* ── the lot card of a lot, on the sheet (read only; the Printing Lot Card app opens it for work) ── */
+  const LC_FIELDS = [['unit', 'Unit'], ['order_no', 'Order No.'], ['lot_date', 'Date'], ['brand_name', 'Brand'], ['party_name', 'Party'], ['fabric_name', 'Fabric'], ['fabric_category', 'Fabric Category'], ['bed_size', 'Bed Size'], ['blanket_ply', 'Blanket Ply'],
+    ['actual_weight', 'Actual Weight'], ['stenter', 'Stenter'], ['stenter_times', 'Stenter Times'], ['finished_size', 'Finished Size'], ['satin_quality', 'Satin Quality'], ['emboss', 'Emboss'], ['quantity', 'Quantity'], ['packing', 'Packing']];
+  const lotImg = p => p ? SUPABASE_URL + '/storage/v1/object/public/printing-lot/' + String(p).split('/').map(encodeURIComponent).join('/') : '';
+  const human = k => String(k).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  async function showLotCard(r) {
+    S.lc = { lotNo: r.lotNo }; openSheet();
+    $('shT1').textContent = 'Lot Card'; $('shT2').textContent = 'Lot ' + r.lotNo; $('dots').innerHTML = ''; $('shBack').hidden = true;
+    const n = $('shNext'); n.hidden = false; n.className = 'btn primary xl'; n.dataset.label = 'Open Lot Card'; n.textContent = 'Open Lot Card'; n.disabled = false; n.setAttribute('aria-disabled', 'false');
+    $('sbody').innerHTML = '<div class="pane"><div class="results"><div class="skel"></div><div class="skel"></div></div></div>';
+    let L = null, ds = [], pe = null, sec = null;
+    try {
+      const q = await Promise.all([SB.from('prl_lots').select('*').eq('id', r.lotCardId).maybeSingle(), SB.from('prl_lot_designs').select('title_label,image_path,source_ref,sort_order').eq('lot_id', r.lotCardId).order('sort_order'),
+        SB.from('prl_production_entries').select('data,saved_by,updated_at').eq('lot_id', r.lotCardId).eq('section_key', 'printing').maybeSingle(), SB.from('prl_sections').select('fields').eq('section_key', 'printing').maybeSingle()]);
+      L = q[0].data; ds = q[1].data || []; pe = q[2].data; sec = q[3].data;
+    } catch (e) { }
+    if (!S.lc || S.lc.lotNo !== r.lotNo) return;
+    if (!L) { $('sbody').innerHTML = '<div class="pane"><div class="empty">The lot card could not be read. Check the internet.</div></div>'; return; }
+    const lab = {}; ((sec && sec.fields) || []).forEach(f => { lab[f.id] = f.label; });
+    const pm = pe && pe.data ? Object.keys(pe.data).filter(k => String(pe.data[k] || '').trim()) : [];
+    $('sbody').innerHTML = '<div class="pane"><div class="h3">Order Parameters</div><div class="kv">' + (LC_FIELDS.filter(f => String(L[f[0]] || '').trim()).map(f => `<div><span>${esc(f[1])}</span><b>${esc(f[0] === 'lot_date' ? String(L[f[0]]).slice(0, 10).split('-').reverse().join('/') : L[f[0]])}</b></div>`).join('') || '<div><span>Nothing filled yet</span><b></b></div>') + '</div>' +
+      `<div class="h3">Designs · ${ds.length}</div>` + (ds.length ? '<div class="lcd">' + ds.map(d => `<div class="it">${d.image_path ? `<img src="${esc(lotImg(d.image_path))}" alt="" data-no-lazy>` : ''}<b>${esc(d.title_label)}</b></div>`).join('') + '</div>' : '<div class="empty" style="margin-top:12px">No design on the card yet.</div>') +
+      '<div class="h3">Printing Master</div>' + (pm.length ? '<div class="kv">' + pm.map(k => `<div><span>${esc(lab[k] || human(k))}</span><b>${esc(pe.data[k])}</b></div>`).join('') + '</div>' + `<p class="note">Filled by ${esc(pe.saved_by || '')}</p>` : '<div class="empty" style="margin-top:12px">Not filled yet.</div>') + '</div>';
+  }
+
+  /* ── the small question box: a reason, a PIN (resolves {field: value}, or null when cancelled) ── */
+  function ask(o) {
+    return new Promise(res => {
+      const d = $('dlg'), sc = $('dscrim'), fields = o.fields || [];
+      d.innerHTML = `<div class="dt">${esc(o.title)}</div><div class="dx">${esc(o.text || '')}</div>${fields.map(f => `<input class="inp plain" id="df-${f.id}" type="${f.type || 'text'}" placeholder="${esc(f.ph || '')}" maxlength="${f.type === 'password' ? 12 : 200}" ${f.type === 'password' ? 'inputmode="numeric" autocomplete="new-password" data-pin="1"' : 'autocomplete="off"'}>`).join('')}<div class="dbt"><button type="button" class="btn soft" data-d="0">Cancel</button><button type="button" class="btn ${o.danger ? 'danger' : 'primary'}" data-d="1" disabled>${esc(o.ok || 'OK')}</button></div>`;
+      const okb = d.querySelector('[data-d="1"]');
+      const valid = () => fields.every(f => String((($('df-' + f.id)) || {}).value || '').trim().length >= (f.min || 1));
+      const close = v => { document.removeEventListener('keydown', key, true); d.classList.remove('on'); sc.classList.remove('on'); setTimeout(() => { d.innerHTML = ''; }, 350); res(v); };
+      const submit = () => { if (okb.disabled) return; const v = {}; fields.forEach(f => { v[f.id] = String($('df-' + f.id).value || '').trim(); }); close(v); };
+      const key = e => { if (e.key === 'Escape') { e.stopPropagation(); close(null); } else if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+      d.oninput = () => { okb.disabled = !valid(); };
+      d.onclick = e => { const b = e.target.closest('[data-d]'); if (b) { if (b.dataset.d === '1') submit(); else close(null); } };
+      sc.onclick = () => close(null);
+      document.addEventListener('keydown', key, true);
+      sc.classList.add('on'); d.classList.add('on');
+      setTimeout(() => { const i = d.querySelector('input'); if (i) i.focus(); }, 260);
+    });
+  }
+  function patchRecent(lot) { const i = S.recent.findIndex(x => x.lotNo === lot.lotNo); if (i >= 0) S.recent[i] = lot; else S.recent.unshift(lot); write(RECENT, S.recent); paintRecent(); }
+  async function adminAct(kind, lotNo) {
+    if (!S.admin) return;
+    const r = S.recent.find(x => x.lotNo === lotNo); if (!r) return;
+    if (kind === 'edit') return editLot(r, false);
+    if (kind === 'revise') {
+      const v = await ask({ title: 'Revise Lot ' + lotNo, text: 'This becomes Rev ' + ((r.revNo || 0) + 1) + '. What it is now is kept in the log. Then change what is needed.', fields: [{ id: 'why', ph: 'Reason for the revision (5+ letters)', min: 5 }], ok: 'Start Revision' });
+      if (!v) return;
+      const res = await rpc('pcl_revise', { p_lot_no: lotNo, p_reason: v.why });
+      if (!res.ok) return toast(ERR[res.error] || res.error, true);
+      patchRecent(res.data.lot); buzz(10); return editLot(res.data.lot, true);
+    }
+    if (kind === 'delete') {
+      const v = await ask({ title: 'Delete Lot ' + lotNo + '?', text: 'It leaves the list and its FMS record is cancelled. The Lot Card is not touched. This is logged.', fields: [{ id: 'why', ph: 'Reason (5+ letters)', min: 5 }, { id: 'pin', ph: 'Your PIN', type: 'password', min: 4 }], ok: 'Delete', danger: true });
+      if (!v) return;
+      const res = await rpc('pcl_delete', { p_lot_no: lotNo, p_reason: v.why, p_pin: v.pin });
+      if (!res.ok) return toast(ERR[res.error] || res.error, true);
+      S.recent = S.recent.filter(x => x.lotNo !== lotNo); write(RECENT, S.recent); paintRecent(); buzz([10, 30, 10]); toast('Lot ' + lotNo + ' deleted');
+    }
+  }
+  async function loadRecent() {
+    const r = await rpc('pcl_list', { p_limit: 40 });
+    if (!r.ok) { if (r.error === 'NO_MIGRATION') $('recent').innerHTML = '<div class="empty">' + esc(ERR.NO_MIGRATION) + '</div>'; return; }
+    S.recent = r.data.rows || []; S.admin = !!r.data.admin; write(RECENT, S.recent); paintRecent();
+  }
+  $('startBtn').addEventListener('click', startNew);
+
+  /* ── theme + header ── */
+  (function () {
+    const root = document.documentElement, mq = matchMedia('(prefers-color-scheme: dark)');
+    const paint = t => { root.setAttribute('data-theme', t); const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'dark' ? '#000000' : '#f2f2f7'; };
+    let hold = 0, held = false;
+    const btn = $('themeBtn');
+    btn.addEventListener('pointerdown', () => { held = false; hold = setTimeout(() => { held = true; try { localStorage.removeItem('sarv_theme'); } catch (e) { } paint(mq.matches ? 'dark' : 'light'); toast('Theme follows this device'); }, 600); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, () => clearTimeout(hold)));
+    btn.addEventListener('click', () => { if (held) return; const t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('sarv_theme', t); } catch (e) { } paint(t); });
+    addEventListener('scroll', () => $('head').classList.toggle('scrolled', scrollY > 30), { passive: true });
+  })();
+
+  /* ── start ── */
+  (async function start() {
+    try {
+      const user = await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'Print Check List' });
+      if (!user) return;
+    } catch (e) { console.error('[Print Check List] gate', e); return; }
+    SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: false } });
+    const copy = read(CACHE); if (copy && copy.raw) { try { prepare(copy.raw); } catch (e) { } }
+    try { S.admin = !!(SARV_GATE.hasRole && SARV_GATE.hasRole('ADMIN_PIN')); } catch (e) { }   // a first guess; pcl_list says it for sure
+    paintRecent();
+    if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
+    // the first thing a person sees: the wizard (Lot No. + Brand)
+    startNew();
+    loadMasters().then(() => { if (S.open) { if (S.step === 1) brandResults(); else if (S.step === 2 && S.pane === 'list') designResults(); if (S.brand) $('bcard') && ($('bcard').innerHTML = brandCard()); } })
+      .catch(e => { console.error('[Print Check List] masters', e); if (!D.ready) toast('Could not load the masters. Check the internet.', true); });
+    loadRecent();
+  })();
+})();
+</script>
+</body>
+</html>

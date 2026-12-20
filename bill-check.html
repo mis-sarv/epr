@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261207a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -398,7 +398,7 @@ button.cell:active,.cell.tap:active{background:var(--fill)}
 <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a">
 <script src="ios-ui.js?v=20261118a" defer></script>
-<script src="ios-dropdown.js?v=20261203a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 </head>
 <body>
@@ -484,7 +484,10 @@ const S = {
 /* TRANSFER (Store Inter-Transfer, 2026-12-12): an entry of the TG number series (SIHF-I/TG/OUT|IN/..., SIHF-II/TG/...) or any entry whose Nature is Transfer (the older one-step Store Transfer);
    the Transfer chip shows both the TG / OUT (sent) and the TG / IN (received) entries, whatever their type (Outward / Inward NB) */
 const isTransfer = (no, nature) => /\/T[A-Z]\/(OUT|IN)\//i.test(String(no || '')) || String(nature || '').trim().toLowerCase() === 'transfer';
-const typeOk = x => S.type === 'ALL' || (S.type === 'TRANSFER' ? !!x.tg : x.type === S.type);
+/* STORE INTER-TRANSFER (2026-12-19): a Transfer is checked ONCE, as its Outward (Store X sent it); the other store's Inward of the same Transfer is NOT a bill to check
+   any more: it is attached to the Outward as the RECEIVING SLIP (proof that the goods reached the other store) and its own row is not listed at all.
+   Transfer Outwards show under the Transfer chip (and All types), never under Inward / Inward NB / Outward. */
+const typeOk = x => S.type === 'ALL' || (S.type === 'TRANSFER' ? !!x.tg : (!x.tg && x.type === S.type));
 const TYPE_LOOK = { 'INWARD':['IN','#0a84ff'], 'INWARD NB':['NB','#ff3b30'], 'OUTWARD':['OUT','#34c759'], 'ISSUE':['ISS','#af52de'] };
 const ERR = {
   NOT_ALLOWED:'You do not have the right for this ({x}). Ask the Admin (Admin Panel › Users › Manage access).',
@@ -598,7 +601,7 @@ function mineStep(r){                         // the step this record waits at, 
    still waiting there for that series; the later ones are locked ("Check <no> first"). A bill the user HOLDs stops blocking:
    the next one in the series opens at once. A held bill is re-checked any time. Cancelled bills are not in the series.
    Computed over ALL loaded rows (never over the search / type filter), so a filter cannot unlock anything. */
-const seqSeries = r => (r.store || '') + '|' + (r.type || '');
+const seqSeries = r => (r.store || '') + '|' + (r.tg ? 'TRANSFER' : (r.type || ''));   // a Transfer Outward is its own series: it never locks (or is locked by) the ordinary Outwards
 const seqCmp = (a, b) => seqSeries(a).localeCompare(seqSeries(b)) || (a.created || '').localeCompare(b.created || '') || String(a.no || '').localeCompare(String(b.no || ''), undefined, { numeric:true });
 let LOCKS = null;
 function seqLocks(){
@@ -841,7 +844,7 @@ async function loadList(){
   if (S.loading) return; S.loading = true;
   try {
     const since = encodeURIComponent(new Date(CHECK_FROM).toISOString());
-    const inSel = 'id,document_no,entry_type,nature_of_inward,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,line_total,items(name))';
+    const inSel = 'id,document_no,entry_type,nature_of_inward,receiving_date,invoice_no,gate_pass_no,supplier_name,po_number,notes,created_at,inward_lines(qty,line_total,items(name))';
     const outSel = 'id,document_no,entry_type,nature_of_dispatch,outward_date,gate_pass_no,party_name,receiver_name,notes,created_at,outward_lines(qty,items(name))';
     /* OLD ITEM NAME: a line saved before its item was renamed carries the old name (item_name, sql/ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql); asked for first, and the read repeats without it on a database that has not got the column yet */
     const stampSel = (sel) => sel.replace('inward_lines(qty,line_total,', 'inward_lines(qty,line_total,item_name,').replace('outward_lines(qty,', 'outward_lines(qty,item_name,');
@@ -854,9 +857,9 @@ async function loadList(){
       try { return await one(stampSel(sel)); } catch (e) { return await one(sel); }
     };
     // Issue Bill Check reads Issues only; Bill Check reads everything else (an Outward with no type counts as Outward).
-    // An Issue Return (entry type ISSUE RETURN, the ERP's Store › Issue Return) is stock coming back, not a bill: left out.
+    // An Issue Return (entry type ISSUE RETURN, the ERP's Store › Issue Return) is stock coming back, not a bill: left out (so is a PREVIOUS STOCK entry).
     // FOC Inwards (no bill) carry foc_info (sql/INWARD_FOC_MIGRATION.sql); a database without the column is read as before
-    const inExtra = '&entry_type=neq.' + encodeURIComponent('ISSUE RETURN');
+    const inExtra = '&entry_type=not.in.(' + encodeURIComponent('"ISSUE RETURN","PREVIOUS STOCK"') + ')';   // + a PREVIOUS STOCK entry (previous-stock.html): stock taken over, not a bill
     // value_flags = the reason written for an unusual value (sql/BILL_EDIT_RECHECK_MIGRATION.sql); same rule: optional
     const getOpt = async (table, sel, extra, cols) => {
       for (;;) {
@@ -873,13 +876,18 @@ async function loadList(){
     const [ins, outs] = await Promise.all([
       ISSUE_MODE ? [] : getOpt('inward_entries', inSel, inExtra, ['foc_info', 'value_flags']),
       getOpt('outward_entries', outSel, ISSUE_MODE ? '&entry_type=eq.ISSUE' : '&or=(entry_type.is.null,entry_type.neq.ISSUE)', ['value_flags'])]);
-    const rows = [];
+    const rows = [], tgIn = {};
+    // the Inward of a Store Inter-Transfer is kept only as the RECEIVING SLIP of its Outward (key = the Outward's number = the Inward's gate_pass_no), a live one before a cancelled one
+    ins.forEach(e => { if (!isTransfer(e.document_no, e.nature_of_inward)) return; const k = String(e.gate_pass_no || '').trim().toUpperCase(); if (!k) return;
+      const v = { id:e.id, no:e.document_no, date:e.receiving_date || (e.created_at || '').slice(0, 10), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes) };
+      if (!tgIn[k] || (tgIn[k].cancelled && !v.cancelled)) tgIn[k] = v; });
     ins.forEach(e => { const L = e.inward_lines || [];
+      if (isTransfer(e.document_no, e.nature_of_inward)) return;   // not a row (see typeOk)
       rows.push({ kind:'inward', id:e.id, key:'inward:' + e.id, type:e.entry_type || 'INWARD', tg:isTransfer(e.document_no, e.nature_of_inward), no:e.document_no, invoice:e.invoice_no || '', foc:e.foc_info && e.foc_info.on ? e.foc_info : null, vf:e.value_flags || null, date:e.receiving_date || (e.created_at || '').slice(0, 10),
         party:e.supplier_name || e.po_number || '', amount:L.reduce((s, l) => s + (+l.line_total || 0), 0), qty:L.reduce((s, l) => s + (+l.qty || 0), 0),
         items:L.map(l => l.item_name || (l.items && l.items.name)).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
     outs.forEach(e => { const L = e.outward_lines || [];
-      rows.push({ kind:'outward', id:e.id, key:'outward:' + e.id, type:e.entry_type || 'OUTWARD', tg:isTransfer(e.document_no, e.nature_of_dispatch), no:e.document_no, invoice:e.gate_pass_no || '', vf:e.value_flags || null, date:e.outward_date || (e.created_at || '').slice(0, 10),
+      rows.push({ kind:'outward', id:e.id, key:'outward:' + e.id, type:e.entry_type || 'OUTWARD', tg:isTransfer(e.document_no, e.nature_of_dispatch), recv:tgIn[String(e.document_no || '').trim().toUpperCase()] || null, no:e.document_no, invoice:e.gate_pass_no || '', vf:e.value_flags || null, date:e.outward_date || (e.created_at || '').slice(0, 10),
         party:e.party_name || e.receiver_name || '', amount:0, qty:L.reduce((s, l) => s + (+l.qty || 0), 0),
         items:L.map(l => l.item_name || (l.items && l.items.name)).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
     rows.sort((a, b) => (b.created || '').localeCompare(a.created || ''));
@@ -933,7 +941,7 @@ function pdfJs(){
   return PDFJS_P;
 }
 async function pdfDoc(url){ const lib = await pdfJs(); return lib.getDocument({ url, withCredentials:false }).promise; }
-const ATT_LABEL = { STORE:r => r.kind === 'inward' ? 'Supplier Copy' : 'Receiver Copy', ACCOUNT:() => 'Accountant Copy', BILL:r => r.kind === 'inward' ? 'Actual Bill' : 'Attachments',
+const ATT_LABEL = { STORE:r => r.kind === 'inward' ? 'Supplier Copy' : 'Receiver Copy', RECV:() => 'Receiving Slip', ACCOUNT:() => 'Accountant Copy', BILL:r => r.kind === 'inward' ? 'Actual Bill' : 'Attachments',
   PO:() => 'PO', PR:() => 'PR', YARN:() => 'Yarn Unloading', UNLOAD:() => 'Unloader', FIELD:() => 'Field Boy',
   GATE_IN:() => 'Gate Inward', GATE_OUT:r => r.kind === 'inward' ? 'Gate Out' : 'Gate Outward' };
 /* Slide order on the sheet and in the viewer (2026-11-24):
@@ -942,6 +950,8 @@ const ATT_LABEL = { STORE:r => r.kind === 'inward' ? 'Supplier Copy' : 'Receiver
      10 the Bill Check Pipeline slide   11 every other group not named here (others in loadAttachments), so nothing is lost
    A group that does not apply (no PO, no gate entry ...) has no slide and no note. The Accounts Check view keeps
    its own short set (AC_GROUPS). */
+/* A Store Inter-Transfer (r.tg) has its own order: 1 Receiver Copy, 2 Gate Outward photos (the SENDING gate), 3 Gate Inward photos (the RECEIVING gate, arrival), 4 the other store's Inward PDF (Receiving Slip) */
+const ATT_ORDER_TG = ['STORE', 'GATE_OUT', 'GATE_IN', 'RECV', 'ACCOUNT', 'YARN', 'PO', 'PR', 'BILL', 'FIELD', 'UNLOAD'];
 const ATT_ORDER = ['STORE', 'ACCOUNT', 'YARN', 'PO', 'PR', 'BILL', 'GATE_IN', 'FIELD', 'UNLOAD', 'GATE_OUT'];
 
 async function loadAttachments(r, force){
@@ -964,13 +974,13 @@ async function loadAttachments(r, force){
     const out = {};
     const inw = r.kind === 'inward';
     const skip = Promise.resolve(null);
-    const first = await Promise.all([ac ? skip : run('STORE', attStore), run('ACCOUNT', attAccount), run('BILL', attBill),
+    const first = await Promise.all([ac ? skip : run('STORE', attStore), !ac && r.tg && r.kind === 'outward' ? run('RECV', attRecv) : skip, run('ACCOUNT', attAccount), run('BILL', attBill),
       inw && !ac ? run('FIELD', attField) : skip, inw && !ac ? run('PO', attPo) : skip, inw && !ac ? run('YARN', attYarn) : skip,
       ac ? skip : run('GATE_IN', attGateIn), ac ? skip : run('GATE_OUT', attGateOut)]);
     first.forEach(o => { if (o) out[o.id] = o; });
     if (inw && !ac) { const [u, pr] = await Promise.all([run('UNLOAD', attUnload), run('PR', attPr)]); out.UNLOAD = u; out.PR = pr; }
     const slides = [];
-    const order = ac ? AC_GROUPS : ATT_ORDER;
+    const order = ac ? AC_GROUPS : (r.tg && r.kind === 'outward' ? ATT_ORDER_TG : ATT_ORDER);
     // 11: anything not in the list (not named 'rest': that is the REST reader this function uses above)
     const others = ac ? [] : Object.keys(out).filter(id => order.indexOf(id) < 0 && ATT_LABEL[id]);
     let pipeAt = -1;
@@ -1012,6 +1022,24 @@ async function attStore(r, ctx){
   if (!url) return { slides:[], empty:'The ' + (r.kind === 'inward' ? 'Supplier' : 'Receiver') + ' Copy PDF is not in the index yet.' };
   const doc = await pdfDoc(url), slides = [], who = await ctx.who;
   for (let p = 1; p <= doc.numPages; p++) slides.push({ type:'pdf', doc, page:p, open:url, by:who.store, byWord:'Made by', caption:(r.kind === 'inward' ? 'Supplier Copy' : 'Receiver Copy') + (doc.numPages > 1 ? ' · page ' + p + ' of ' + doc.numPages : '') });
+  return { slides };
+}
+/* RECEIVING SLIP of a Store Inter-Transfer: the Supplier Copy of the OTHER store's Inward (nature Transfer, gate_pass_no = this Outward's number) = the proof that the goods left
+   one store and reached the other. None yet = a note ("not received"), so the checker sees it at once. */
+async function attRecv(r, ctx){
+  const other = r.store === 'STORE 1' ? 'Store 2' : 'Store 1';
+  let rv = r.recv && !r.recv.cancelled ? r.recv : null;
+  if (!rv) {                                                       // not in the loaded list (older, or made after): ask for it
+    try { const q = await rest('inward_entries?select=id,document_no,receiving_date,store,notes,created_at&gate_pass_no=eq.' + encodeURIComponent(r.no) + '&nature_of_inward=ilike.transfer&order=created_at.desc');
+      const l = q.find(x => !isCancelled(x.notes)); if (l) rv = { id:l.id, no:l.document_no, date:l.receiving_date || (l.created_at || '').slice(0, 10), store:l.store || '' }; } catch (e) {}
+  }
+  if (!rv) return { slides:[], empty:other + ' has not received this Transfer yet: no Inward is made against ' + r.no + '.' };
+  let pd = {};
+  try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=eq.' + encodeURIComponent(rv.no))).forEach(p => { if (p.public_url) pd[p.variant] = p.public_url; }); } catch (e) {}
+  const url = pd.SINGLE || pd.TWO_PAGE;
+  if (!url) return { slides:[], empty:other + ' received it (Inward ' + rv.no + ', ' + fmtDate(rv.date) + ') but that Inward PDF is not in the index yet.' };
+  const doc = await pdfDoc(url), slides = [];
+  for (let p = 1; p <= doc.numPages; p++) slides.push({ type:'pdf', doc, page:p, open:url, caption:'Receiving Slip · ' + other + ' Inward ' + rv.no + ' · received ' + fmtDate(rv.date) + (doc.numPages > 1 ? ' · page ' + p + ' of ' + doc.numPages : '') });
   return { slides };
 }
 /* The Accountant Copy as the latest step left it (GM / MD-1 / MD-2 sign + remarks). Nothing before the GM checks. */
@@ -1059,7 +1087,15 @@ const isPhoto_ = v => /^data:image/.test(String(v || '')) || !!(window.sarvIsPho
 const gateWho_ = d => { const g = ((d && d.entries) || [])[0]; return g ? ' · ' + (g.gate === 'G1' ? 'Gate-1' : 'Gate-2') + ' ' + g.no : ''; };
 // the guard of the gate entry a photo belongs to (an Outward's label ends with its gate entry no.)
 const gateGuard_ = (d, label) => { const l = (d && d.entries) || [], g = l.find(x => String(label || '').endsWith('· ' + x.no)) || l[0]; return (g && g.guard) || ''; };
+// bc_gate_photos answers a Transfer Outward's photos in ONE list: the sending gate's (item / vehicle / Out) first, then the receiving gate's (arrival / Out): split by the label the server gives
+const recvGatePhoto_ = p => /receiving gate/i.test(String(p && p.label || ''));
 async function attGateIn(r, ctx){
+  if (r.kind === 'outward' && r.tg) {                                // Transfer: the RECEIVING gate's photos (the goods arriving at the other store)
+    const d = await gatePhotos_(r, ctx);
+    if (!d || d._err || !(d.entries || []).length) return null;      // (a missing migration is already said by Gate Outward)
+    return { slides:(d.out || []).filter(p => recvGatePhoto_(p) && isPhoto_(p.image)).map(p => ({ type:'img', src:p.image, caption:p.label, by:gateGuard_(d, p.label), byWord:'Uploaded by guard', needBy:true })),
+             empty:'The receiving gate has no arrival photo of this Transfer yet.' };
+  }
   if (r.kind !== 'inward') return null;
   const d = await gatePhotos_(r, ctx);
   if (!d) return null;
@@ -1072,7 +1108,7 @@ async function attGateOut(r, ctx){
   const d = await gatePhotos_(r, ctx);
   if (!d) return null;
   if (d._err) return r.kind === 'inward' ? null : { slides:[], empty:d._err };   // one note per bill is enough (Gate Inward says it)
-  const list = (d.out || []).filter(p => isPhoto_(p.image));
+  const list = (d.out || []).filter(p => isPhoto_(p.image) && !(r.tg && r.kind === 'outward' && recvGatePhoto_(p)));   // a Transfer: the SENDING gate only here, the receiving gate is Gate Inward
   if (!list.length && r.kind === 'outward' && !(d.entries || []).length) return null;   // this Outward never went through a gate
   const who = await ctx.who;
   return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + (r.kind === 'inward' ? gateWho_(d) : ''), by:(r.kind === 'inward' && who.gateOut) || gateGuard_(d, p.label), byWord:'Uploaded by guard', needBy:true })),
@@ -1296,7 +1332,7 @@ function rowHtml(x, i){
   const hs = x.view ? stageOf(r) : null, hx = hs && hs.step ? stepOf(r, hs.step.code) : null;
   const tags = (SAVING[r.key] ? '<span class="pill blue">Saving…</span>' : '') + (lk ? '<span class="pill gray">Locked</span>' : '')
     + (x.print && !lk && !pr ? '<span class="pnx"><span class="pskip" role="button" data-pskip="' + esc(r.key) + '">Skip</span><span class="pill blue">Print next</span></span>' : '') + (pr ? '<span class="pill ' + (pr.how === 'SKIP' && !printsOf(r) ? 'gray">Skipped' : 'ok">Printed' + (printsOf(r) > 1 ? ' ×' + printsOf(r) : '')) + '</span>' : '') + (x.hold || x.view ? '<span class="pill hold">On hold</span>' : '') + (x.pend && !x.hold ? '<span class="pill blue">Pending</span>' : '') + (x.view ? '<span class="pill gray">View only</span>' : '') + (r.cancelled ? '<span class="pill red">Cancelled</span>' : '')
-    + (db ? '<span class="pill red">' + (db.status === 'VERIFIED' ? 'Debit ✓' : 'Debit') + '</span>' : '') + (r.foc ? '<span class="pill red">FOC</span>' : '') + (r.vf ? '<span class="pill hold">Unusual value</span>' : '');
+    + (db ? '<span class="pill red">' + (db.status === 'VERIFIED' ? 'Debit ✓' : 'Debit') + '</span>' : '') + (r.tg ? (r.recv && !r.recv.cancelled ? '<span class="pill ok">Received · ' + esc(r.recv.store === 'STORE 1' ? 'Store 1' : 'Store 2') + '</span>' : '<span class="pill hold">Not received</span>') : '') + (r.foc ? '<span class="pill red">FOC</span>' : '') + (r.vf ? '<span class="pill hold">Unusual value</span>' : '');
   const hl = db && db.status === 'RAISED' ? '<div class="dbn">Debit: ' + esc(db.reason || '') + (db.amount != null ? ' · ₹' + esc(String(db.amount)) : '') + '</div>' : '';
   return '<button class="cell rec' + (lk ? ' locked' : '') + '" style="--i:' + Math.min(i, 14) + '" data-open="' + esc(r.key) + '">'
     + '<span class="ico" style="background:' + look[1] + '">' + look[0] + '</span>'
@@ -1373,7 +1409,7 @@ function paintList(){
       // PENDING FOR PRINT: series by series, oldest first; the next one of each series is open, the rest locked.
       // A printed / downloaded / skipped bill leaves this list at once (it is under Printed Account Copy).
       const todo = all.filter(r => !isPrinted(r)).sort(seqCmp), series = [];
-      todo.forEach(r => { const k = seqSeries(r); let g = series.find(x => x.k === k); if (!g) series.push(g = { k, label:(r.store === 'STORE 1' ? 'Store 1' : 'Store 2') + ' · ' + (r.type || ''), list:[] }); g.list.push({ r, print:true }); });
+      todo.forEach(r => { const k = seqSeries(r); let g = series.find(x => x.k === k); if (!g) series.push(g = { k, label:(r.store === 'STORE 1' ? 'Store 1' : 'Store 2') + ' · ' + (r.tg ? 'TRANSFER' : (r.type || '')), list:[] }); g.list.push({ r, print:true }); });
       series.forEach(g => { h += sectionHtml('p' + g.k, g.label + ' · pending for print', g.list, 'Print in series order, oldest first. Your PIN is asked for every print / download; the next one opens after it.'); });
       if (!todo.length) h = emptyHtml(IC.done, 'Nothing pending', all.length ? 'Every Accountant Copy is printed (or skipped). See Printed Account Copy.' : 'A bill comes here once MD-1 Bill Check gives it OKAY.');
     } else {
@@ -2194,7 +2230,7 @@ function openViewer(r, start, onDone){
    fitted size, with its TOP half on screen (number, party, items). The mouse wheel then scrolls it down (Ctrl +
    wheel / a trackpad pinch zooms), a drag pans, a double-click goes to the whole page and back; going to another
    slide and back opens it the same way again. */
-const TOP_HALF_GROUPS = ['STORE', 'PR', 'PO', 'BILL'];
+const TOP_HALF_GROUPS = ['STORE', 'RECV', 'PR', 'PO', 'BILL'];
 const isDesktop = () => !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) && window.innerWidth >= 1024;
 const topHalfOf = s => !!s && s.type === 'pdf' && TOP_HALF_GROUPS.indexOf(s.group) >= 0 && isDesktop();
 /* ROTATE (2026-12-12): the viewer's two round buttons (or R / Shift+R) turn the page on screen by 90 degrees, to read a photo or a

@@ -31,6 +31,63 @@
     var norm = function (s) { return String(s == null ? '' : s).toUpperCase().replace(/\s+/g, ' ').trim(); };
     var words = function (q) { return norm(q).split(' ').filter(Boolean); };
     var hit = function (hay, ws) { if (!ws.length) return true; var h = norm(hay); for (var i = 0; i < ws.length; i++) if (h.indexOf(ws[i]) < 0) return false; return true; };
+
+    /* GOOGLE-STYLE SEARCH (2026-12-19): whatever is typed finds the row, however it is typed. Every word anywhere in any order; capitals,
+       dots, commas, hyphens, slashes, brackets and "&" vs "and" are ignored ("pvt. ltd" finds PVT LTD, "m/s abc" finds M/S. ABC-YARNS);
+       words typed together or apart ("abcyarns" = "abc yarns"); a small typing mistake is forgiven ("yarnz", "sarw" = SARV; double
+       letters, v / w, ph / f are the same); a half-typed word is enough. Best matches come first (starts with, then whole words, then
+       anywhere, then forgiven spelling). A row nothing matches is left out. */
+    var fold = function (s) {
+        s = String(s == null ? '' : s).toUpperCase();
+        try { s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch (e) { }
+        s = s.replace(/&/g, ' AND ');
+        try { s = s.replace(/[^\p{L}\p{N}]+/gu, ' '); } catch (e) { s = s.replace(/[^A-Z0-9\u0900-\u097F]+/g, ' '); }
+        return s.replace(/\s+/g, ' ').trim();
+    };
+    var loose = function (s) { return s.replace(/PH/g, 'F').replace(/W/g, 'V').replace(/Z/g, 'J').replace(/(.)\1+/g, '$1'); };
+    var nearly = function (a, b, max) {            // Damerau-Levenshtein (one swap = 1) with an early stop
+        var la = a.length, lb = b.length; if (Math.abs(la - lb) > max) return false;
+        var p2 = null, p1 = [], i, j; for (j = 0; j <= lb; j++) p1[j] = j;
+        for (i = 1; i <= la; i++) {
+            var cur = [i], best = i;
+            for (j = 1; j <= lb; j++) {
+                var c = a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1, v = Math.min(p1[j] + 1, cur[j - 1] + 1, p1[j - 1] + c);
+                if (i > 1 && j > 1 && a.charAt(i - 1) === b.charAt(j - 2) && a.charAt(i - 2) === b.charAt(j - 1)) v = Math.min(v, p2[j - 2] + 1);
+                cur[j] = v; if (v < best) best = v;
+            }
+            if (best > max) return false; p2 = p1; p1 = cur;
+        }
+        return p1[lb] <= max;
+    };
+    var prep = function (it) {                    // the folded forms of a row, made once
+        if (it._f) return it._f;
+        var h = fold(it.text + ' ' + (it.sub || '') + ' ' + (it.group || '') + (it.value && it.value !== it.text ? ' ' + it.value : ''));
+        var hw = h ? h.split(' ') : [], hl = loose(h);
+        return (it._f = { h: h, hw: hw, c: h.replace(/ /g, ''), hl: hl, hlw: hl ? hl.split(' ') : [], hlc: hl.replace(/ /g, '') });
+    };
+    var wordHit = function (w, f) {               // 0 = a word starts with it, 1 = inside, 2 = spelled like it, -1 = no
+        var i;
+        for (i = 0; i < f.hw.length; i++) if (f.hw[i].indexOf(w) === 0) return 0;
+        if (f.h.indexOf(w) >= 0) return 1;
+        if (f.c.indexOf(w) >= 0) return 1;
+        var lw = loose(w); if (lw.length >= 3 && (f.hl.indexOf(lw) >= 0 || f.hlc.indexOf(lw) >= 0)) return 2;
+        var n = w.length; if (n < 4 || /^[0-9]+$/.test(w)) return -1;
+        var max = n >= 8 ? 2 : 1;
+        for (i = 0; i < f.hw.length; i++) {         // a typing mistake: compare with the start of each word, as long as what was typed
+            var h = f.hw[i], k;
+            for (k = Math.max(3, n - 1); k <= n + 1; k++) if (h.length >= k - 1 && nearly(w, h.slice(0, k), max)) return 2;
+        }
+        return -1;
+    };
+    // -1 = not a match; else a rank, 0 is the best
+    var score = function (it, q, ws) {
+        if (!ws.length) return 0;
+        var f = prep(it), worst = 0, i, s;
+        for (i = 0; i < ws.length; i++) { s = wordHit(ws[i], f); if (s < 0) { worst = -1; break; } if (s > worst) worst = s; }
+        if (worst < 0) { var qc = ws.join(''); return qc.length >= 3 && f.c.indexOf(qc) >= 0 ? 3 : -1; }   // typed apart, written together
+        if (f.h.indexOf(q) === 0) return 0;          // the row starts with exactly what was typed
+        return worst === 0 ? 1 : worst === 1 ? 2 : 4;
+    };
     var NS = 'http://www.w3.org/2000/svg';
 
     function skip(el) {
@@ -169,8 +226,10 @@
     }
     function render() {
         if (!S) return;
-        var ws = words(S.kind === 'select' ? (S.search ? S.search.value : '') : S.el.value);
-        var items = S.items.filter(function (it) { return hit(it.text + ' ' + (it.sub || '') + ' ' + (it.group || '') + (S.kind === 'select' ? '' : ' ' + it.value), ws); });
+        var raw = S.kind === 'select' ? (S.search ? S.search.value : '') : S.el.value, q = fold(raw), ws = q ? q.split(' ') : [], ranked = [];
+        S.items.forEach(function (it, ix) { var sc = score(it, q, ws); if (sc >= 0) ranked.push({ it: it, sc: sc, ix: ix }); });
+        if (ws.length) ranked.sort(function (a, b) { return a.sc - b.sc || a.ix - b.ix; });   // best match first, the list's own order among equals
+        var items = ranked.map(function (r) { return r.it; });
         // a datalist whose only match is exactly what is typed has nothing left to offer
         if (S.kind === 'datalist' && items.length === 1 && norm(items[0].value) === norm(S.el.value)) items = [];
         S.list.textContent = ''; S.rows = []; S.act = -1;
@@ -431,5 +490,5 @@
     document.addEventListener('pointerup', function (e) { if (e.target === KB.el) kbSoon(250); }, true);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { if (KB.el) kbSoon(80); });
 
-    window.IosDropdown = { close: function () { close(); }, open: function (el) { if (el && el.tagName === 'SELECT' && !skip(el)) openSelect(el); else if (dlInput(el)) { park(el); openDatalist(el); } } };
+    window.IosDropdown = { search: { fold: fold, score: score }, close: function () { close(); }, open: function (el) { if (el && el.tagName === 'SELECT' && !skip(el)) openSelect(el); else if (dlInput(el)) { park(el); openDatalist(el); } } };
 })();

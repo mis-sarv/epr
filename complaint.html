@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261207a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
+<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -59,7 +59,7 @@
 <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a">
 <script src="ios-ui.js?v=20261118a" defer></script>
-<script src="ios-dropdown.js?v=20261203a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- The iOS look of this page (system colours, translucent bars, sheets, segmented tabs, banner toasts): complaint-ios.css -->
 <link rel="stylesheet" href="complaint-ios.css?v=20261208b">
@@ -4461,6 +4461,253 @@ function ReportsView({ profile, ctx, toast }){
   );
 }
 
+/* ============================================================
+   INCHARGE TAB (2026-12-19, sql/CMP_INCHARGE_MIGRATION.sql)
+   The Maintenance Incharge's (and the Admin's) bottom button: three entries, each with a COMPULSORY live photo, and a report
+   download under each.
+     1) CLEANING          machine (dropdown), work description, Next Due (days). The SERVER gives the incharge one Task Manager
+                          task when the due day comes (cmp-incharge job).
+     2) PART INSTALLATION machine, item (Item Master), quantity.
+     3) REPAIR            machine, task performed, who did it (Employee Master).
+   Unit-wise: a Maintenance login sees / saves only the machines and entries of its own unit (the server checks again);
+   the Admin / an all-units login sees every unit. Reports = complaint-reports.js kinds inc_cleaning / inc_part / inc_repair.
+   ============================================================ */
+const canIncharge_ = p => !!p && (p.role === "Admin" || p.role === "Maintenance");
+const INC_KINDS = {
+  CLEANING:     { title:"Cleaning",          hi:"सफाई",              rep:"inc_cleaning", tone:"bg-teal-50 border-teal-200 text-teal-900",     what:"Machine · work description · next due (days) · live photo" },
+  PART_INSTALL: { title:"Part Installation", hi:"पार्ट इंस्टॉलेशन",   rep:"inc_part",     tone:"bg-amber-50 border-amber-200 text-amber-900",   what:"Machine · item · quantity · live photo" },
+  REPAIR:       { title:"Repair",            hi:"मरम्मत",            rep:"inc_repair",   tone:"bg-rose-50 border-rose-200 text-rose-900",      what:"Machine · task performed · who did · live photo" },
+};
+const incMsg_ = e => String((e && (e.message || e.error || e)) || "Not saved.").replace(/^[A-Z_]{3,}:\s*/, "");
+const incSetup_ = e => /cmp_incharge|schema cache|does not exist/i.test((e && e.message) || "");
+
+function InchargeFormModal({kind, unit, machines, profile, toast, onClose, onSaved, onView}){
+  const K = INC_KINDS[kind];
+  const anyUnit = seesAllUnits(profile);
+  const own = useMemo(() => machines.filter(m => machineInUnit_(m, unit)), [machines, unit]);   // only the unit chosen in the first popup
+  const [machineId, setMachineId] = useState("");
+  const [work, setWork] = useState("");
+  const [days, setDays] = useState("");
+  const [item, setItem] = useState(null);
+  const [qty, setQty] = useState("");
+  const [task, setTask] = useState("");
+  const [who, setWho] = useState("");
+  const [photo, setPhoto] = useState("");
+  const [cam, setCam] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [errs, setErrs] = useState({});
+  const [items, setItems] = useState(null);
+  const [staff, setStaff] = useState(null);
+  const m = own.find(x => String(x.id) === String(machineId));
+
+  useEffect(() => {
+    if (kind !== "PART_INSTALL") return;
+    let alive = true;
+    (async () => {
+      let out = [];
+      for (let from = 0; ; from += 1000){
+        const { data, error } = await sb.from("items").select("*").order("name").range(from, from + 999);
+        if (error){ console.warn("Item Master:", error.message); break; }
+        out = out.concat(data || []);
+        if (!data || data.length < 1000) break;
+      }
+      if (alive) setItems(out.filter(i => i.is_active !== false && String(i.name || "").trim()));
+    })();
+    return () => { alive = false; };
+  }, [kind]);
+  useEffect(() => {
+    if (kind !== "REPAIR") return;
+    let alive = true;
+    sb.rpc("cmp_incharge_staff").then(({ data, error }) => {
+      if (!alive) return;
+      if (error || !data || data.success === false){ setStaff([]); toast(incSetup_(error) ? "Run sql/CMP_INCHARGE_MIGRATION.sql first (Admin)." : "The Employee Master list could not be read.", true); return; }
+      setStaff(data.rows || []);
+    });
+    return () => { alive = false; };
+  }, [kind]); // eslint-disable-line
+
+  const save = async () => {
+    const e = {};
+    if (!machineId) e.machine = "Choose the machine.";
+    let payload = {};
+    if (kind === "CLEANING"){
+      if (work.trim().length < 3) e.work = "Write the work description.";
+      const d = Number(days);
+      if (!days || !Number.isInteger(d) || d < 1 || d > 365) e.days = "Enter the next due in days (1 to 365).";
+      payload = { work: work.trim(), days: d };
+    } else if (kind === "PART_INSTALL"){
+      if (!item) e.item = "Choose the item from the Item Master.";
+      const q = Number(qty);
+      if (!qty || !isFinite(q) || q <= 0) e.qty = "Enter the quantity (more than 0).";
+      payload = { itemId: item ? String(item.id) : "", qty: q };
+    } else {
+      if (task.trim().length < 3) e.task = "Write the task performed.";
+      if (!who) e.who = "Choose who did it.";
+      payload = { task: task.trim(), who };
+    }
+    if (!photo) e.photo = "The live photo is required.";
+    setErrs(e);
+    if (Object.keys(e).length) return;
+    setBusy(true);
+    const { data, error } = await sendPhotos_([photo], "cmp_incharge", l => sb.rpc("cmp_incharge_save", { p_kind: kind, p_machine_id: String(machineId), p_data: payload, p_photo: l[0] }));
+    setBusy(false);
+    if (error) return toast(incSetup_(error) ? "The Incharge entries are not set up on the server yet (the Admin must run sql/CMP_INCHARGE_MIGRATION.sql)." : friendlyError(error), true);
+    if (!data || !data.success) return toast(incMsg_(data && data.error), true);
+    toast(kind === "CLEANING"
+      ? `Cleaning saved. A Task Manager task is given to you on ${data.nextDue ? fmtDate(data.nextDue) : "the due date"}.`
+      : `${K.title} entry saved.`);
+    onSaved && onSaved();
+    onClose();
+  };
+
+  return (
+    <Modal title={K.title} subtitle={K.hi} onClose={onClose}
+      footer={<>
+        <Btn variant="outline" onClick={onClose} disabled={busy}>Cancel</Btn>
+        <Btn variant="primary" onClick={save} disabled={busy}>{busy ? <Spinner/> : null}{busy ? "Saving…" : "Save entry"}</Btn>
+      </>}>
+      <Field label="Machine name" hindi="मशीन" required error={errs.machine}
+             hint={"Machines of " + unit + "."}>
+        <select className={inputCls(errs.machine)} value={machineId} onChange={e=>setMachineId(e.target.value)} data-iosdd-search>
+          <option value="">— Choose the machine —</option>
+          {own.map(x => <option key={x.id} value={x.id}>{machineLabel_(x)}</option>)}
+        </select>
+      </Field>
+      {kind === "CLEANING" && <>
+        <Field label="Work description" hindi="काम का विवरण" required error={errs.work}>
+          <textarea className={inputCls(errs.work)} rows={3} value={work} onChange={e=>setWork(e.target.value)} placeholder="What was cleaned / done" />
+        </Field>
+        <Field label="Next due (days)" hindi="अगली सफाई कितने दिन बाद" required error={errs.days}
+               hint="After this many days a Task Manager task is given to you by itself. Example: 10.">
+          <input type="number" min="1" max="365" inputMode="numeric" className={inputCls(errs.days)} value={days} onChange={e=>setDays(e.target.value)} placeholder="10" />
+        </Field>
+      </>}
+      {kind === "PART_INSTALL" && <>
+        <Field label="Item name" hindi="आइटम" required error={errs.item} hint="From the Item Master.">
+          {items === null ? <p className="text-[12.5px] text-slate-500">Loading the Item Master…</p>
+            : <ItemPicker items={items} value={item ? item.id : ""} onPick={setItem} />}
+        </Field>
+        <Field label={"Quantity" + (item && item.uom ? " (" + item.uom + ")" : "")} hindi="मात्रा" required error={errs.qty}>
+          <input type="number" min="0" step="any" inputMode="decimal" className={inputCls(errs.qty)} value={qty} onChange={e=>setQty(e.target.value)} />
+        </Field>
+      </>}
+      {kind === "REPAIR" && <>
+        <Field label="Task performed" hindi="क्या काम किया" required error={errs.task}>
+          <textarea className={inputCls(errs.task)} rows={3} value={task} onChange={e=>setTask(e.target.value)} placeholder="What was repaired / changed" />
+        </Field>
+        <Field label="Who did" hindi="किसने किया" required error={errs.who} hint="From the Employee Master.">
+          {staff === null ? <p className="text-[12.5px] text-slate-500">Loading the Employee Master…</p>
+            : <select className={inputCls(errs.who)} value={who} onChange={e=>setWho(e.target.value)} data-iosdd-search>
+                <option value="">— Choose the employee —</option>
+                {staff.map(s => <option key={s.emp} value={s.emp}>{s.name} ({s.emp}){s.desig ? " · " + s.desig : ""}</option>)}
+              </select>}
+        </Field>
+      </>}
+      <Field label="Live photo" hindi="लाइव फोटो" required error={errs.photo} hint="Taken now with the camera; a gallery photo is not accepted.">
+        <div className="flex items-center gap-3">
+          {photo ? <img src={photo} alt="Live photo" onClick={()=>onView && onView(photo)} className="w-20 h-20 rounded-lg object-cover border-2 border-orange-300 cursor-zoom-in" /> : null}
+          <Btn variant="outline" icon={I.camera} type="button" onClick={()=>setCam(true)}>{photo ? "Retake" : "Take live photo"}</Btn>
+        </div>
+      </Field>
+      {cam && <LivePhotoModal stampText={((m && (m.machine_no || m.machine_name)) || K.title).toUpperCase() + " · " + K.title.toUpperCase()}
+                onShot={src => { setPhoto(src); setCam(false); setErrs(s => ({...s, photo: undefined})); }} onClose={()=>setCam(false)} />}
+    </Modal>
+  );
+}
+
+function InchargeView({profile, machines, ctx, toast, onView, onBack}){
+  const unitList = React.useContext(UnitsCtx);
+  const [unit, setUnit] = useState(null);      // chosen in the first popup (Which unit's work?), asked again every time the tab is opened
+  const [kind, setKind] = useState(null);
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(async () => {
+    const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const { data, error } = await sb.rpc("cmp_incharge_list", { p_kind: null, p_from: iso(new Date(Date.now() - 30 * 86400000)), p_to: iso(new Date()), p_unit: null, p_limit: 60 });
+    if (error || !data || data.success === false){
+      setErr(error ? (incSetup_(error) ? "The server needs sql/CMP_INCHARGE_MIGRATION.sql (Admin)." : friendlyError(error)) : incMsg_(data && data.error));
+      return setRows([]);
+    }
+    setErr(""); setRows(data.rows || []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const report = (k) => {
+    if (!window.CmpReports) return toast("Reports could not load. Check the internet and reopen the app.", true);
+    window.CmpReports.open(INC_KINDS[k].rep, Object.assign({}, ctx, { unitDefault: unit }));
+  };
+  const photo = async (id) => {
+    const { data, error } = await sb.rpc("cmp_incharge_photo", { p_id: id });
+    if (error || !data || !data.success) return toast(error ? friendlyError(error) : incMsg_(data && data.error), true);
+    onView && onView(data.photo);
+  };
+  const shownRows = rows && rows.filter(x => !x.unit || x.unit === unit);
+  const unitOk = u => seesAllUnits(profile) || !profile.unit || profile.unit === u.code;
+  if (!unit) return (
+    <Modal title="Which unit's work?" subtitle="किस यूनिट का काम है" onClose={onBack || (()=>{})}
+      footer={<Btn variant="outline" onClick={onBack || (()=>{})}>Cancel</Btn>}>
+      <div className="grid grid-cols-1 gap-3" data-inc-units="1">
+        {unitList.map(u => (
+          <Btn key={u.code} variant="primary" size="lg" className="w-full" disabled={!unitOk(u)} data-inc-unit={u.code} onClick={()=>setUnit(u.code)}>{u.name || u.code}</Btn>
+        ))}
+      </div>
+      {!seesAllUnits(profile) && profile.unit ? <p className="text-[11.5px] text-slate-500">Your login works in {profile.unit} only.</p> : null}
+    </Modal>
+  );
+  const line = x => x.kind === "CLEANING" ? `${x.work_desc || ""} · next due ${x.next_due_days || "?"} days (${x.next_due_date ? fmtDate(x.next_due_date) : ""})`
+    : x.kind === "PART_INSTALL" ? `${x.item_name || ""} × ${x.qty == null ? "" : Number(x.qty)}${x.uom ? " " + x.uom : ""}`
+    : `${x.task_performed || ""} · by ${x.done_by_name || ""} (${x.done_by_emp || ""})`;
+  return (
+    <div className="space-y-3">
+      <div>
+        <h2 className="text-[20px] font-bold tracking-tight">Incharge</h2>
+        <p className="text-[12.5px] text-slate-500">Unit: <b>{unit}</b> · <button type="button" className="text-[#007aff] font-semibold" data-inc-change="1" onClick={()=>setUnit(null)}>Change unit</button> · Each entry needs a live photo.</p>
+      </div>
+      {Object.keys(INC_KINDS).map(k => {
+        const K = INC_KINDS[k];
+        return (
+          <div key={k} className={`rounded-2xl border p-4 ${K.tone}`} data-inc-card={k}>
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[16px] font-bold leading-tight">{K.title}</div>
+                <div className="text-[11.5px] opacity-80">{K.hi}</div>
+                <div className="text-[11.5px] mt-1 opacity-90">{K.what}</div>
+              </div>
+              <Btn variant="primary" icon={I.plus} onClick={()=>setKind(k)} data-inc-add={k}>New entry</Btn>
+            </div>
+            <div className="mt-3">
+              <Btn variant="outline" size="sm" icon={I.doc} onClick={()=>report(k)} data-inc-report={k}>Download {K.title} report</Btn>
+            </div>
+          </div>
+        );
+      })}
+      <div className="pt-1">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[14px] font-bold">Recent entries · last 30 days</h3>
+          <Btn variant="ghost" size="sm" icon={I.refresh} onClick={load}>Refresh</Btn>
+        </div>
+        {rows === null ? <p className="text-[13px] text-slate-500 mt-2">Loading…</p>
+          : err ? <p className="text-[13px] text-red-700 mt-2">{err}</p>
+          : !shownRows.length ? <p className="text-[13px] text-slate-500 mt-2">No entries yet for {unit}.</p>
+          : <div className="divide-y divide-slate-200 rounded-2xl bg-white border border-slate-200 mt-2">
+              {shownRows.map(x => (
+                <div key={x.id} className="p-3 flex items-start gap-3" data-inc-row={x.kind}>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-semibold">{INC_KINDS[x.kind] ? INC_KINDS[x.kind].title : x.kind} · {x.machine_name}{x.machine_no ? " (" + x.machine_no + ")" : ""}</div>
+                    <div className="text-[12.5px] text-slate-700 break-words">{line(x)}</div>
+                    <div className="text-[11px] text-slate-500">{fmtDateTime(x.created_at)} · {x.created_by_name || ""}{x.unit ? " · " + x.unit : ""}
+                      {x.kind === "CLEANING" ? (x.task_no ? " · task " + x.task_no + " given" : " · task not given yet") : ""}</div>
+                  </div>
+                  <Btn size="sm" variant="outline" icon={I.image} onClick={()=>photo(x.id)}>Photo</Btn>
+                </div>
+              ))}
+            </div>}
+      </div>
+      {kind && <InchargeFormModal kind={kind} unit={unit} machines={machines} profile={profile} toast={toast} onView={onView}
+                 onClose={()=>setKind(null)} onSaved={load} />}
+    </div>
+  );
+}
+
 function App(){
   const [session, setSession] = useState(undefined);   // undefined = still checking
   const [profile, setProfile] = useState(null);
@@ -4918,6 +5165,10 @@ function App(){
       { key:"machines", label:"Machines", hi:"मशीन", icon:I.wrench, color:"text-purple-600", bg:"bg-purple-500", dot:"bg-purple-500" },
       // Users: managed in ERP › Admin Panel › Users now (see section 12).
     ] : []),
+    // Incharge tab: Admin / Maintenance Incharge (INCHARGE TAB above App)
+    ...(canIncharge_(profile) ? [
+      { key:"incharge", label:"Incharge", hi:"इंचार्ज", icon:I.clipboard, color:"text-orange-600", bg:"bg-orange-500", dot:"bg-orange-500" },
+    ] : []),
     // Reports tab: every role except User (REPORTS TAB above App)
     ...(canSeeReports_(profile) ? [
       { key:"reports", label:"Reports", hi:"रिपोर्ट", icon:I.doc, color:"text-indigo-600", bg:"bg-indigo-500", dot:"bg-indigo-500" },
@@ -5012,6 +5263,8 @@ function App(){
       <main className="flex-1 max-w-3xl mx-auto w-full px-3 sm:px-4 pt-3 sm:pt-4 pb-24 sm:pb-6">
         {view === "machines" && canManageMachines_(profile) ? (
           <AdminMachines profile={profile} toast={toast} onMachinesChanged={loadMachines} />
+        ) : view === "incharge" && canIncharge_(profile) ? (
+          <InchargeView profile={profile} machines={machines} ctx={reportCtx} toast={toast} onView={setLightbox} onBack={()=>switchView("complaints")} />
         ) : view === "reports" && canSeeReports_(profile) ? (
           <ReportsView profile={profile} ctx={reportCtx} toast={toast} />
         ) : view === "notices" ? (
@@ -5077,6 +5330,7 @@ function App(){
             notices:"bg-blue-500/15 border-blue-500/60 text-blue-800",
             machines:"bg-purple-500/15 border-purple-500/60 text-purple-800",
             reports:"bg-indigo-500/15 border-indigo-500/60 text-indigo-800",
+            incharge:"bg-orange-500/15 border-orange-500/60 text-orange-800",
             users:"bg-rose-500/15 border-rose-500/60 text-rose-800",
           }[n.key] || "";
           return (
@@ -5159,7 +5413,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(<App />);
 <!-- Reports tab popup (Machine-wise / Complaints report: CSV / Excel / PDF / WhatsApp). See complaint-reports.js. -->
 <script src="office-time.js?v=20261204a"></script>
 <script src="report-style.js?v=20261217a"></script>
-<script src="complaint-reports.js?v=20261217a"></script>
+<script src="complaint-reports.js?v=20261219a"></script>
 <!-- Yellow spotlight that follows the mouse (desktop only). See cursor-glow.js. -->
 <script src="cursor-glow.js"></script>
 </body>

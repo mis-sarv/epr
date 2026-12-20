@@ -68,7 +68,7 @@
      Item Master itself. Labels stay the same in both menus, so Quick Nav
      lists each leaf twice, once under each store. */
   /* GROUPS (2026-12-14): the leaves are filed under headings so a user finds them at once: DAILY, INWARD (IN), OUTWARD (OUT), ISSUE,
-     TRANSFER, STOCK & TRACKING, REPORTS, then the screens not built yet. `group` is only a heading shown by renderNav() when it changes
+     TRANSFER, STOCK & TRACKING, REPORTS. `group` is only a heading shown by renderNav() when it changes
      from one leaf to the next, so a group's leaves must stay next to each other here. Labels / routes / rights are unchanged. */
   function storeLeaves(store) {
     return [
@@ -76,7 +76,6 @@
       // The Store Incharge's daily task list (store-mytasks.js).
       { group: 'Daily', label: 'My Day (Daily Tasks)', action: 'wfOpenMyDay', access: 'HOME_MYDAY',
         words: 'my day daily tasks today pending work checklist todo' },
-      { group: 'Daily', label: 'Store Dashboard' },
       // INWARD (IN)
       { group: 'Inward (IN)', label: 'Material Inward', go: 'IN' },
       { group: 'Inward (IN)', label: 'Inward (NB) — Non-Billable', go: 'IN_NB' },
@@ -97,7 +96,7 @@
       // TRANSFER
       /* Store 1 ⇄ Store 2, two steps: the giving store sends (TG/OUT no.), the receiving store receives (TG/IN no.), the gates track the
          TG/OUT no. (its own page store-transfer.html + store-transfer-app.js, an iframe panel). Replaced the one-step Store Transfer and, on 2026-12-12, its popup. */
-      { group: 'Transfer', label: 'Store Inter-Transfer', go: 'STORE_TRANSFER', access: 'HOME_STORE_TRANSFER',
+      { group: 'Transfer', label: 'Store Inter-Transfer', go: store === 'STORE 1' ? 'STORE_TRANSFER_S1' : 'STORE_TRANSFER_S2',
         words: 'store inter transfer inter-transfer tg move stock store 1 store 2 shift send receive gate pass unit transfer' },
       // STOCK & TRACKING
       { group: 'Stock & Tracking', label: 'Item Stock', go: 'MASTER', sub: 'itemMasterSub', tab: 'MD_ITEM', itemStock: true,
@@ -112,19 +111,15 @@
         words: 'consumption tracker matrix item date daily usage issue stock movement report' },
       // REPORTS
       { group: 'Reports', label: 'Print History / Reports', go: 'REPORTS' },
-      // NOT BUILT YET
-      { group: 'More (coming soon)', label: 'Material Requests' }, { group: 'More (coming soon)', label: 'Gate Processes' },
-      { group: 'More (coming soon)', label: 'JWO Challans' },
-      { group: 'More (coming soon)', label: 'Supplier ASNs' }, { group: 'More (coming soon)', label: 'Traceability Reports' },
-      { group: 'More (coming soon)', label: 'Store Configs' }
-    ].map(l => Object.assign({ store: store }, l));
+      ].map(l => Object.assign({ store: store }, l));
   }
 
   /* ══ MODULE MAP ══════════════════════════════════════════════════════
      Straight from the blueprint, re-mapped to Sarv India's mink-blanket
      workflow. `go` is the data-go key of the original home button that opens
-     an EXISTING screen; a leaf with no `go` is not built yet and shows the
-     Coming Soon pane.
+     an EXISTING screen. Screens that are not built are NOT listed (the
+     Coming Soon placeholders were removed 2026-12-19); add a leaf only when its
+     screen exists.
 
      Anything that is already live is deliberately filed under the blueprint
      module it belongs to rather than left in a "legacy" group — the point of
@@ -132,13 +127,6 @@
      order they happened to get built in. */
   const MODULES = [
     { key: 'DASH', icon: I.dash, label: 'Dashboard', dashboard: true },
-
-    { key: 'PARTNER', icon: I.partner, label: 'Partner', children: [
-      { label: 'Partner Dashboard' }, { label: 'Partner Registration' },
-      { label: 'Customers' }, { label: 'Suppliers' },
-      { label: 'Distributor Network' }, { label: 'Supplier Development' },
-      { label: 'Vendor KYC & Audit' }, { label: 'Partners on Map' },
-      { label: 'Partner Reports' }, { label: 'Partner Configs' } ] },
 
     { key: 'SALES', icon: I.sales, label: 'Sales', children: [
       /* Listed first because it is the only built screen in this module.
@@ -154,14 +142,9 @@
          the server date-wise (pl_* RPCs, sql/PRICE_LIST_MIGRATION.sql);
          shown by HOME_PRICE_LIST (Admin / MD / GM by default). */
       { label: 'Price List', go: 'PRICE_LIST' },
-      { label: 'Sales Dashboard' }, { label: 'RFQ' }, { label: 'Quotation' },
-      { label: 'Quick SO' }, { label: 'Sale Order' }, { label: 'Sample / Trial SO' },
-      { label: 'Sale JWO (Job Work Out)' }, { label: 'Production Request' },
-      { label: 'Deliveries & Shipments' }, { label: 'Demand & Forecasts' },
-      { label: 'Sales Reports' }, { label: 'Sales Configs' } ] },
+      ] },
 
     { key: 'PURCHASE', icon: I.purchase, label: 'Purchase', children: [
-      { label: 'Purchase Dashboard' },
       { label: 'Purchase Requirement (PR)', go: 'PR' },
       /* PO Generation and the Follow-up Report are the same panel, opened in
          two modes (applyPoOnly): Generation shows Build PO + Generated POs,
@@ -174,10 +157,7 @@
       { label: 'PO Details Report', action: 'openPoDetailsReport', access: 'HOME_REPORTS',
         words: 'po details ordered received pending report csv pdf' },
       { label: 'Approval App (Mobile)', go: 'APPROVAL_APP' },
-      { label: 'RFQ / RFQ Bids' }, { label: 'Supplier Quotation' },
-      { label: 'Quotation Comparison' }, { label: 'Annual Procurement' },
-      { label: 'Service Receipt' }, { label: 'Purchase Reports' },
-      { label: 'Purchase Configs' } ] },
+      ] },
 
     /* Two stores, the same screens (store-core.js › SARV_STORES,
        sql/STORE1_MIGRATION.sql). Store 2 is the store that was running before
@@ -189,17 +169,10 @@
     { key: 'WAREHOUSE', icon: I.store, label: 'Store 2', store: 'STORE 2', children: storeLeaves('STORE 2') },
 
     { key: 'MANUF', icon: I.manuf, label: 'Manufacturing', children: [
-      { label: 'Shopfloor Dashboard' },
       { label: 'Design Master', go: 'PRODUCTION' },
       { label: 'Printing Lot Card', go: 'PRINTING_LOT' },
       { label: 'Trims Manager', go: 'TRIMS' },
-      { label: 'Manufacturing Order' }, { label: 'Work Order' },
-      { label: 'MO Kanban' }, { label: 'WO Kanban' },
-      { label: 'My Jobcards' }, { label: 'Multi Workorder Punching' },
-      { label: 'Bulk Prod Entry' }, { label: 'Production Planning (PPC)' },
-      { label: 'Unbuild Order' }, { label: 'Stock Movements' },
-      { label: 'Production QC' }, { label: 'MO Reports' },
-      { label: 'Manuf. Configs' } ] },
+      ] },
 
     /* The FMS from Nexus 2.0 (Task › FMS Builder / FMS View there). Both
        leaves open the same page, fms.html, in one iframe (#fmsFrame); the leaf
@@ -222,44 +195,13 @@
       // The solar plant (solar-live.html, HOME_SOLAR_LIVE), the same way.
       { label: 'Solar Plant (Live)', external: 'solar-live.html', access: 'HOME_SOLAR_LIVE',
         words: 'solar plant inverter generation kwh grid dg rooftop intello sungrow fault off running' },
-      { label: 'Quality Dashboard' }, { label: 'Quality Control' },
-      { label: 'Direct QC' }, { label: 'Quality Certificate' },
-      { label: 'Quality Audits' }, { label: 'Defect Logs' },
-      { label: 'Non Conformance Reports' }, { label: 'Deviation Request' },
-      { label: 'Quality Manuals' }, { label: 'Quality Reports' },
-      { label: 'QC Configs' } ] },
-
-    { key: 'FINANCE', icon: I.finance, label: 'Finance', children: [
-      { label: 'Finance Dashboard' }, { label: 'Sale Invoices' },
-      { label: 'Purchase Bills' }, { label: 'Credit Note' },
-      { label: 'Debit Note' }, { label: 'Payment Requests' },
-      { label: 'Payments' }, { label: 'Reconciliation' },
-      { label: 'Compliances (GST)' }, { label: 'Finance Reports' },
-      { label: 'Finance Configs' } ] },
-
-    { key: 'PM', icon: I.pm, label: 'Project Management', children: [
-      { label: 'Control Center' }, { label: 'Portfolio' }, { label: 'Programs' },
-      { label: 'Projects' }, { label: 'RFI & WCC' }, { label: 'Task Management' },
-      { label: 'Project Reports' }, { label: 'PM Configs' } ] },
+      ] },
 
     { key: 'SUPPORT', icon: I.support, label: 'Support', children: [
-      /* Listed first because it is the only built screen in this module —
-         everything below it is still a placeholder, and leafLive() greys
-         those out. Opens complaint.html in its own tab, the same way
+      /* Opens complaint.html in its own tab, the same way
          Purchase › Approval App opens mobile.html. */
       { label: 'Complaint App', go: 'COMPLAINT_APP' },
-      { label: 'Support Dashboard' }, { label: 'Helpdesk Ticket' },
-      { label: 'Support Contract / Warranty' }, { label: 'Job Card Time Sheet' },
-      { label: 'Timesheets' }, { label: 'RMA (Returns)' },
-      { label: 'Support Warehouse' }, { label: 'Support Reports' },
-      { label: 'Support Configs' } ] },
-
-    { key: 'KAIZEN', icon: I.trend, label: 'Kaizen / 6 Sigma', children: [
-      { label: 'Kaizen Report' }, { label: 'Pareto Chart' },
-      { label: 'Published SOP' }, { label: 'PDCA' }, { label: 'Poka Yoke' },
-      { label: 'RACI Matrix' }, { label: 'Process Chart' },
-      { label: 'Time Study' }, { label: 'Cost-Benefit Analysis' },
-      { label: 'RAID Log' } ] },
+      ] },
 
     /* HR & Payroll is its own app (hr-payroll.html, launcher key
        HOME_HR_PAYROLL), opened in a new tab like Order Form. It has no button
@@ -280,11 +222,6 @@
         words: 'advance loan emi food debit note emp exp' },
       { label: 'HR Import', external: 'hr-payroll.html#import', access: 'HOME_HR_PAYROLL',
         words: 'import csv google sheet employee master' },
-      { label: 'Leaves' },
-      { label: 'Holiday' }, { label: 'Employee Contract' }, { label: 'Recruitment' },
-      { label: 'Training' },
-      { label: 'Transport' }, { label: 'HR Policies' },
-      { label: 'HR Reports' },
       { label: 'HR Config', external: 'hr-payroll.html#settings', access: 'HOME_HR_PAYROLL',
         words: 'hr settings salary class weekly off rule' } ] },
 
@@ -316,35 +253,10 @@
          on the server (cat_* RPCs, sql/CATALOG_TEMPLATES_MIGRATION.sql),
          shown by HOME_CATALOG_MAKER (Admin / MD / GM by default). */
       { label: 'Catalog Templates', go: 'CATALOG_MAKER' },
-      { label: 'Geography' }, { label: 'Finance Masters' },
-      { label: 'General Masters' }, { label: 'HR Masters' },
-      { label: 'Warehouse / Location' } ] },
-
-    { key: 'PRODUCTS', icon: I.box, label: 'Products', children: [
-      { label: 'Product / Item Master' }, { label: 'Categories' },
-      { label: 'Size / GSM / Colour Variants' }, { label: 'Bill of Material' },
-      { label: 'Price Lists' } ] },
-
-    { key: 'ASSETS', icon: I.wrench, label: 'Assets', children: [
-      { label: 'Machine Asset Register' }, { label: 'Maintenance Schedule' },
-      { label: 'Maintenance Log' }, { label: 'Depreciation' } ] },
-
-    { key: 'TENDER', icon: I.file, label: 'Tender Management', children: [
-      { label: 'Tender List' }, { label: 'EMD Tracking' },
-      { label: 'Bid Submission' }, { label: 'Tender Results' } ] },
-
-    { key: 'NPD', icon: I.flask, label: 'NPD / R&D (PLM)', children: [
-      { label: 'New Design Request' }, { label: 'Sample Approval' },
-      { label: 'BOM Versions' }, { label: 'Costing Sheets' },
-      { label: 'Printing Recipe' } ] },
-
-    { key: 'KPIT', icon: I.target, label: 'KPIs & Targets', children: [
-      { label: 'Department Targets' }, { label: 'Target vs Actual' },
-      { label: 'KPI Campaigns' }, { label: 'KPI Submissions' } ] },
-
-    { key: 'ACT', icon: I.clock, label: 'All Activities', children: [
-      { label: 'Activity Timeline' }, { label: 'My Tasks' },
-      { label: 'Scheduled Activities' } ] },
+      /* Rate list of the Item Master's items with revisions kept month by month (price-master.js, sql/PRICE_MASTER_MIGRATION.sql); right HOME_PRICE_MASTER. */
+      { label: 'Price Master', action: 'sarvOpenPriceMaster', access: 'HOME_PRICE_MASTER',
+        words: 'price master rate list revise revision list price discount gst final price pre date month year' },
+      ] },
 
     /* The single entry point for Settings. Users & Roles, Feature Access,
        Tab Visibility and Change Passwords all live inside the Settings
@@ -356,8 +268,7 @@
       // (store-core.js › sarvOpenPrpoMaster, table category_purchasers).
       { label: 'PR-PO Master', action: 'sarvOpenPrpoMaster', access: 'HOME_PRPO_MASTER',
         words: 'pr po master category purchaser store 1 store 2 common inward' },
-      { label: 'Company / Unit Settings' }, { label: 'Audit Log' },
-      { label: 'Developer Settings' }, { label: 'API Keys & Webhooks' } ] },
+      ] },
   ];
 
   /* ══ small helpers ═══════════════════════════════════════════════════ */
@@ -1182,6 +1093,20 @@
         return;
       }
       window.sarvSetStore(leaf.store);
+    }
+    /* ITEM MASTER = TWO PAGES (2026-12-19): the sidebar's Item Master first asks Stock item / Non-stock item (store-core.js › sarvAskItemKind), then
+       opens that page. Item Stock is always the stock page. A history / reload replay (NAV.restoring) keeps the page the user last had. */
+    if (leaf && leaf.go === 'MASTER' && leaf.sub === 'itemMasterSub' && typeof window.sarvImSetKind === 'function') {
+      if (leaf.itemStock) window.sarvImSetKind('STOCK');
+      else if (window.__imKindPick) window.sarvImSetKind(window.__imKindPick);
+      else if (!NAV.restoring && typeof window.sarvAskItemKind === 'function') {
+        window.sarvAskItemKind().then(k => {
+          if (!k) return;
+          window.__imKindPick = k;
+          try { select(modKey, leafLabel); } finally { window.__imKindPick = null; }
+        });
+        return;
+      }
     }
     // Item Stock = the Item Master showing one store's stock; any other way into it shows both.
     const imMode = leaf && leaf.itemStock ? leaf.store : null;

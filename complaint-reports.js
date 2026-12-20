@@ -24,6 +24,11 @@
    Info from cmp_maint_info (light columns, never the photo); "Maintenance Info" vs "Awaiting OK" follows the page's own
    rule (cmp_maint_info_cfg.required_from). Nothing is written anywhere. Libraries from cdnjs on first use (jsPDF 2.5.1 +
    autotable 3.8.2, SheetJS 0.18.5), the same as the gates.
+   INCHARGE REPORTS (2026-12-19): three more kinds, 'inc_cleaning' / 'inc_part' / 'inc_repair', opened from the Incharge tab of
+   complaint.html (Cleaning, Part Installation, Repair entries of the Maintenance Incharge, sql/CMP_INCHARGE_MIGRATION.sql). Same
+   popup, dates (by the entry date), Unit (login that sees every unit), Machine filter, columns, orientation, CSV / Excel / PDF /
+   WhatsApp; the rows come from the RPC cmp_incharge_list (the server already limits them to the login's unit); no photo inside.
+   A new Incharge entry type = one INCOLS block + one REPORTS entry + its `kind` in the SQL.
    Called by the React page as window.CmpReports.open(kind, ctx), ctx = { sb, profile, units, allUnits, unitDefault,
    domains, domain, machines, roleIn(k), domainTitle(k), toast(msg, bad) }.
    ════════════════════════════════════════════════════════════════════ */
@@ -179,10 +184,49 @@
     { k: 'mi', h: 'Maintenance Info.', v: miText },
     { k: 'remarks', h: 'Completion Remarks', v: function (r) { return r.completion_remarks || ''; } }
   ];
+  /* INCHARGE entries (cmp_incharge_logs). Task Manager task state of a Cleaning: the task is made by the server when its Next Due date comes. */
+  function incWhen(r) { return fmt(r.created_at); }
+  function incTask(r) {
+    if (r.task_no) return 'Task ' + r.task_no + ' given to ' + (r.task_emp || '') + (r.task_at ? ' on ' + fmt(r.task_at) : '');
+    if (r.task_error) return 'Task not made: ' + r.task_error;
+    return r.next_due_date ? 'Task will be given on ' + dmy(r.next_due_date) : '';
+  }
+  var INC_BASE = [
+    { k: 'sr', h: 'Sr.', on: 1, sr: 1 },
+    { k: 'dt', h: 'Date & Time', on: 1, v: incWhen },
+    { k: 'unit', h: 'Unit', on: 1, v: function (r) { return r.unit || ''; } },
+    { k: 'mno', h: 'Machine No.', on: 1, v: function (r) { return r.machine_no || ''; } },
+    { k: 'mname', h: 'Machine Name', on: 1, v: function (r) { return r.machine_name || ''; } }
+  ];
+  var INC_BY = { k: 'by', h: 'Entered By', on: 1, v: function (r) { return (r.created_by_name || '') + (r.created_by_emp ? ' (' + r.created_by_emp + ')' : ''); } };
+  var INCOLS = {
+    inc_cleaning: INC_BASE.concat([
+      { k: 'work', h: 'Work Description', on: 1, v: function (r) { return r.work_desc || ''; } },
+      { k: 'days', h: 'Next Due (Days)', on: 1, v: function (r) { return r.next_due_days == null ? '' : String(r.next_due_days); } },
+      { k: 'due', h: 'Next Due Date', on: 1, v: function (r) { return r.next_due_date ? dmy(r.next_due_date) : ''; } },
+      INC_BY,
+      { k: 'task', h: 'Auto Task', v: incTask }
+    ]),
+    inc_part: INC_BASE.concat([
+      { k: 'item', h: 'Item Name', on: 1, v: function (r) { return r.item_name || ''; } },
+      { k: 'qty', h: 'Quantity', on: 1, v: function (r) { return r.qty == null ? '' : String(Number(r.qty)) + (r.uom ? ' ' + r.uom : ''); } },
+      INC_BY
+    ]),
+    inc_repair: INC_BASE.concat([
+      { k: 'task', h: 'Task Performed', on: 1, v: function (r) { return r.task_performed || ''; } },
+      { k: 'who', h: 'Who Did', on: 1, v: function (r) { return (r.done_by_name || '') + (r.done_by_emp ? ' (' + r.done_by_emp + ')' : ''); } },
+      INC_BY
+    ])
+  };
   var REPORTS = {
     machine: { title: 'Machine-wise Report', cols: MCOLS },
-    complaints: { title: 'Complaints Report', cols: CCOLS }
+    complaints: { title: 'Complaints Report', cols: CCOLS },
+    inc_cleaning: { title: 'Cleaning Report', cols: INCOLS.inc_cleaning, inc: 'CLEANING', file: 'CLEANING_REPORT', text: 'Cleaning entries of the Incharge' },
+    inc_part: { title: 'Part Installation Report', cols: INCOLS.inc_part, inc: 'PART_INSTALL', file: 'PART_INSTALLATION_REPORT', text: 'Part Installation entries of the Incharge' },
+    inc_repair: { title: 'Repair Report', cols: INCOLS.inc_repair, inc: 'REPAIR', file: 'REPAIR_REPORT', text: 'Repair entries of the Incharge' }
   };
+  function isInc(k) { return !!(REPORTS[k || S.kind] && REPORTS[k || S.kind].inc); }
+  function noun(n) { return isInc() ? (n === 1 ? 'entry' : 'entries') : (n === 1 ? 'complaint' : 'complaints'); }
   function colsOf() { return REPORTS[S.kind].cols; }
   function headOf(c) { return S.dk === 'fabric' && c.hf ? c.hf : c.h; }
   function chosenCols() { return colsOf().filter(function (c) { return S.cols[c.k]; }); }
@@ -213,7 +257,15 @@
       return C.sb.rpc('tm_office_hours_get', { p_token: tok }).then(function (r) { return r && !r.error ? r.data : null; });
     }).catch(function () { return false; });
   }
+  async function loadInc() {
+    var R = REPORTS[S.kind];
+    var r = await C.sb.rpc('cmp_incharge_list', { p_kind: R.inc, p_from: S.from, p_to: S.to, p_unit: null, p_limit: 5000 });
+    if (r.error) throw new Error(/cmp_incharge_list|schema cache|does not exist/i.test(r.error.message || '') ? 'The server needs sql/CMP_INCHARGE_MIGRATION.sql (Admin).' : r.error.message);
+    if (!r.data || r.data.success === false) throw new Error((r.data && r.data.error) || 'not allowed');
+    return { at: Date.now(), rows: r.data.rows || [], mi: {} };
+  }
   async function loadData() {
+    if (isInc()) return loadInc();
     await officeLoad();
     var key = S.dk + '|' + S.from + '|' + S.to, hit = CACHE[key];
     if (hit && Date.now() - hit.at < 60000) return hit;
@@ -256,7 +308,7 @@
     var list = S.rows.filter(function (r) {
       if (onlyMine && r.raised_by_user_id !== pid && r.host_user_id !== pid) return false;
       if (C.allUnits && S.unit !== 'All' && r.unit !== S.unit) return false;
-      if (S.kind === 'machine' && S.machine && rowMachineKey(r) !== S.machine) return false;
+      if ((S.kind === 'machine' || isInc()) && S.machine && rowMachineKey(r) !== S.machine) return false;
       if (S.kind === 'complaints' && !S.status[stKey(r)]) return false;
       return true;
     });
@@ -267,6 +319,7 @@
         return c || ((Date.parse(a.problem_date) || 0) - (Date.parse(b.problem_date) || 0));
       });
     }
+    if (isInc()) list.sort(function (a, b) { return (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0); });
     return list;
   }
   function matrix(list, cols) {
@@ -302,10 +355,10 @@
     return lib(LIBS.pdf, function () { return !!(window.jspdf && window.jspdf.jsPDF); })
       .then(function () { return lib(LIBS.table, function () { return !!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable); }); });
   }
-  function reportTitle() { return S.kind === 'machine' ? 'Machine-wise Complaint Report' : (S.dk === 'fabric' ? 'Fabric ' : 'Machine ') + 'Complaints Report'; }
+  function reportTitle() { return isInc() ? REPORTS[S.kind].title : S.kind === 'machine' ? 'Machine-wise Complaint Report' : (S.dk === 'fabric' ? 'Fabric ' : 'Machine ') + 'Complaints Report'; }
   function filterLine() {
     var p = [];
-    if (S.kind === 'machine') p.push('Machine: ' + (S.machine ? machineLabelOf(S.machine) : 'All machines'));
+    if (S.kind === 'machine' || isInc()) p.push('Machine: ' + (S.machine ? machineLabelOf(S.machine) : 'All machines'));
     if (S.kind === 'complaints') {
       var on = STATUS.filter(function (s) { return S.status[s.k]; });
       p.push('Status: ' + (on.length === STATUS.length ? 'All' : on.map(function (s) { return s.l; }).join(', ')));
@@ -314,7 +367,7 @@
     return p.join(' · ');
   }
   function baseName(ext) {
-    var k = S.kind === 'machine' ? 'MACHINE_WISE_REPORT' : (S.dk === 'fabric' ? 'FABRIC' : 'MACHINE') + '_COMPLAINTS_REPORT';
+    var k = isInc() ? REPORTS[S.kind].file : S.kind === 'machine' ? 'MACHINE_WISE_REPORT' : (S.dk === 'fabric' ? 'FABRIC' : 'MACHINE') + '_COMPLAINTS_REPORT';
     return 'SARV_INDIA_' + k + '_' + S.from + (S.to !== S.from ? '_to_' + S.to : '') + '.' + ext;
   }
   function csvCell(v) {
@@ -331,7 +384,7 @@
     return lib(LIBS.xlsx, function () { return !!window.XLSX; }).then(function () {
       var X = window.XLSX, ws = X.utils.aoa_to_sheet([head].concat(rows)), wb = X.utils.book_new();
       ws['!cols'] = head.map(function (h, i) { var m = h.length; rows.forEach(function (r) { m = Math.max(m, Math.min(60, String(r[i] || '').length)); }); return { wch: Math.max(8, m + 2) }; });
-      X.utils.book_append_sheet(wb, ws, (S.kind === 'machine' ? 'Machine-wise' : 'Complaints'));
+      X.utils.book_append_sheet(wb, ws, (isInc() ? REPORTS[S.kind].title.replace(' Report', '') : S.kind === 'machine' ? 'Machine-wise' : 'Complaints'));
       return new Blob([X.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     }).catch(function () {
       var h = '<html><head><meta charset="utf-8"></head><body><table border="1"><tr>' + head.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr>'
@@ -489,7 +542,7 @@
     if (!C.sb) return say('Reports could not start: the page is not ready yet.', true);
     S.kind = REPORTS[kind] ? kind : 'machine';
     var doms = C.domains || ['machine'];
-    S.dk = S.kind === 'machine' ? 'machine' : (doms.indexOf(C.domain) >= 0 ? C.domain : doms[0]);
+    S.dk = (S.kind === 'machine' || isInc()) ? 'machine' : (doms.indexOf(C.domain) >= 0 ? C.domain : doms[0]);
     S.from = monthStart(0); S.to = today();
     S.unit = C.allUnits && C.unitDefault && (C.units || []).some(function (u) { return u.code === C.unitDefault; }) ? C.unitDefault : 'All';
     S.machine = ''; S.status = {}; STATUS.forEach(function (s) { S.status[s.k] = true; });
@@ -503,19 +556,19 @@
     var R = REPORTS[S.kind], doms = C.domains || ['machine'];
     var scope = '';
     try { scope = C.roleIn(S.dk) === 'User' ? 'your own complaints' : (C.allUnits ? 'every unit you can see' : 'the complaints you can see'); } catch (e) { }
-    var h = '<div class="crp-hd"><div style="min-width:0"><h2>' + esc(R.title) + '</h2><p>' + esc((S.dk === 'fabric' ? 'Fabric' : 'Machine') + ' Complaint register · ' + scope) + '</p></div>'
+    var h = '<div class="crp-hd"><div style="min-width:0"><h2>' + esc(R.title) + '</h2><p>' + esc(isInc() ? R.text + ' · ' + (C.allUnits ? 'every unit you can see' : 'your unit') : (S.dk === 'fabric' ? 'Fabric' : 'Machine') + ' Complaint register · ' + scope) + '</p></div>'
       + '<button type="button" class="crp-x" id="crpClose" aria-label="Close">×</button></div>';
     if (S.kind === 'complaints' && doms.length > 1) {
       h += '<div class="crp-sec" style="margin-top:0"><span class="crp-lbl">Register</span><div class="crp-seg">'
         + doms.map(function (k) { return '<button type="button" data-crp-dk="' + k + '" class="' + (k === S.dk ? 'on' : '') + '">' + esc(C.domainTitle ? C.domainTitle(k) : k) + '</button>'; }).join('') + '</div></div>';
     }
     h += '<div class="crp-sec"><div class="crp-grid2">'
-      + '<label><span class="crp-lbl">From date (complaint)</span><input type="date" id="crpFrom" class="crp-in"></label>'
+      + '<label><span class="crp-lbl">From date (' + (isInc() ? 'entry' : 'complaint') + ')</span><input type="date" id="crpFrom" class="crp-in"></label>'
       + '<label><span class="crp-lbl">To date</span><input type="date" id="crpTo" class="crp-in"></label></div>'
       + '<div class="crp-chips" style="margin-top:8px">'
       + [['today', 'Today'], ['7', 'Last 7 days'], ['30', 'Last 30 days'], ['m0', 'This month'], ['m1', 'Last month'], ['m3', 'Last 3 months']]
         .map(function (q) { return '<button type="button" class="crp-chip q" data-crp-q="' + q[0] + '">' + q[1] + '</button>'; }).join('') + '</div></div>';
-    if (S.kind === 'machine') {
+    if (S.kind === 'machine' || isInc()) {
       h += '<div class="crp-sec"><span class="crp-lbl">Machine</span><select id="crpMachine" class="crp-in" data-iosdd-search><option value="">All machines</option></select></div>';
     }
     if (C.allUnits) {
@@ -638,8 +691,8 @@
   function count() {
     var c = $('crpCount'), e = $('crpErr'); if (!c) return;
     var n = S.loading ? null : filtered().length, k = chosenCols().length;
-    c.textContent = S.loading ? 'Reading the complaints...' : n + ' complaint' + (n === 1 ? '' : 's') + ' · ' + dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + k + ' column' + (k === 1 ? '' : 's');
-    e.style.display = S.err ? '' : 'none'; e.textContent = S.err ? 'Could not read the complaints: ' + S.err : '';
+    c.textContent = S.loading ? 'Reading the ' + (isInc() ? 'entries' : 'complaints') + '...' : n + ' ' + noun(n) + ' · ' + dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + k + ' column' + (k === 1 ? '' : 's');
+    e.style.display = S.err ? '' : 'none'; e.textContent = S.err ? 'Could not read the ' + (isInc() ? 'entries' : 'complaints') + ': ' + S.err : '';
     [].forEach.call(document.querySelectorAll('#crpBox [data-crp-do]'), function (b) { b.disabled = S.loading || S.busy || !n; });
   }
   async function reload() {
@@ -661,7 +714,7 @@
     if (S.busy || S.loading) return;
     var cols = chosenCols(), list = filtered();
     if (!cols.length) return say('Choose at least one column', true);
-    if (!list.length) return say('No complaints for these filters', true);
+    if (!list.length) return say('No ' + (isInc() ? 'entries' : 'complaints') + ' for these filters', true);
     if ((kind === 'pdf' || kind === 'wa') && S.orient !== 'landscape' && S.orient !== 'portrait') {
       var ob = $('crpOrientBox'); if (ob) { ob.classList.add('bad'); if (ob.scrollIntoView) ob.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
       return say('Choose Landscape or Portrait first', true);
@@ -669,16 +722,16 @@
     S.busy = true; count();
     try {
       var rows = matrix(list, cols);
-      if (kind === 'csv') { save(new Blob([makeCsv(cols, rows)], { type: 'text/csv;charset=utf-8' }), baseName('csv')); say('CSV downloaded (' + rows.length + ' complaints)'); }
+      if (kind === 'csv') { save(new Blob([makeCsv(cols, rows)], { type: 'text/csv;charset=utf-8' }), baseName('csv')); say('CSV downloaded (' + rows.length + ' ' + noun(rows.length) + ')'); }
       else if (kind === 'xlsx') {
         xlsFallback = false;
         var xb = await makeXlsx(cols, rows);
         save(xb, baseName(xlsFallback ? 'xls' : 'xlsx'));
-        say(xlsFallback ? 'Excel sheet downloaded (offline format .xls, Excel may ask to confirm)' : 'Excel downloaded (' + rows.length + ' complaints)');
+        say(xlsFallback ? 'Excel sheet downloaded (offline format .xls, Excel may ask to confirm)' : 'Excel downloaded (' + rows.length + ' ' + noun(rows.length) + ')');
       } else {
         await pdfReady();
         hindiHits = 0;
-        var sub = dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + filterLine() + ' · ' + rows.length + ' complaint' + (rows.length === 1 ? '' : 's');
+        var sub = dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + filterLine() + ' · ' + rows.length + ' ' + noun(rows.length);
         var p = makePdf(cols, rows, S.fs, S.orient, S.bind, 'SARV INDIA · ' + reportTitle(), sub), name = baseName('pdf');
         var hn = hindiHits ? ' · ' + hindiHits + ' Hindi text(s) printed as [Hindi], see CSV / Excel' : '';
         if (kind === 'pdf') { save(p.blob, name); say('PDF downloaded · ' + S.orient + ' · ' + p.pages + ' page' + (p.pages === 1 ? '' : 's') + hn); }
@@ -689,7 +742,7 @@
     } finally { S.busy = false; count(); }
   }
   async function sendWhatsApp(blob, name, n) {
-    var text = 'SARV INDIA · ' + reportTitle() + ' · ' + dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + n + ' complaint' + (n === 1 ? '' : 's') + (who() ? ' · ' + who() : '');
+    var text = 'SARV INDIA · ' + reportTitle() + ' · ' + dmy(S.from) + (S.to !== S.from ? ' to ' + dmy(S.to) : '') + ' · ' + n + ' ' + noun(n) + (who() ? ' · ' + who() : '');
     try {
       var file = new File([blob], name, { type: 'application/pdf' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -707,6 +760,6 @@
     open: open, close: close,
     // for tests
     _state: S, _stKey: stKey, _delayOf: delayOf, _hoursRequired: hoursRequired, _miText: miText, _filtered: filtered, _matrix: matrix,
-    _setCtx: function (c) { C = c; }, _makePdf: makePdf, _pdfText: pdfText, MCOLS: MCOLS, CCOLS: CCOLS
+    _setCtx: function (c) { C = c; }, _makePdf: makePdf, _pdfText: pdfText, MCOLS: MCOLS, CCOLS: CCOLS, INCOLS: INCOLS
   };
 })();

@@ -2730,13 +2730,14 @@ async function loadPrsIntoInward(){
       set('.item-desc',it.description||'');
       set('.item-make',it.make||'');
       set('.item-cat',it.category||'');
-      set('.qty-field',pNum(line.requested_qty));
-      sarvZeroOk_(tr,'.qty-field');
+      // Qty and Weight are typed by the Store (2026-12-19); only the approved vendor's rate comes from the PR. The Bill Basis is the PR's and locked.
+      set('.qty-field','');
       set('.item-uom',line.uom||it.uom||'');
       set('.list-price-field',rate);
       set('.rate-field',rate);
       set('.item-gst-field',pNum(it.gst_pct));
-      if(line.gross_weight!=null&&line.gross_weight!=='')set('.weight-field',pNum(line.gross_weight));
+      set('.bill-basis-field',String(si.billBasis||'').toUpperCase()==='WEIGHT'?'WEIGHT':'QTY');
+      inwBasisLockRow_(tr);
       // The PR status strip, directly under its item row — the same sub-row a
       // PO receipt gets. Added last, once the datasets and the qty are in, so
       // its first render already has real figures.
@@ -2762,7 +2763,7 @@ async function loadPrsIntoInward(){
     showToast(''+names.length+' item(s) not found in the Item Master; Description / Category are blank: '+names.slice(0,3).join(', ')+(names.length>3?' …':''),'warn');
   }
   renderInwPrDetails_(prs,total);
-  if(total)showToast('Loaded '+total+' item(s) from '+prs.length+' PR(s). Check Qty and Rate, then Submit.');
+  if(total)showToast('Loaded '+total+' item(s) from '+prs.length+' PR(s). Type the Qty and Weight from the bill, check the Rate, then Submit.');
   if(notApproved)showToast(notApproved+' item(s) left out: not approved by the requester yet. Only approved Field Boy items can be received.','warn');
 }
 /* Submit-time check for a receipt against FIELD BOY PRs: every row must be an
@@ -3070,30 +3071,12 @@ async function loadPoIntoInward(poNo){
     // still gets pinned once the name resolves it.
     if(it.id||line.item_id)tr.dataset.itemId=it.id||line.item_id;
     const set=(s,v)=>{const e=tr.querySelector(s);if(e)e.value=v??''};
-    set('.item-name',line.item_name||it.name||'');set('.item-desc',it.description||'');set('.item-make',it.make||line.make||'');set('.item-cat',it.category||'');set('.qty-field',pending);set('.item-uom',line.uom||it.uom||'');set('.list-price-field',line.unit_price||0);set('.discount-field',poDisc||0);set('.rate-field',pNum(tr.dataset.poUnitPrice));set('.item-gst-field',line.tax_pct||0);
-    // Weight is prefilled from the PO line's Gross Wt (kg) so a WEIGHT-billed
-    // receipt totals correctly out of the box; it stays editable because the
-    // actually-received weight can differ from what was ordered.
-    if(line.gross_weight!=null&&line.gross_weight!=='')set('.weight-field',pNum(line.gross_weight));
-    /* A WEIGHT-billed line is measured in KGS, so what it still owes is its
-       PENDING weight, not the whole Order Wt: a second receipt against a
-       half-received 500 KGS line opens on 250, the same way Qty opens on the
-       pending qty. */
-    if(tr.dataset.poBillBasis==='WEIGHT'&&pNum(line.gross_weight)>0){
-      const owedWt=Math.max(0,+(pNum(line.gross_weight)-pNum(poRecWt[line.id])).toFixed(3));
-      set('.weight-field',owedWt);
-      /* Qty follows the KGS too. All the bags in but KGS still owed would
-         otherwise open at Qty 0 — and a 0-qty row is dropped on save, so the
-         remaining weight could never be booked. It opens on the bags those KGS
-         come to at the PO's own bags-per-kg (at least 1); KGS all in opens at 0,
-         so nothing more is received on a line that is complete. Both editable. */
-      const pq=owedWt<=0?0:(pending>0?pending:Math.max(1,Math.round(pNum(line.ordered_qty)*owedWt/pNum(line.gross_weight))));
-      set('.qty-field',pq);
-    }
-    // Bill Basis follows the PO line as well: a WEIGHT-billed order arriving
-    // as a QTY receipt would re-cost itself the moment it was received.
-    if(line.bill_basis)set('.bill-basis-field',line.bill_basis);
-    sarvZeroOk_(tr,'.qty-field');
+    set('.item-name',line.item_name||it.name||'');set('.item-desc',it.description||'');set('.item-make',it.make||line.make||'');set('.item-cat',it.category||'');set('.qty-field','');   // Qty is typed by the Store (2026-12-19); only the rate comes from the POset('.item-uom',line.uom||it.uom||'');set('.list-price-field',line.unit_price||0);set('.discount-field',poDisc||0);set('.rate-field',pNum(tr.dataset.poUnitPrice));set('.item-gst-field',line.tax_pct||0);
+    /* Qty and Weight are NOT prefilled any more (2026-12-19): the Store types what the bill and the material say. The PO's own
+       order / received / pending figures stay in the strip under the row. A row left without Qty stops Submit. */
+    // Bill Basis follows the PO line and is LOCKED (Admin / GM PIN to change it): a WEIGHT-billed order arriving as a QTY receipt would re-cost itself.
+    set('.bill-basis-field',String(line.bill_basis||'QTY').toUpperCase()==='WEIGHT'?'WEIGHT':'QTY');
+    inwBasisLockRow_(tr);
     appendPoInfoRow(tr,tb);
   });
   applyInwardNbGstLock();
@@ -7105,6 +7088,7 @@ function prRowItem_(tr){
 }
 function prStockCellHtml_(it){
   if(!it)return '<span style="color:#94a3b8;">—</span>';
+  if(!sarvItemStocked_(it))return '<div style="font-size:10px;font-weight:800;color:#64748b;white-space:nowrap;" title="Stock = No in the Item Master: this item has no stock">NO STOCK ITEM</div>'+prPipeLineHtml_(it);
   const st=sarvStockFor_(it.id);
   const msv=itemMsv_(it),soq=itemStdOrderQty_(it),uom=it.uom||'';
   const f=v=>nNum_(v);
@@ -7213,6 +7197,7 @@ function outRowItem_(tr){
 }
 function outStockCellHtml_(it,want){
   if(!it)return '<span style="color:#94a3b8;">—</span>';
+  if(!sarvItemStocked_(it))return '<div style="font-size:10px;font-weight:800;color:#64748b;white-space:nowrap;" title="Stock = No in the Item Master: no stock is kept or checked for this item">NO STOCK ITEM</div>';
   const s=sarvOutStock_;
   if(!s||s.key!==outStockKey_())return '<div style="font-size:10px;color:#94a3b8;" title="Stock is loading or could not be read">Stock …</div>';
   const f=v=>nNum_(Math.round(v*1000)/1000),bal=pNum(s.map[it.id]),w=pNum(want[it.id]),after=bal-w,uom=it.uom||'';
@@ -7835,9 +7820,9 @@ function sarvFinishLogin_(){
 const SARV_APP_KEYS=['HOME_ERP_APP','HOME_PR','HOME_PO','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_REPORTS',
   'HOME_TRACKER','HOME_MASTER','HOME_REPAIR','HOME_PRODUCTION','HOME_PRINTING_LOT',
   'HOME_TRIMS','HOME_APPROVAL_APP','HOME_COMPLAINT_APP','HOME_PACKING','HOME_ORDER_FORM','HOME_SHEET_LINKS',
-  'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_BYPASS',
+  'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_EMPLOYEE_DATA','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_BYPASS',
   'HOME_YARN_UNLOADING','HOME_SOP_MASTER','HOME_CATALOG_MAKER','HOME_PRICE_LIST','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER',
-  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK','HOME_STORE_TRANSFER'];
+  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PRINT_CHECKLIST','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP','HOME_PDF_VIEWER','HOME_PREVIOUS_STOCK'];
 function sarvAllowedApps_(){
   return SARV_APP_KEYS.filter(k=>sarvTabVisible(k));
 }
@@ -8085,11 +8070,12 @@ function sarvNavigateFromHome(target){
     }
     /* Store 1 / Store 2 › Store Inter-Transfer: store-transfer.html (its own mobile-look page, right HOME_STORE_TRANSFER). The store is passed in the #hash
        (#store=STORE 1); another store than the one the frame shows = the page is told through the hash (it changes store without a reload). */
-    case 'STORE_TRANSFER': {
+    case 'STORE_TRANSFER_S1':
+    case 'STORE_TRANSFER_S2': {
       activatePanel('storeTransferPanel');
       const fr=byId('storeTransferFrame');
       if(fr){
-        const want='#store='+encodeURIComponent(sarvStore);
+        const want='#store='+(sarvStore==='STORE 1'?'1':'2');
         if(!fr.getAttribute('src'))fr.setAttribute('src',(fr.dataset.src||'store-transfer.html')+want);
         else{try{if(fr.contentWindow.location.hash!==want)fr.contentWindow.location.hash=want;}catch(e){fr.setAttribute('src',(fr.dataset.src||'store-transfer.html')+want);}}
       }
@@ -8744,7 +8730,7 @@ const SARV_FEATURES=[
 const SARV_TABS=[
   /* ── ERP shell sidebar ───────────────────────────────────────────────
      One row per module. Turning it off removes that module completely from
-     the role's sidebar, including "Coming Soon" ones. The key is always
+     the role's sidebar. The key is always
      'ERP_' + the key in erp-shell.js's MODULES map; when adding a module
      there, add its row here too, or it will always be shown.
 
@@ -8754,7 +8740,6 @@ const SARV_TABS=[
      not that screen's leaf. */
   {group:'ERP Shell › Sidebar Modules'},
   {key:'ERP_DASH',label:'Dashboard',hint:'KPI tiles + the "live screens" grid',def:'ALL',lock:['ADMIN_PIN']},
-  {key:'ERP_PARTNER',label:'Partner',def:'ALL'},
   {key:'ERP_SALES',label:'Sales',def:'ALL'},
   {key:'ERP_PURCHASE',label:'Purchase',hint:'Contains PR, PO and the Approval App',def:'ALL'},
   {key:'ERP_WAREHOUSE',label:'Store 2',hint:'The store that was running before Store 1 (numbers SIHF-II/…, NB/2/…): Inward, Outward, Issue, Tracker, Repair, Reports',def:'ALL'},
@@ -8765,18 +8750,9 @@ const SARV_TABS=[
   {key:'ERP_STORE1',label:'Store 1',hint:'Store 1: Inward, Outward, Issue, Item Stock, Tracker, Repair, Reports, Store Transfer (own numbers SIHF-I/…, NB/1/…)',def:'ALL'},
   {key:'ERP_MANUF',label:'Manufacturing',hint:'Contains Design Master',def:'ALL'},
   {key:'ERP_QUALITY',label:'Quality',def:'ALL'},
-  {key:'ERP_FINANCE',label:'Finance',def:'ALL'},
-  {key:'ERP_PM',label:'Project Management',def:'ALL'},
   {key:'ERP_SUPPORT',label:'Support',def:'ALL'},
-  {key:'ERP_KAIZEN',label:'Kaizen / 6 Sigma',def:'ALL'},
   {key:'ERP_HR',label:'HR Management',def:'ALL'},
   {key:'ERP_MASTERS',label:'Masters',hint:'Contains Master Data',def:'ALL'},
-  {key:'ERP_PRODUCTS',label:'Products',def:'ALL'},
-  {key:'ERP_ASSETS',label:'Assets',def:'ALL'},
-  {key:'ERP_TENDER',label:'Tender Management',def:'ALL'},
-  {key:'ERP_NPD',label:'NPD / R&D (PLM)',def:'ALL'},
-  {key:'ERP_KPIT',label:'KPIs & Targets',def:'ALL'},
-  {key:'ERP_ACT',label:'All Activities',def:'ALL'},
   {key:'ERP_TASK',label:'Task',hint:'Contains FMS Builder and FMS View',def:'ALL'},
   {key:'ERP_ADMIN',label:'Administration',hint:'Admin Panel / Users & Roles; Admin only by default',def:['ADMIN_PIN'],lock:['ADMIN_PIN']},
   {group:'Home Page'},
@@ -8825,9 +8801,11 @@ const SARV_TABS=[
   {key:'HOME_MYDAY',label:'My Day (daily tasks)',hint:'Daily task list: Below-MSV PRs, inform requester, rejected PRs, stock count … (store-mytasks.js)',def:['USER_IC_PIN','ADMIN_PIN']},
   {key:'HOME_TRACKER',label:'Item Tracker',def:'ALL'},
   // Administration › PR-PO Master: category → Purchaser, and the Store 1 / Store 2 ticks (category_purchasers).
+  {key:'HOME_PRICE_MASTER',label:'Price Master',hint:'Masters › Price Master: the rate list of the Item Master items (List Price, Discount, GST, Final Price), with every revision kept; Admin / MD / GM by default (price-master.js, sql/PRICE_MASTER_MIGRATION.sql)',def:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN'],lock:['ADMIN_PIN']},
   {key:'HOME_PRPO_MASTER',label:'PR-PO Master',hint:'Category → Purchaser, and which store(s) a category\'s PRs / POs show in for Inward (Store 1 / Store 2 ticks)',def:['ADMIN_PIN'],lock:['ADMIN_PIN']},
   // Moves stock between Store 1 and Store 2 in one step (an Outward from one, an Inward into the other).
-  {key:'HOME_STORE_TRANSFER',label:'Store Inter-Transfer',hint:'Store 1 ⇄ Store 2: the giving store sends (TG/OUT no.), the receiving store receives later (TG/IN no.); own number series, tracked at the gates by the TG/OUT no.',def:['USER_IC_PIN','ADMIN_PIN']},
+  {key:'HOME_STORE_TRANSFER_S1',label:'Store 1 Inter-Transfer (app)',hint:'The Store 1 Inter-Transfer app: Send from / Receive into STORE 1 ONLY (the store is fixed, there is no switching, and the whole page is coloured for it). It has its own launcher button and the ERP sidebar leaf Store 1 › Store Inter-Transfer. Switch it ON / OFF per user in Users › Manage access, so a user gets Store 1, Store 2 or both. Store Incharge + Admin by default',def:['USER_IC_PIN','ADMIN_PIN']},
+  {key:'HOME_STORE_TRANSFER_S2',label:'Store 2 Inter-Transfer (app)',hint:'The Store 2 Inter-Transfer app: Send from / Receive into STORE 2 ONLY (the store is fixed, there is no switching, and the whole page is coloured for it). It has its own launcher button and the ERP sidebar leaf Store 2 › Store Inter-Transfer. Switch it ON / OFF per user in Users › Manage access, so a user gets Store 1, Store 2 or both. Store Incharge + Admin by default',def:['USER_IC_PIN','ADMIN_PIN']},
   {key:'HOME_MASTER',label:'Master Data',def:'ALL',lock:['ADMIN_PIN']},
   {key:'HOME_REPAIR',label:'Repair Tracker',def:'ALL'},
   {key:'HOME_PRODUCTION',label:'Production',def:'ALL'},
@@ -8881,6 +8859,7 @@ const SARV_TABS=[
   {key:'HOME_DISPATCH_REPORT',label:'Dispatch Report',hint:'Packing dispatch by date: party / product / slip-wise, matrix, analytics, CSV (dispatch_report_interface.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN','USER_AC_PIN']},
   /* Salaries, so not on for everyone: the same four roles as launcher.html's
      APPS entry (its defRoles). Change both together. */
+  {key:'HOME_EMPLOYEE_DATA',label:'Employee Data (app)',hint:'Employee Data: Unit-1 / Unit-2, search or list the employees of HR & Payroll, their portrait ID card (10 templates, PDF) and a mobile Add New Employee; Admin edits the ID-card templates (employee-data.html, sql/EMPLOYEE_DATA_MIGRATION.sql; adding an employee also needs the HR Employees right)',def:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN','USER_AC_PIN']},
   {key:'HOME_HR_PAYROLL',label:'HR & Payroll',hint:'Employees, attendance, advances, PF/ESI and the monthly salary sheet (hr-payroll.html, opens from the launcher or ERP › HR Management)',def:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN','USER_AC_PIN']},
   /* Approves every new Inward at the unloading point (unloader.html). The
      server checks this key on every approval (ul_ctx_ in
@@ -8911,6 +8890,13 @@ const SARV_TABS=[
   /* barcode.html: Amazon catalog (Parent / Slave SKUs, ASIN, MRP / SP), Amazon POs with master carton maths and the
      4x4 thermal labels (sql/AMAZON_BARCODE_MIGRATION.sql; amz_ctx_ checks this key). Same default as the launcher tile. */
   {key:'HOME_AMAZON_BARCODE',label:'Amazon Barcode',hint:'Amazon Parent / Slave SKU catalog, Amazon POs with master carton packing and 100 x 100 mm thermal barcode labels (barcode.html, opens from the launcher). Delete = Admin only',def:['ADMIN_PIN']},
+  {key:'HOME_PRINTING_LOT_APP',label:'Printing Lot Card (app)',hint:'The lot card of the ERP as a phone app: Order Parameters that save by themselves like a sheet, Add Design from the Design Master, the Printing Master part. Everyone with the app can view every card; who can change / fill is set in the Printing Lot Card buttons below (printing-lot-card.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
+  {key:'HOME_FABRIC_MASTER_APP',label:'Fabric Master (app)',hint:'The Fabric Master as a phone app: find a fabric, make a new one section by section, every box saved by itself like a sheet, A4 PDF and CSV. Everyone with the app can view every fabric; who can make / change one is the ERP\'s own FABRIC — NEW / FABRIC — EDIT right (fabric-master.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
+  {key:'HOME_BRAND_MASTER_APP',label:'Brand Master (app)',hint:'The Brand Master as a phone app: find a brand, make a new one section by section (Admin), every box saved by itself like a sheet, A4 PDF and CSV. Everyone with the app can view every brand; who can change one is the ERP\'s own BRAND — EDIT right (brand-master.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
+  {key:'HOME_PREVIOUS_STOCK',label:'Previous Stock (app)',hint:'Previous Stock: book material that was taken over with the old company and never entered in the ERP, into the stock of Store 1 or Store 2 (item, quantity, weight, rate; own PIN; a new item is requested with the usual approval; previous-stock.html, opens from the launcher)',def:['ADMIN_PIN']},
+  {key:'HOME_YARN_PLAN_APP',label:'Yarn Planning (app)',hint:'Yarn Planning: choose a brand of the Brand Master, type the pieces, and the fabric details, the Raschel rolls and the PC PO / Micro yarn come out (reads the Brand Master + Fabric Master; yarn-planning.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
+  {key:'HOME_PDF_VIEWER',label:'PDF Viewer',hint:'Open a PDF from this phone / computer or from a link and view, download and print it inside the software (the same viewer every PDF of the ERP and the apps opens in; pdf-viewer.html, opens from the launcher)',def:'ALL'},
+  {key:'HOME_PRINT_CHECKLIST',label:'Print Check List',hint:'Lot No. + Brand (fabric, quality, repeat, blanket weight from the masters), Design from Design Frames with the matching photo, matching recipe + camera photo, then the Lot Card; its steps are the Printing Lot FMS (print-checklist.html, opens from the launcher)',def:['ADMIN_PIN']},
   {key:'HOME_DESIGN_FRAMES',label:'Design Frames',hint:'Every saved design by Design No with photo download, and its Small / Medium / Large frame counts editable (design-frames.html, opens from the launcher)',def:['ADMIN_PIN']},
   {key:'HOME_WAREHOUSE_STOCK',label:'Warehouse Stock',hint:'Rack-wise warehouse stock on floors / godowns: Stock In / Transfer / Out by barcode, reports, labels; items = the ERP Item List (wharehouse_stk.html, opens from the launcher; Rack Admin inside is Admin only; sql/WAREHOUSE_STOCK_MIGRATION.sql)',def:['ADMIN_PIN']},
   {key:'HOME_WASTE_SALE',label:'Waste Sale Entry',hint:'Waste / scrap sale bills: party, items, GST + TCS, Bank / Cash split, compulsory Gate Pass photo, date / month / item / party / slip reports (WasteEntry.html, opens from the launcher)',def:['ADMIN_PIN']},
@@ -8992,10 +8978,16 @@ const SARV_TABS=[
      Users › Apps; its default (fmt_perm_default_) MUST match. A user also needs the app itself (HOME_FMS_TRACKING). */
   {group:'FMS Tracking › Buttons (fms-tracking.html)'},
   {key:'FMT_SD_START',label:'Start Shutdown (Shutdown FMS)',hint:'The Start Shutdown button of the Shutdown FMS: date, unit, shift, reason. Everybody with the app has it until the Admin switches it OFF',def:'ALL',lock:['ADMIN_PIN']},
+  /* printing-lot-card.html's buttons. Server-checked: pla_perm_ in sql/PRINTING_LOT_CARD_APP_MIGRATION.sql reads this same matrix (tab_visibility) and Users › Apps;
+     its default (pla_perm_default_) MUST match. A user also needs the app itself (HOME_PRINTING_LOT_APP). */
+  {group:'Printing Lot Card › Buttons (printing-lot-card.html)'},
+  {key:'PLA_EDIT',label:'Make / change a lot card',hint:'New Lot Card, the Order Parameters (saved by themselves), Add Design and Remove design in the Printing Lot Card app. Without it the app is view only',def:['ADMIN_PIN','USER_MD_PIN'],lock:['ADMIN_PIN']},
+  {key:'PLA_PRINTING',label:'Printing Master: fill the Printing Master part',hint:'The PRINTING MASTER part of the lot card in the Printing Lot Card app (lot start date, chemical type, type, printing repeat, total MTR, rolls, lot end date). Switch it ON for each Printing Master in Users › Manage access',def:['ADMIN_PIN','USER_MD_PIN'],lock:['ADMIN_PIN']},
   {group:'Waste Sale › Buttons (WasteEntry.html)'},
   {key:'WS_ENTRY',label:'Data Entry (make / submit bills)',hint:'The Data Entry tab: new waste sale bill, vehicle from the Dharam Kanta, Gate Pass photo, Submit. Without it the app opens on Reports',def:'ALL',lock:['ADMIN_PIN']},
   {key:'WS_MASTER',label:'Add New Party / Item',hint:'The Add New Party and Add New Item buttons (the lists are common to every phone)',def:'ALL',lock:['ADMIN_PIN']},
   {key:'WS_REPORT',label:'Reports (all bills)',hint:'The Reports tab: every bill of every user, date / month / item / party / slip reports, bill view, Gate Pass photo, reprint. Without it a user sees only his own bills in the Waiting list',def:'ALL',lock:['ADMIN_PIN']},
+  {key:'ED_EDIT',label:'Employee Data: edit an employee',hint:'The Edit button in the Employee Data list view (name, photo, department, designation, mobile, status ... but never salary, bank or Aadhaar). The server also lets the Admin, the GM and anyone with the HR & Payroll Employees right do it; switch it OFF for one user here to stop that',def:['ADMIN_PIN','USER_GM_PIN'],lock:['ADMIN_PIN']},
   {key:'WS_DELETE',label:'Delete a bill',hint:'Delete Bill in the bill view (own PIN + reason, soft delete; its Slip No is never given again). Admin only by default',def:['ADMIN_PIN'],lock:['ADMIN_PIN']},
   {key:'WS_PAYMENT',label:'Payment (Pending / Udhar follow-up)',hint:'The Payment tab: every unpaid bill, Follow-up (new paying expected date + what the party said, with history) and Mark Paid. The follow-up employees who get the EA task are set in Task Manager › Score Master',def:'ALL',lock:['ADMIN_PIN']},
   /* packing.html's tabs (2026-11-26). USER-WISE only: Users › Manage access ON / OFF per user. A user with no
@@ -9784,9 +9776,9 @@ const SARV_APP_LABEL={HOME_PR:'Purchase Requirement',HOME_PO:'PO Generation',HOM
   HOME_TRACKER:'Item Tracker',HOME_MASTER:'Master Data',HOME_REPAIR:'Repair Tracker',HOME_PRODUCTION:'Production',
   HOME_PRINTING_LOT:'Printing Lot Card',HOME_TRIMS:'Trims Manager',
   HOME_APPROVAL_APP:'Approval App',HOME_COMPLAINT_APP:'Complaint App',HOME_PACKING:'Packing & Dispatch',
-  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock',HOME_STORE_TRANSFER:'Store Inter-Transfer'};
+  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_EMPLOYEE_DATA:'Employee Data',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock',HOME_STORE_TRANSFER_S1:'Store 1 Inter-Transfer',HOME_STORE_TRANSFER_S2:'Store 2 Inter-Transfer',HOME_PRINT_CHECKLIST:'Print Check List',HOME_PRINTING_LOT_APP:'Printing Lot Card (app)',HOME_FABRIC_MASTER_APP:'Fabric Master (app)',HOME_BRAND_MASTER_APP:'Brand Master (app)',HOME_YARN_PLAN_APP:'Yarn Planning (app)',HOME_PDF_VIEWER:'PDF Viewer',HOME_PREVIOUS_STOCK:'Previous Stock (app)'};
 // Apps that open in their own file; their SSO runs on this access.
-const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1,HOME_STORE_TRANSFER:1};
+const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_EMPLOYEE_DATA:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1,HOME_STORE_TRANSFER_S1:1,HOME_STORE_TRANSFER_S2:1,HOME_PRINT_CHECKLIST:1,HOME_PRINTING_LOT_APP:1,HOME_FABRIC_MASTER_APP:1,HOME_BRAND_MASTER_APP:1,HOME_YARN_PLAN_APP:1,HOME_PDF_VIEWER:1,HOME_PREVIOUS_STOCK:1};
 /* Buttons INSIDE an app that also get a per-user ON / OFF in the user
    form (below the apps). Read from SARV_TABS, so adding a TM_* row there
    is all it takes. */
@@ -9794,7 +9786,9 @@ const SARV_APP_INNER_GROUPS=[
   {title:'Task Manager buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('TM_')===0).map(t=>t.key)},
   {title:'HR & Payroll rights',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('HR_')===0).map(t=>t.key)},
   {title:'Yarn Unloading buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('YU_')===0).map(t=>t.key)},
+  {title:'Employee Data buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('ED_')===0).map(t=>t.key)},
   {title:'Waste Sale buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('WS_')===0).map(t=>t.key)},
+  {title:'Printing Lot Card buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('PLA_')===0).map(t=>t.key)},
   {title:'FMS Tracking buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('FMT_')===0).map(t=>t.key)},
   {title:'Packing & Dispatch tabs',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('PK_TAB_')===0).map(t=>t.key)},
   {title:'FMS rights',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('FMS_')===0).map(t=>t.key)},
@@ -10025,13 +10019,13 @@ function sarvUserAppsHtml_(u){
    What a row SHOWS is what Save will write: own value if decided, else what
    the roles ticked in the form give now. */
 const SARV_ACCESS_AREAS=[
-  {t:'ERP & Store',keys:['HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_STORE_TRANSFER','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
+  {t:'ERP & Store',keys:['HOME_PDF_VIEWER','HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PREVIOUS_STOCK','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
   {t:'Purchase & Approvals',keys:['HOME_PR','HOME_PO','HOME_APPROVAL_APP','HOME_MY_REQUESTS']},
   {t:'Supervisor apps',keys:['HOME_UNLOADER','HOME_ISSUER','HOME_BYPASS','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_YARN_UNLOADING','HOME_GATE1','HOME_GATE2']},
-  {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES']},
+  {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES','HOME_PRINT_CHECKLIST','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP']},
   {t:'Sales & Dispatch',keys:['HOME_ORDER_FORM','HOME_PACKING','HOME_DISPATCH_REPORT','HOME_PRICE_LIST','HOME_CATALOG_MAKER','HOME_AMAZON_BARCODE','HOME_WAREHOUSE_STOCK']},
   {t:'Tasks, FMS & SOP',keys:['HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER','HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_SOP_MASTER','HOME_FMS_TRACKING']},
-  {t:'HR, Quality & Others',keys:['HOME_HR_PAYROLL','HOME_COMPLAINT_APP','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_WASTE_SALE','HOME_SHEET_LINKS']}
+  {t:'HR, Quality & Others',keys:['HOME_HR_PAYROLL','HOME_EMPLOYEE_DATA','HOME_COMPLAINT_APP','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_WASTE_SALE','HOME_SHEET_LINKS']}
 ];
 /* Store access + Complaint registers: user-only keys that are NOT rows of
    the role-wise Tab Visibility and are not in the form's hidden selects.
@@ -10051,7 +10045,7 @@ const SARV_STORE_SCREENS=[
   {k:'RPT_CHK_GM',l:'Reports · GM Bill Check'},{k:'RPT_CHK_EA',l:'Reports · EA Bill Check'},{k:'RPT_CHK_MD1',l:'Reports · MD-1 Bill Check'},
   {k:'RPT_CHK_MD2',l:'Reports · MD-2 Bill Check'},{k:'RPT_CHK_AC',l:'Reports · Accounts Check'},
   {k:'ISS_CHK_SA',l:'Issue · Stock Auditor Check'},{k:'ISS_CHK_AUTH',l:'Issue · Authority Sign'},
-  {k:'RPT_DEBIT_RAISE',l:'Reports · Raise Debit Note'},{k:'RPT_DEBIT_VERIFY',l:'Reports · Verify Debit Note'},{k:'HOME_STORE_TRANSFER',l:'Store Inter-Transfer'}];
+  {k:'RPT_DEBIT_RAISE',l:'Reports · Raise Debit Note'},{k:'RPT_DEBIT_VERIFY',l:'Reports · Verify Debit Note'}];
 const sarvAccExtraKey_=k=>/^S[12]_/.test(k)||k==='ERP_STORE1'||k==='ERP_WAREHOUSE'||k==='CMP_MACHINE'||k==='CMP_FABRIC';
 // A readable name for any app_access key (user list tooltip, panel).
 function sarvAccKeyLabel_(k){
@@ -10062,7 +10056,7 @@ function sarvAccKeyLabel_(k){
   return SARV_APP_LABEL[k]||(SARV_TABS.find(t=>t.key===k)||{}).label||k;
 }
 // Inner buttons / rights shown under their app (by key prefix).
-const SARV_ACCESS_PARENT={PK_TAB_:'HOME_PACKING',TM_:'HOME_TASK_MANAGER',HR_:'HOME_HR_PAYROLL',YU_:'HOME_YARN_UNLOADING',WS_:'HOME_WASTE_SALE',FMT_:'HOME_FMS_TRACKING',FMS_:'HOME_FMS_VIEW',TT_:'HOME_TASK_TRACKER',RPT_:'HOME_REPORTS'};
+const SARV_ACCESS_PARENT={PK_TAB_:'HOME_PACKING',TM_:'HOME_TASK_MANAGER',HR_:'HOME_HR_PAYROLL',YU_:'HOME_YARN_UNLOADING',WS_:'HOME_WASTE_SALE',ED_:'HOME_EMPLOYEE_DATA',PLA_:'HOME_PRINTING_LOT_APP',FMT_:'HOME_FMS_TRACKING',FMS_:'HOME_FMS_VIEW',TT_:'HOME_TASK_TRACKER',RPT_:'HOME_REPORTS'};
 const sarvAccParentOf_=k=>{const p=Object.keys(SARV_ACCESS_PARENT).find(x=>k.indexOf(x)===0);return p?SARV_ACCESS_PARENT[p]:'';};
 function sarvAccCss_(){
   if(byId('acpCss'))return;
@@ -11989,6 +11983,11 @@ let sarvItemMasterRows=[];      // [{it, inQty, outQty, bal, catKey}]
    buttons, so an export is always of the list being looked at and never of a
    separately re-derived one. */
 let sarvItemMasterShown=[];
+/* Item Master › the tick column after Code = STOCK YES / NO (2026-12-19). Ticked = the item keeps stock. UNTICK an item on the Stock page (or TICK one on the Non-stock
+   page): after 10 seconds it is saved with the other Stock setting and moves to the other page; re-tick it (or press Undo) inside the 10 seconds and nothing happens. */
+const IM_MOVE_MS=10000;
+const sarvImMove=new Map();   // item id -> {to:'YES'|'NO', t: timer id, due: epoch ms}
+//
 // Last-loaded master rows, kept so each panel's search box can re-render from
 // memory instead of refetching on every keystroke — same pattern as
 // sarvItemMasterRows / renderItemMasterTable above.
@@ -12219,11 +12218,15 @@ function imColPass_(col,row){
    The slicer buttons sit here too, for the same reason. slicerExcept leaves
    one slicer column out — only the slicer bar's own counts use it. */
 function imBasePass_(row,slicerExcept){
+  if(sarvImKind==='NOSTOCK'?!row.noStock:!!row.noStock)return false;   // the Stock page / the Non-stock page
   if(!imSlicerPass_(row,slicerExcept))return false;
   if(!sarvImShowInactive&&row.it.is_active===false)return false;   // ITEM ACTIVE / INACTIVE: the "Show inactive" tick
   const q=(byId('itemMasterSearch')?.value||'').toLowerCase().trim();
   const msvFilter=byId('itemMasterMsvFilter')?.value||'ALL';
-  if(msvFilter!=='ALL'){
+  if(msvFilter==='NOSTOCK'&&!row.noStock)return false;          // Stock = No items only
+  if(msvFilter==='STOCKED'&&row.noStock)return false;           // Stock = Yes items only
+  if(msvFilter==='BELOW'||msvFilter==='ABOVE'){
+    if(row.noStock)return false;                                  // no stock, so no MSV comparison
     const msv=itemMsv_(row.it);
     // No MSV set — there is nothing to be below or above, so it shows in neither.
     if(msv==null||msv<=0)return false;
@@ -12824,20 +12827,28 @@ window.imToggleSlicerPanel=function(){
    mid-render; only the colspan of the SUBTOTAL label cell is counted.
    #, NEW PR and Edit/Delete are always shown: they are action columns, not
    data (NEW PR has its own access rule). */
-const IM_VIEW_COLS=['code','name','desc','cat','size','mat','rate','avg','gst','uom','make','msv','soq','xtol','in','out','bal','pipe'];
+const IM_VIEW_COLS=['code','sel','name','desc','cat','size','mat','rate','avg','gst','uom','make','msv','soq','xtol','in','out','bal','pipe','newpr'];
+// names of the two columns that are not filter columns (the tick column after Code, the NEW PR tick column)
+const IM_EXTRA_LABELS={sel:'Stock tick column (after Code)',newpr:'NEW PR tick column'};
+const imColLabel_=k=>IM_EXTRA_LABELS[k]||(SARV_IM_FILTER_COLS[k]||{}).label||k;
 // The SUBTOTAL label spans these (from # to Make).
-const IM_LABEL_COLS=['code','name','desc','cat','size','mat','rate','avg','gst','uom','make'];
+const IM_LABEL_COLS=['code','sel','name','desc','cat','size','mat','rate','avg','gst','uom','make'];
 const IM_COLHIDE_KEY='sarv_im_hidecols';
+/* THE TWO PAGES OF THE ITEM MASTER (2026-12-19): 'STOCK' = items that keep stock, 'NOSTOCK' = names only (Stock = No). Each has its own saved
+   column choice; the Non-stock page starts with only these columns (a name-only item has no description, category, rate, stock ...). */
+let sarvImKind='STOCK';
+const IM_NS_COLS=['code','sel','name','uom','pipe','newpr'];
+const imColKey_=()=>sarvImKind==='NOSTOCK'?IM_COLHIDE_KEY+'_ns':IM_COLHIDE_KEY;
 function imColHidden_(){
   let saved=null;
-  try{saved=JSON.parse(localStorage.getItem(IM_COLHIDE_KEY)||'null');}catch(e){}
-  if(!Array.isArray(saved))return new Set();
+  try{saved=JSON.parse(localStorage.getItem(imColKey_())||'null');}catch(e){}
+  if(!Array.isArray(saved))return sarvImKind==='NOSTOCK'?new Set(IM_VIEW_COLS.filter(k=>IM_NS_COLS.indexOf(k)<0)):new Set();
   const keep=saved.filter(k=>IM_VIEW_COLS.indexOf(k)>=0);
   // If all are hidden (an old / corrupt choice), hide nothing; better than an empty table.
   return keep.length>=IM_VIEW_COLS.length?new Set():new Set(keep);
 }
 function imColSaveHidden_(set){
-  try{localStorage.setItem(IM_COLHIDE_KEY,JSON.stringify([...set]));}catch(e){}
+  try{localStorage.setItem(imColKey_(),JSON.stringify([...set]));}catch(e){}
 }
 function imApplyColVisibility_(){
   const hid=imColHidden_();
@@ -12856,6 +12867,86 @@ window.imCloseColPick=imCloseColPick;
 /* The popup is built once and reused, like the export picker, in the same
    place (inside #storeInterface, otherwise the overlay CSS doesn't apply).
    The table changes as soon as a tick changes, visibly behind the popup. */
+/* columns with nothing in them for any item (read through the same getters the CSV uses) */
+function imEmptyCols_(){
+  const rows=sarvItemMasterRows||[],ec={};IM_EXPORT_COLS.forEach(c=>{ec[c.k]=c;});
+  const zeroEmpty=['rate','avg','msv','soq','in','out','bal','pipe'];
+  return IM_VIEW_COLS.filter(k=>{
+    if(k==='code'||k==='name'||k==='sel'||k==='newpr'||!ec[k])return false;
+    return rows.every(r=>{const v=ec[k].get(r);return v==null||(typeof v==='string'&&!v.trim())||(zeroEmpty.indexOf(k)>=0&&Number(v)===0);});
+  });
+}
+/* A small x on every column heading (shows when the mouse is over it) hides that column at once; the Columns button brings it back. */
+(function imHeaderHide_(){
+  const st=document.createElement('style');
+  st.textContent='#itemMasterTable thead th[data-imc]{position:relative;}'
+    +'#itemMasterTable .im-hidebtn{position:absolute;top:1px;right:1px;width:14px;height:14px;line-height:13px;text-align:center;font-size:10px;font-weight:800;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;cursor:pointer;opacity:0;transition:opacity .12s;z-index:3;}'
+    +'#itemMasterTable thead th:hover .im-hidebtn{opacity:.95;}#itemMasterTable .im-hidebtn:hover{background:#dc2626;}';
+  document.head.appendChild(st);
+  function add(){
+    document.querySelectorAll('#itemMasterTable thead th[data-imc]').forEach(th=>{
+      const k=th.dataset.imc;if(IM_VIEW_COLS.indexOf(k)<0||th.querySelector('.im-hidebtn'))return;
+      const b=document.createElement('span');b.className='im-hidebtn';b.textContent='✕';b.dataset.k=k;b.title='Hide this column (the Columns button shows it again)';
+      th.appendChild(b);
+    });
+  }
+  document.addEventListener('DOMContentLoaded',add);
+  if(document.readyState!=='loading')add();
+  document.addEventListener('click',e=>{
+    const b=e.target.closest&&e.target.closest('.im-hidebtn');if(!b)return;
+    e.stopPropagation();e.preventDefault();
+    const k=b.dataset.k,hid=imColHidden_();
+    if(hid.size+1>=IM_VIEW_COLS.length)return showToast('At least one column must stay visible','warn');
+    hid.add(k);imColSaveHidden_(hid);renderItemMasterTable();
+    showToast('"'+imColLabel_(k)+'" column hidden. The Columns button shows it again.');
+  },true);
+})();
+/* the two buttons above the list (Stock items / Non-stock items) */
+function imKindBarSync_(){
+  const msv=byId('itemMasterMsvFilter');if(!msv)return;
+  let bar=byId('imKindBar');
+  if(!bar){
+    bar=document.createElement('span');bar.id='imKindBar';bar.style.cssText='display:inline-flex;gap:4px;flex-shrink:0;';
+    bar.innerHTML='<button type="button" class="imk-b" data-k="STOCK"></button><button type="button" class="imk-b" data-k="NOSTOCK"></button>';
+    msv.insertAdjacentElement('beforebegin',bar);
+    bar.addEventListener('click',e=>{const b=e.target.closest('.imk-b');if(b)window.sarvImSetKind(b.dataset.k);});
+  }
+  const n={STOCK:0,NOSTOCK:0};(sarvItemMasterRows||[]).forEach(r=>{n[r.noStock?'NOSTOCK':'STOCK']++;});
+  bar.querySelectorAll('.imk-b').forEach(b=>{
+    const on=b.dataset.k===sarvImKind;
+    b.textContent=(b.dataset.k==='STOCK'?'Stock items':'Non-stock items')+((sarvItemMasterRows||[]).length?' ('+n[b.dataset.k]+')':'');
+    b.style.cssText='height:28px;padding:0 12px;border-radius:6px;font-size:11px;font-weight:800;cursor:pointer;border:1px solid '+(on?(b.dataset.k==='STOCK'?'#0369a1':'#475569'):'#cbd5e1')+';background:'+(on?(b.dataset.k==='STOCK'?'#0369a1':'#475569'):'#fff')+';color:'+(on?'#fff':'#334155')+';';
+  });
+}
+window.sarvImSetKind=function(k){
+  sarvImKind=k==='NOSTOCK'?'NOSTOCK':'STOCK';
+  imKindBarSync_();
+  const ms=byId('itemMasterMsvFilter');if(ms&&sarvImKind==='NOSTOCK'&&ms.value!=='ALL')ms.value='ALL';   // the stock filters mean nothing for names
+  if((sarvItemMasterRows||[]).length)renderItemMasterTable();
+};
+/* "Item Master" in the sidebar first asks which page: Stock items or Non-stock items. Resolves 'STOCK' / 'NOSTOCK' / null (closed without choosing). */
+window.sarvAskItemKind=function(){
+  return new Promise(resolve=>{
+    const old=byId('imKindAsk');if(old)old.remove();
+    const cat=sarvItemCatalog||[],ns=cat.filter(i=>!sarvItemStocked_(i)).length,st=cat.length-ns;
+    const ov=document.createElement('div');ov.id='imKindAsk';
+    ov.style.cssText='position:fixed;inset:0;z-index:31500;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:14px;';
+    const btn=(k,t,sub,col,n)=>'<button type="button" data-k="'+k+'" style="flex:1;min-width:210px;border:0;border-radius:14px;padding:22px 16px;cursor:pointer;color:#fff;background:'+col+';text-align:center;">'
+      +'<div style="font-size:20px;font-weight:900;letter-spacing:.3px;">'+t+'</div><div style="font-size:12px;opacity:.9;margin-top:6px;">'+sub+'</div>'+(cat.length?'<div style="font-size:13px;font-weight:800;margin-top:8px;">'+n+' items</div>':'')+'</button>';
+    ov.innerHTML='<div style="background:#fff;border-radius:16px;box-shadow:0 24px 70px rgba(15,23,42,.4);padding:20px 22px;width:min(560px,100%);">'
+      +'<div style="font-size:16px;font-weight:900;color:#0f172a;">Item Master</div>'
+      +'<div style="font-size:12px;color:#64748b;margin:3px 0 14px;">Which items do you want to open?</div>'
+      +'<div style="display:flex;gap:12px;flex-wrap:wrap;">'
+      +btn('STOCK','STOCK ITEM','Items that keep stock: balance, MSV, rate ...','#0369a1',st)
+      +btn('NOSTOCK','NON-STOCK ITEM','Names only, no stock (labour, services ...)','#475569',ns)
+      +'</div><div style="text-align:right;margin-top:12px;"><button type="button" data-k="" style="border:0;background:#f1f5f9;color:#334155;border-radius:8px;padding:8px 16px;font-weight:700;cursor:pointer;">Cancel</button></div></div>';
+    const done=v=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
+    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null);}else if(e.key==='1'){done('STOCK');}else if(e.key==='2'){done('NOSTOCK');}};
+    ov.addEventListener('click',e=>{if(e.target===ov)return done(null);const b=e.target.closest('button[data-k]');if(b)done(b.dataset.k||null);});
+    document.addEventListener('keydown',onKey,true);
+    document.body.appendChild(ov);
+  });
+};
 window.imOpenColPick=function(){
   let ov=byId('imColPickOverlay');
   if(!ov){
@@ -12876,6 +12967,8 @@ window.imOpenColPick=function(){
       +'<div style="display:flex;align-items:center;gap:8px;padding:8px 14px 4px;">'
         +'<span style="font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.3px;">Ticked = shown</span>'
         +'<span style="flex:1;"></span>'
+        +'<button type="button" id="imcpEmpty" title="Hide every column that has nothing in it for any item" style="background:#fffbeb;border:1px solid #fcd34d;color:#b45309;border-radius:5px;padding:3px 9px;font-size:10px;font-weight:800;cursor:pointer;">Hide empty columns</button>'
+        +'<button type="button" id="imcpClean" title="Only Code, Name, Description, Category, UOM, IN, OUT and Balance" style="background:#eef2ff;border:1px solid #c7d2fe;color:#4338ca;border-radius:5px;padding:3px 9px;font-size:10px;font-weight:800;cursor:pointer;">Clean view</button>'
         +'<button type="button" id="imcpAll" style="background:#f0fdf4;border:1px solid #86efac;color:#15803d;'
         +'border-radius:5px;padding:3px 9px;font-size:10px;font-weight:800;cursor:pointer;">Show all</button></div>'
       +'<div id="imcpList" style="flex:1;overflow-y:auto;padding:4px 14px 10px;display:grid;'
@@ -12892,6 +12985,19 @@ window.imOpenColPick=function(){
     ov.addEventListener('click',e=>{if(e.target===ov)imCloseColPick();});
     document.addEventListener('keydown',e=>{
       if(e.key==='Escape'&&byId('imColPickOverlay')?.style.display==='flex')imCloseColPick();
+    });
+    byId('imcpEmpty').addEventListener('click',()=>{
+      const emp=imEmptyCols_();
+      if(!emp.length)return showToast('No column is empty: every column has something in it');
+      const hid=imColHidden_();emp.forEach(k=>hid.add(k));
+      if(hid.size>=IM_VIEW_COLS.length)return showToast('At least one column must stay visible','warn');
+      imColSaveHidden_(hid);renderItemMasterTable();imcpFill_();
+      showToast(emp.length+' empty column'+(emp.length>1?'s':'')+' hidden: '+emp.map(imColLabel_).join(', '));
+    });
+    byId('imcpClean').addEventListener('click',()=>{
+      const keep=new Set(['code','name','desc','cat','uom','in','out','bal']);
+      imColSaveHidden_(new Set(IM_VIEW_COLS.filter(k=>!keep.has(k))));
+      renderItemMasterTable();imcpFill_();
     });
     byId('imcpAll').addEventListener('click',()=>{
       imColSaveHidden_(new Set());
@@ -12918,10 +13024,10 @@ function imcpFill_(){
   byId('imcpList').innerHTML=IM_VIEW_COLS.map(k=>{
     /* If a hidden column has a filter / slicer applied, it is still filtering
        the list; that is noted right here, otherwise "where did the rows go" has no answer. */
-    const busy=imHasFilter_(k)||sl.has(k);
+    const busy=!!SARV_IM_FILTER_COLS[k]&&(imHasFilter_(k)||sl.has(k));
     return '<label style="display:flex;align-items:center;gap:7px;padding:3px 0;font-size:11.5px;font-weight:600;color:#0f172a;cursor:pointer;">'
       +'<input type="checkbox" class="imcp-col" value="'+k+'"'+(hid.has(k)?'':' checked')+' style="width:14px;height:14px;cursor:pointer;">'
-      +'<span>'+escText(SARV_IM_FILTER_COLS[k].label)+'</span>'
+      +'<span>'+escText(imColLabel_(k))+'</span>'
       +(busy?'<span style="font-size:9px;font-weight:800;color:#b45309;background:#fef3c7;border-radius:8px;padding:1px 6px;" title="A filter / slicer is applied to this column">filtered</span>':'')
       +'</label>';
   }).join('');
@@ -13308,8 +13414,38 @@ const SARV_ITEM_OPTIONAL_COLUMNS={
   avg_value_uom:{label:'Avg Value per UOM',  ddl:'alter table items add column avg_value_uom numeric;'},
   // ITEM MASTER REVISIONS (sql/ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql): the version of the item and why it changed
   rev_no:       {label:'Revision No.',       ddl:'alter table items add column rev_no integer not null default 1;'},
-  rev_reason:   {label:'Revision reason',    ddl:'alter table items add column rev_reason text;'}
+  rev_reason:   {label:'Revision reason',    ddl:'alter table items add column rev_reason text;'},
+  // ITEM STOCK YES / NO (sql/ITEM_STOCK_FLAG_MIGRATION.sql): false = a name only, no stock at all
+  track_stock:  {label:'Stock Yes / No',     ddl:'alter table items add column track_stock boolean not null default true;'}
 };
+/* STOCK YES / NO: an item with Stock = No is only a NAME to order or issue by. It never has a balance, never moves a stock figure and no stock
+   check stops it. An item (or a line's item) with no flag at all, or a database without the column, counts as Stock = Yes. */
+function sarvItemStocked_(it){return !(it&&it.track_stock===false);}
+// an item NAME in capitals that belongs to a Stock = No item and to no Stock = Yes item (stock is pooled by name)
+// the track_stock key of an item save: always when it is NO; YES only once the database has the column (so a database without it never warns)
+function sarvStockPayload_(v){
+  if(String(v||'').toUpperCase()==='NO')return {track_stock:false};
+  return (sarvItemCatalog||[]).some(it=>it&&it.track_stock!==undefined)?{track_stock:true}:{};
+}
+// ids (as text) of every Stock = No item: the stock readers leave their lines out
+function sarvNoStockIds_(){
+  const s=new Set();(sarvItemCatalog||[]).forEach(it=>{if(it&&!sarvItemStocked_(it))s.add(String(it.id));});return s;
+}
+/* ITEM FORMS (Item Master form 'mi_', Add New Item popup 'ni_'): Item Name, UOM and Stock Yes / No come first; only Stock = YES shows the rest
+   (Description, Category, Make, Size, Material, MSV, Std Order Qty, PO Excess %, GST, Rate, Avg Value). Stock = NO, or not chosen yet, hides it:
+   a Stock = No item is only a name to order by. Stock starts UNSELECTED on a new item and is compulsory. */
+function sarvStockFormSync_(pfx){
+  const v=String(byId(pfx+'_trackStock')?.value||'').toUpperCase(),box=byId(pfx+'_restBox');
+  if(box)box.style.display=v==='YES'?(pfx==='ni'?'contents':''):'none';
+  return v;
+}
+window.miStockChanged_=function(){sarvStockFormSync_('mi');};
+function sarvNameNoStock_(name){
+  const k=String(name||'').trim().toUpperCase();if(!k)return false;
+  let any=false;
+  for(const it of (sarvItemCatalog||[])){if(String(it.name||'').trim().toUpperCase()!==k)continue;if(sarvItemStocked_(it))return false;any=true;}
+  return any;
+}
 let sarvImShowInactive=true;   // Item Master list: show the Inactive items too (greyed)
 /* Shown once per session PER COLUMN, with the exact migration, instead of the
    same vague line on every single item save. */
@@ -13649,18 +13785,21 @@ function openNewItemMasterModal(target,opts){
               txt('ni_name','Start typing; saved items will be suggested','list="dl-ni-item-name" autocomplete="off"')
               +'<datalist id="dl-ni-item-name"></datalist>'
               +'<div id="ni_nameHint" style="min-height:13px;margin-top:3px;font-size:10px;font-weight:700;"></div>',2)
+        +cell('UOM <span style="color:#dc2626;">&#9733;</span>',sel('ni_uom'))
+        +cell('Stock (Yes / No) <span style="color:#dc2626;">&#9733;</span>','<select id="ni_trackStock" '+FLD+' title="NO = only a name to order or issue by: no stock, no balance, no stock check"><option value="">-- Select --</option><option value="YES">YES - keeps stock</option><option value="NO">NO - name only, no stock</option></select>')
+        +'<div id="ni_restBox" style="display:none;">'
         +cell('Item Description',txt('ni_desc','Start typing; saved descriptions will be suggested','list="dl-ni-item-desc" autocomplete="off"')+'<datalist id="dl-ni-item-desc"></datalist>',2)
         +cell('Category',sel('ni_cat'))
         +cell('Make / Brand',txt('ni_make','Start typing; saved makes will be suggested','list="dl-ni-item-make" autocomplete="off"')+'<datalist id="dl-ni-item-make"></datalist>')
         +cell('Item Size',txt('ni_itemSize','e.g. 1/2 INCH, M8 x 40, 24&quot;','list="dl-ni-itemSize" autocomplete="off"')+'<datalist id="dl-ni-itemSize"></datalist>')
         +cell('Material Type',txt('ni_materialType','e.g. SS 304, MS, BRASS','list="dl-ni-materialType" autocomplete="off"')+'<datalist id="dl-ni-materialType"></datalist>')
-        +cell('UOM',sel('ni_uom'))
         +cell('Minimum Stock Qty (MSV)',num('ni_msv','optional','any'))
         +cell('Standard Order Qty',num('ni_stdOrderQty','e.g. 10','any'))
         +cell('PO Excess Allowed %',num('ni_excessTol','5','any'))
         +cell('GST %',sel('ni_gst'))
         +cell('Rate (&#8377;)',num('ni_rate','0','.01'))
         +cell('Avg Value per UOM (&#8377;)',num('ni_avgValue','optional','.01'))
+        +'</div>'
       +'</div>'
       +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">'
       +'<button type="button" id="ni_cancel" class="btn" style="background:#e2e8f0;color:#0f172a;">Cancel</button>'
@@ -13684,6 +13823,7 @@ function openNewItemMasterModal(target,opts){
     // created, so the moment what is typed matches one, say so — the save
     // refuses it anyway, and this says why before the button is pressed.
     nameBox.addEventListener('input',refreshNewItemNameHint_);
+    byId('ni_trackStock')?.addEventListener('change',()=>sarvStockFormSync_('ni'));
   }
   // The dropdown under Item Name is the live Item Master list, so a part that
   // already exists is offered rather than entered a second time.
@@ -13708,7 +13848,7 @@ function openNewItemMasterModal(target,opts){
   // screens always offer exactly the same lists without a second copy to keep.
   const mirror=(from,to,fallback)=>{const s=byId(from),d=byId(to);if(d)d.innerHTML=s?s.innerHTML:fallback;};
   mirror('mi_category','ni_cat','<option value="">— Select —</option>');
-  mirror('mi_uom','ni_uom','<option>PCS</option>');
+  mirror('mi_uom','ni_uom','<option value="">-- Select UOM --</option><option>PCS</option>');
   mirror('mi_gst','ni_gst','<option>5</option><option>12</option><option>18</option><option>28</option><option>0</option>');
   /* Make / Brand, Item Size and Material Type are free text with a suggestion
      list built from what the master already holds — the same lists the Item
@@ -13729,8 +13869,11 @@ function openNewItemMasterModal(target,opts){
   ['ni_name','ni_desc','ni_make','ni_msv','ni_itemSize','ni_materialType','ni_stdOrderQty','ni_avgValue']
     .forEach(id=>{const e=byId(id);if(e)e.value='';});
   if(byId('ni_rate'))byId('ni_rate').value='0';
+  if(byId('ni_trackStock'))byId('ni_trackStock').value='';   // Stock starts unselected on a new item
+  sarvStockFormSync_('ni');
   if(byId('ni_excessTol'))byId('ni_excessTol').value=String(SARV_DEFAULT_EXCESS_TOL);
   if(byId('ni_cat'))byId('ni_cat').value='';
+  if(byId('ni_uom'))byId('ni_uom').value='';   // the UOM is chosen on purpose, never a default
   if(byId('ni_gst'))byId('ni_gst').value=String(SARV_DEFAULT_GST);
   if(opts&&opts.name&&byId('ni_name'))byId('ni_name').value=String(opts.name).trim().toUpperCase();
   refreshNewItemNameHint_();
@@ -13754,6 +13897,9 @@ async function saveNewItemFromModal_(){
   const name=(byId('ni_name')?.value||'').trim().toUpperCase();
   if(!name){showToast('Item Name required!','error');byId('ni_name')?.focus();return;}
   if(itemNegativeBox_([['ni_rate','Rate'],['ni_msv','Minimum Stock Qty (MSV)'],['ni_stdOrderQty','Standard Order Qty']]))return;
+  if(!(byId('ni_uom')?.value||'').trim()){showToast('Select the UOM: it is compulsory','error');byId('ni_uom')?.focus();return;}
+  const stockV=String(byId('ni_trackStock')?.value||'').toUpperCase();
+  if(stockV!=='YES'&&stockV!=='NO'){showToast('Select Stock: Yes or No','error');byId('ni_trackStock')?.focus();return;}
   // Same rule the Item Master screen applies: one name, one master row.
   if(newItemDuplicate_(name))
     return showToast('"'+name+'" is already in the Item Master. Select it from the list.','warn');
@@ -13770,7 +13916,7 @@ async function saveNewItemFromModal_(){
       // Master form stores it — a column of its own would need a migration
       // and would orphan everything already saved there.
       sub_category:(byId('ni_msv')?.value||'').trim()||null,
-      uom:(byId('ni_uom')?.value||'PCS').trim()||'PCS',
+      uom:(byId('ni_uom')?.value||'').trim(),
       rate:Number(byId('ni_rate')?.value||0),
       gst_pct:Number(byId('ni_gst')?.value||SARV_DEFAULT_GST),
       /* Three columns a database may not have yet — saveItemRow_ drops
@@ -13781,8 +13927,13 @@ async function saveNewItemFromModal_(){
       material_type:(byId('ni_materialType')?.value||'').trim()||null,
       std_order_qty:(byId('ni_stdOrderQty')?.value||'').trim()===''?null:Number(byId('ni_stdOrderQty').value),
       excess_tol_pct:excessTolFromBox_('ni_excessTol'),
-      avg_value_uom:avgValueFromBox_('ni_avgValue')
+      avg_value_uom:avgValueFromBox_('ni_avgValue'),
+      ...sarvStockPayload_(byId('ni_trackStock')?.value)
     };
+    if(stockV==='NO'){   // a name only: the hidden fields are not asked or saved
+      const keep={name:payload.name,uom:payload.uom,track_stock:false,rate:0,gst_pct:SARV_DEFAULT_GST};
+      Object.keys(payload).forEach(k=>delete payload[k]);Object.assign(payload,keep);
+    }
     // ITEM ADD APPROVAL: the item is only REQUESTED here; an approver adds it from the launcher (see sarvItemReqSend_)
     const req=await sarvItemReqSend_(payload);
     if(req.mode==='cancel')return;   // no approver chosen: the popup stays as typed
@@ -13986,6 +14137,7 @@ function avgValueFromBox_(id){
   return raw===''||isNaN(n)||n<0?null:n;
 }
 function isBelowMsv_(row){
+  if(row.noStock)return false;
   const msv=itemMsv_(row.it);
   return msv!=null&&msv>0&&row.bal<msv;
 }
@@ -14109,6 +14261,7 @@ window.renderItemMasterTable=function(){
      other list. Set before the two early returns below, so an emptied filter
      leaves it empty rather than stale. */
   sarvItemMasterShown=rows;
+  imKindBarSync_();
   updateItemMasterSortIndicators_();
   imRenderFilterIndicators_();
   imRenderSlicers_();
@@ -14163,6 +14316,7 @@ window.renderItemMasterTable=function(){
     return `<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;${off?'background:#f8fafc;opacity:.62;':''}" data-id="${it.id}">
         <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
         <td data-imc="code" style="padding:5px 6px;font-weight:700;color:#0369a1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escText(it.item_code)}">${escText(it.item_code)}</td>
+        <td data-imc="sel" class="im-selcol" style="padding:5px 6px;text-align:center;"><input type="checkbox" class="im-sel" data-id="${it.id}"${(sarvImMove.has(String(it.id))?sarvImMove.get(String(it.id)).to==='YES':!row.noStock)?' checked':''} title="${sarvImMove.has(String(it.id))?'Moving in a few seconds: tick / untick again to stop it':'Ticked = this item keeps stock. Untick: it moves to the Non-stock items in 10 seconds (tick it on the Non-stock page to bring it back).'}" style="width:14px;height:14px;cursor:pointer;"></td>
         <td data-imc="name" style="padding:5px 6px;font-weight:700;">${escText(it.name)}${off?` <span style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:1px 7px;font-size:9px;font-weight:800;" title="${escText('Inactive'+(it.deactivated_by?' by '+it.deactivated_by:'')+(it.deactivate_reason?': '+it.deactivate_reason:'')+' — not offered in new entries; this name stays reserved')}">INACTIVE</span>`:''}${(it.rev_no||1)>1?` <span style="color:#7c3aed;font-size:9px;font-weight:800;" title="${escText('Revision '+it.rev_no+(it.rev_reason?': '+it.rev_reason:''))}">REV ${it.rev_no}</span>`:''}</td>
         <td data-imc="desc" style="padding:5px 6px;color:#64748b;">${escText(it.description||'—')}</td>
         <td data-imc="cat" style="padding:5px 6px;">${escText(it.category||'—')}</td>
@@ -14176,11 +14330,11 @@ window.renderItemMasterTable=function(){
         <td data-imc="msv" style="padding:5px 6px;text-align:center;font-weight:600;color:#475569;">${msv!=null?q2(msv):'—'}</td>
         <td data-imc="soq" style="padding:5px 6px;text-align:center;font-weight:600;color:#475569;">${soq!=null?q2(soq):'—'}</td>
         <td data-imc="xtol" style="padding:5px 6px;text-align:center;font-weight:600;color:#7c3aed;" title="Up to this % over the PO line (qty / weight, same rate) is received without MD Inward Approval${it.excess_tol_pct==null||String(it.excess_tol_pct).trim()===''?' · default':''}">${q2(itemExcessTol_(it))}%</td>
-        <td data-imc="in" style="padding:5px 6px;text-align:center;font-weight:600;color:#15803d;">${q2(inQty)}</td>
+        ${row.noStock?`<td data-imc="in" style="padding:5px 6px;text-align:center;font-weight:800;font-size:10px;color:#64748b;background:#f1f5f9;white-space:nowrap;" title="Stock = No: a name only, no stock is kept for this item">NO STOCK</td><td data-imc="out" style="padding:5px 6px;text-align:center;color:#94a3b8;background:#f1f5f9;">—</td><td data-imc="bal" style="padding:5px 6px;text-align:center;color:#94a3b8;background:#f1f5f9;">—</td>`:`<td data-imc="in" style="padding:5px 6px;text-align:center;font-weight:600;color:#15803d;">${q2(inQty)}</td>
         <td data-imc="out" style="padding:5px 6px;text-align:center;font-weight:600;color:#b91c1c;">${q2(outQty)}</td>
-        <td data-imc="bal" style="padding:5px 6px;text-align:center;background:${below?'#fee2e2':'transparent'};font-weight:700;color:${below?'#b91c1c':balColor};"${below?` title="Balance ${q2(bal)} is below the minimum stock qty of ${q2(msv)}"`:''}>${q2(bal)}${below?'':''}</td>
+        <td data-imc="bal" style="padding:5px 6px;text-align:center;background:${below?'#fee2e2':'transparent'};font-weight:700;color:${below?'#b91c1c':balColor};"${below?` title="Balance ${q2(bal)} is below the minimum stock qty of ${q2(msv)}"`:''}>${q2(bal)}${below?'':''}</td>`}
         <td data-imc="pipe" style="padding:5px 6px;text-align:center;">${imPipeCell_(it,q2)}</td>
-        <td class="im-newpr-col" style="padding:5px 6px;text-align:center;"><input type="checkbox" class="im-pr-sel" data-id="${it.id}"${sarvItemPrSel.has(String(it.id))?' checked':''}${prAdmin?'':' disabled'} title="${prAdmin?(soq!=null?'Qty '+soq+' on the New PR (Std Order Qty)':'No Std Order Qty set; enter the qty on the PR yourself'):'Only the Admin can tick this'}" style="width:14px;height:14px;cursor:${prAdmin?'pointer':'not-allowed'};"></td>
+        <td data-imc="newpr" class="im-newpr-col" style="padding:5px 6px;text-align:center;"><input type="checkbox" class="im-pr-sel" data-id="${it.id}"${sarvItemPrSel.has(String(it.id))?' checked':''}${prAdmin?'':' disabled'} title="${prAdmin?(soq!=null?'Qty '+soq+' on the New PR (Std Order Qty)':'No Std Order Qty set; enter the qty on the PR yourself'):'Only the Admin can tick this'}" style="width:14px;height:14px;cursor:${prAdmin?'pointer':'not-allowed'};"></td>
         <td style="padding:5px 6px;text-align:center;">
           ${imActionHtml_(it)}
         </td>
@@ -14194,7 +14348,7 @@ window.renderItemMasterTable=function(){
   // across the list would be a number that means nothing.
   // Columns hidden from the Columns popup drop out of that span, or the
   // figures would slide out from under their own headers.
-  const labelSpan=1+IM_LABEL_COLS.filter(k=>!hiddenCols.has(k)).length;
+  const labelSpan=1+IM_LABEL_COLS.filter(k=>!hiddenCols.has(k)).length;   // # + the columns up to Make that are shown
   const totalsRow=`<tr style="background:#f1f5f9;color:#0f172a;font-weight:700;border-bottom:2px solid #cbd5e1;">
       <td colspan="${labelSpan}" style="padding:6px 8px;text-align:right;">SUBTOTAL (${rows.length} shown)</td>
       <td data-imc="msv" style="padding:6px;text-align:center;color:#94a3b8;">—</td>
@@ -14204,11 +14358,12 @@ window.renderItemMasterTable=function(){
       <td data-imc="out" style="padding:6px;text-align:center;color:#b91c1c;">${q2(totalOut)}</td>
       <td data-imc="bal" style="padding:6px;text-align:center;color:${totalBal<0?'#b91c1c':'#0f172a'};">${q2(totalBal)}</td>
       <td data-imc="pipe" style="padding:6px;text-align:center;color:#1d4ed8;" title="Pending PR / PO qty of the items shown">${sarvImPipe?q2(totalPipe):'…'}</td>
-      <td class="im-newpr-col" style="padding:6px;text-align:center;" title="Ticked for New PR">${sarvItemPrSel.size||'—'}</td>
+      <td data-imc="newpr" class="im-newpr-col" style="padding:6px;text-align:center;" title="Ticked for New PR">${sarvItemPrSel.size||'—'}</td>
       <td></td>
     </tr>`;
   tb.innerHTML=totalsRow+rows.slice(0,IM_FIRST_ROWS).map((r,j)=>rowHtml(r,j)).join('');
   sarvSyncItemPrSelUi_();
+  imSelSync_();
   let at=IM_FIRST_ROWS;
   if(at<rows.length){
     imRenderMore=()=>{
@@ -14847,8 +15002,60 @@ function sarvTrimsPrNotify_(reqNo){
   }catch(e){ console.warn('[SARV] trims PR write-back skipped:',e.message||e); }
   showToast('PR '+escText(reqNo)+' has been created. Trims Manager was not open, so select it yourself in its PR NO. column (Manufacturing › Trims Manager → ⟳ Store Data).','warn');
 }
+/* STOCK TICK COLUMN: untick = move to Non-stock in 10 seconds, tick on the Non-stock page = move to Stock; Undo inside the 10 seconds. */
+function imMoveBarSync_(){
+  let bar=byId('imMoveBar');
+  if(!sarvImMove.size){if(bar)bar.remove();return;}
+  if(!bar){
+    bar=document.createElement('div');bar.id='imMoveBar';
+    bar.style.cssText='position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:31600;background:#0f172a;color:#fff;border-radius:12px;padding:10px 16px;font-size:13px;font-weight:700;box-shadow:0 12px 34px rgba(15,23,42,.45);display:flex;align-items:center;gap:14px;';
+    bar.innerHTML='<span id="imMoveTxt"></span><button type="button" id="imMoveUndo" style="border:0;background:#fbbf24;color:#0f172a;border-radius:8px;padding:6px 12px;font-weight:900;cursor:pointer;">Undo</button>';
+    document.body.appendChild(bar);
+    byId('imMoveUndo').addEventListener('click',imMoveUndoAll_);
+  }
+  const now=Date.now();let ns=0,st=0,soon=1e9;
+  sarvImMove.forEach(m=>{if(m.to==='NO')ns++;else st++;soon=Math.min(soon,Math.max(0,Math.ceil((m.due-now)/1000)));});
+  byId('imMoveTxt').textContent=(ns?ns+' item'+(ns>1?'s':'')+' → Non-stock':'')+(ns&&st?' · ':'')+(st?st+' item'+(st>1?'s':'')+' → Stock':'')+' in '+soon+' s';
+}
+function imMoveUndoAll_(){
+  sarvImMove.forEach((m,id)=>{clearTimeout(m.t);});
+  sarvImMove.clear();imMoveBarSync_();renderItemMasterTable();
+}
+let imMoveReload=0;
+async function imMoveFlush_(id){
+  const m=sarvImMove.get(id);if(!m)return;
+  sarvImMove.delete(id);imMoveBarSync_();
+  const row=sarvItemMasterRows.find(r=>String(r.it.id)===id);if(!row)return;
+  const flag=m.to==='YES';
+  try{
+    await imRevArchive_(row.it,'EDIT',null,[{k:'track_stock',l:'STOCK (YES / NO)',o:flag?'false':'true',n:flag?'true':'false'}]);
+    const {error,dropped}=await saveItemRow_({track_stock:flag},id);
+    if(error)throw error;
+    if((dropped||[]).indexOf('track_stock')>=0){warnItemColumnsMissing_(dropped);renderItemMasterTable();return;}   // the column is missing: nothing was saved
+    showToast('"'+row.it.name+'" moved to '+(flag?'Stock items':'Non-stock items'));
+  }catch(e){dbError(e);renderItemMasterTable();return;}
+  clearTimeout(imMoveReload);imMoveReload=setTimeout(()=>{if(typeof loadItemMaster==='function')loadItemMaster();},500);
+}
+function imMoveToggle_(cb){
+  const id=String(cb.dataset.id),row=sarvItemMasterRows.find(r=>String(r.it.id)===id);if(!row)return;
+  const was=!row.noStock,want=cb.checked,old=sarvImMove.get(id);
+  if(old){clearTimeout(old.t);sarvImMove.delete(id);}
+  if(want===was){imMoveBarSync_();renderItemMasterTable();return;}   // put back: nothing to do
+  if(!sarvCan('EDIT')){cb.checked=was;sarvDeny('EDIT');return;}
+  if(!want&&Math.abs(Number(row.bal)||0)>0.0001){
+    cb.checked=true;showToast('"'+row.it.name+'" still has a stock balance of '+nNum_(row.bal)+' '+(row.it.uom||'')+': it cannot become a Non-stock item','warn');return;
+  }
+  sarvImMove.set(id,{to:want?'YES':'NO',due:Date.now()+IM_MOVE_MS,t:setTimeout(()=>imMoveFlush_(id),IM_MOVE_MS)});
+  const tr=cb.closest('tr');if(tr)tr.style.background='#fffbeb';
+  imMoveBarSync_();
+  if(!imMoveTick){imMoveTick=setInterval(()=>{if(!sarvImMove.size){clearInterval(imMoveTick);imMoveTick=0;}imMoveBarSync_();},1000);}
+}
+let imMoveTick=0;
+function imSelSync_(){imMoveBarSync_();}
 document.addEventListener('DOMContentLoaded',()=>{
   byId('itemMasterBody')?.addEventListener('change',e=>{
+    const sc=e.target.closest('.im-sel');
+    if(sc){imMoveToggle_(sc);return;}
     const cb=e.target.closest('.im-pr-sel');if(!cb)return;
     if(!sarvTabVisible('MD_ITEM_NEWPR')){cb.checked=false;return showToast('Your role does not have access to New PR Generation','warn');}
     if(cb.checked)sarvItemPrSel.add(String(cb.dataset.id));else sarvItemPrSel.delete(String(cb.dataset.id));
@@ -15182,8 +15389,9 @@ window.loadItemMaster=async function(){
     inLines.forEach(r=>{inMap[r.item_id]=(inMap[r.item_id]||0)+Number(r.qty||0);});
     outLines.forEach(r=>{outMap[r.item_id]=(outMap[r.item_id]||0)+Number(r.qty||0);});
     sarvItemMasterRows=items.map(it=>{
-      const inQty=inMap[it.id]||0,outQty=outMap[it.id]||0;
-      return {it,inQty,outQty,bal:inQty-outQty,catKey:(it.category&&it.category.trim())?it.category.trim():'(No Category)'};
+      const noStock=!sarvItemStocked_(it);   // Stock = No: never any IN / OUT / balance
+      const inQty=noStock?0:(inMap[it.id]||0),outQty=noStock?0:(outMap[it.id]||0);
+      return {it,inQty,outQty,noStock,bal:inQty-outQty,catKey:(it.category&&it.category.trim())?it.category.trim():'(No Category)'};
     });
     /* Column filters deliberately SURVIVE a Refresh. Someone narrowing down to
        one vendor's electricals and then hitting Refresh wants the same view
@@ -15555,6 +15763,8 @@ window.editMasterItem=function(id){
   set('mi_itemName',it.name);
   set('mi_itemDesc',it.description);
   set('mi_minStockQty',it.sub_category);
+  set('mi_trackStock',sarvItemStocked_(it)?'YES':'NO');
+  sarvStockFormSync_('mi');
   set('mi_rate',it.rate!=null?it.rate:0);
   set('mi_avgValue',itemAvgValue_(it));
   set('mi_make',it.make);
@@ -15607,7 +15817,9 @@ window.cancelItemEdit=function(){
     .forEach(id=>{const e=byId(id);if(e)e.value='';});
   if(byId('mi_excessTol'))byId('mi_excessTol').value=String(SARV_DEFAULT_EXCESS_TOL);
   if(byId('mi_rate'))byId('mi_rate').value='0';
-  if(byId('mi_uom'))byId('mi_uom').value='PCS';
+  if(byId('mi_trackStock'))byId('mi_trackStock').value='';   // Stock starts unselected on a new item
+  sarvStockFormSync_('mi');
+  if(byId('mi_uom'))byId('mi_uom').value='';   // nothing pre-selected: UOM is compulsory
   if(byId('mi_category'))byId('mi_category').value='';
   // GST too: without this, the GST % of the item last edited (say 5) silently went into the NEXT new item
   if(byId('mi_gst'))byId('mi_gst').value=String(SARV_DEFAULT_GST);
@@ -15650,6 +15862,9 @@ window.addMasterItem=async function(){
   const name=(byId('mi_itemName')?.value||'').trim().toUpperCase();
   if(!name){showToast('Item Name required!','error');byId('mi_itemName')?.focus();return;}
   if(itemNegativeBox_([['mi_rate','Rate'],['mi_minStockQty','Minimum Stock Qty (MSV)'],['mi_stdOrderQty','Standard Order Qty']]))return;
+  if(!(byId('mi_uom')?.value||'').trim()){showToast('Select the UOM: it is compulsory','error');byId('mi_uom')?.focus();return;}
+  const stockV=String(byId('mi_trackStock')?.value||'').toUpperCase();
+  if(stockV!=='YES'&&stockV!=='NO'){showToast('Select Stock: Yes or No','error');byId('mi_trackStock')?.focus();return;}
   if(!SB_READY){showToast('Please configure Supabase','warn');return;}
   const editingId=sarvEditingItemId;
   if(editingId&&!sarvCan('EDIT'))return sarvDeny('EDIT');
@@ -15688,7 +15903,7 @@ window.addMasterItem=async function(){
       // column would need a migration and would orphan that data.
       sub_category:(byId('mi_minStockQty')?.value||'').trim()||null,
       rate:Number(byId('mi_rate')?.value||0),
-      uom:(byId('mi_uom')?.value||'PCS').trim()||'PCS',
+      uom:(byId('mi_uom')?.value||'').trim(),
       make:(byId('mi_make')?.value||'').trim()||null,
       // Per-item GST. Dropped and retried without it if the column is not in
       // the database yet (see the catch below), so this save never fails on a
@@ -15705,8 +15920,16 @@ window.addMasterItem=async function(){
       material_type:(byId('mi_materialType')?.value||'').trim()||null,
       std_order_qty:(byId('mi_stdOrderQty')?.value||'').trim()===''?null:Number(byId('mi_stdOrderQty').value),
       excess_tol_pct:excessTolFromBox_('mi_excessTol'),
-      avg_value_uom:avgValueFromBox_('mi_avgValue')
+      avg_value_uom:avgValueFromBox_('mi_avgValue'),
+      ...sarvStockPayload_(byId('mi_trackStock')?.value)
     };
+    if(stockV==='NO'){
+      // a name only: nothing else is asked or saved (an existing item keeps what it already holds; a new one gets the usual defaults)
+      const keep={name:payload.name,uom:payload.uom,track_stock:false};
+      Object.keys(payload).forEach(k=>delete payload[k]);
+      Object.assign(payload,keep);
+      if(!editingId){payload.rate=0;payload.gst_pct=SARV_DEFAULT_GST;}
+    }
     if(editingId){
       /* REVISIONS (ITEM MASTER › ACTIVE / INACTIVE + REVISIONS block): like Brand Master, the item as it was is archived
          in master_revisions BEFORE the change. Update Item = EDIT (a mistake fixed, rev stays); Revise Item = REVISE
@@ -15883,7 +16106,7 @@ const SARV_ITEM_REV_FIELDS=[
   {k:'name',l:'ITEM NAME'},{k:'description',l:'DESCRIPTION'},{k:'category',l:'CATEGORY'},{k:'item_size',l:'SIZE'},
   {k:'material_type',l:'MATERIAL'},{k:'rate',l:'RATE',num:1},{k:'avg_value_uom',l:'AVG VALUE / UOM',num:1},{k:'gst_pct',l:'GST %',num:1},
   {k:'uom',l:'UOM'},{k:'make',l:'MAKE'},{k:'sub_category',l:'MIN STOCK QTY (MSV)',num:1},{k:'std_order_qty',l:'STD ORDER QTY',num:1},
-  {k:'excess_tol_pct',l:'PO EXCESS ALLOWED %',num:1}
+  {k:'excess_tol_pct',l:'PO EXCESS ALLOWED %',num:1},{k:'track_stock',l:'STOCK (YES / NO)'}
 ];
 // the name a saved entry line shows: the one it was saved with, else the item's current name
 // the saved-name column exists once ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql has run (the items then carry is_active): '' before that
@@ -17001,7 +17224,7 @@ const SARV_DROPDOWNS=[
   {key:'erp_itemUom',label:'UOM (Unit of Measure)',
    hint:'Item Master › UOM, the New Item popup and the PR item rows',
    where:'#mi_uom → #ni_uom',
-   selects:[{id:'mi_uom',pick:'PCS'}],
+   selects:[{id:'mi_uom',placeholder:'-- Select UOM --'}],   // nothing pre-selected: the UOM is chosen on purpose for every new item
    def:['PCS','BOX','KGS','ROLL','LTR','SQFT','SET','KG','FEET','PKT','HOUR','ROUND','MTR','BANDAL','BORA','FT']},
   {key:'erp_itemGst',label:'GST %',
    hint:'The item\'s GST rate; Inward rows and PO lines auto-fill from it',
@@ -17169,6 +17392,10 @@ const SARV_DROPDOWNS=[
    hint:'Fabric Master › FABRIC QUALITY (Excel ki validation list)',
    where:'Fabric Master form + filter',
    def:['MINK','MINK PLUS','SUPERSOFT','SUPER CLOUDY','DIGITAL-350GSM','DIGITAL-450GSM']},
+  {key:'erp_fabricStenterFinish',label:'Fabric Stenter Finish: after',
+   hint:'Fabric Master › STENTER FINISH AFTER: the stage the finishing stenter runs after (the phone Fabric Master app reads the same list)',
+   where:'Fabric Master form + filter',
+   def:['AFTER DRYER','AFTER RAISING','AFTER FINAL']},
   {key:'erp_brandCategory',label:'Brand Category',
    hint:'Brand Master › CATEGORY. Note: Fabric Quality has "SUPERSOFT" but the Brand sheet has "SUPER SOFT"; that is why the two lists are kept separate.',
    where:'Brand Master form + filter',
@@ -18290,17 +18517,17 @@ async function buildItemLedger(){
     fetchAllRows('outward_lines','qty,uom,'+sarvItemStampCol_()+'items(id,name,description,category,uom),outward_entries(document_no,entry_type,outward_date,party_name,receiver_name,created_at)','id',sarvStoreQ)
   ]);
 
-  const moves=[];
+  const moves=[],NS=sarvNoStockIds_();   // Stock = No items have no ledger
   (inRows||[]).forEach(l=>{
     const e=l.inward_entries,it=l.items;
-    if(!e||!it)return;
+    if(!e||!it||NS.has(String(it.id)))return;
     moves.push({itemId:it.id,item:it,dir:'In',date:e.receiving_date||(e.created_at||'').slice(0,10),
       party:e.supplier_name||'-',doc:e.document_no||'',entryType:e.entry_type||'INWARD',
       qty:pNum(l.qty),uom:l.uom||itemLineField_(l,'uom'),saved:itLeSaved_(l)});
   });
   (outRows||[]).forEach(l=>{
     const e=l.outward_entries,it=l.items;
-    if(!e||!it)return;
+    if(!e||!it||NS.has(String(it.id)))return;
     moves.push({itemId:it.id,item:it,dir:'Out',date:e.outward_date||(e.created_at||'').slice(0,10),
       party:e.party_name||e.receiver_name||'-',doc:e.document_no||'',entryType:e.entry_type||'OUTWARD',
       qty:pNum(l.qty),uom:l.uom||itemLineField_(l,'uom'),saved:itLeSaved_(l)});
@@ -18527,6 +18754,8 @@ const CONS_TYPES={
   'ISSUE':     {side:'OUT', table:'outward_entries', dateCol:'outward_date',   partyCol:'party_name',    natureCol:'nature_of_dispatch', natures:['CONSUMABLE']},
   // Unused material of an Issue coming back (ISSUE RETURN section); without this row the report dropped it.
   'ISSUE RETURN':{side:'IN', table:'inward_entries',  dateCol:'receiving_date', partyCol:'supplier_name', natureCol:'nature_of_inward',   natures:['Issue Return']},
+  // Material taken over with the old company, booked by the Previous Stock app (previous-stock.html); it is stock coming IN, so the balance needs it.
+  'PREVIOUS STOCK':{side:'IN', table:'inward_entries',  dateCol:'receiving_date', partyCol:'supplier_name', natureCol:'nature_of_inward',   natures:['Previous Stock']},
 };
 // "Repaired" is what an inward Return is stored as; the form shows "Return".
 const CONS_NATURE_LABEL={Repaired:'Return (Repaired)'};
@@ -18946,7 +19175,7 @@ async function buildConsumptionReport(){
   const touchedDocs=new Set();
   const addLine=(l,entry)=>{
     const it=itemById[l.item_id];
-    if(!it)return;                       // line pointing at a deleted item
+    if(!it||!sarvItemStocked_(it))return;   // a deleted item / a Stock = No item (no stock movement)
     const party=entry.party&&entry.party!=='-'?entry.party:'';
     const key=l.item_id+'|'+party;
     let row=rowMap.get(key);
@@ -19704,7 +19933,7 @@ function consPrintFallbackTab_(html){
 function consResetFilters_(){
   // The four entry types ticked, not BALANCE: it is an extra column, not a
   // default (there's no reason to give every report a duplicated column).
-  consSetMulti_('consEntryType',['INWARD','INWARD NB','OUTWARD','ISSUE','ISSUE RETURN']);
+  consSetMulti_('consEntryType',['INWARD','INWARD NB','OUTWARD','ISSUE','ISSUE RETURN','PREVIOUS STOCK']);
   // A fortnight is what the reference sheet shows and what fits on a screen
   // without scrolling sideways — a sensible place to start, not a limit.
   const to=consIsoDate_(new Date()), from=consAddDays_(to,-13);
@@ -20372,7 +20601,7 @@ window.loadReports=async function(){
     const prog=(what)=>n=>{if(statusEl)statusEl.textContent='Loading '+what+'... '+n+' read';};
     // ── Inward entries ────────────────────────────────────────
     const nbOff=sarvNbOff_();   // NB SWITCH: the INWARD NB bills are left out of the list (and so of its CSV / PDF / Excel)
-    const fetchInward=['ALL','INWARD','INWARD_ONLY','INWARD NB',SARV_IR_TYPE].includes(typeF)&&!(nbOff&&typeF==='INWARD NB');
+    const fetchInward=['ALL','INWARD','INWARD_ONLY','INWARD NB',SARV_IR_TYPE,'PREVIOUS STOCK'].includes(typeF)&&!(nbOff&&typeF==='INWARD NB');
     if(fetchInward){
       const build=()=>{
         let q=SB.from('inward_entries').select(`id,document_no,entry_type,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,rate,line_total,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
@@ -20380,7 +20609,8 @@ window.loadReports=async function(){
         if(typeF==='INWARD_ONLY')q=q.eq('entry_type','INWARD');
         else if(typeF==='INWARD NB')q=q.eq('entry_type','INWARD NB');
         else if(typeF===SARV_IR_TYPE)q=q.eq('entry_type',SARV_IR_TYPE);
-        else if(typeF==='INWARD')q=q.in('entry_type',['INWARD','INWARD NB',SARV_IR_TYPE]);
+        else if(typeF==='PREVIOUS STOCK')q=q.eq('entry_type','PREVIOUS STOCK');
+        else if(typeF==='INWARD')q=q.in('entry_type',['INWARD','INWARD NB',SARV_IR_TYPE,'PREVIOUS STOCK']);
         if(dateFrom)q=q.gte('receiving_date',dateFrom);
         if(dateTo)q=q.lte('receiving_date',dateTo);
         return q;
@@ -20470,7 +20700,7 @@ function sarvRenderReports_(){
       +(sarvReportsProblems.length?' · ⚠ '+sarvReportsProblems.join(' · '):'');
     if(statusEl)statusEl.style.color=sarvReportsProblems.length?'#b91c1c':'';
     if(!filtered.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:30px;color:#94a3b8;">No records found</td></tr>';return;}
-    const tc={'INWARD':'#0284c7','INWARD NB':'#dc2626','OUTWARD':'#166534','ISSUE':'#7c3aed','ISSUE RETURN':'#0e7490'};
+    const tc={'INWARD':'#0284c7','INWARD NB':'#dc2626','OUTWARD':'#166534','ISSUE':'#7c3aed','ISSUE RETURN':'#0e7490','PREVIOUS STOCK':'#b45309'};
     /* RECORD CHANGE APPROVAL (sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql, 2026-12-01): Edit and Cancel are shown to EVERY
        user; pressing one asks the MD for approval (see the block above cancelStoreRecord). A server without the
        migration keeps the old rule: Edit / Delete rights from Admin Panel › Feature Access. */
@@ -20501,7 +20731,7 @@ function sarvRenderReports_(){
           </div>
         </td>
         <td style="padding:5px 6px;text-align:center;">
-          ${(canEdit&&!r.cancelled)?`<div style="display:flex;gap:4px;justify-content:center;">${(canEditRec&&!(rcrOn&&r.type==='ISSUE RETURN'))?`<button type="button" data-edit-kind="${escText(r.kind)}" data-edit-id="${escText(r.id)}" data-edit-no="${escText(r.no||'')}" title="${rcrOn?'Edit this bill: the MD must approve first (you ask with remarks; once approved you can edit it one time)':'Open this Record No.\'s full entry in edit mode'}" style="background:#eff6ff;border:1px solid #93c5fd;color:#1d4ed8;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;">✎</button>`:''}${canCancelRec?`<button type="button" data-cancel-kind="${escText(r.kind)}" data-cancel-id="${escText(r.id)}" data-cancel-no="${escText(r.no||'')}" title="${rcrOn?'Cancel this bill: the MD must approve first (you ask with remarks; once approved you can cancel it one time)':'Cancel this Record No.'}" style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:800;cursor:pointer;">✕</button>`:''}</div>${rcrOn?sarvRcrChip_(r):''}`:'<span style="color:#cbd5e1;">—</span>'}
+          ${(canEdit&&!r.cancelled)?`<div style="display:flex;gap:4px;justify-content:center;">${(canEditRec&&!(rcrOn&&(r.type==='ISSUE RETURN'||r.type==='PREVIOUS STOCK')))?`<button type="button" data-edit-kind="${escText(r.kind)}" data-edit-id="${escText(r.id)}" data-edit-no="${escText(r.no||'')}" title="${rcrOn?'Edit this bill: the MD must approve first (you ask with remarks; once approved you can edit it one time)':'Open this Record No.\'s full entry in edit mode'}" style="background:#eff6ff;border:1px solid #93c5fd;color:#1d4ed8;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;">✎</button>`:''}${canCancelRec?`<button type="button" data-cancel-kind="${escText(r.kind)}" data-cancel-id="${escText(r.id)}" data-cancel-no="${escText(r.no||'')}" title="${rcrOn?'Cancel this bill: the MD must approve first (you ask with remarks; once approved you can cancel it one time)':'Cancel this Record No.'}" style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:800;cursor:pointer;">✕</button>`:''}</div>${rcrOn?sarvRcrChip_(r):''}`:'<span style="color:#cbd5e1;">—</span>'}
         </td>
       </tr>`;
     }).join('');
@@ -20545,7 +20775,12 @@ function sarvRenderReports_(){
      the launcher (own PIN); PENDING = says so, offers Withdraw; APPROVED (mine, 24 h, not used) = the edit / cancel opens
      (SARV_RCR.act remembers which request it is, per bill). ONE time: rcr_use is called when the save / cancel went through
      (sarvRcrUse_ before clearInwardForm / clearOutwardForm, and at the end of cancelStoreRecord); then a new request is needed.
-   The Admin has no shortcut. A server without the migration (noMig) keeps the old Edit / Delete rights. */
+   The Admin has no shortcut. A server without the migration (noMig) keeps the old Edit / Delete rights.
+   GM / EA HOLD UNLOCK (2026-12-19, sql/RCR_GM_HOLD_UNLOCK_MIGRATION.sql): an EDIT of a bill that the GM or the EA has put on HOLD in
+   Bill Check can be unlocked at once by that person: the Edit asks (instead of going straight to the MD request) which GM / EA +
+   his / her OWN PIN (sarvRcrGmUnlock_ -> rcr_hold_unlock; the steps = rcr_hold_steps_() on the server); that makes the same one-time
+   24 h approval row the MD's approval makes, so everything after it (the edit, rcr_use, the log, the checks starting again) is
+   unchanged. "Ask the MD instead" stays in the same box. A server without that SQL simply goes to the MD request as before. */
 var SARV_RCR={map:{},at:0,busy:false,act:{},noMig:false,sig:''};   // act: the approvals this page may use, by 'kind:id|ACTION'
 async function sarvRcrRpc_(fn,args){
   if(!SB_READY)return {ok:false,error:'NET'};
@@ -20629,8 +20864,68 @@ async function sarvRcrGate_(action,kind,id,no){
     showToast('Another request for '+escText(no)+' is open ('+escText(q.action==='CANCEL'?'Cancel':'Edit')+' by <b>'+escText(q.requestedBy||'someone')+'</b>, '+escText(q.status==='APPROVED'?'approved':'waiting for the MD')+'). Only one request can be open on a bill.','warn');
     return false;
   }
+  if(action==='EDIT'){
+    const g=await sarvRcrRpcGm_('rcr_hold_info',{p_kind:kind,p_record_id:String(id)});
+    if(g.ok&&(g.data.held||(g.data.users||[]).length)){   // on GM / EA hold, or any bill: the GM may allow the correction with his / her own PIN
+      const pick=await sarvRcrGmUnlock_(kind,id,no,g.data);
+      if(pick==='DONE'){sarvRcrRefresh_(true);return sarvRcrGate_(action,kind,id,no);}   // now APPROVED (decided by the GM): opens the edit
+      if(pick!=='MD')return false;
+    }
+  }
   await sarvRcrAsk_(action,kind,id,no);
   return false;
+}
+// the GM / EA hold calls must never switch the whole Record Change Approval off when their SQL is not installed yet
+async function sarvRcrRpcGm_(fn,args){
+  const was=SARV_RCR.noMig;
+  const r=await sarvRcrRpc_(fn,args);
+  if(r.error==='NO_MIGRATION'){SARV_RCR.noMig=was;return {ok:false,error:'GM_NO_MIG'};}
+  return r;
+}
+const SARV_RCR_GM_ERR={WRONG_PIN:'Wrong PIN. Try again.',TOO_MANY_ATTEMPTS:'Too many wrong PINs for this person. Wait 15 minutes, or ask the MD.',NOT_ON_HOLD:'This bill is no longer on hold.',
+  NOT_STEP_USER:'This person cannot check bills at the step that holds this bill.',REQUEST_OPEN:'Another request is already open on this bill.',CANCELLED:'This bill is already cancelled.',
+  PIN_CHECK_UNAVAILABLE:'The PIN could not be checked. Try again.',GM_NO_MIG:'The GM / EA unlock is not set up on the server yet (the Admin must run sql/RCR_GM_HOLD_UNLOCK_MIGRATION.sql).'};
+// 'DONE' = the GM / EA unlocked it, 'MD' = ask the MD instead, null = closed
+function sarvRcrGmUnlock_(kind,id,no,info){
+  return new Promise(resolve=>{
+    const gms=info.users||[], who=info.short||'GM';
+    const ov=document.createElement('div');ov.className='sarv-ov';ov.style.zIndex='40100';
+    const held=!!info.held;
+    ov.innerHTML='<div class="card" style="max-width:440px;"><div class="hd">'+(held?escText(no)+' is on HOLD by the '+escText(who):'Edit '+escText(no)+': the '+escText(who)+' can allow it')+'</div><div class="bd">'
+      +'<div style="font-size:12px;color:#334155;line-height:1.55;margin-bottom:10px;white-space:pre-line;">'
+      +(held&&info.remarks?escText(who)+' remark: '+escText(info.remarks)+(info.by?' ('+escText(info.by)+')':'')+'\n\n':'')
+      +(held?'The '+escText(who)+' can allow the correction now by entering his / her own PIN. ':'If this bill was entered wrongly, the '+escText(who)+' can allow the correction now by entering his / her own PIN, without waiting for the MD. ')+'The edit then opens one time (within 24 hours) and the bill goes back for checking from the first step.</div>'
+      +'<div class="err" data-f="err"></div>'
+      +(gms.length?'<div class="fg"><label>'+escText(who)+' <span class="req">*</span></label><select data-f="gm" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;">'
+        +(gms.length>1?'<option value="">Choose the '+escText(who)+'</option>':'')+gms.map(x=>'<option value="'+escText(x.uid)+'">'+escText(x.name)+(x.emp?' ('+escText(x.emp)+')':'')+'</option>').join('')+'</select></div>'
+        +'<div class="fg"><label>'+escText(who)+'\'s PIN <span class="req">*</span></label><input data-f="pin" data-pin="1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;letter-spacing:.3em;"></div>'
+        :'<div style="font-size:12px;color:#b45309;">No user has the '+escText(who)+' Bill Check right. Ask the MD instead.</div>')
+      +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b no" data-f="md">Ask the MD instead</button>'
+      +(gms.length?'<button type="button" class="b ok" data-f="ok">Unlock edit</button>':'')+'</div></div>';
+    document.body.appendChild(ov);
+    const f=k=>ov.querySelector('[data-f="'+k+'"]');
+    const done=v=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
+    const err=m=>{const e=f('err');e.textContent=m;e.style.display=m?'block':'none';};
+    let busy=false;
+    const go=async()=>{
+      if(busy)return;
+      const gm=f('gm')?f('gm').value:'',pin=f('pin')?String(f('pin').value||'').trim():'';
+      if(!gm){err('Choose the '+who+'.');return;}
+      if(!/^[0-9]{4,8}$/.test(pin)){err('Enter the '+who+'\'s PIN (4 to 8 digits).');f('pin').focus();return;}
+      busy=true;f('ok').disabled=true;err('');
+      const r=await sarvRcrRpcGm_('rcr_hold_unlock',{p_kind:kind,p_record_id:String(id),p_user_uid:gm,p_pin:pin});
+      busy=false;f('ok').disabled=false;
+      if(!r.ok){err(SARV_RCR_GM_ERR[r.error]||SARV_RCR_ERR[r.error]||r.detail||r.error);if(r.error==='WRONG_PIN'){f('pin').value='';f('pin').focus();}return;}
+      done('DONE');
+    };
+    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();done(null);}else if(e.key==='Enter'&&f('ok')){e.preventDefault();go();}};
+    document.addEventListener('keydown',onKey,true);
+    f('cancel').addEventListener('click',()=>done(null));
+    f('md').addEventListener('click',()=>done('MD'));
+    if(f('ok'))f('ok').addEventListener('click',go);
+    if(f('gm')&&gms.length===1)f('gm').value=gms[0].uid;
+    setTimeout(()=>{const t=(f('gm')&&!f('gm').value)?f('gm'):f('pin');if(t)t.focus();},30);
+  });
 }
 async function sarvRcrAsk_(action,kind,id,no){
   const row=((typeof sarvReportsAll!=='undefined'?sarvReportsAll:[]).find(x=>String(x.id)===String(id)&&x.kind===kind))||{};
@@ -20867,7 +21162,7 @@ window.editStoreRecord=async function(kind,id,no){
    that, and the form is cleared again. NOTHING of the entry is written (no header, no lines, no stock): only the PDF
    files, their index, the Account Copy base and, when none is saved, the store sign of the person making it (own PIN).
    The Original Invoice photos cannot be made this way (nobody has them but the store): Edit for that. */
-function sarvNeedsPdf_(r){return !!r&&!!r.pdfKnown&&!r.cancelled&&!r.pdfSingle&&!r.pdfTwoPage&&r.type!=='ISSUE RETURN'&&!!r.no;}
+function sarvNeedsPdf_(r){return !!r&&!!r.pdfKnown&&!r.cancelled&&!r.pdfSingle&&!r.pdfTwoPage&&r.type!=='ISSUE RETURN'&&r.type!=='PREVIOUS STOCK'&&!!r.no;}
 // the form the record would be loaded into already holds something that must not be lost
 function sarvStoreFormBusy_(kind){
   if(kind==='inward')return !!sarvEditingInwardId||inwFormHasData_();
@@ -22406,6 +22701,59 @@ window.addEventListener('DOMContentLoaded',()=>{
    const z=n=>String(n).padStart(2,'0');
    return `${z(d.getDate())}/${z(d.getMonth()+1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}:${z(d.getSeconds())}`;
  }
+ /* ── EDIT LOG ON THE ACCOUNT COPY (2026-12-19, sql/RCR_EDIT_LOG_MIGRATION.sql) ─────────────────────────────────
+    Every approved EDIT of a saved bill (Record Change Approval) is printed on the ACCOUNT COPY, so the MD sees who edited, when,
+    who allowed it (GM / EA with the own PIN, or the MD) and exactly what changed:  EDIT 1 BY EA · 19/12/2026 14:32:07 · edited by
+    <store login> · approved by <EA> (own PIN)  +  one line per change (Invoice No.: A1 -> A2, Qty: 10 -> 12 (ITEM) ...).
+    sarvEditLogFor_ asks rcr_edit_log (the edit being saved right now is compared with the bill as saved); sarvEditRows_ makes the
+    printable rows; the box + a continuation page are drawn by drawStoreCopyNative_ (d.__editLog, ACCOUNT_BASE only). A server
+    without the SQL or an unread answer = no box, the Account Copy is built as before. */
+ async function sarvEditLogFor_(kind,recordId){
+   try{
+     if(!recordId||typeof sarvRcrRpcGm_!=='function')return null;
+     const r=await sarvRcrRpcGm_('rcr_edit_log',{p_kind:(kind==='OUTWARD'||kind==='ISSUE')?'outward':'inward',p_record_id:String(recordId)});
+     const e=r.ok&&r.data&&Array.isArray(r.data.edits)?r.data.edits:null;
+     return e&&e.length?e:null;
+   }catch(e){console.warn('[store pdf] edit log skipped',e.message||e);return null;}
+ }
+ // [{t:'h'|'c', s}]: a heading per edit, a line per change
+ function sarvEditRows_(log){
+   const rows=[];
+   (log||[]).forEach((e,i)=>{
+     const via=e.via==='GM'||e.via==='EA'?e.via:'MD';
+     rows.push({t:'h',s:'EDIT '+(i+1)+' BY '+via+' · '+pStamp(e.at)+' · edited by '+(e.by||'-')+(e.byEmp?' ('+e.byEmp+')':'')
+       +' · approved by '+(e.approvedBy||'-')+(e.approvedEmp?' ('+e.approvedEmp+')':'')+(via==='MD'?'':' with own PIN ('+via+' hold)')});
+     const ch=Array.isArray(e.changes)?e.changes:[];
+     if(!ch.length)rows.push({t:'c',s:'• No field value changed (saved again as it was).'});
+     ch.forEach(c=>rows.push({t:'c',s:'• '+c}));
+   });
+   return rows;
+ }
+ // the box of the first page: wrapped lines, at most 8, the rest on the continuation page
+ function sarvEditBoxPlan_(doc,log,w){
+   const rows=sarvEditRows_(log),FSZ=6.4,LH=2.55,MAXL=8,lines=[];
+   doc.setFontSize(FSZ);
+   rows.forEach(r=>{doc.setFont(undefined,r.t==='h'?'bold':'normal');doc.splitTextToSize(r.s,w).forEach(t=>lines.push({t:r.t,s:t}));});
+   doc.setFont(undefined,'normal');
+   const over=lines.length>MAXL, shown=over?lines.slice(0,MAXL-1).concat([{t:'c',s:'+ '+(lines.length-(MAXL-1))+' more line(s): see the EDIT DETAILS page at the end of this copy.'}]):lines;
+   return {lines:shown,all:rows,over,h:shown.length*LH+6.2,FSZ,LH};
+ }
+ function sarvDrawEditPage_(doc,d,plan,pageW,margin,no){
+   doc.addPage();
+   const x=margin,w=pageW-margin*2;let y=margin+4;
+   doc.setFont(undefined,'bold');doc.setFontSize(11);doc.setTextColor(153,27,27);
+   doc.text('EDIT DETAILS · '+(no||''),x,y);y+=5;
+   doc.setFont(undefined,'normal');doc.setFontSize(8);doc.setTextColor(71,85,105);
+   doc.text('Every approved edit of this bill: who edited, when, who allowed it and what changed.',x,y);y+=5;
+   doc.setTextColor(0,0,0);
+   const pageH=doc.internal.pageSize.getHeight();
+   plan.all.forEach(r=>{
+     doc.setFont(undefined,r.t==='h'?'bold':'normal');doc.setFontSize(r.t==='h'?8.5:8);doc.setTextColor(r.t==='h'?153:0,r.t==='h'?27:0,r.t==='h'?27:0);
+     doc.splitTextToSize(r.s,w).forEach(t=>{if(y>pageH-margin-4){doc.addPage();y=margin+4;}doc.text(t,x,y);y+=3.6;});
+     if(r.t==='h')y+=0.4;
+   });
+   doc.setTextColor(0,0,0);doc.setFont(undefined,'normal');
+ }
  function pVal(id){return byId(id)?.value||''}
  function pRows(selector){return [...document.querySelectorAll(selector)]}
  function pImagesHtml(images, label){
@@ -23325,7 +23673,9 @@ window.addEventListener('DOMContentLoaded',()=>{
    const sfsMax=Math.max(...sigLabels.map(l=>FS(sigRole(l),7.5*K))), prFs=FS('printed',6.5);
    const lblOff=Math.max(3.4*K,mmPt(sfsMax)*0.8+0.6);
    const prOff=lblOff+mmPt(sfsMax)*0.3+mmPt(prFs)*0.95;
-   const SIG_BELOW=Math.max(O('sigBelow'),(showSec.printed?prOff+mmPt(prFs)*0.25:lblOff+mmPt(sfsMax)*0.3)+0.6)+(d.__remarksBox?30:0);   // + the CHECK REMARKS box of the Accountant (30 mm: the Bill Check app writes the remarks as large as the box allows) Copy base
+   const editBox=(d.__remarksBox&&Array.isArray(d.__editLog)&&d.__editLog.length)?sarvEditBoxPlan_(doc,d.__editLog,w-6):null;   // EDIT LOG: who / when / what changed, above the CHECK REMARKS box
+   if(editBox)d.__editOver=editBox.over?editBox:null;
+   const SIG_BELOW=Math.max(O('sigBelow'),(showSec.printed?prOff+mmPt(prFs)*0.25:lblOff+mmPt(sfsMax)*0.3)+0.6)+(d.__remarksBox?30:0)+(editBox?editBox.h+1:0);   // + the CHECK REMARKS box of the Accountant (30 mm: the Bill Check app writes the remarks as large as the box allows) Copy base
    const hasChecklist=showSec.checklist&&sarvStoreChecklistsFor_(kind,d,items).length>0;
    const tailH=!O('keepTail')?0:(()=>{
      let h=hasChecklist?0:SIG_ABOVE+SIG_BELOW;   // exactly what the footer below needs (yy + SIG_ABOVE ≤ bottom − SIG_BELOW)
@@ -23518,7 +23868,17 @@ window.addEventListener('DOMContentLoaded',()=>{
    /* Accountant Copy base only: an empty CHECK REMARKS box under the signatures. The Bill Check app
       writes each checker's remark into it (and remembers where it is: slot st 'remarks'). */
    if(d.__remarksBox){
-     const ry=sigY+(showSec.printed?prOff:lblOff)+2.5, rh=bottomY-ry-0.5;
+     let ry=sigY+(showSec.printed?prOff:lblOff)+2.5;
+     if(editBox){
+       doc.setDrawColor(185,28,28);doc.setLineWidth(0.3);doc.rect(x+1,ry,w-2,editBox.h);
+       doc.setFont(undefined,'bold');doc.setFontSize(6.6);doc.setTextColor(153,27,27);
+       doc.text('EDITED BILL · WHAT CHANGED',x+3,ry+3);
+       let ty=ry+3+editBox.LH+0.4;
+       editBox.lines.forEach(l=>{doc.setFont(undefined,l.t==='h'?'bold':'normal');doc.setFontSize(editBox.FSZ);doc.setTextColor(l.t==='h'?153:0,l.t==='h'?27:0,l.t==='h'?27:0);doc.text(l.s,x+3,ty);ty+=editBox.LH;});
+       doc.setFont(undefined,'normal');doc.setTextColor(0,0,0);
+       ry+=editBox.h+1;
+     }
+     const rh=bottomY-ry-0.5;
      if(rh>6){
        doc.setDrawColor(148,163,184);doc.setLineWidth(0.25);doc.rect(x+1,ry,w-2,rh);
        doc.setFontSize(7);doc.setFont(undefined,'bold');doc.setTextColor(71,85,105);
@@ -23636,8 +23996,11 @@ window.addEventListener('DOMContentLoaded',()=>{
        const bno=String((kind==='OUTWARD'?d.outwardNo:d.inwardNo)||'').trim();
        if(gc!=='QR'&&bno){try{if(window.SarvQR&&SarvQR.barReady&&await SarvQR.barReady())d.__gateBar=bno;}catch(e){console.warn('[store pdf] gate barcode skipped',e);}}
      }
-     try{drawStoreCopyNative_(doc,kind,d,items,variant==='ACCOUNT_BASE'?copyATitle:copyBTitle,margin,margin,pageW-margin*2,pageH-margin*2);}
-     finally{delete d.__remarksBox;delete d.__gateQr;delete d.__gateBar;delete d.__gateMode;}
+     try{
+       drawStoreCopyNative_(doc,kind,d,items,variant==='ACCOUNT_BASE'?copyATitle:copyBTitle,margin,margin,pageW-margin*2,pageH-margin*2);
+       if(d.__editOver){try{sarvDrawEditPage_(doc,d,d.__editOver,pageW,margin,d.outwardNo||d.inwardNo||d.document_no||'');}catch(e){console.warn('[store pdf] edit details page skipped',e.message||e);}}
+     }
+     finally{delete d.__remarksBox;delete d.__gateQr;delete d.__gateBar;delete d.__gateMode;delete d.__editLog;delete d.__editOver;}
    } else if(isTwoPage){
      const margin=sarvPdfOpt_('store','marginTwo');
      drawStoreCopyNative_(doc,kind,d,items,copyATitle,margin,margin,pageW-margin*2,pageH-margin*2);
@@ -23744,7 +24107,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     Resolves {dataUrl|null, name} or null when cancelled (= nothing is saved).
     The result waits in sarvPendingStoreSign for generateStorePdfs. */
  let sarvPendingStoreSign=null;
- async function sarvSubmitPinGate_(title){
+ async function sarvSubmitPinGate_(title,okText){
    await sarvLoadAppUsers_(true);
    let users=[];
    if(sarvCurrentUser&&sarvCurrentUser.id)users=sarvAppUsers.filter(u=>u.id===sarvCurrentUser.id&&u.is_active);
@@ -23762,7 +24125,7 @@ window.addEventListener('DOMContentLoaded',()=>{
        +'<div class="fg"><label>User</label><select data-f="user"'+((users.length<=1)?' disabled':'')+'>'+opts+'</select></div>'
        +'<div class="fg"><label>Your PIN <span class="req">*</span></label><input data-f="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="Enter PIN"></div>'
        +'<div style="font-size:11px;color:#64748b;">Enter your PIN every time you submit. If you have a saved signature, it is placed above <b>Store In-Charge</b> on the PDF with the time.</div>'
-       +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b ok" data-f="ok">&#10004; Verify &amp; Submit</button></div></div>';
+       +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b ok" data-f="ok">'+(okText||'&#10004; Verify &amp; Submit')+'</button></div></div>';
      document.body.appendChild(ov);
      const f=k=>ov.querySelector('[data-f="'+k+'"]');
      const done=v=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
@@ -25784,6 +26147,20 @@ let PR_TEAL=[13,92,83];
    if(!/^https?:/i.test(h))return false;
    return /\.pdf(\?|#|$)/i.test(h)||h.includes('/storage/v1/object/public/'+SARV_PDF_BUCKET+'/');
  }
+ /* the same stamped copy, opened in the in-app viewer (pdf-viewer.js through offline-sync.js's sarvOpenPdf) instead of a browser tab */
+ window.sarvStampsLink_=a=>sarvShouldStamp_(a)||sarvIsStoredPdfLink_(a);
+ async function sarvOpenStampedInApp_(href){
+   const name=(decodeURIComponent((String(href).split('?')[0].split('#')[0].split('/').pop()||'document.pdf'))||'document.pdf');
+   try{
+     const r=await fetch(href,{cache:'no-store'});
+     if(!r.ok)throw new Error('HTTP '+r.status);
+     const out=await sarvStampPdf_(await r.blob());
+     await window.sarvOpenPdf(out,name);
+   }catch(e){
+     console.warn('[SARV] Stamp skipped for opened PDF:',e.message||e);
+     window.sarvOpenPdf(href,name);
+   }
+ }
  async function sarvOpenStampedPdf_(href,win){
    try{
      const r=await fetch(href,{cache:'no-store'});
@@ -25802,6 +26179,11 @@ let PR_TEAL=[13,92,83];
    if(sarvShouldStamp_(a)){
      e.preventDefault();
      sarvStampAndDownload_(a.href,a.getAttribute('download')||'download');
+     return;
+   }
+   if(sarvIsStoredPdfLink_(a)&&window.sarvOpenPdf){      // the software's own viewer: stamp the copy, show it here (no new tab, no Chrome)
+     e.preventDefault();e.stopPropagation();
+     sarvOpenStampedInApp_(a.href);
      return;
    }
    if(sarvIsStoredPdfLink_(a)){
@@ -26257,6 +26639,7 @@ let PR_TEAL=[13,92,83];
        each of them checks the bill. */
     let accBase=null;
     const allSigs=d.__sigs;
+    const editLog=(recordId&&!opts.images)?await sarvEditLogFor_(kind,recordId):null;   // EDIT LOG for the Account Copy (every approved edit of this bill)
     for(const variant of ['SINGLE','ACCOUNT_BASE']){
       const filename=storePdfFilename_(kind,d,variant);
       try{
@@ -26264,6 +26647,7 @@ let PR_TEAL=[13,92,83];
         // rendering involved, so it can't produce a blank screenshot.
         if(variant==='ACCOUNT_BASE')d.__sigs=allSigs&&allSigs.store?{store:allSigs.store}:{};   // GM / MD cells stay blank
         else d.__sigs=allSigs;
+        if(variant==='ACCOUNT_BASE'&&editLog)d.__editLog=editLog;
         const blob=await buildStoreNativePdfBlob(kind,d,items,variant==='SINGLE'?'SUPPLIER_ONE':'ACCOUNT_BASE');
         if(variant==='ACCOUNT_BASE'){accBase={blob,name:filename,layout:blob.sigLayout||null};await yieldUi();continue;}
         if(blob.sigLayout)sigLayouts[variant]=blob.sigLayout;
@@ -26672,6 +27056,13 @@ let PR_TEAL=[13,92,83];
    if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
    if(await sarvSaveLostCheck_('IN'))return;
    SARV_BP.pending={};   // BY-PASS: only the waivers THIS Submit relies on are written off after the save
+   // FINAL CONFIRM (2026-12-19): the tick beside FINAL AMOUNT (matched with the original copy, Store Incharge's PIN) comes before anything else
+   if(!inwConfirmOk_()){
+     const c=byId('inwConfirmChk');
+     try{(byId('inwConfirmWrap')||c).scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}
+     if(byId('inwConfirmWrap')){byId('inwConfirmWrap').style.outline='2px solid #dc2626';setTimeout(()=>{const w=byId('inwConfirmWrap');if(w)w.style.outline='';},4000);}
+     return showToast('First tick the box beside FINAL AMOUNT: match the entry with the ORIGINAL copy and confirm with your PIN.','warn');
+   }
    // FOC ENTRY: an item total of 0 = FOC (no bill) / Challan (bill later) / go back. Asked before the invoice fields.
    if(!await inwFocGate_())return;
    // RETURN EXPENSE ROWS: a Return with no expense row has no bill (Invoice No. / Date / photo not asked); with one, the repairer's bill is
@@ -26828,7 +27219,7 @@ let PR_TEAL=[13,92,83];
    // The Supplier Copy choice made in the preview; read by collectInwardData for the PDF.
    sarvInwSupplierRef=okToSave!=='WITHOUT';
    // The submitter's own PIN, every time — it is also what signs the PDF. Cancel = nothing saved.
-   const inwSign=await sarvSubmitPinGate_(editId?('Update '+editNo):('Submit '+(pVal('entryTypeSelect')||'Inward')));
+   const inwSign=inwConfirmSign_()||await sarvSubmitPinGate_(editId?('Update '+editNo):('Submit '+(pVal('entryTypeSelect')||'Inward')));   // the Store Incharge's PIN was asked at the Final Amount tick (inwConfirmOpen_)
    if(!inwSign)return;
    sarvPendingStoreSign=inwSign;
    if(btn){btn.disabled=true;btn.dataset.origLabel=btn.textContent;btn.textContent=editId?'Updating...':'Saving...';}
@@ -26981,6 +27372,8 @@ let PR_TEAL=[13,92,83];
      cur.want+=pNum(r.qty);
      wanted.set(key,cur);
    });
+   // Stock = No items are never checked (and never counted): drop their names
+   [...wanted.keys()].forEach(k=>{if(sarvNameNoStock_(k))wanted.delete(k);});
    if(!wanted.size)return [];
    // The balance of the store this entry leaves from, not both stores together.
    await sarvCheckStoreCol_();
@@ -26995,10 +27388,10 @@ let PR_TEAL=[13,92,83];
      if(excludeOutwardId&&String(r.outward_id)===String(excludeOutwardId))return;
      outMap[r.item_id]=(outMap[r.item_id]||0)+pNum(r.qty);
    });
-   const balByName={};
+   const balByName={},NSI=sarvNoStockIds_();
    items.forEach(it=>{
      const key=String(it.name||'').trim().toUpperCase();
-     if(!key)return;
+     if(!key||NSI.has(String(it.id)))return;
      // Same name could exist on more than one item row — pool their balances.
      balByName[key]=(balByName[key]||0)+((inMap[it.id]||0)-(outMap[it.id]||0));
    });
@@ -27528,6 +27921,7 @@ async function saveRequirementWithPdf(){
  }
  function clearInwardForm(forEdit){
    sarvSaveKeyDrop_('IN');
+   inwConfirmReset_();           // the Final Amount tick belongs to the entry just left
    sarvCoyRound=true;            // ROUND OFF: a new entry starts with the rate rounded, as before
    inwCostYarnToggle_(false);   // the Cost on Yarn row belongs to the entry just left
    if(typeof inwExpClear_==='function')inwExpClear_();   // so do its Return expense rows (RETURN EXPENSE ROWS)
@@ -32538,175 +32932,9 @@ window.addEventListener('DOMContentLoaded',()=>{
           kept identical to the Excel header.
    `alias` = also accept this header on CSV import (old / misspelt Excel
           headers, so a sheet can be pasted straight in). */
-const SARV_FAB_FIELDS=[
-  {k:'fabric_name',l:'FABRIC NAME',g:'ident',t:'num',req:1,step:'0.001',hint:'The fabric\'s weight code: 1.5, 2.2, 4.8 ... (unique together with UNIT)'},
-  {k:'unit',l:'UNIT',g:'ident',t:'dd',dd:'erp_fabricUnit',req:1,hint:'The same fabric name can exist in both units; 1.8 UNIT 1 and 1.8 UNIT 2 are separate rows'},
-  {k:'fabric_quality',l:'FABRIC QUALITY',g:'ident',t:'dd',dd:'erp_fabricQuality',req:1},
-  {k:'raschel_gauge',l:'RASCHEL GUAGE',g:'ident',t:'num',hint:'16 ya 18'},
+const SARV_FAB_FIELDS=window.SARV_FAB_FIELDS_DEF||[];   // fabric-fields.js (shared with fabric-master.html), loaded before this file
 
-  {k:'raschel_roll_weight',l:'RASCHEL ROLL WEIGHT',g:'roll',t:'num'},
-  {k:'slitting_roll_weight',l:'SLITTING ROLL WEIGHT',g:'roll',t:'num'},
-  {k:'printing_roll',l:'PRINTING ROLL',g:'roll',t:'num'},
-
-  {k:'sb_sp_weight',l:'SB-SP-WEIGHT',g:'wt',t:'num',hint:'Single Bed · Single Ply'},
-  {k:'sb_dp_weight',l:'SB-DP-WEIGHT',g:'wt',t:'num',hint:'Single Bed · Double Ply'},
-  {k:'db_sp_weight',l:'DB-SP-WEIGHT',g:'wt',t:'num',hint:'Double Bed · Single Ply'},
-  {k:'db_dp_weight',l:'DB-DP-WEIGHT',g:'wt',t:'num',hint:'Double Bed · Double Ply'},
-
-  {k:'sb_sp_repeat',l:'SB-SP-REPEAT',g:'rep',t:'num'},
-  {k:'sb_dp_repeat',l:'SB-DP-REPEAT',g:'rep',t:'num'},
-  {k:'db_sp_repeat',l:'DB-SP-REPEAT',g:'rep',t:'num'},
-  {k:'db_dp_repeat',l:'DB-DP-REPEAT',g:'rep',t:'num'},
-
-  {k:'sb_sp_pcs_printed',l:'SB-SP-PCS-PRINTED',g:'prn',t:'num'},
-  {k:'sb_dp_pcs_printed',l:'SB-DP-PCS-PRINTED',g:'prn',t:'num'},
-  {k:'db_sp_pcs_printed',l:'DB-SP-PRINTED',g:'prn',t:'num',alias:['DB-SP-PCS-PRINTED']},
-  {k:'db_dp_pcs_printed',l:'DB-DP-PRINTED',g:'prn',t:'num',alias:['DB-DP-PCS-PRINTED']},
-
-  {k:'pyle',l:'PYLE',g:'yarn',t:'num'},
-  {k:'pcpo_denier',l:'PC PO DENER',g:'yarn',t:'num',alias:['PC PO DENIER']},
-  {k:'pcpo_filament',l:'PC PO FILAMENT',g:'yarn',t:'num'},
-  {k:'pcpo_ends',l:'PC PO ENDS',g:'yarn',t:'num'},
-  {k:'micro_denier',l:'MICRO DENIER',g:'yarn',t:'num'},
-  {k:'micro_filament',l:'MICRO FILAMENT',g:'yarn',t:'num'},
-  {k:'micro_ends',l:'MICRO ENDS',g:'yarn',t:'num'},
-  {k:'pcpo_yarn_per_roll',l:'PC PO YARN REQUIRED PER ROLL',g:'yarn',t:'num'},
-  {k:'micro_yarn_per_roll',l:'MICRO YARN REQUIRED PER ROLL',g:'yarn',t:'num'},
-  {k:'pcpo_yarn_order',l:'PC PO YARN REQUIRED AS PER ORDER',g:'yarn',t:'num'},
-  {k:'micro_yarn_order',l:'MICRO YARN REQUIRED AS PER ORDER',g:'yarn',t:'num'},
-  {k:'total_yarn_order',l:'TOTAL YARN TO BE ORDER',g:'yarn',t:'num'},
-
-  {k:'req_cutting_table_weight',l:'REQ. CUTTING TABLE WEIGHT',g:'pack',t:'num'},
-  {k:'avg_sattan_weight',l:'AVG SATTAN WEIGHT',g:'pack',t:'num'},
-  {k:'req_final_pcs_weight',l:'REQ. FINAL PCS WEIGHT',g:'pack',t:'num'},
-  {k:'standard_bora_packing',l:'STANDARD BORA PACKING',g:'pack',t:'num'},
-  {k:'bora_avg_weight',l:'1 BORA AVG WEIGHT',g:'pack',t:'num'},
-  {k:'req_with_bora_weight',l:'REQ. WITH BORA WEIGHT',g:'pack',t:'num',alias:['REQ, WITH BORA WEIGHT']},
-
-  /* The Excel had five separate columns, BRAND 1 ... BRAND 5. Here it is one
-     text[]: no limit of five, and "which brands use this fabric" is answered
-     from one place. In the CSV it goes back out comma-separated, so the sheet
-     round-trips. */
-  {k:'brands',l:'BRANDS',g:'link',t:'tags',hint:'Separate with commas; these are the BRAND 1..5 columns. Leave empty and the Brand Master link is worked out automatically.'},
-  {k:'notes',l:'NOTES',g:'link',t:'text'},
-];
-
-const SARV_BR_FIELDS=[
-  /* ONE table with the Packing Quality list since sql/BRAND_ITEM_MERGE_MIGRATION.sql: ITEM CODE = the
-     packing Quality, SLAVE PACKING STANDARD QUANTITY (packing_pcs) = its Std Pcs. ITEM CODE is LOCKED after
-     it is created (sarvFbmOpenForm_ / sarvFbmSaveForm, and the server trigger brand_master_lock_):
-     packing orders / slips keep the name as text. */
-  {k:'item_code',l:'ITEM CODE',g:'ident',t:'text',req:1,uc:1,hint:'Brand / SKU ka naam — unique. Also the Packing Quality; cannot be changed later.'},
-  /* ctr:1: this column is centred in the table (header too). Used here
-     because its value is a small number chip, and stuck to the left it
-     looked glued to the neighbouring column. */
-  {k:'fabric_name',l:'FABRIC NAME',g:'ident',t:'fab',req:1,ctr:1,hint:'A Fabric Master row; the list comes from there'},
-  {k:'category',l:'CATEGORY',g:'ident',t:'dd',dd:'erp_brandCategory',req:1},
-  {k:'sku_type',l:'SKU TYPE',g:'ident',t:'dd',dd:'erp_brandSkuType',req:1,
-   hint:'SARV-SECOND / MENDING / BORDERCUT: only Item Code, Category, Bed Size, Blanket Ply, Slave Packing Type, Slave Packing Std Qty and Master Packing Type are compulsory'},
-  {k:'blanket_weight',l:'BLANKET WEIGHT',g:'ident',t:'num',step:'0.001'},
-
-  {k:'size',l:'SIZE',g:'spec',t:'dd',dd:'erp_brandSize'},
-  {k:'bed_size',l:'BED SIZE',g:'spec',t:'dd',dd:'erp_brandBedSize'},
-  {k:'blanket_ply',l:'BLANKET PLY',g:'spec',t:'dd',dd:'erp_brandPly'},
-  /* Sattan raises two separate questions, hence two columns:
-       SATTAN SIZE - how many inches (4 / 5 / 6 INCH SATTAN)
-       SATTAN TYPE - which grade (STANDARD / PREMIUM)
-     This used to be one column holding mixed values like
-     "5 INCH SATTAN-NORMAL" (size and grade together). Now they are separate,
-     so a question like "all PREMIUM brands" can be answered with a filter.
-     Old CSV / Excel files used the header "SATTAN", which is why it is an alias. */
-  {k:'sattan',l:'SATTAN SIZE',g:'spec',t:'dd',dd:'erp_brandSattan',alias:['SATTAN'],
-   hint:'Kitne inch ka sattan — 4 / 5 / 6 INCH. Grade alag column me (SATTAN TYPE).'},
-  {k:'sattan_type',l:'SATTAN TYPE',g:'spec',t:'dd',dd:'erp_brandSattanType',
-   hint:'Sattan ka grade — STANDARD ya PREMIUM'},
-  {k:'moq',l:'MOQ',g:'spec',t:'num',hint:'Minimum order qty (pcs)'},
-  {k:'emboss',l:'Emboss',g:'spec',t:'dd',dd:'erp_fbmYesNo'},
-
-  /* ── Packing 1 / Packing 2 ───────────────────────────────────────
-     One brand can be packed in two ways (e.g. MONARCH: bag packing and gift
-     box packing), so the whole packing set appears TWICE. Packing 1 = the
-     main / default way (the same four Excel columns with the same headers;
-     the old sheet still imports directly).
-     Packing 2 = the second way, and can be left empty.
-
-     In the table the Packing 2 chips are OFF BY DEFAULT (`off:1` on the
-     group), because for most brands it stays empty; but it always shows in
-     the form, and pressing the chip brings it into the table too. */
-  /* PACKING PCS is separate for each packing: the same brand can go 20 to a
-     Bora and 1 to a Gift Box. The Order Form's Packing (pcs/pack) picks one
-     of these by the Pack Type: if the Pack Type matches MASTER PACKING TYPE 2
-     (and not Packing 1), PACKING PCS 2, otherwise PACKING PCS. The column
-     `packing_pcs` is the same old one; the data stays as it was.
-
-     There used to be an "Order Form Rates" group here (price per kg + seven
-     trim rates, separate for every brand). It was removed: a trim's rate
-     belongs to the MATERIAL, not the brand. It is now in the Trims & Packing
-     Rate master (SARV_TRIMRATE_FIELDS), and price/kg is decided on the order. */
-  /* Label = the Order Form's "Slave Packing Standard Qty". The old CSV header
-     "PACKING PCS" is an alias, so old sheets keep importing.
-     Order (in both packings): SLAVE PACKING TYPE → SLAVE PACKING STANDARD
-     QUANTITY → MASTER PACKING TYPE. The "MASTER / SLAVE PACKING REQUIRED"
-     YES/NO columns were removed (BRAND_PACKING_CLEANUP_MIGRATION.sql): if the
-     Type is filled in, packing applies; empty / NA means it doesn't. */
-  {k:'slave_pack_type',l:'SLAVE PACKING TYPE',g:'pack1',t:'dd',dd:'erp_brandSlavePackType'},
-  {k:'packing_pcs',l:'SLAVE PACKING STANDARD QUANTITY',g:'pack1',t:'num',alias:['PACKING PCS'],
-   hint:'Packing 1 — ek slave pack me kitne pcs (Order Form ka Slave Packing Standard Qty)'},
-  {k:'master_pack_type',l:'MASTER PACKING TYPE',g:'pack1',t:'dd',dd:'erp_brandMasterPackType'},
-  /* showIf: shown in the form only when MASTER PACKING TYPE = OUTER BOX, and
-     REQUIRED then (sarvFbmShowIf_). When hidden it saves as null.
-     YES = an "OUTER BOX BORA" row in the Order Form's Bags & Trims (when the
-     order uses this packing). It used to be in the Materials group. */
-  {k:'outer_box_bora',l:'OUTER BOX BORA',g:'pack1',t:'dd',dd:'erp_fbmYesNo',showIf:{k:'master_pack_type',v:'OUTER BOX'},
-   hint:'YES = Order Form › Bags & Trims me "OUTER BOX BORA" row. Rate: Trims & Packing Rate › OUTER BOX BORA.'},
-
-  /* No alias needed: the CSV header match is "normalised" (spaces / brackets
-     / dashes / case all ignored), so "MASTER PACKING TYPE 2", "MASTER PACKING
-     TYPE (2)" and "MASTER PACKING TYPE-2" all land on the same column. */
-  {k:'slave_pack_type_2',l:'SLAVE PACKING TYPE 2',g:'pack2',t:'dd',dd:'erp_brandSlavePackType'},
-  {k:'packing_pcs_2',l:'SLAVE PACKING STANDARD QUANTITY 2',g:'pack2',t:'num',alias:['PACKING PCS 2'],
-   hint:'Packing 2: how many pcs in one slave pack. If the order\'s Slave Packing Type is MASTER PACKING TYPE 2, the Order Form uses this.'},
-  {k:'master_pack_type_2',l:'MASTER PACKING TYPE 2',g:'pack2',t:'dd',dd:'erp_brandMasterPackType'},
-  {k:'outer_box_bora_2',l:'OUTER BOX BORA 2',g:'pack2',t:'dd',dd:'erp_fbmYesNo',showIf:{k:'master_pack_type_2',v:'OUTER BOX'},
-   hint:'YES = when the order uses Packing 2, an "OUTER BOX BORA" row in Bags & Trims.'},
-
-  /* ── The Order Form's 6 old Bags & Trims rows + FOAM ───────────
-     These seven columns come from `BRAND_TRIMS_MIGRATION.sql`.
-
-     These six used to exist in the Brand Master only as RATES (label_price,
-     bore_price ...); "is this material used on this brand?" was never
-     written anywhere, and the Order Form showed all six rows on every brand,
-     whether used or not. Now the whole Bags & Trims list is decided here:
-     a row is created only for YES.
-
-     Note: `tag` and `tag_1` are TWO separate columns (if both are YES, both
-     rows appear). Whether the Order Form's old "Tag" row and the Excel's
-     "TAG 1" are the same thing varies brand by brand, so they weren't
-     merged. Set whichever isn't needed to NO.
-     `foam` has no rate column; its cost is filled in on the order. */
-  /* The LABEL, BORE and OUTER BOX columns were removed (with a backup:
-     BRAND_PACKING_CLEANUP / BRAND_OUTER_BOX_MIGRATION.sql). OUTER BOX BORA
-     is now in Packing 1 / 2 (when Master Packing Type = OUTER BOX). */
-  {k:'tag',l:'TAG',g:'trims',t:'dd',dd:'erp_fbmYesNo',
-   hint:'The Tag row in Order Form › Bags & Trims. TAG 1 / 2 / 3 are separate columns.'},
-  {k:'bag',l:'BAG',g:'trims',t:'dd',dd:'erp_fbmYesNo',hint:'Rate: Trims & Packing Rate › BAG'},
-  {k:'inner_box',l:'INNER BOX',g:'trims',t:'dd',dd:'erp_fbmYesNo',hint:'Rate: Trims & Packing Rate › INNER BOX'},
-  {k:'foam',l:'FOAM',g:'trims',t:'dd',dd:'erp_fbmYesNo',
-   hint:'Rate: Trims & Packing Rate › FOAM'},
-
-  {k:'micro_label',l:'MICRO LABEL',g:'trims',t:'dd',dd:'erp_fbmYesNo'},
-  {k:'small_label',l:'SMALL LABEL',g:'trims',t:'dd',dd:'erp_fbmYesNo'},
-  {k:'big_label',l:'BIG LABEL',g:'trims',t:'dd',dd:'erp_fbmYesNo'},
-  {k:'tag_1',l:'TAG 1',g:'trims',t:'dd',dd:'erp_fbmYesNo'},
-  {k:'tag_2',l:'TAG 2',g:'trims',t:'dd',dd:'erp_fbmYesNo'},
-  /* In the Excel two columns were both named "TAG 2"; the third is TAG 3.
-     CSV import also recognises the old header (alias). */
-  {k:'tag_3',l:'TAG 3',g:'trims',t:'dd',dd:'erp_fbmYesNo',alias:['TAG 2_2','TAG 2 (2)']},
-  {k:'dori',l:'DORI',g:'trims',t:'dd',dd:'erp_fbmYesNo'},
-  {k:'insert_card',l:'INSERT CARD',g:'trims',t:'dd',dd:'erp_fbmYesNo'},
-  {k:'barcode_sticker',l:'BARCODE STICKER',g:'trims',t:'dd',dd:'erp_fbmYesNo'},
-  {k:'notes',l:'NOTES',g:'spec',t:'text'},
-];
+const SARV_BR_FIELDS=window.SARV_BR_FIELDS_DEF||[];   // brand-fields.js (shared with brand-master.html), loaded before this file
 
 /* Buyer Master: the single source for parties (buyers) across the app.
    Its PARTY NAME fills dropdowns in two places:
@@ -32923,17 +33151,7 @@ const SARV_FBM={
        different fabrics. So the natural key is the PAIR of both columns. */
     keyCols:['fabric_name','unit'],
     order:'fabric_name',
-    groups:[
-      {g:'ident',l:'Identity',lock:1},
-      {g:'roll', l:'Roll Weight'},
-      {g:'wt',   l:'Pcs Weight (SB/DB × SP/DP)'},
-      {g:'rep',  l:'Repeat'},
-      {g:'prn',  l:'Pcs Printed'},
-      {g:'yarn', l:'Yarn Planning', tab:'MD_FABRIC_YARN'},
-      {g:'pack', l:'Cutting / Sattan / Bora'},
-      {g:'link', l:'Brands & Notes'},
-      {g:'rev',  l:'Revision', tab:'MD_REV_COLUMN'}
-    ],
+    groups:window.SARV_FAB_GROUPS_DEF||[],   // fabric-fields.js
     seedCols:SARV_FAB_SEED_COLS, seedRows:SARV_FAB_SEED,
     ids:{search:'fbm_fabSearch',head:'fbm_fabHead',body:'fbm_fabBody',cg:'fbm_fabCg',pills:'fbm_fabPills',note:'fbm_fabNote',
          tbl:'fbm_fabTable',newBtn:'fbm_fabNewBtn',seedBtn:'fbm_fabSeedBtn',csvBtn:'fbm_fabCsvBtn',impBtn:'fbm_fabImpBtn'},
@@ -32949,16 +33167,7 @@ const SARV_FBM={
     feat:{nw:'BRAND_NEW',ed:'BRAND_EDIT',dl:'BRAND_DELETE',rv:'BRAND_REVISE'},
     keyCols:['item_code'],
     order:'item_code',
-    groups:[
-      {g:'ident',l:'Identity',lock:1},
-      {g:'spec', l:'Specification'},
-      {g:'pack1',l:'Packing 1', tab:'MD_BRAND_PACKING'},
-      /* off:1: the chip is OFF by default in the table. In the form this group
-         is always shown; `off` is only the column chips' starting state. */
-      {g:'pack2',l:'Packing 2', tab:'MD_BRAND_PACKING', off:1},
-      {g:'trims',l:'Labels / Tags / Trims', tab:'MD_BRAND_PACKING'},
-      {g:'rev',  l:'Revision', tab:'MD_REV_COLUMN'}
-    ],
+    groups:window.SARV_BR_GROUPS_DEF||[],   // brand-fields.js
     seedCols:SARV_BR_SEED_COLS, seedRows:SARV_BR_SEED,
     ids:{search:'fbm_brSearch',head:'fbm_brHead',body:'fbm_brBody',cg:'fbm_brCg',pills:'fbm_brPills',note:'fbm_brNote',
          tbl:'fbm_brTable',newBtn:'fbm_brNewBtn',seedBtn:'fbm_brSeedBtn',csvBtn:'fbm_brCsvBtn',impBtn:'fbm_brImpBtn'},
@@ -33150,6 +33359,23 @@ window.sarvFbmToggleCg=function(code,g){
   sarvFbmApplyCg_(code);
 };
 /* Only a class is added / removed; the table isn't rebuilt. */
+/* BED SIZE + PLY filter of the Fabric Master table (select #fbm_fabBp): one combination = only its columns (Pcs Weight, Repeat, Pcs Printed, Emboss, Grey Polish,
+   Final Finishing, Stenter Finish); the group bands shrink to what is left. No rows are hidden, so the other filters and the search are untouched. */
+function sarvFbmApplyBp_(code){
+  const cfg=sarvFbmCfg_(code),tbl=byId(cfg.ids.tbl),sel=byId('fbm_fabBp');
+  if(!tbl||code!=='FABRIC')return;
+  if(!document.getElementById('fbmBpCss')){const st=document.createElement('style');st.id='fbmBpCss';st.textContent='.fbm-bp-off{display:none !important}';document.head.appendChild(st);}
+  const v=sel?sel.value:'';
+  tbl.querySelectorAll('[data-bp]').forEach(el=>el.classList.toggle('fbm-bp-off',!!v&&el.dataset.bp!==v));
+  const head=byId(cfg.ids.head);if(!head)return;
+  head.querySelectorAll('.fbm-gband th[data-cg]').forEach(th=>{
+    const g=th.dataset.cg,hs=head.querySelectorAll('.fbm-hrow th[data-cg="'+g+'"]');
+    if(!hs.length||g==='ident'||g==='rev')return;
+    const n=[...hs].filter(h=>!h.classList.contains('fbm-bp-off')).length;
+    th.classList.toggle('fbm-bp-off',n===0);if(n)th.setAttribute('colspan',n);
+  });
+}
+window.sarvFbmApplyBp_=sarvFbmApplyBp_;
 function sarvFbmApplyCg_(code){
   const cfg=sarvFbmCfg_(code),cg=sarvFbmCg_(code),tbl=byId(cfg.ids.tbl);
   if(!tbl)return;
@@ -33163,6 +33389,7 @@ function sarvFbmApplyCg_(code){
     b.classList.toggle('on',cg[g]!==false);
     b.classList.toggle('locked',!!(def&&def.lock));
   });
+  sarvFbmApplyBp_(code);
 }
 function sarvFbmRenderCg_(code){
   const cfg=sarvFbmCfg_(code),bar=byId(cfg.ids.cg);
@@ -33435,8 +33662,8 @@ function sarvFbmRenderHead_(code){
     if(!fs.length)return;
     band+='<th data-cg="'+g.g+'" colspan="'+fs.length+'" onclick="sarvFbmToggleCg(\''+code+'\',\''+g.g+'\')" '
       +'title="'+escText(g.l+(g.lock?'':': click to hide this group'))+'">'+escText(g.l)+'</th>';
-    hrow+=fs.map(f=>'<th data-cg="'+g.g+'"'+(f.ctr?' class="fbm-ctr"':'')
-      +' title="'+escText((f.hint||f.l))+'">'+escText(f.l)+'</th>').join('');
+    hrow+=fs.map(f=>'<th data-cg="'+g.g+'"'+(f.bp?' data-bp="'+f.bp+'"':'')+(f.ctr?' class="fbm-ctr"':'')
+      +' title="'+escText((f.hint||f.l))+'">'+escText(f.short||f.l)+(f.sub?'<small style="display:block;font-weight:500;font-size:9px;opacity:.78;letter-spacing:0;text-transform:none;white-space:normal;line-height:1.15">'+escText(f.sub)+'</small>':'')+'</th>').join('');
   });
   band+='<th rowspan="2" style="text-align:center;">ACTIONS</th></tr>';
   hrow+='</tr>';
@@ -33470,6 +33697,10 @@ function sarvFbmRowHtml_(code,r,n){
      fabric_name (BRAND)  -> a clickable Fabric Master chip; red if not found
      brands      (FABRIC) -> clickable Brand Master chips */
 function sarvFbmCellHtml_(code,r,f,g){
+  const h=sarvFbmCellHtml0_(code,r,f,g);
+  return f.bp?h.replace(/^<td /,'<td data-bp="'+f.bp+'" '):h;
+}
+function sarvFbmCellHtml0_(code,r,f,g){
   // The field's `ctr` flag centres both the header and the cell from one place,
   // so centring a new column only needs `ctr:1` in the array.
   const ctr=f.ctr?' fbm-ctr':'';
@@ -33495,6 +33726,7 @@ function sarvFbmCellHtml_(code,r,f,g){
   }
   let v=sarvFbmFmt_(f,r[f.k]);
   if(f.k==='fabric_name'&&v!=='')v+=' KG';   // Fabric Master: 1.500 KG
+  else if(f.unit&&v!=='')v+=' '+f.unit;       // roll weights: 150 KG on screen, the plain number in the database / CSV
   const cls=((v===''?'fbm-na':'')+ctr).trim();
   // Long text (address, notes) is truncated in the table; the full text is
   // in the hover title, and the form always shows it in full.
@@ -33709,7 +33941,7 @@ function sarvFbmLightSku_(code,skuType){
 // Is field f compulsory right now? (form: a shown showIf field counts; CSV rows have no showIf)
 function sarvFbmReqNow_(code,f,skuType,inForm){
   if(sarvFbmLightSku_(code,skuType))return SARV_BR_LIGHT_REQ.indexOf(f.k)>=0;
-  return !!f.req||!!(inForm&&f.showIf&&sarvFbmShowIfOn_(f));
+  return !!f.req||!!(inForm&&f.showIf&&!f.opt&&sarvFbmShowIfOn_(f));
 }
 // The ★ after each label follows the current SKU TYPE
 function sarvFbmReqPaint_(){
@@ -33717,7 +33949,7 @@ function sarvFbmReqPaint_(){
   const code=sarvFbmForm.code,sku=(byId('fbm_in_sku_type')||{}).value;
   sarvFbmCfg_(code).fields.forEach(f=>{
     const s=byId('fbm_in_'+f.k+'_req');
-    if(s)s.style.display=(sarvFbmLightSku_(code,sku)?SARV_BR_LIGHT_REQ.indexOf(f.k)>=0:(f.req||f.showIf))?'':'none';
+    if(s)s.style.display=(sarvFbmLightSku_(code,sku)?SARV_BR_LIGHT_REQ.indexOf(f.k)>=0:(f.req||(f.showIf&&!f.opt)))?'':'none';
   });
 }
 
@@ -33746,8 +33978,8 @@ function sarvFbmFieldHtml_(code,f,row){
   const v=row?row[f.k]:null;
   const id='fbm_in_'+f.k;
   // the ★ is always in the label; sarvFbmReqPaint_ shows / hides it by the current SKU TYPE
-  const starOn=sarvFbmLightSku_(code,row?row.sku_type:null)?SARV_BR_LIGHT_REQ.indexOf(f.k)>=0:(f.req||f.showIf);
-  const lab='<label for="'+id+'">'+escText(f.l)+' <span class="fbm-req" id="'+id+'_req"'+(starOn?'':' style="display:none"')+'>★</span></label>';
+  const starOn=sarvFbmLightSku_(code,row?row.sku_type:null)?SARV_BR_LIGHT_REQ.indexOf(f.k)>=0:(f.req||(f.showIf&&!f.opt));
+  const lab='<label for="'+id+'">'+escText(f.short||f.l)+(f.unit?' ('+escText(f.unit)+')':'')+(f.sub?' <small style="font-weight:500;opacity:.75">'+escText(f.sub)+'</small>':'')+' <span class="fbm-req" id="'+id+'_req"'+(starOn?'':' style="display:none"')+'>★</span></label>';
   const hint=f.hint?'<small id="'+id+'_h">'+escText(f.hint)+'</small>':'<small id="'+id+'_h"></small>';
   let ctl;
   if(f.t==='dd'||f.t==='fab'){
@@ -33806,8 +34038,8 @@ window.sarvFbmFormHints_=function(){
     if(h){
       h.innerHTML=!sel.value?'A Fabric Master row; the list comes from there'
         :f?(''+escText([f.fabric_quality,f.unit,f.raschel_gauge?('GUAGE '+f.raschel_gauge):''].filter(Boolean).join(' · '))
-            +' · SB-SP '+(sarvFbmNumTxt_(f.sb_sp_weight)||'—')+' / SB-DP '+(sarvFbmNumTxt_(f.sb_dp_weight)||'—')
-            +' / DB-SP '+(sarvFbmNumTxt_(f.db_sp_weight)||'—')+' / DB-DP '+(sarvFbmNumTxt_(f.db_dp_weight)||'—'))
+            +' · Single Bed: Single Ply '+(sarvFbmNumTxt_(f.sb_sp_weight)||'—')+', Double Ply '+(sarvFbmNumTxt_(f.sb_dp_weight)||'—')
+            +' · Double Bed: Single Ply '+(sarvFbmNumTxt_(f.db_sp_weight)||'—')+', Double Ply '+(sarvFbmNumTxt_(f.db_dp_weight)||'—')+', Three Ply '+(sarvFbmNumTxt_(f.db_tp_weight)||'—'))
         :'This fabric is not in the Fabric Master; it will save, but the link will stay broken';
       h.style.color=!f&&sel.value?'#b91c1c':'';
     }
@@ -33820,13 +34052,13 @@ window.sarvFbmFormHints_=function(){
     if(f&&bw&&!String(bw.value||'').trim()){
       const bed=String(byId('fbm_in_bed_size')?.value||'').toUpperCase();
       const ply=String(byId('fbm_in_blanket_ply')?.value||'').toUpperCase();
-      const sb=bed.includes('SINGLE'),dp=ply.includes('DOUBLE');
-      const pick=sb?(dp?f.sb_dp_weight:f.sb_sp_weight):(dp?f.db_dp_weight:f.db_sp_weight);
+      const sb=bed.includes('SINGLE'),dp=ply.includes('DOUBLE'),tp=/THREE|\b3\b/.test(ply);
+      const pick=tp?(sb?null:f.db_tp_weight):sb?(dp?f.sb_dp_weight:f.sb_sp_weight):(dp?f.db_dp_weight:f.db_sp_weight);
       const t=sarvFbmNumTxt_(pick);
       if(t){
         bw.value=t;
         const bh=byId('fbm_in_blanket_weight_h');
-        if(bh)bh.innerHTML='Filled from the Fabric Master ('+(sb?'SB':'DB')+'-'+(dp?'DP':'SP')+'); you can change it';
+        if(bh)bh.innerHTML='Filled from the Fabric Master ('+(sb?'Single Bed':'Double Bed')+' · '+(tp?'Three Ply':dp?'Double Ply':'Single Ply')+'); you can change it';
       }
     }
   }
@@ -34002,8 +34234,8 @@ async function sarvBrandReqSend_(vals){
    run, e.g. "Could not find the 'outer_box_bora_2' column") is left out and the
    rest is saved. The natural key (keyCols) is never left out. The skipped
    column and the SQL to run are shown in a toast. Uses sbSaveDroppingMissingColumns_. */
-const SARV_FBM_COL_SQL={outer_box_bora:'BRAND_OUTER_BOX_MIGRATION.sql',outer_box_bora_2:'BRAND_OUTER_BOX_MIGRATION.sql',
-  packing_pcs_2:'TRIMS_RATE_MASTER_MIGRATION.sql'};
+const SARV_FBM_COL_SQL=Object.assign({},...(window.SARV_FAB_NEW_COLS||[]).filter(k=>!/^db_tp_(weight|repeat|pcs_printed)$/.test(k)).map(k=>({[k]:/^(sf_|stenter_finish)/.test(k)?'FABRIC_STENTER_FINISH_MIGRATION.sql':'FABRIC_PROCESS_SETTINGS_MIGRATION.sql'})),{db_tp_weight:'FABRIC_DB_TP_MIGRATION.sql',db_tp_repeat:'FABRIC_DB_TP_MIGRATION.sql',db_tp_pcs_printed:'FABRIC_DB_TP_MIGRATION.sql',outer_box_bora:'BRAND_OUTER_BOX_MIGRATION.sql',outer_box_bora_2:'BRAND_OUTER_BOX_MIGRATION.sql',
+  packing_pcs_2:'TRIMS_RATE_MASTER_MIGRATION.sql'});
 async function sarvFbmWrite_(cfg,attempt,payload){
   let last=payload;
   const res=await sbSaveDroppingMissingColumns_(payload,b=>{last=b;return attempt(b);},cfg.keyCols||[]);
@@ -35910,7 +36142,7 @@ function srvDownloadsHtml_(r){
   return have.map(d=>'<button type="button" data-dl="'+d.v+'" title="Download: '+escText(d.hint)+'">↓ '+escText(d.l)+'</button>').join('');
 }
 function srvRebuildHtml_(r){
-  if(!r||r.cancelled||r.type==='ISSUE RETURN'||!(r.pdfSingle||r.pdfTwoPage))return '';
+  if(!r||r.cancelled||r.type==='ISSUE RETURN'||r.type==='PREVIOUS STOCK'||!(r.pdfSingle||r.pdfTwoPage))return '';
   return '<button type="button" data-rebuild="1" title="Make the entry PDF again from what is saved (own PIN). Nothing in the entry changes; the invoice photos stay.">↻ Rebuild PDF</button>';
 }
 async function srvDownload_(variant,btn){
@@ -37154,6 +37386,22 @@ function inwTrOpt_(r){
     +(r.vehicle&&r.vehicle!=='N/A'?' · '+escText(r.vehicle):'')+' · '+escText(inwGateDmyT_(r.inTime))+' · '+escText(inwGateStepTxt_(r))+'</option>';
 }
 // Fetch Data of a Transfer: the item rows from the lines of the Store Outward it was sent against
+/* STORE-ENTRY VISITOR (2026-12-19, sql/GATE_VISITOR_EXPENSE_ITEMS_MIGRATION.sql): a visitor that came for a paid job (Medical / Solar Cleaning / Rakhi Lifting / Petrol Refilling ...) is booked as an EXPENSE Inward;
+   the Item Master has an item of EXACTLY the visitor type's name, and Fetch Data puts it in the first item row (Qty 1, the amount is typed as the rate). No item of that name = nothing is filled. */
+const inwVisItemKey_=s=>String(s||'').replace(/_/g,' ').replace(/\s+/g,' ').trim().toUpperCase();
+function inwVisFillItem_(r){
+  const k=inwVisItemKey_(r.visTypeLabel||(r.visitorType&&String(r.visitorType).toUpperCase()!=='WORKING'?r.visitorType:''));
+  if(!k)return '';
+  const it=(sarvItemCatalog||[]).find(x=>x.is_active!==false&&inwVisItemKey_(x.name)===k);
+  if(!it)return '';
+  const tb=byId('itemTableBody');if(!tb)return '';
+  tb.innerHTML='';addNewRow();const tr=tb.lastElementChild;if(!tr)return '';
+  const nm=tr.querySelector('.item-name');if(!nm)return '';
+  nm.value=it.name;applyItemAutofill(it.name,tr,'inward',true);
+  const q=tr.querySelector('.qty-field');if(q&&!String(q.value||'').trim()){q.value='1';q.dispatchEvent(new Event('input',{bubbles:true}));}
+  updateStoreTotals();
+  return it.name;
+}
 async function inwTrFillItems_(r){
   const t=r.trf||{}, no=(t.outward&&t.outward.no)||t.ref;if(!no)return false;
   const oq=await SB.from('outward_entries').select('id,document_no,lot_no').eq('document_no',no).limit(1);
@@ -37569,6 +37817,11 @@ async function inwGatePicked_(){
     if(inwGateIsTrEntry_(r)&&!r.transit&&!filled&&!sarvInwDraftActive){
       try{if(await inwTrFillItems_(r))showToast('Gate '+escText(r.no)+': items of Outward '+escText(((r.trf||{}).outward||{}).no||(r.trf||{}).ref||'')+' filled');}
       catch(e){console.warn('[SARV] Transfer items not filled:',e.message||e);}
+    }
+    // a visitor that came for a paid job: the Item Master item of the same name goes into the first row
+    if(r.kind==='VISITOR'&&!filled&&!sarvInwDraftActive){
+      try{const nmv=inwVisFillItem_(r);if(nmv)showToast('Gate '+escText(r.no)+': item <b>'+escText(nmv)+'</b> filled: type the amount as the Rate');}
+      catch(e){console.warn('[SARV] visitor item not filled:',e.message||e);}
     }
     /* The gate's PO(s): EVERY PO the guard ticked is ticked here too (an entry may carry several, "PO-1, PO-2"),
        also when other POs were ticked before the gate entry was picked; only item rows typed by hand
@@ -40792,12 +41045,12 @@ async function sarvScSave_(){
    row without touching this file. SARV_APPDEF_APPS below is only the fallback for a page opened as a file. */
 const SARV_APPDEF_APPS=[['HOME_ERP_APP','ERP'],['HOME_APPROVAL_APP','Approvals'],['HOME_COMPLAINT_APP','Complaint'],['HOME_PACKING','Packing'],
   ['HOME_ORDER_FORM','Order Form'],['HOME_SHEET_LINKS','Sheet Links'],['HOME_TASK_MANAGER','Task Manager'],['HOME_MY_TASKS','My Tasks'],
-  ['HOME_MY_REQUESTS','Track My Store Request'],['HOME_DISPATCH_REPORT','Dispatch Report'],['HOME_HR_PAYROLL','HR & Payroll'],
+  ['HOME_MY_REQUESTS','Track My Store Request'],['HOME_DISPATCH_REPORT','Dispatch Report'],['HOME_HR_PAYROLL','HR & Payroll'],['HOME_EMPLOYEE_DATA','Employee Data'],
   ['HOME_UNLOADER','Unloader Supervisor'],['HOME_ISSUER','Issue Supervisor'],['HOME_BYPASS','By-Pass System'],['HOME_BILL_CHECK','Bill Check'],
   ['HOME_ISSUE_BILL_CHECK','Issue Bill Check'],['HOME_YARN_UNLOADING','Yarn Unloading'],['HOME_GATE1','Gate-1 (Unit-1)'],['HOME_GATE2','Gate-2 (Unit-2)'],
   ['HOME_CATALOG_MAKER','Catalog Maker'],['HOME_EMISSION_LIVE','Stack Emission (Live)'],['HOME_SOLAR_LIVE','Solar Plant (Live)'],
   ['HOME_AMAZON_BARCODE','Amazon Barcode'],['HOME_WASTE_SALE','Waste Sale Entry'],['HOME_FMS_TRACKING','FMS-Tracking'],
-  ['HOME_DESIGN_FRAMES','Design Frames'],['HOME_WAREHOUSE_STOCK','Warehouse Stock'],['HOME_STORE_TRANSFER','Store Inter-Transfer']];
+  ['HOME_DESIGN_FRAMES','Design Frames'],['HOME_WAREHOUSE_STOCK','Warehouse Stock'],['HOME_STORE_TRANSFER_S1','Store 1 Inter-Transfer'],['HOME_STORE_TRANSFER_S2','Store 2 Inter-Transfer'],['HOME_PRINT_CHECKLIST','Print Check List'],['HOME_PRINTING_LOT_APP','Printing Lot Card (app)'],['HOME_FABRIC_MASTER_APP','Fabric Master (app)'],['HOME_BRAND_MASTER_APP','Brand Master (app)'],['HOME_YARN_PLAN_APP','Yarn Planning (app)'],['HOME_PDF_VIEWER','PDF Viewer'],['HOME_PREVIOUS_STOCK','Previous Stock (app)']];
 // what a self-signup gets today when no setting is saved (shown greyed in a column that is not set)
 const SARV_APPDEF_TODAY=['HOME_COMPLAINT_APP','HOME_MY_TASKS','HOME_MY_REQUESTS'];
 const AD_ALL='*|*|*';
@@ -41705,3 +41958,172 @@ setInterval(()=>{
   else if(cand&&sarvSupPerson.on&&!sarvSupPerson.rec&&sarvSupPerson.name!==cand.name){inwSupPersonOn_(cand);}   // another person (another PR): follow it
   inwSupPersonUi_(cand);
 },1500);
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   INWARD / INWARD NB · MANUAL QTY + WEIGHT, LOCKED BILL BASIS, FINAL CONFIRM  (2026-12-19)
+   1. A PO / PR loaded into the Inward form no longer fills Qty and Weight: the Store types what the bill (and the material) says.
+      Only the RATE (List Price / Discount / GST) comes from the PO / PR. A row left without Qty stops Submit (like any typed row).
+   2. The Bill Basis of a row that came from a PO line or a PR line is "as per PO / PR" and LOCKED: changing it asks the PIN of an
+      Admin or GM login (inwBasisAsk_ -> verify_app_user_pin); the row stays unlocked until the form is cleared.
+   3. A tick box beside FINAL AMOUNT (#inwConfirmChk): Submit is refused until it is ticked. Ticking opens a popup with every item's
+      Qty / Weight / Bill Basis as entered and the Final Bill Amount, asking to match them once with the ORIGINAL copy; Confirm
+      asks the Store Incharge's own PIN (sarvSubmitPinGate_). The PIN's signature is then used by Submit (no second PIN box). The
+      tick drops by itself when any figure changes (inwConfirmSig_), and when the form is cleared.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+var sarvInwConfirm={sig:'',sign:null,by:''};
+var sarvInwBasisBusy=false;
+function inwBasisLockRow_(tr){
+  const bb=tr&&tr.querySelector('.bill-basis-field');
+  if(!bb||bb.dataset.fbrLock||bb.dataset.basisOk==='1')return;
+  bb.dataset.basisLock='1';bb.style.background='#f1f5f9';bb.title='As per the PO / PR. Only the Admin or GM can change it (PIN).';
+}
+function inwBasisLockAll_(){pRows('#itemTableBody tr:not(.po-info-row)').forEach(tr=>{if(tr.dataset.poLineId||tr.dataset.reqNo)inwBasisLockRow_(tr);});}
+function inwBasisUsers_(){
+  const ok=u=>{const rs=[u.role].concat(Array.isArray(u.roles)?u.roles:[]);return rs.includes('ADMIN_PIN')||rs.includes('USER_GM_PIN');};
+  return (sarvAppUsers||[]).filter(u=>u.is_active&&ok(u));
+}
+// the PIN box: an Admin or GM chooses the name and types the own PIN; true = the Bill Basis of that row may now be changed
+async function inwBasisAsk_(sel){
+  if(sarvInwBasisBusy)return false;
+  sarvInwBasisBusy=true;
+  try{
+    await sarvLoadAppUsers_(true);
+    const users=inwBasisUsers_();
+    return await new Promise(resolve=>{
+      const ov=document.createElement('div');ov.className='sarv-ov';ov.style.zIndex='40100';
+      ov.innerHTML='<div class="card" style="max-width:400px;"><div class="hd">Change Bill Basis</div><div class="bd">'
+        +'<div style="font-size:12px;color:#334155;line-height:1.55;margin-bottom:10px;">The Bill Basis of this item is <b>as per the PO / PR</b>. Only the <b>Admin or GM</b> can change it: ask them to choose their name and type their own PIN.</div>'
+        +'<div class="err" data-f="err"></div>'
+        +(users.length
+          ?'<div class="fg"><label>Admin / GM <span class="req">*</span></label><select data-f="user">'+(users.length>1?'<option value="">Choose</option>':'')+users.map(u=>'<option value="'+escText(u.id)+'">'+escText(u.user_name)+'</option>').join('')+'</select></div>'
+            +'<div class="fg"><label>PIN <span class="req">*</span></label><input data-f="pin" data-pin="1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" placeholder="Enter PIN"></div>'
+          :'<div style="font-size:12px;color:#b45309;">No active Admin or GM login was found.</div>')
+        +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button>'+(users.length?'<button type="button" class="b ok" data-f="ok">Unlock Bill Basis</button>':'')+'</div></div>';
+      document.body.appendChild(ov);
+      const f=k=>ov.querySelector('[data-f="'+k+'"]');
+      const done=v=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
+      const err=m=>{const e=f('err');e.textContent=m;e.style.display=m?'block':'none';};
+      const go=async()=>{
+        const id=f('user')?f('user').value:'',pin=f('pin')?String(f('pin').value||'').trim():'';
+        if(!id)return err('Choose the Admin / GM.');
+        if(!pin)return err('Enter the PIN.');
+        f('ok').disabled=true;
+        try{
+          const v=await SB.rpc('verify_app_user_pin',{p_user_id:id,p_pin:pin});
+          if(v.error)throw v.error;
+          if(!v.data){err('Incorrect PIN');f('pin').select();return;}
+          const u=users.find(x=>x.id===id)||{};
+          sel.dataset.basisOk='1';sel.dataset.basisBy=u.user_name||'';delete sel.dataset.basisLock;sel.style.background='';sel.title='Unlocked by '+(u.user_name||'Admin / GM');
+          showToast('Bill Basis unlocked by <b>'+escText(u.user_name||'')+'</b> for this item.');
+          done(true);
+        }catch(e){err(e.message||String(e));}
+        finally{const b=f('ok');if(b)b.disabled=false;}
+      };
+      const onKey=e=>{if(e.key==='Escape'){e.preventDefault();done(false);}else if(e.key==='Enter'&&f('ok')){e.preventDefault();go();}};
+      document.addEventListener('keydown',onKey,true);
+      f('cancel').addEventListener('click',()=>done(false));
+      if(f('ok'))f('ok').addEventListener('click',go);
+      setTimeout(()=>{const t=(f('user')&&!f('user').value)?f('user'):f('pin');if(t)t.focus();},30);
+    });
+  }finally{sarvInwBasisBusy=false;}
+}
+(function(){
+  const lockedSel=e=>{const t=e.target;return(t&&t.classList&&t.classList.contains('bill-basis-field')&&t.dataset.basisLock==='1'&&t.dataset.basisOk!=='1')?t:null;};
+  // the native / ios-dropdown list must not open: the PIN box comes first. One capture listener per gesture type, ahead of ios-dropdown.js.
+  ['pointerdown','mousedown','touchstart','touchend','click'].forEach(ev=>document.addEventListener(ev,e=>{
+    const s=lockedSel(e);if(!s)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(ev==='pointerdown'||(ev==='touchstart'&&!window.PointerEvent))inwBasisAsk_(s).then(ok=>{if(ok)try{s.focus();}catch(x){}});
+  },true));
+  document.addEventListener('keydown',e=>{
+    const s=lockedSel(e);if(!s)return;
+    if(e.key==='Tab'||e.key==='Shift'||e.key==='Escape')return;
+    e.preventDefault();e.stopImmediatePropagation();
+    inwBasisAsk_(s).then(ok=>{if(ok)try{s.focus();}catch(x){}});
+  },true);
+})();
+
+// the figures the Store confirms: any change to one of them drops the tick
+function inwConfirmSig_(){
+  const rows=rowDataInwardRaw_().filter(r=>String(r.name||'').trim());
+  return JSON.stringify([rows.map(r=>[r.name,r.qty,r.weight,r.billBasis,r.listPrice,r.discountPct,r.rate,r.tax]),(byId('finalAmount')||{}).textContent||'',(byId('roundOffInput')||{}).value||'',(byId('supplierName')||{}).value||'']);
+}
+function inwConfirmOk_(){return !!(sarvInwConfirm.sig&&sarvInwConfirm.sig===inwConfirmSig_());}
+function inwConfirmSign_(){return inwConfirmOk_()?sarvInwConfirm.sign:null;}
+function inwConfirmPaint_(){
+  const c=byId('inwConfirmChk');if(!c)return;
+  c.checked=inwConfirmOk_();
+  const w=byId('inwConfirmWrap');if(w)w.style.outline=c.checked?'':'';
+}
+function inwConfirmReset_(){sarvInwConfirm={sig:'',sign:null,by:''};inwConfirmPaint_();}
+// the popup: Qty / Weight / Bill Basis as entered + the Final Bill Amount; resolves true when the Store Incharge confirmed with the PIN
+async function inwConfirmOpen_(){
+  const rows=rowDataInwardRaw_().filter(r=>String(r.name||'').trim());
+  if(!rows.length){showToast('Add the items first.','warn');return false;}
+  const sum=(k)=>rows.reduce((s,r)=>s+pNum(r[k]),0);
+  const fin=(byId('finalAmount')||{}).textContent||'';
+  const td='padding:3px 6px;border-bottom:1px solid #e2e8f0;font-size:12px;';
+  const list=rows.map(r=>'<tr><td style="'+td+'">'+escText(r.name)+'</td><td style="'+td+'text-align:right;white-space:nowrap;">'+escText(String(pNum(r.qty)))+' '+escText(r.uom||'')+'</td>'
+    +'<td style="'+td+'text-align:right;white-space:nowrap;">'+(pNum(r.weight)>0?escText(String(pNum(r.weight)))+' '+escText(r.wunit||'KGS'):'-')+'</td><td style="'+td+'text-align:center;">'+escText(r.billBasis||'QTY')+'</td></tr>').join('');
+  const ok=await new Promise(resolve=>{
+    const ov=document.createElement('div');ov.className='sarv-ov';ov.style.zIndex='40100';
+    ov.innerHTML='<div class="card" style="max-width:560px;"><div class="hd">Match with the ORIGINAL copy</div><div class="bd">'
+      +'<div style="max-height:46vh;overflow:auto;margin-bottom:10px;"><table style="width:100%;border-collapse:collapse;"><thead><tr>'
+      +'<th style="'+td+'text-align:left;">ITEM</th><th style="'+td+'text-align:right;">ITEM QUANTITY<br><span style="font-weight:600;color:#64748b;font-size:10px;">AS PER ENTRY</span></th>'
+      +'<th style="'+td+'text-align:right;">ITEM WEIGHT<br><span style="font-weight:600;color:#64748b;font-size:10px;">AS PER ENTRY</span></th>'
+      +'<th style="'+td+'text-align:center;">BILL BASIS<br><span style="font-weight:600;color:#64748b;font-size:10px;">AS PER ENTRY</span></th></tr></thead><tbody>'+list+'</tbody>'
+      +'<tfoot><tr><td style="'+td+'font-weight:800;">TOTAL</td><td style="'+td+'text-align:right;font-weight:800;">'+escText(String(Math.round(sum('qty')*1000)/1000))+'</td>'
+      +'<td style="'+td+'text-align:right;font-weight:800;">'+(sum('weight')>0?escText(String(Math.round(sum('weight')*1000)/1000)):'-')+'</td><td style="'+td+'"></td></tr></tfoot></table></div>'
+      +'<div style="background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:10px 12px;text-align:center;margin-bottom:10px;">'
+      +'<div style="font-size:11px;font-weight:700;color:#166534;letter-spacing:.04em;">FINAL BILL AMOUNT YE HAI</div>'
+      +'<div style="font-size:24px;font-weight:800;color:#14532d;">'+escText(fin)+'</div></div>'
+      +'<div style="font-size:13px;font-weight:700;color:#991b1b;text-align:center;line-height:1.5;">Kripya ek baar ORIGINAL COPY se match kar lo.</div>'
+      +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b ok" data-f="ok">Confirm</button></div></div>';
+    document.body.appendChild(ov);
+    const done=v=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
+    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();done(false);}};
+    document.addEventListener('keydown',onKey,true);
+    ov.querySelector('[data-f="cancel"]').addEventListener('click',()=>done(false));
+    ov.querySelector('[data-f="ok"]').addEventListener('click',()=>done(true));
+  });
+  if(!ok)return false;
+  // the Store Incharge's own PIN (the same PIN box as Submit; its signature is used by Submit)
+  const sign=await sarvSubmitPinGate_('Confirm the bill amount '+fin,'&#10004; Confirm');
+  if(!sign)return false;
+  sarvInwConfirm={sig:inwConfirmSig_(),sign,by:(sign&&sign.name)||''};
+  return true;
+}
+(function(){
+  document.addEventListener('click',async e=>{
+    const c=e.target&&e.target.id==='inwConfirmChk'?e.target:null;if(!c)return;
+    e.preventDefault();
+    if(inwConfirmOk_()){inwConfirmReset_();setTimeout(inwConfirmPaint_,0);return;}   // ticked -> a tap takes the tick off (the browser puts the box back after this handler, so it is painted again)
+    const ok=await inwConfirmOpen_();
+    inwConfirmPaint_();
+    if(ok)showToast('Bill confirmed by <b>'+escText(sarvInwConfirm.by||'Store')+'</b>. You can Submit now.');
+  },true);
+  // any figure changed after the tick: the tick drops
+  setInterval(()=>{const c=byId('inwConfirmChk');if(!c)return;if(c.checked&&!inwConfirmOk_()){if(sarvInwConfirm.sig)showToast('A figure changed: tick the Final Amount again to confirm.','warn');inwConfirmReset_();}},500);
+})();
+
+/* ============================================================================
+   FOC SHOWN ON THE FINAL AMOUNT (2026-12-19): a visitor that came for a paid job (Medical / Solar Cleaning / Rakhi Lifting / Petrol Refilling ...) and was FREE:
+   the Final Amount of the Inward reads "FOC" (15 px) with a green "Money Saved" under it, in place of Rs 0.00. The figure itself is untouched (finalAmount keeps its text, only
+   hidden), so every reader of it (totals, confirm popup, Challan / FOC checks) works as before.
+   It is FOC when a gate VISITOR entry is fetched (Gate Entry No. > Fetch Data), an item is on the form, the Final Amount is 0 and either the visitor type is flagged FOC
+   in Admin > Visitor Types, or the Store typed the List Price / Rate as 0 itself (a rate not typed yet is not "free").
+   ============================================================================ */
+(function(){
+  let touched=false, forNo='';
+  document.addEventListener('input',e=>{const t=e.target;if(t&&t.matches&&t.matches('#itemTableBody .list-price-field,#itemTableBody .rate-field'))touched=true;},true);
+  function paint(){
+    const fa=byId('finalAmount'), sh=byId('inwFocShow');if(!fa||!sh)return;
+    if(forNo!==(sarvInwGateFetched||'')){forNo=sarvInwGateFetched||'';touched=false;}
+    const r=forNo?(sarvInwGate&&sarvInwGate.list||[]).find(x=>x.no===forNo):null;
+    const named=[...document.querySelectorAll('#itemTableBody tr:not(.po-info-row)')].some(tr=>(tr.querySelector('.item-name')?.value||'').trim());
+    const zero=Math.abs(pNum(String(fa.textContent||'').replace(/[^\d.\-]/g,'')))<0.005;
+    const foc=!!r&&r.kind==='VISITOR'&&named&&zero&&(String(r.visFoc)==='true'||touched);
+    sh.style.display=foc?'inline-flex':'none';fa.style.display=foc?'none':'';
+  }
+  setInterval(paint,400);
+})();

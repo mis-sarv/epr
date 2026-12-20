@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261207a"></script><script src="sync-button.js?v=20261208a" defer></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
 <!-- LOGIN (SECURITY PHASE 2C, 2026-11-26): the prl_* tables answer only a logged-in ERP user (x-sarv-token, sql/SECURITY_PHASE2C_MIGRATION.sql),
@@ -94,7 +94,7 @@
 <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a">
 <script src="ios-ui.js?v=20261118a" defer></script>
-<script src="ios-dropdown.js?v=20261203a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <link rel="stylesheet" href="tw/printing-lot.css?v=d70eabef" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
@@ -2155,6 +2155,32 @@ async function openLotByNo(no){
     if(hit) openLot(hit.id); else showToast(`LOT ${no} not found`, 'error');
   } catch(e){ showToast(errMsg(e), 'error'); }
 }
+/* OPENED BY THE PRINT CHECK LIST (2026-12-18, print-checklist.html -> printing-lot.html?lot=<Lot No.>): the card of that Lot No. when it exists; else a NEW card with the
+   Lot No., Brand, Fabric Name and Fabric Quality the check list already knows (pcl_get). Not saved until the person changes something (nothing is made by itself). */
+async function prlOpenFromChecklist_(no){
+  no = up(no); if(!no) return;
+  try {
+    const { data, error } = await SB.from('prl_lots').select('id,lot_no').ilike('lot_no', no.replace(/[%_\\]/g, '\\$&')).limit(5);
+    if(error) throw error;
+    const hit = (data || []).find(r => up(r.lot_no) === no);
+    if(hit){ await openLot(hit.id, { force:true }); return; }
+  } catch(e){ showToast(errMsg(e), 'error'); }
+  L = blankLot(); dirty = false; conflict = false; banner(modeBanner()); clearLocalDraft();
+  try { localStorage.removeItem(LAST_KEY); } catch(e){}
+  L.f.lot_no = no;
+  try {
+    let tok = ''; try { tok = localStorage.getItem('sarv_sso_token') || ''; } catch(e){}
+    const r = await SB.rpc('pcl_get', { p_token: tok, p_lot_no: no });
+    const p = r && r.data && r.data.lot;
+    if(p){
+      if(p.brandName) L.f.brand_name = up(p.brandName);
+      const fn = Number(p.fabricName); if(p.fabricName != null && p.fabricName !== '' && isFinite(fn)) L.f.fabric_name = String(fn);
+      if(p.fabricQuality && /^[^:·]+$/.test(p.fabricQuality)) L.f.fabric_category = String(p.fabricQuality).trim();
+    }
+  } catch(e){}
+  renderForm(); renderSheet(); setSaveState(canEdit() ? 'new' : 'ro');
+  showView('card');
+}
 async function newLot(){
   if(!(await confirmDiscard())) return;
   L = blankLot(); dirty = false; conflict = false; banner(modeBanner()); clearLocalDraft();
@@ -3134,6 +3160,9 @@ async function init(){
   loadSuggestions();
 
   const hash = (location.hash || '').replace('#', '');
+  // Came from the Print Check List (?lot=<Lot No.>): that lot's card, handled before anything else.
+  let qLot = ''; try { qLot = new URLSearchParams(location.search).get('lot') || ''; } catch(e){}
+  if(qLot){ showView('card'); initDone = true; await prlOpenFromChecklist_(qLot); return; }
   // Unsaved work from before the browser was closed: offer to bring it back.
   let draft = null; try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch(e){}
 

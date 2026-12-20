@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261207a"></script><script src="sync-button.js?v=20261208a" defer></script><script src="nb-switch.js?v=20261217b"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css?v=20261208a"><link rel="stylesheet" href="erp-shell.css?v=20261214b"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
+<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><script src="nb-switch.js?v=20261217b"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css?v=20261208a"><link rel="stylesheet" href="erp-shell.css?v=20261214b"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a"><link rel="stylesheet" href="ios-skin-erp.css?v=20261120a"><link rel="stylesheet" href="erp-responsive.css?v=20261208c"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script><!-- SPEED (2026-12-04): the three PDF libraries (~1.3 MB) are defer: downloaded while the page is read, run in this order right before DOMContentLoaded, so they no longer hold up the first paint. Nothing uses them at load (PDFs are made on a click or by the workers after 8 s / 20 s). Only these CDN libraries: the ERP's own scripts stay classic, never defer. --></head><body>
 
 <div id="sarvLoginGate" style="position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;">
@@ -181,10 +181,15 @@
       <span class="sarv-home-text"><b>Catalog Templates</b><small>Product catalogs with cover page, saved on the server, PDF export</small></span>
       <span class="sarv-home-arrow">&#8250;</span>
     </button>
-    <!-- Store 1 / Store 2 › Store Inter-Transfer — opens #storeTransferPanel (store-transfer.html, HOME_STORE_TRANSFER). -->
-    <button type="button" class="sarv-home-row" data-go="STORE_TRANSFER">
+    <!-- Store 1 / Store 2 › Store Inter-Transfer: one app per store (HOME_STORE_TRANSFER_S1 / _S2), opens #storeTransferPanel (store-transfer.html#store=1 / 2). -->
+    <button type="button" class="sarv-home-row" data-go="STORE_TRANSFER_S1">
       <span class="sarv-home-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/></svg></span>
-      <span class="sarv-home-text"><b>Store Inter-Transfer</b><small>Send / Receive between Store 1 and Store 2</small></span>
+      <span class="sarv-home-text"><b>Store 1 Inter-Transfer</b><small>Send / Receive for Store 1 only</small></span>
+      <span class="sarv-home-arrow">&#8250;</span>
+    </button>
+    <button type="button" class="sarv-home-row" data-go="STORE_TRANSFER_S2">
+      <span class="sarv-home-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/></svg></span>
+      <span class="sarv-home-text"><b>Store 2 Inter-Transfer</b><small>Send / Receive for Store 2 only</small></span>
       <span class="sarv-home-arrow">&#8250;</span>
     </button>
     <!-- Sales › Price List — opens #priceListPanel (HOME_PRICE_LIST). -->
@@ -774,6 +779,7 @@
                         <option value="INWARD_ONLY">&nbsp;&nbsp;↳ INWARD</option>
                         <option value="INWARD NB">&nbsp;&nbsp;↳ INWARD NB</option>
                         <option value="ISSUE RETURN">&nbsp;&nbsp;↳ ISSUE RETURN</option>
+                        <option value="PREVIOUS STOCK">&nbsp;&nbsp;↳ PREVIOUS STOCK</option>
                         <option value="OUTWARD">Outward (All)</option>
                         <option value="OUTWARD_ONLY">&nbsp;&nbsp;↳ OUTWARD</option>
                         <option value="ISSUE">&nbsp;&nbsp;↳ ISSUE</option>
@@ -1136,6 +1142,7 @@
                             <span id="mi_formHint" style="font-size:10px; font-weight:700; color:#0ea5e9; white-space:nowrap;">Click to open</span>
                         </div>
                         <div id="mi_formBody" style="display:none; padding:0 12px 12px;">
+                        <!-- ORDER OF THE FORM (2026-12-19): Item Name, UOM, Stock Yes / No first. Stock = YES shows the rest (mi_restBox); NO or not chosen yet hides it (miStockChanged_). -->
                         <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px;">
                             <!-- Item Name and Description both offer back what the
                                  Item Master already holds (dl-mi-itemName /
@@ -1151,6 +1158,31 @@
                             <div class="form-group" style="margin:0;"><label style="font-size:9px;">Item Name *</label><input type="text" class="form-control" id="mi_itemName" list="dl-mi-itemName" placeholder="e.g. MINK YARN" autocomplete="off">
                                 <div id="mi_itemNameHint" style="display:none; margin-top:3px; font-size:9px; font-weight:700; color:#b45309; line-height:1.35;"></div>
                             </div>
+                            <div class="form-group" style="margin:0;"><label style="font-size:9px;">UOM <span style="color:#dc2626;">*</span></label>
+                                <select class="form-control" id="mi_uom" style="height:28px;font-size:11px;">
+                                    <option value="" selected>-- Select UOM --</option>
+                                    <option value="PCS">PCS</option>
+                                    <option value="BOX">BOX</option>
+                                    <option value="KGS">KGS</option>
+                                    <option value="ROLL">ROLL</option>
+                                    <option value="LTR">LTR</option>
+                                    <option value="SQFT">SQFT</option>
+                                    <option value="SET">SET</option>
+                                    <option value="KG">KG</option>
+                                    <option value="FEET">FEET</option>
+                                    <option value="PKT">PKT</option>
+                                    <option value="HOUR">HOUR</option>
+                                    <option value="ROUND">ROUND</option>
+                                    <option value="MTR">MTR</option>
+                                    <option value="BANDAL">BANDAL</option>
+                                    <option value="BORA">BORA</option>
+                                    <option value="FT">FT</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="margin:0;"><label style="font-size:9px;" title="NO = only a name to order or issue by: no stock, no balance, no stock check, never shown in any stock figure">STOCK (YES / NO) <span style="color:#dc2626;">*</span></label><select class="form-control" id="mi_trackStock" onchange="miStockChanged_()" style="height:28px;font-size:11px;"><option value="" selected>-- Select --</option><option value="YES">YES - keeps stock</option><option value="NO">NO - name only, no stock</option></select></div>
+                        </div>
+                        <div id="mi_restBox" style="display:none;">
+                        <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-top:8px;">
                             <div class="form-group" style="margin:0;"><label style="font-size:9px;">Description</label><input type="text" class="form-control" id="mi_itemDesc" list="dl-mi-itemDesc" placeholder="e.g. 100GM CONE" autocomplete="off"></div>
                             <div class="form-group" style="margin:0;"><label style="font-size:9px;">Category</label>
                                 <select class="form-control" id="mi_category" style="height:28px;font-size:11px;">
@@ -1210,26 +1242,6 @@
                                  from Rate: Rate is the last / standard buying rate, this is the averaged figure.
                                  Blank = not recorded. Column avg_value_uom, see itemAvgValue_ in store-core.js. -->
                             <div class="form-group" style="margin:0;"><label style="font-size:9px;" title="Average value of one unit of this item's UOM">AVG VALUE PER UOM (&#8377;)</label><input type="number" class="form-control" id="mi_avgValue" placeholder="e.g. 125.50" min="0" step="0.01"></div>
-                            <div class="form-group" style="margin:0;"><label style="font-size:9px;">UOM</label>
-                                <select class="form-control" id="mi_uom" style="height:28px;font-size:11px;">
-                                    <option value="PCS" selected>PCS</option>
-                                    <option value="BOX">BOX</option>
-                                    <option value="KGS">KGS</option>
-                                    <option value="ROLL">ROLL</option>
-                                    <option value="LTR">LTR</option>
-                                    <option value="SQFT">SQFT</option>
-                                    <option value="SET">SET</option>
-                                    <option value="KG">KG</option>
-                                    <option value="FEET">FEET</option>
-                                    <option value="PKT">PKT</option>
-                                    <option value="HOUR">HOUR</option>
-                                    <option value="ROUND">ROUND</option>
-                                    <option value="MTR">MTR</option>
-                                    <option value="BANDAL">BANDAL</option>
-                                    <option value="BORA">BORA</option>
-                                    <option value="FT">FT</option>
-                                </select>
-                            </div>
                             <div class="form-group" style="margin:0;"><label style="font-size:9px;">Make / Brand</label><input type="text" class="form-control" id="mi_make" list="dl-mi-make" placeholder="e.g. LOCAL / IMPORTED" autocomplete="off"></div>
                             <!-- GST lives on the ITEM, not on each entry line: the
                                  rate for a given part never changes from one PO to
@@ -1258,6 +1270,9 @@
                                  before the Inward needs MD Inward Approval. Starts at 5; 0 = every excess goes to the MD.
                                  See itemExcessTol_ / inwardDocOverrides in store-core.js. -->
                             <div class="form-group" style="margin:0;"><label style="font-size:9px;" title="Inward may receive up to this % more than the PO (qty / weight) at the same rate without MD Inward Approval. 0 = no excess without the MD.">PO EXCESS ALLOWED %</label><input type="number" class="form-control" id="mi_excessTol" value="5" placeholder="5" min="0" max="100" step="any"></div>
+                        </div>
+                        </div><!-- /mi_restBox -->
+                        <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-top:8px;">
                             <!-- Buttons: ONE horizontal row across the whole form width (Add / Update Item, Revise Item, My Requests, X) -->
                             <div class="form-group" style="margin:0; grid-column:1 / -1; display:flex; flex-flow:row nowrap; align-items:center; justify-content:flex-start; gap:8px;">
                                 <button class="btn btn-primary" id="addItemBtn" onclick="addMasterItem()" style="flex:0 0 auto; height:32px; font-size:11px; padding:0 18px; white-space:nowrap;" title="A NEW item is sent to the approver you choose (Dropdown Master › Item Master › New Item › Approvers) and added to the Item Master when they approve it on the launcher. Editing an existing item saves at once.">Add Item</button>
@@ -1350,8 +1365,9 @@
                             <thead><tr style="background:#0f172a; color:#fff; position:sticky; top:0;">
                                 <th style="padding:6px; width:4%;">#</th>
                                 <th data-imc="code" class="im-resizable" data-col="code" data-sort="code" style="padding:6px; width:7%; cursor:pointer; user-select:none;" title="Click: A&rarr;Z / Z&rarr;A sort · Drag the right edge to change the width (double-click = reset)">Code<span id="imSort-code" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-code" data-fcol="code" title="Filter">&#9662;</span><span class="im-col-resizer"></span></th>
+                                <th data-imc="sel" class="im-selcol" style="padding:6px; width:3%; text-align:center;" title="Stock Yes / No. Ticked = the item keeps stock. Untick an item (Stock page): after 10 seconds it moves to the Non-stock items; tick one on the Non-stock page to bring it back. Undo inside the 10 seconds.">Stock</th>
                                 <th data-imc="name" class="im-resizable" data-col="name" data-sort="name" style="padding:6px; width:11%; cursor:pointer; user-select:none;" title="Click: A&rarr;Z / Z&rarr;A sort · Drag the right edge to change the width (double-click = reset)">Item Name<span id="imSort-name" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-name" data-fcol="name" title="Filter">&#9662;</span><span class="im-col-resizer"></span></th>
-                                <th data-imc="desc" class="im-resizable" data-col="desc" style="padding:6px; width:10%; user-select:none;" title="Drag the right edge to change the width (double-click = reset)">Description<span class="im-fbtn" id="imF-desc" data-fcol="desc" title="Filter">&#9662;</span><span class="im-col-resizer"></span></th>
+                                <th data-imc="desc" class="im-resizable" data-col="desc" style="padding:6px; width:8%; user-select:none;" title="Drag the right edge to change the width (double-click = reset)">Description<span class="im-fbtn" id="imF-desc" data-fcol="desc" title="Filter">&#9662;</span><span class="im-col-resizer"></span></th>
                                 <th data-imc="cat" data-sort="cat" style="padding:6px; width:7%; cursor:pointer; user-select:none;" title="Click: A&rarr;Z / Z&rarr;A sort">Category<span id="imSort-cat" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-cat" data-fcol="cat" title="Filter">&#9662;</span></th>
                                 <th data-imc="size" data-sort="size" style="padding:6px; width:6%; cursor:pointer; user-select:none;" title="Item Size — e.g. 1/2 INCH, M8 x 40. Click: A&rarr;Z / Z&rarr;A sort">Size<span id="imSort-size" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-size" data-fcol="size" title="Filter">&#9662;</span></th>
                                 <th data-imc="mat" data-sort="mat" style="padding:6px; width:7%; cursor:pointer; user-select:none;" title="Material Type — e.g. SS 304, MS, BRASS. Click: A&rarr;Z / Z&rarr;A sort">Material<span id="imSort-mat" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-mat" data-fcol="mat" title="Filter">&#9662;</span></th>
@@ -1370,7 +1386,7 @@
                                 <!-- Qty still to come in: open PO lines (ordered - received) + open PR qty not yet on a PO. Click a figure for the PR / PO list with PDFs (imOpenPipe). -->
                                 <th data-imc="pipe" data-sort="pipe" style="padding:6px; width:7%; cursor:pointer; user-select:none;" title="Qty still to be received: open POs (ordered minus received) + open PRs not yet on a PO. Green = on PO only, orange = on PR only, purple = both. Click a figure in the column for details and PDFs. Click here to sort.">Pending PR / PO<span id="imSort-pipe" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-pipe" data-fcol="pipe" title="Filter">&#9662;</span></th>
                                 <!-- Admin picks items here; "Generate New PR" opens the PR form filled with them (qty = Std Order Qty). -->
-                                <th class="im-newpr-col" style="padding:6px; width:4%; text-align:center;" title="Admin: tick items, then press Generate New PR, Deactivate or Delete (several at once). PR qty = STD ORDER QTY, Purchaser from the item Category.">NEW PR<br><input type="checkbox" id="imPrSelAll" title="Select / unselect all visible items" style="width:14px;height:14px;cursor:pointer;"></th>
+                                <th data-imc="newpr" class="im-newpr-col" style="padding:6px; width:4%; text-align:center;" title="Admin: tick items, then press Generate New PR, Deactivate or Delete (several at once). PR qty = STD ORDER QTY, Purchaser from the item Category.">NEW PR<br><input type="checkbox" id="imPrSelAll" title="Select / unselect all visible items" style="width:14px;height:14px;cursor:pointer;"></th>
                                 <th style="padding:6px; width:8%;">Actions</th>
                             </tr></thead>
                             <tbody id="itemMasterBody">
@@ -1633,6 +1649,7 @@
                         <input type="text" class="form-control fbm-search" id="fbm_fabSearch" placeholder="Search fabric name, quality, unit or brand..." oninput="sarvFbmRender('FABRIC')" autocomplete="off">
                         <select class="form-control fbm-sel" id="fbm_fabUnit"    onchange="sarvFbmRender('FABRIC')" title="Unit"><option value="">All Units</option></select>
                         <select class="form-control fbm-sel" id="fbm_fabQuality" onchange="sarvFbmRender('FABRIC')" title="Fabric Quality"><option value="">All Qualities</option></select>
+                        <select class="form-control fbm-sel" id="fbm_fabBp" onchange="sarvFbmApplyBp_('FABRIC')" title="Bed Size + Ply: show only that combination's columns (Pcs Weight, Repeat, Pcs Printed, Emboss, Grey Polish, Final Finishing, Stenter Finish)"><option value="">All Bed Size + Ply</option><option value="sb_sp">Single Bed · Single Ply</option><option value="sb_dp">Single Bed · Double Ply</option><option value="db_sp">Double Bed · Single Ply</option><option value="db_dp">Double Bed · Double Ply</option><option value="db_tp">Double Bed · Three Ply</option></select>
                         <select class="form-control fbm-sel" id="fbm_fabStatus"  onchange="sarvFbmRender('FABRIC')" title="Active / Inactive">
                             <option value="A">Active only</option>
                             <option value="">Active + Inactive</option>
@@ -2641,8 +2658,13 @@
                 </div>
 
                 <div class="summary-row final-row">
-                    <span>FINAL AMOUNT</span>
+                    <span id="inwConfirmWrap" style="display:inline-flex;align-items:center;gap:8px;border-radius:6px;padding:2px 4px;" title="Tick after matching the entry with the ORIGINAL copy (Store Incharge PIN)">
+                        <input type="checkbox" id="inwConfirmChk" style="width:20px;height:20px;cursor:pointer;accent-color:#16a34a;margin:0;">
+                        <span>FINAL AMOUNT</span>
+                    </span>
                     <span id="finalAmount">&#8377;0.00</span>
+                    <!-- shown instead of the amount when a paid-job visitor came free of cost (FOC SHOWN ON THE FINAL AMOUNT at the end of store-core.js) -->
+                    <span id="inwFocShow" style="display:none;flex-direction:column;align-items:flex-end;line-height:1.25;text-align:right;"><b style="font-size:15px;">FOC</b><span style="font-size:13px;font-weight:700;color:#16a34a;">Money Saved</span></span>
                 </div>
 
                 <button class="btn btn-success" id="submitBtn">Submit Inward</button>
@@ -2827,6 +2849,7 @@
                     <label><input type="checkbox" value="OUTWARD" checked> OUTWARD</label>
                     <label><input type="checkbox" value="ISSUE" checked> ISSUE</label>
                     <label><input type="checkbox" value="ISSUE RETURN" checked> ISSUE RETURN</label>
+                    <label><input type="checkbox" value="PREVIOUS STOCK" checked> PREVIOUS STOCK</label>
                     <label class="cons-chk-calc" title="Adds a separate BALANCE column: Balance = total IN − total OUT"><input type="checkbox" value="BALANCE"> BALANCE</label>
                 </div>
             </div>
@@ -4338,7 +4361,9 @@
 
 
 <script src="series-cfg.js?v=20261214a"></script>
-<script src="store-core.js?v=20261218a"></script>
+<script src="fabric-fields.js?v=20261218h"></script>
+<script src="brand-fields.js?v=20261218a"></script>
+<script src="store-core.js?v=20261220b"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
@@ -4467,19 +4492,24 @@
      has to evaluate after that file. Remove this tag and the erp-shell.css
      <link> in <head> and the app is exactly the app it was before. -->
 <!-- store-intertransfer.js (the old popup) is no longer loaded: Store Inter-Transfer is the page store-transfer.html (2026-12-12) -->
-<script src="erp-shell.js?v=20261214b"></script>
+<script src="erp-shell.js?v=20261220a"></script>
 <!-- Floating "← Apps" button. The file decides by itself whether to show it (not inside an iframe, and not without a single-login session). See app-back.js. -->
 <script src="app-back.js?v=20261203a"></script>
 <!-- PR → PO Follow-up › Download Report (window.PoFuReport, opened by store-core.js sarvPoFuReportOpen_) -->
 <script src="report-style.js?v=20261217a"></script>
 <script src="po-followup-report.js?v=20261217a"></script>
+<!-- Spreadsheet keys for every entry grid: Tab = next box to type, Shift+Arrow = move between boxes / rows (grid-keys.js) -->
+<script src="grid-keys.js?v=20261219a"></script>
 <script src="series-admin.js?v=20261210f"></script>
 <!-- Admin rules for every upload box (Admin Panel › Uploads). Independent of the scripts above, so it can come last. -->
 <script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
 <!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->
 <script src="sys-health-pill.js?v=20261204a" defer></script>
 <!-- Every <select> / datalist list opens as an iOS-style popover (sheet on a phone). Independent of the scripts above. See ios-dropdown.js. -->
-<script src="ios-dropdown.js?v=20261126a"></script>
+<!-- Item Name boxes (Inward / Outward / Issue / PR): one big tick-list window. Must load BEFORE ios-dropdown.js. See item-picker.js. -->
+<script src="price-master.js?v=20261219g"></script>
+<script src="item-picker.js?v=20261219d"></script>
+<script src="ios-dropdown.js?v=20261219c"></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- Gate-2 QR on the Inward / NB Supplier Copy and the Outward Receiver Copy (buildStoreNativePdfBlob). Independent; see sarv-qr.js. -->
 <script src="sarv-qr.js?v=20261123a"></script>

@@ -211,7 +211,7 @@
     [].forEach.call(document.querySelectorAll('[data-tab]'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === tab); });
     var to = other(ST.store);
     $('bigT').textContent = tab === 'send' ? 'Send Transfer' : tab === 'recv' ? 'Receive' : 'Track';
-    $('navT').innerHTML = esc(lab(ST.store)) + (ST.canSwitch ? ' <span style="font-size:12px;color:var(--sub)">▾</span>' : '');
+    $('navT').innerHTML = esc(lab(ST.store).replace(/^STORE/, 'Store') + ' Inter-Transfer') + (ST.canSwitch ? ' <span style="font-size:12px;color:var(--sub)">▾</span>' : '');
     $('bigS').innerHTML = tab === 'send' ? 'From <b>' + esc(lab(ST.store)) + '</b> to <b>' + esc(lab(to)) + '</b>'
       : tab === 'recv' ? 'Sent by <b>' + esc(lab(to)) + '</b> to ' + esc(lab(ST.store)) : 'Every Transfer of both stores';
     window.scrollTo(0, 0);
@@ -767,24 +767,44 @@
     $('app').innerHTML = '<div class="empty" style="padding-top:90px"><div style="font-size:20px;font-weight:700;color:var(--txt);margin-bottom:8px">' + esc(title) + '</div>' + esc(msg) + '<div style="margin-top:18px"><a class="btn sm" style="display:inline-flex;text-decoration:none" href="launcher.html">Back to Apps</a></div></div>';
   }
   async function waitFor(fn, ms) { var t0 = Date.now(); while (!fn() && Date.now() - t0 < ms) await new Promise(function (ok) { setTimeout(ok, 60); }); return fn(); }
+  var APP_KEY = { 'STORE 1': 'HOME_STORE_TRANSFER_S1', 'STORE 2': 'HOME_STORE_TRANSFER_S2' };
+  /* #store=1 / #store=2 (also the older #store=STORE 1 form) -> 'STORE 1' / 'STORE 2', else '' */
+  function storeFromHash_() { var m = /store=(?:STORE\s*)?([12])/i.exec(decodeURIComponent((location.hash || '').replace(/^#/, ''))); return m ? 'STORE ' + m[1] : ''; }
+  /* each store has its own colour (Store 1 blue, Store 2 orange) and its own name in the title, so the wrong store is seen at a glance */
+  function paintStoreLook(st) {
+    var n = st === 'STORE 1' ? 1 : 2, c = n === 1 ? ['#0A84FF', 'rgba(10,132,255,.14)'] : ['#F97316', 'rgba(249,115,22,.16)'], r = document.documentElement.style;
+    r.setProperty('--tint', c[0]); r.setProperty('--tint-bg', c[1]); document.title = 'Store ' + n + ' Inter-Transfer';
+    try { document.querySelector('meta[name="theme-color"]').content = '#F2F2F7'; } catch (e) { }
+  }
   async function start() {
     try {
       if (typeof SARV_GATE === 'undefined') return fail('Cannot open', 'sso-gate.js did not load.');
-      await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON_KEY, app: 'HOME_STORE_TRANSFER', label: 'Store Inter-Transfer' });
+      var h0 = storeFromHash_();
+      await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON_KEY, app: h0 ? APP_KEY[h0] : null, label: h0 ? lab(h0).replace(/^STORE/, 'Store') + ' Inter-Transfer' : 'Store Inter-Transfer' });
     } catch (e) { return; }   // boot() has already shown its reason or gone to the launcher
     if (!SB_READY) return fail('Not configured', 'The Supabase URL / key is not set.');
     await waitFor(function () { return !!sarvCurrentUser || !!sarvCurrentRole; }, 4000);
-    var hash = decodeURIComponent((location.hash || '').replace(/^#/, '')), m = /store=(STORE [12])/i.exec(hash), want = m ? m[1].toUpperCase() : '';
-    var mine = ''; try { mine = (await sarvUserStore_()) || ''; } catch (e) { }
-    var inFrame = window.parent !== window;
-    ST.canSwitch = (typeof isAdmin === 'function' && isAdmin()) || !mine;
-    ST.store = want && SARV_STORES[want] ? want : (SARV_STORES[mine] ? mine : 'STORE 2');
-    if (!ST.canSwitch && SARV_STORES[mine]) ST.store = want && inFrame ? want : mine;   // a Store Incharge works in the own store (the ERP leaf of the other store also opens its own)
+    /* ONE APP PER STORE (2026-12-20): the store comes from the address (#store=1 / #store=2) and is FIXED for this page: no switching, so a Store 1 entry can never
+       be made in Store 2 by a tap. The Admin gives each user Store 1, Store 2 or both (Users › Manage access › Store 1 / Store 2 Inter-Transfer). An old link with no
+       store takes the one store the user may open (the user's own store when both). */
+    var want = storeFromHash_(), mine = ''; try { mine = (await sarvUserStore_()) || ''; } catch (e) { }
+    if (!want) {
+      var cand = ['STORE 1', 'STORE 2'].filter(function (x) { return SARV_GATE.can(APP_KEY[x]); });
+      if (!cand.length) return fail('No access', 'Store 1 / Store 2 Inter-Transfer is switched off for your login. Ask the Admin (Users › Manage access).');
+      want = cand.indexOf(mine) >= 0 ? mine : cand[0];
+    }
+    ST.canSwitch = false;
+    ST.store = want;
+    paintStoreLook(want);
     sarvSetStore(ST.store);
     if (!(await sarvCheckStoreCol_())) return fail('Not ready', 'Store Inter-Transfer needs sql/STORE1_MIGRATION.sql to be run first.');
     ST.d = newDraft();
     shell();
-    window.addEventListener('hashchange', function () { var mm = /store=(STORE [12])/i.exec(decodeURIComponent((location.hash || '').replace(/^#/, ''))); if (mm && SARV_STORES[mm[1].toUpperCase()] && mm[1].toUpperCase() !== ST.store) setStore(mm[1].toUpperCase()); });
+    window.addEventListener('hashchange', function () {
+      var n = storeFromHash_(); if (!n || n === ST.store) return;
+      if (!SARV_GATE.can(APP_KEY[n])) return fail('No access', lab(n).replace(/^STORE/, 'Store') + ' Inter-Transfer is switched off for your login. Ask the Admin (Users › Manage access).');
+      paintStoreLook(n); setStore(n);
+    });
     go('send', true);
     // the Receive badge: Transfers that can be received now (read quietly once, then with the tab)
     loadPending().then(loadGate).then(paintBadge).catch(function () { });
