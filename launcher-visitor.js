@@ -63,6 +63,8 @@
   var withUnloader = function (v) { return isInw(v) || isSmp(v); };
   // a gate Dispatch Packing Slip whose Net Wt needs approval (GATE_DISPATCH_APPROVAL_MIGRATION.sql): vehicle photo, Net / Gross / Tare in purpose
   var isDsp = function (v) { return !!v && v.category === 'DISPATCH PACKING'; };
+  /* OUT THROUGH APPROVAL BASIS (2026-12-20, gate Outward menu): the approver allows a vehicle to go out before the Store has made its Outward entry */
+  var isOa = function (v) { return !!v && v.category === 'OUT APPROVAL'; };
   var inwRef = function (v) { return v.refNo ? (v.refType || 'Ref') + ': ' + v.refNo : ''; };
   var smpType = function (v) { return v.returnType === 'RETURNABLE' ? 'Returnable' : 'Non-Returnable'; };
   // EARLY OUT (sql/GATE_INWARD_EARLY_OUT_MIGRATION.sql): an Inward vehicle unloaded but its Store entry not booked yet;
@@ -252,7 +254,7 @@
     refresh();
   }
   function rowHtml(v, kind) {
-    var st = v.status, av = isHyd(v) ? 'H' : isSmp(v) ? 'S' : isInw(v) ? 'I' : isDsp(v) ? 'D' : (String(v.name || '?').trim().charAt(0) || '?').toUpperCase();
+    var st = v.status, av = isHyd(v) ? 'H' : isSmp(v) ? 'S' : isInw(v) ? 'I' : isOa(v) ? 'G' : isDsp(v) ? 'D' : (String(v.name || '?').trim().charAt(0) || '?').toUpperCase();
     var chip = kind === 'recent'
       ? (st === 'APPROVED' ? '<span class="lv-chip ok">Approved</span>' : st === 'REJECTED' ? '<span class="lv-chip no">Rejected</span>' : '<span class="lv-chip gr">' + esc(st === 'CANCELLED' ? 'Went out' : st) + '</span>')
       : '<span class="lv-chip">' + esc(ago(v.requestedAt)) + '</span>';
@@ -260,6 +262,7 @@
     if (isSmp(v)) chip = '<span class="lv-chip gr">Sample</span>' + chip;
     if (isInw(v)) chip = '<span class="lv-chip gr">Inward</span>' + chip;
     if (isDsp(v)) chip = '<span class="lv-chip gr">Dispatch</span>' + chip;
+    if (isOa(v)) chip = '<span class="lv-chip gr">Out Approval</span>' + chip;
     if (isEo(v)) { chip = '<span class="lv-chip gr">Early Out</span>' + chip; av = 'O'; }
     // which gate (GATE1_UNIT1_MIGRATION.sql): Gate-1 = Unit-1, Gate-2 = Unit-2
     if (v.gate) chip = '<span class="lv-chip gr">' + (v.gate === 'G1' ? 'Gate-1' : 'Gate-2') + '</span>' + chip;
@@ -357,13 +360,14 @@
     if (!SHEET || !DET) return;
     if (isEo(DET.row)) { renderEoDetail(); return; }
     var v = DET.row || {}, p = DET.photos, keys = v.photoKeys || [];
-    var hyd = isHyd(v), smp = isSmp(v), inw = isInw(v), dsp = isDsp(v);
+    var hyd = isHyd(v), smp = isSmp(v), inw = isInw(v), dsp = isDsp(v), oa = isOa(v);
     var hasVeh = !hyd && !smp && ((p && p.vehiclePhoto) || keys.indexOf('vehiclePhoto') >= 0);
     var h = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' Approvals</button></div>'
       + '<div class="ls-title">' + esc(v.name || (hyd ? 'Hydra / JCB' : 'Visitor')) + '</div>'
-      + '<p class="ls-sub">' + (v.gate ? (v.gate === 'G1' ? 'Gate-1 (Unit-1) · ' : 'Gate-2 (Unit-2) · ') : '') + (hyd ? 'Hydra / JCB · ' : smp ? 'Sample / Other · ' + smpType(v) + ' · Inward ' : inw ? 'Inward material · ' : dsp ? 'Dispatch Packing Slip · ' : '') + esc(v.entryId || '') + (v.inTime ? ' · at the gate since ' + esc(when(v.inTime)) : '') + '</p>';
+      + '<p class="ls-sub">' + (v.gate ? (v.gate === 'G1' ? 'Gate-1 (Unit-1) · ' : 'Gate-2 (Unit-2) · ') : '') + (hyd ? 'Hydra / JCB · ' : smp ? 'Sample / Other · ' + smpType(v) + ' · Inward ' : inw ? 'Inward material · ' : oa ? 'Gate Out on approval · ' : dsp ? 'Dispatch Packing Slip · ' : '') + esc(v.entryId || '') + (v.inTime ? ' · at the gate since ' + esc(when(v.inTime)) : '') + '</p>';
     var hasDk = dsp && ((p && p.billPhoto) || keys.indexOf('billPhoto') >= 0);   // the Dharam Kanta Photo of a Dispatch slip
-    h += dsp ? '<div class="lv-photos' + (hasDk ? '' : ' one') + '">' + photoTile(p && p.vehiclePhoto, 'Loaded vehicle', !p) + (hasDk ? photoTile(p && p.billPhoto, 'Dharam Kanta', !p) : '') + '</div>'
+    h += oa ? '<div class="lv-photos one">' + photoTile(p && p.itemPhoto, 'Item', !p) + '</div>'
+      : dsp ? '<div class="lv-photos' + (hasDk ? '' : ' one') + '">' + photoTile(p && p.vehiclePhoto, 'Loaded vehicle', !p) + (hasDk ? photoTile(p && p.billPhoto, 'Dharam Kanta', !p) : '') + '</div>'
       : inw ? '<div class="lv-photos">' + photoTile(p && p.billPhoto, 'Bill', !p) + photoTile(p && p.itemPhoto, 'Item', !p) + (hasVeh ? photoTile(p && p.vehiclePhoto, 'Vehicle', !p) : '') + '</div>'
       : smp ? '<div class="lv-photos">' + photoTile(p && p.billPhoto, 'Bill', !p) + photoTile(p && p.itemPhoto, 'Item', !p) + '</div>'
       : '<div class="lv-photos' + (hasVeh ? '' : ' one') + '">' + (hyd ? photoTile(p && p.inwardPhoto, 'Hydra / JCB', !p) : photoTile(p && p.visitorPhoto, 'Visitor', !p)) + (hasVeh ? photoTile(p && p.vehiclePhoto, 'Vehicle', !p) : '') + '</div>';
@@ -371,15 +375,16 @@
     var mob = String(v.mobile || '').replace(/\D/g, '');
     h += '<div class="lv-sec">Details</div><div class="lv-group">'
       + (hyd || smp || inw ? kv('Supplier', esc(v.name || '-')) : '')
-      + (inw ? kv(v.refType || 'PO / PR', esc(v.refNo || '-')) + kv('Entry Against', esc(v.inwardType || '')) + kv('Store Ref', esc(v.storeRef || '')) : '')
+      + (oa ? kv('Party', esc(v.name || '-')) + kv('Item', esc(v.items || v.purpose || '-')) + kv('Quantity', esc(v.qty || '')) + kv('Driver', esc(v.driver || '')) + kv('Gate Item Remarks', esc(v.gateRemarks || '')) : '')
+      + (inw ? kv(v.refType || 'PO / PR', esc(v.refNo || '-')) + kv('Entry Against', esc(v.inwardType || '')) + (v.storeRef ? kv('Store Ref', esc(v.storeRef)) : '') : '')
       + (smp ? kv('Person', esc(v.person || '-')) + kv('Entry Type', esc(smpType(v))) : '')
       + (dsp ? kv('Weight', esc(v.purpose || '-')) + (/^(Packing|Waste) Slip:/.test(String(v.mobile || '')) ? kv(/^Waste/.test(String(v.mobile || '')) ? 'Waste Out Slip' : 'Packing Slip', esc(String(v.mobile || '').replace(/^(Packing|Waste) Slip:s*/, ''))) : kv('Outward', esc(String(v.mobile || '').replace(/^Outward:\s*/, '')))) : '')
-      + (hyd || inw || dsp ? '' : kv('Mobile', mob ? '<a href="tel:+91' + esc(mob) + '">' + esc(v.mobile) + '</a>' : ''))
+      + (hyd || inw || dsp || oa ? '' : kv('Mobile', mob ? '<a href="tel:+91' + esc(mob) + '">' + esc(v.mobile) + '</a>' : ''))
       + kv('Vehicle', v.vehicle && v.vehicle !== 'N/A' ? esc(v.vehicle) : '')
-      + kv(hyd || smp || inw || dsp ? 'Approver' : 'Whom to Meet', esc(v.host || '-') + (v.hostDept ? ' · ' + esc(v.hostDept) : ''))
-      + (inw || dsp ? '' : kv(hyd ? 'Work' : smp ? 'Item' : 'Purpose', esc(v.purpose || '-')))
+      + kv(hyd || smp || inw || dsp || oa ? 'Approver' : 'Whom to Meet', esc(v.host || '-') + (v.hostDept ? ' · ' + esc(v.hostDept) : ''))
+      + (inw || dsp || oa ? '' : kv(hyd ? 'Work' : smp ? 'Item' : 'Purpose', esc(v.purpose || '-')))
       + (inw && v.unloader ? kv('Unloader', unloaderLine(v.unloader)) : '')
-      + kv(inw ? 'Inward No' : dsp ? (/^Waste Slip:/.test(String(v.mobile || '')) ? 'Waste Out Slip No' : 'Packing Slip No') : 'Gate Pass No', esc(v.entryId || ''))
+      + kv(oa ? 'Out Entry No' : inw ? 'Inward No' : dsp ? (/^Waste Slip:/.test(String(v.mobile || '')) ? 'Waste Out Slip No' : 'Packing Slip No') : 'Gate Pass No', esc(v.entryId || ''))
       + kv('Entry Time', esc(when(v.inTime)))
       + kv('Guard', esc(v.guard || ''))
       + '</div>';
@@ -600,9 +605,9 @@
         + (pre.hadOut ? '<input type="hidden" class="lv-out" value="' + esc(pre.out) + '">' : '');
     }
     SHEET.body.innerHTML = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' ' + esc(v.name || 'Visitor') + '</button></div>'
-      + '<div class="ls-title">' + (rej ? 'Reject ' : 'Approve ') + (isEo(v) ? 'Early Out' : isHyd(v) ? 'Hydra / JCB' : isSmp(v) ? 'Sample / Other' : isInw(v) ? 'inward material' : isDsp(v) ? 'dispatch slip' : 'visitor') + '</div>'
+      + '<div class="ls-title">' + (rej ? 'Reject ' : 'Approve ') + (isEo(v) ? 'Early Out' : isHyd(v) ? 'Hydra / JCB' : isSmp(v) ? 'Sample / Other' : isInw(v) ? 'inward material' : isDsp(v) ? 'dispatch slip' : isOa(v) ? 'gate out' : 'visitor') + '</div>'
       + '<p class="ls-sub">' + (isEo(v) ? (rej ? 'Write why the vehicle of ' + esc(v.name || '-') + ' must wait, then your PIN.' : 'Enter your PIN to let the vehicle of <b>' + esc(v.name || '-') + '</b> (' + esc(v.vehicle || '-') + ') go out before its Store entry.') :
-      rej ? 'Write why ' + esc(v.name || 'the visitor') + ' is not allowed, then your PIN.' : 'Enter your PIN to let <b>' + esc(v.name || 'the visitor') + '</b> in. Your signature prints on ' + (isHyd(v) ? 'the Hydra / JCB pass' : isSmp(v) ? 'the Sample / Other inward pass' : isInw(v) ? 'the inward gate pass' : isDsp(v) ? 'the dispatch gate pass' : 'his Digital Visitor Pass') + '.') + '</p>'
+      rej ? 'Write why ' + esc(v.name || 'the visitor') + ' is not allowed, then your PIN.' : isOa(v) ? 'Enter your PIN to allow the material of <b>' + esc(v.name || 'the party') + '</b> to go out through the gate. The Store makes its Outward entry afterwards.' : 'Enter your PIN to let <b>' + esc(v.name || 'the visitor') + '</b> in. Your signature prints on ' + (isHyd(v) ? 'the Hydra / JCB pass' : isSmp(v) ? 'the Sample / Other inward pass' : isInw(v) ? 'the inward gate pass' : isDsp(v) ? 'the dispatch gate pass' : 'his Digital Visitor Pass') + '.') + '</p>'
       + (rej ? '<textarea class="lv-reason" placeholder="Reason (the gate sees it)" maxlength="300"></textarea>' : '')
       + pickHtml
       + '<div class="lv-pinbox"><input class="lv-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="Your PIN" name="lv-approve-pin"></div>'
@@ -685,7 +690,7 @@
     if (outLost) toast('Approved, but the server needs GATE_INWARD_OUT_REQUIRED_MIGRATION.sql (Admin) for Gate Out Required: it counts as Yes.');
     else if (chgLost) toast('Approved as FOC: the server needs GATE_INWARD_UL_PAYABLE_MIGRATION.sql (Admin) for Payable unloading.');
     else if (eo) toast(act === 'REJECT' ? name + ': Early Out rejected. The gate sees it now.' : name + ': Early Out approved. The gate can let the vehicle out now.');
-    else toast(act === 'REJECT' ? name + ' rejected. The gate sees it now.' : name + ' approved. The gate ' + (isHyd(DET && DET.row) ? 'can start the work now.' : isSmp(DET && DET.row) ? 'can allow the unloading now.' : isInw(DET && DET.row) ? 'can allow the unloading now' + (ulName ? '; ' + ulName + ' uploads the photos' + (chg === 'PAYABLE' ? ' (Unloading Payable).' : '.') : '.') : isDsp(DET && DET.row) ? 'can let the vehicle out after Done.' : 'can print his pass now.'));
+    else toast(act === 'REJECT' ? name + ' rejected. The gate sees it now.' : name + ' approved. The gate ' + (isHyd(DET && DET.row) ? 'can start the work now.' : isOa(DET && DET.row) ? 'can let the vehicle out now.' : isSmp(DET && DET.row) ? 'can allow the unloading now.' : isInw(DET && DET.row) ? 'can allow the unloading now' + (ulName ? '; ' + ulName + ' uploads the photos' + (chg === 'PAYABLE' ? ' (Unloading Payable).' : '.') : '.') : isDsp(DET && DET.row) ? 'can let the vehicle out after Done.' : 'can print his pass now.'));
     backToList();
   }
 

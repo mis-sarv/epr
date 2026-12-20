@@ -1572,6 +1572,7 @@ function applyItemAutofill(nameVal,tr,prefix,lockName=false){
     if(!g('.item-make')?.value) s('.item-make', item.make||'');
     s('.item-cat',  item.category||'');
     s('.item-uom',  item.uom||'');
+    if(tr)inwNarrSync_(tr);
     const pe=g('.list-price-field'); if(pe&&(pe.value===''||pe.value==='0'))pe.value=item.rate||0;
     const re=g('.rate-field');       if(re&&(re.value===''||re.value==='0'))re.value=item.rate||0;
     // GST now comes off the Item Master rather than being picked per line —
@@ -1586,12 +1587,14 @@ function applyItemAutofill(nameVal,tr,prefix,lockName=false){
     updateStoreTotals();
   } else if(prefix==='outward'){
     s('.out-item-desc', item.description||'');
+    if(tr)outNarrSync_(tr);
     if(!g('.out-item-make')?.value) s('.out-item-make', item.make||'');
     s('.out-item-cat',  item.category||'');
     s('.out-qty-uom',   item.uom||'');
     updateOutTotals();
   } else if(prefix==='purchase'){
     s('.col-desc', item.description||'');
+    if(tr)prNarrSync_(tr);
     if(!g('.col-make')?.value) s('.col-make', item.make||'');
     s('.col-cat', item.category||'');
     s('.col-uom', item.uom||'');
@@ -1757,6 +1760,7 @@ function renderPoNumberPanel(){
         +'<input type="checkbox" class="sarv-po-opt" value="'+escText(po.po_no)+'"'+checked+'>'
         +'<span>'+escText(po.po_no)+' <span style="color:#64748b;font-weight:500;">— '+escText(po.vendor_name||'Vendor')+' — '+escText(po.status||'Generated')+'</span>'
         // What is still owed, on each line's Bill Basis (KGS for WEIGHT lines).
+        +(po.__notApproved?' <span title="This PO has not been approved by the MD yet" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:4px;padding:0 5px;font-size:9px;font-weight:800;white-space:nowrap;">MD APPROVAL PENDING</span>':'')
         +(po.__pendTxt?' <span title="Still pending on this PO, by Bill Basis" style="color:#b45309;font-weight:700;white-space:nowrap;">· Pending: '+escText(po.__pendTxt)+'</span>':'')
         /* Said on the PO's own row as well: whoever ticks this PO to type a
            fresh receipt needs to know an approved one is already waiting for
@@ -2023,8 +2027,9 @@ async function loadPrDropdown_(){
   let candidates=(q.data||[]).filter(p=>
     // Field Boy requirements only (any Field Boy person) — see INW_PR_PURCHASER above.
     // (a PR waived in the By-Pass app, IN_PR_NO_PO, is offered too)
-    prIsFieldBoy_(p)||sarvBpNoPo_(p)
-    // A Cancelled or Rejected requirement is settled; nothing is received on it.
+    (prIsFieldBoy_(p)||sarvBpNoPo_(p))
+    // A Cancelled or Rejected requirement is settled; nothing is received on it. (2026-12-20: the brackets above were missing, so a Cancelled / Rejected FIELD BOY PR
+    // slipped through the "&&" and was offered.)
     && !['Cancelled','Rejected'].includes(String(p.status||''))
   );
   // Only the PRs this store receives: its own + ticked categories (prpoVisibleIn_).
@@ -2093,6 +2098,9 @@ async function prPendingByReq_(prs,excludeInwardId){
     if(f)f.newFlow.forEach(no=>{
       const p=list.find(x=>String(x.req_no||'').trim().toUpperCase()===no);if(!p)return;
       const rs=f.rounds.filter(r=>String(r.reqNo||'').trim().toUpperCase()===no);
+      /* BY-PASS (IN_FB_APPROVAL, 2026-12-20): a rounds PR waived in the By-Pass app whose Field Boy bought nothing (no round) is received item by item like an
+         older Field Boy PR; the rounds count (0) used to override the line count and the PR vanished from the list (PR/26-27/1343). */
+      if(!rs.length&&sarvBpFb_(p))return;
       out[p.req_no]={qty:rs.reduce((s,r)=>s+pNum(r.qty),0),items:rs.length};
     });
   }catch(e){console.warn('[SARV] Field Boy purchases not read for the PR list:',e.message||e);}
@@ -2653,6 +2661,14 @@ async function loadPrsIntoInward(){
   try{ await sarvLoadFieldBoys_(); fbr=await sarvFbrStoreRounds_(prs.filter(prIsFieldBoy_).map(p=>p.req_no)); }
   catch(e){ showToast('The Field Boy purchases could not be read: '+escText(e.message||e),'error'); return; }
   sarvFbr={newFlow:fbr?fbr.newFlow:new Set(),key:null};
+  // BY-PASS: a rounds PR waived for Field Boy approval that has no purchase round loads its own lines (see prPendingByReq_)
+  try{
+    await sarvBpLoadPr_();
+    [...sarvFbr.newFlow].forEach(no=>{
+      const p=prs.find(x=>String(x.req_no||'').trim().toUpperCase()===no);
+      if(p&&sarvBpFb_(p)&&!(fbr&&fbr.rounds||[]).some(r=>String(r.reqNo||'').trim().toUpperCase()===no))sarvFbr.newFlow.delete(no);
+    });
+  }catch(e){}
   if(fbr&&fbr.rounds.length){
     const key=await sarvFbrPickSupplier_(fbr.rounds);
     if(key!=null){ sarvFbr.key=key; fbrRows=fbr.rounds.filter(r=>sarvFbrSupKey_(r)===key); fbrLeft=fbr.rounds.filter(r=>sarvFbrSupKey_(r)!==key); }
@@ -2861,9 +2877,13 @@ function togglePoNumberPanel(show){
    Each offered PO carries __pendTxt ("250 KGS + 6 PCS") for the picker row.
    If the lines cannot be read, the saved status decides, exactly as before. */
 const INW_PO_OPEN=['MD Approved','Partially Received','Vendor Verified'];
+/* 2026-12-20: the picker lists EVERY PO that is still useful: all but Rejected / Cancelled / Closed (Short) and the ones fully received. It used to list only the three
+   statuses above, so a PO waiting for the MD (GM/CEO Approved, Generated ...) was never on offer; such a PO is marked "MD approval pending" on its row. */
+const INW_PO_DEAD=['Rejected','Cancelled','Closed (Short)'];
+const inwPoLive_=x=>!INW_PO_DEAD.includes(String(x.status||''));
 async function inwOpenPosByBasis_(all){
-  const byStatus=all.filter(x=>INW_PO_OPEN.includes(String(x.status||'')));
-  const cands=all.filter(x=>INW_PO_OPEN.includes(String(x.status||''))||String(x.status||'')==='Received');
+  const byStatus=all.filter(x=>inwPoLive_(x)&&String(x.status||'')!=='Received').map(x=>{x.__notApproved=!INW_PO_OPEN.includes(String(x.status||''));return x;});
+  const cands=all.filter(inwPoLive_);
   if(!cands.length)return byStatus;
   let lines=[];
   try{
@@ -2883,9 +2903,10 @@ async function inwOpenPosByBasis_(all){
   cands.forEach(po=>{
     const ls=byPo[po.id]||[];
     // A PO with no lines (an old one linked only by PR number) keeps its status.
-    if(!ls.length){if(INW_PO_OPEN.includes(String(po.status||'')))out.push(po);return;}
+    if(!ls.length){if(String(po.status||'')!=='Received'){po.__notApproved=!INW_PO_OPEN.includes(String(po.status||''));out.push(po);}return;}
     const graded=poReceiptStatus_(ls,po.status);
-    if(graded!==(po.status||'')&&(graded==='Received'||graded==='Partially Received'))fixes.push({po,status:graded});
+    if(graded!==(po.status||'')&&(graded==='Received'||graded==='Partially Received')&&(INW_PO_OPEN.includes(String(po.status||''))||String(po.status||'')==='Received'))fixes.push({po,status:graded});   // the saved status of a PO still waiting for approval is never rewritten here
+    po.__notApproved=!INW_PO_OPEN.includes(String(po.status||''))&&String(po.status||'')!=='Received';
     if(graded==='Received')return;
     const ut=poUnitTotals_(ls);
     po.__pendTxt=ut.owed;
@@ -3071,7 +3092,7 @@ async function loadPoIntoInward(poNo){
     // still gets pinned once the name resolves it.
     if(it.id||line.item_id)tr.dataset.itemId=it.id||line.item_id;
     const set=(s,v)=>{const e=tr.querySelector(s);if(e)e.value=v??''};
-    set('.item-name',line.item_name||it.name||'');set('.item-desc',it.description||'');set('.item-make',it.make||line.make||'');set('.item-cat',it.category||'');set('.qty-field','');   // Qty is typed by the Store (2026-12-19); only the rate comes from the POset('.item-uom',line.uom||it.uom||'');set('.list-price-field',line.unit_price||0);set('.discount-field',poDisc||0);set('.rate-field',pNum(tr.dataset.poUnitPrice));set('.item-gst-field',line.tax_pct||0);
+    set('.item-name',line.item_name||it.name||'');set('.item-desc',it.description||'');set('.item-narr',(line.item_description&&String(line.item_description).trim()!==String(it.description||'').trim())?line.item_description:'');inwNarrSync_(tr);set('.item-make',it.make||line.make||'');set('.item-cat',it.category||'');set('.qty-field','');   // Qty is typed by the Store (2026-12-19); only the rate comes from the POset('.item-uom',line.uom||it.uom||'');set('.list-price-field',line.unit_price||0);set('.discount-field',poDisc||0);set('.rate-field',pNum(tr.dataset.poUnitPrice));set('.item-gst-field',line.tax_pct||0);
     /* Qty and Weight are NOT prefilled any more (2026-12-19): the Store types what the bill and the material say. The PO's own
        order / received / pending figures stay in the strip under the row. A row left without Qty stops Submit. */
     // Bill Basis follows the PO line and is LOCKED (Admin / GM PIN to change it): a WEIGHT-billed order arriving as a QTY receipt would re-cost itself.
@@ -6156,6 +6177,7 @@ function inwDraftAddRow_(it,ctx,poNos,prNos){
   const set=(s,v)=>{const el=tr.querySelector(s);if(el)el.value=v??''};
   set('.item-name',it.name||'');
   set('.item-desc',master.description||'');
+  set('.item-narr',String((line&&line.narration)||it.narration||''));inwNarrSync_(tr);
   set('.item-make',it.make||master.make||(line&&line.make)||'');
   set('.item-cat',master.category||'');
   set('.qty-field',pNum(it.qty));
@@ -6525,7 +6547,7 @@ function bindNavigation(){
 function addNewRow(afterTr){
  const tb=byId('itemTableBody');if(!tb)return;const tr=document.createElement('tr');tr.innerHTML=`
  <td><input type="text" class="table-input item-name" placeholder="Type item name..." list="dl-item-name" autocomplete="off"></td>
- <td><input type="text" class="table-input item-desc" placeholder="Auto from Master" disabled></td>
+ <td><input type="text" class="table-input item-desc" placeholder="Auto from Master" disabled><input type="text" class="table-input item-narr" placeholder="Item Narration (Non-Stock item)" maxlength="300" autocomplete="off" style="display:none"></td>
  <td><input type="text" class="table-input item-make" placeholder="Make" list="dl-item-make"></td>
  <td><input type="text" class="table-input item-cat" placeholder="Auto from Master" disabled></td>
  <td><input type="number" class="table-input qty-field" value="0" min="0"></td>
@@ -6592,7 +6614,7 @@ function inwApplyRecvTick_(tr,on){
 function addOutwardItemRow(afterTr){
  const tb=byId('outwardItemTableBody');if(!tb)return;const tr=document.createElement('tr');tr.innerHTML=`
  <td class="out-sr-no">—</td><td><input class="table-input out-item-name" placeholder="Type item name..." list="dl-out-item-name"></td>
- <td><input class="table-input out-item-desc" placeholder="Auto from Master" disabled></td><td><input class="table-input out-item-make" placeholder="Brand / OEM"></td>
+ <td><input class="table-input out-item-desc" placeholder="Auto from Master" disabled><input class="table-input out-item-narr" placeholder="Item Narration (Non-Stock item)" maxlength="300" autocomplete="off" style="display:none"></td><td><input class="table-input out-item-make" placeholder="Brand / OEM"></td>
  <td><input class="table-input out-item-cat" placeholder="Auto from Master" disabled></td><td><input class="table-input out-machine-name" placeholder="Select machine..." title="Select from the Machine Master list; the Machine No. fills in automatically"></td><td><input class="table-input out-machine-no" placeholder="No." title="Select from the Machine Master list"></td>
  <td><input type="number" class="table-input out-qty" value="0" min="0" step=".01"></td><td><input class="table-input out-qty-uom" value="" readonly style="background:#f1f5f9;cursor:not-allowed;" title="UOM is locked from the Item Master"></td><td class="out-stock" style="padding:3px 6px;vertical-align:middle;"></td><td><input type="number" class="table-input out-weight" value="0" min="0" step=".001"></td><td><select class="table-input out-wunit"><option>KGS</option><option>GMS</option><option>LBS</option></select></td><td class="row-actions"><button type="button" class="add-row-btn" title="Add a new row below this one">+</button><button type="button" class="delete-btn" title="Remove this row">✕</button></td>`;
  let anchor=(afterTr&&afterTr.parentNode===tb)?afterTr:null;
@@ -6953,7 +6975,7 @@ function addPurchaseMainRow(afterTr){
  const tr=document.createElement('tr');
  tr.innerHTML=`<td class="sr-cell"></td>
    <td><input class="table-input col-name" placeholder="Item Name" list="p_dl-item-names" autocomplete="off"></td>
-   <td><input class="table-input col-desc" placeholder="Auto from Master" disabled></td>
+   <td><input class="table-input col-desc" placeholder="Auto from Master" disabled><input class="table-input col-narr" placeholder="Item Narration (Non-Stock item)" maxlength="300" autocomplete="off" style="display:none"></td>
    <td><input class="table-input col-make" placeholder="Make / Brand" list="p_dl-item-makes" autocomplete="off"></td>
    <td><input class="table-input col-cat" placeholder="Auto from Master" disabled></td>
    <td><input class="table-input col-machine" placeholder="Select machine..." list="dl-inw-machine-name" autocomplete="off" title="Select from the Machine Master list"></td>
@@ -16483,7 +16505,28 @@ function refreshEmployeeDatalist(employees){
   const nameList=byId('dl-emp-names');
   if(codeList)codeList.innerHTML=employees.map(e=>`<option value="${escText(e.emp_code)}">${escText(e.person_name)} — ${escText(e.designation||'')} (${escText(e.department||'')})</option>`).join('');
   if(nameList)nameList.innerHTML=employees.map(e=>`<option value="${escText(e.person_name)}">${escText(e.emp_code)} — ${escText(e.designation||'')}</option>`).join('');
+  refreshPrEmpDatalist_();
 }
+/* PERSONNEL ITEM REQUIREMENT FORM › Requested By › Employee Code (2026-12-20): the dropdown lists only employees who have an ACTIVE app login (app_users.is_active,
+   matched by Emp Code), not the whole Employee Master. The box still accepts any code of the Employee Master that is typed (Add New Employee fills it too); only the
+   LIST is narrowed. If the app users cannot be read, the whole list is shown as before. Read again after 5 minutes and whenever the box gets the cursor. */
+let sarvActiveUserCodes_=null,sarvActiveUserAt_=0;
+async function sarvLoadActiveUserCodes_(){
+  if(sarvActiveUserCodes_&&Date.now()-sarvActiveUserAt_<300000)return sarvActiveUserCodes_;
+  try{
+    const r=await SB.from('app_users').select('emp_code,is_active');if(r.error)throw r.error;
+    const set=new Set();(r.data||[]).forEach(u=>{if(u&&u.is_active!==false&&u.emp_code)set.add(String(u.emp_code).trim().toUpperCase());});
+    sarvActiveUserCodes_=set;sarvActiveUserAt_=Date.now();
+  }catch(e){console.warn('[SARV] active app users not read:',e&&e.message||e);}
+  return sarvActiveUserCodes_;
+}
+async function refreshPrEmpDatalist_(){
+  const list=byId('dl-emp-codes-pr');if(!list)return;
+  const set=SB_READY?await sarvLoadActiveUserCodes_():null;
+  const emps=(sarvEmployeeCatalog||[]).filter(e=>!set||set.has(String(e.emp_code||'').trim().toUpperCase()));
+  list.innerHTML=emps.map(e=>`<option value="${escText(e.emp_code)}">${escText(e.person_name)} — ${escText(e.designation||'')} (${escText(e.department||'')})</option>`).join('');
+}
+document.addEventListener('focusin',e=>{if(e.target&&e.target.id==='p_reqEmpCode')refreshPrEmpDatalist_();});
 
 window.loadEmployeeMaster=async function(){
   const tb=byId('employeeMasterBody'),cnt=byId('employeeMasterCount');
@@ -21517,6 +21560,7 @@ async function loadInwardForEdit(id,no,opts){
        box only takes names that are in the master (lockToMasterList) and the edited entry is saved with it. */
     sr('.item-name',opts&&opts.forPdf?(itemLineName_(line)||it.name||''):(it.name||''));
     sr('.item-desc',itemLineField_(line,'description'));
+    sr('.item-narr',line.narration||'');inwNarrSync_(tr);   // a Non-Stock item's narration comes back (and shows in place of the description)
     sr('.item-make',it.make||'');
     sr('.item-cat',itemLineField_(line,'category')||'General');
     sr('.qty-field',pNum(line.qty));
@@ -21678,6 +21722,7 @@ async function loadOutwardForEdit(id,no,opts){
     const sr=(s,v)=>{const el=tr.querySelector(s);if(el)el.value=v??''};
     sr('.out-item-name',forPdf?(itemLineName_(line)||it.name||''):(it.name||''));   // OLD VALUES: see the Inward loader
     sr('.out-item-desc',itemLineField_(line,'description'));
+    sr('.out-item-narr',line.narration||'');outNarrSync_(tr);
     sr('.out-item-make',it.make||'');
     sr('.out-item-cat',itemLineField_(line,'category')||'General');
     sr('.out-qty',pNum(line.qty));
@@ -26796,7 +26841,7 @@ let PR_TEAL=[13,92,83];
    return artifact;
  }
  function rowDataInward(){return inwCarryRows_(rowDataInwardRaw_())}   // a line split over several rows of the bill: later rows carry what the rows above brought (inwCarryRows_)
- function rowDataInwardRaw_(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:r.querySelector('.item-desc')?.value||'',make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY', poLineId:r.dataset.poLineId||'',prLineId:r.dataset.prLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',fbRoundId:r.dataset.fbRoundId||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||'',savedRate:r.dataset.savedRate})).filter(x=>x.name&&x.qty>0).map(x=>{
+ function rowDataInwardRaw_(){return pRows('#itemTableBody tr:not(.po-info-row)').map(r=>({name:r.querySelector('.item-name')?.value||'',desc:inwNarrOf_(r)||r.querySelector('.item-desc')?.value||'',narr:inwNarrOf_(r),make:r.querySelector('.item-make')?.value||'',cat:r.querySelector('.item-cat')?.value||'',qty:pNum(r.querySelector('.qty-field')?.value),uom:r.querySelector('.item-uom')?.value||'',weight:pNum(r.querySelector('.weight-field')?.value),wunit:r.querySelector('.item-wunit')?.value||'',listPrice:pNum(r.querySelector('.list-price-field')?.value),discountPct:pNum(r.querySelector('.discount-field')?.value),rate:pNum(r.querySelector('.rate-field')?.value),tax:pNum(r.querySelector('.item-gst-field')?.value),billBasis:r.querySelector('.bill-basis-field')?.value||'QTY', poLineId:r.dataset.poLineId||'',prLineId:r.dataset.prLineId||'',poOrderedQty:pNum(r.dataset.poOrderedQty),poReceivedQty:pNum(r.dataset.poReceivedQty),poOrderedWeight:pNum(r.dataset.poOrderedWeight),poReceivedWeight:pNum(r.dataset.poReceivedWeight),poNo:r.dataset.poNo||'',poBillBasis:r.dataset.poBillBasis||'',poUnitPrice:r.dataset.poUnitPrice,repairOutNo:r.dataset.repairOutNo||'',repairOutQty:pNum(r.dataset.repairOutQty),repairReceivedQty:pNum(r.dataset.repairReceivedQty),repairOutWeight:pNum(r.dataset.repairOutWeight),repairReceivedWeight:pNum(r.dataset.repairReceivedWeight),itemId:r.dataset.itemId||'',prNo:r.dataset.reqNo||'',fbRoundId:r.dataset.fbRoundId||'',prRequiredQty:pNum(r.dataset.prRequiredQty),prReceivedQty:pNum(r.dataset.prReceivedQty),prRequiredWeight:pNum(r.dataset.prRequiredWeight),prReceivedWeight:pNum(r.dataset.prReceivedWeight),savedLine:r.dataset.savedLine||'',savedRate:r.dataset.savedRate})).filter(x=>x.name&&x.qty>0).map(x=>{
     /* The saved record and the PDF must match the entry form's Final Amount to
        the paisa, so nothing is pre-rounded here. `.rate-field` only ever holds
        the net rate rounded to 2dp for display, and pRound() clipped each line
@@ -26807,7 +26852,7 @@ let PR_TEAL=[13,92,83];
     const rate=x.listPrice-x.listPrice*x.discountPct/100;
     return {...x,rate,total:rate*(x.billBasis==='WEIGHT'?x.weight:x.qty)};
   })}
- function rowDataOutward(){return pRows('#outwardItemTableBody tr:not(.po-info-row)').map(r=>({itemName:r.querySelector('.out-item-name')?.value||'',itemDesc:r.querySelector('.out-item-desc')?.value||'',make:r.querySelector('.out-item-make')?.value||'',category:r.querySelector('.out-item-cat')?.value||'',machineName:r.querySelector('.out-machine-name')?.value||'',machineNo:r.querySelector('.out-machine-no')?.value||'',qty:pNum(r.querySelector('.out-qty')?.value),qtyUom:r.querySelector('.out-qty-uom')?.value||'',weight:pNum(r.querySelector('.out-weight')?.value),wUnit:r.querySelector('.out-wunit')?.value||'',itemId:r.dataset.itemId||'',
+ function rowDataOutward(){return pRows('#outwardItemTableBody tr:not(.po-info-row)').map(r=>({itemName:r.querySelector('.out-item-name')?.value||'',itemDesc:outNarrOf_(r)||r.querySelector('.out-item-desc')?.value||'',narration:outNarrOf_(r),make:r.querySelector('.out-item-make')?.value||'',category:r.querySelector('.out-item-cat')?.value||'',machineName:r.querySelector('.out-machine-name')?.value||'',machineNo:r.querySelector('.out-machine-no')?.value||'',qty:pNum(r.querySelector('.out-qty')?.value),qtyUom:r.querySelector('.out-qty-uom')?.value||'',weight:pNum(r.querySelector('.out-weight')?.value),wUnit:r.querySelector('.out-wunit')?.value||'',itemId:r.dataset.itemId||'',
    /* The LOT side of the same row — which lot's requirement this item is being
       issued against, how much that lot needs and how much has already gone out
       to it. docStripParts_ turns these three into the sub-row the screen shows
@@ -27249,7 +27294,8 @@ let PR_TEAL=[13,92,83];
      Object.assign(head,inwYarnUlHead_(),inwGateHead_(),challan?{challan_info:challan}:{},inwFocHead_(),valueNote,inwExpHead_(),inwSupPersonHead_());
      /* req_no on the LINE too: a receipt covering two requirements has no other way to say which of them a given item
         belongs to. list_price / discount_pct / weight_unit are what an edit puts back. */
-     const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.desc,r.make,r.cat,r.uom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.uom||it.uom,weight:r.weight,rate:r.rate,gst_pct:r.tax,line_total:r.total,bill_basis:r.billBasis||'QTY',po_line_id:r.poLineId||null,repair_outward_no:r.repairOutNo||null,req_no:r.prNo||null,list_price:r.listPrice,discount_pct:r.discountPct,weight_unit:r.wunit||null,...(r.fbRoundId?{fb_round_id:r.fbRoundId}:{})})}   // FIELD BOY ROUNDS: only a round row sends the column, so a database without the migration still saves
+     if(rows.some(r=>r.narr)&&!(await inwNarrCol_()))throw new Error('Item Narration needs sql/INWARD_NARRATION_MIGRATION.sql to be run once. Nothing was saved.');
+     const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.desc,r.make,r.cat,r.uom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.uom||it.uom,weight:r.weight,rate:r.rate,gst_pct:r.tax,line_total:r.total,bill_basis:r.billBasis||'QTY',po_line_id:r.poLineId||null,repair_outward_no:r.repairOutNo||null,req_no:r.prNo||null,list_price:r.listPrice,discount_pct:r.discountPct,weight_unit:r.wunit||null,...(r.fbRoundId?{fb_round_id:r.fbRoundId}:{}),...(r.narr?{narration:r.narr}:{})})}   // ITEM NARRATION: only a typed one is sent. FIELD BOY ROUNDS: only a round row sends the column, so a database without the migration still saves
      /* The Cost on Yarn row is stored as an AMOUNT ONLY: Qty 0 and Weight 0, so
         no stock, PO or PR figure ever moves because of it, while Rate / GST /
         Item Total keep the money for the Reports and the Expenses report. Its
@@ -27264,6 +27310,9 @@ let PR_TEAL=[13,92,83];
      }
      const saved=await sarvAtomicSave_('store_inward_save','IN',editId,SARV_DOC_NO_CFG[kind].prefix(),head,ls);
      const h={data:saved.row}, no=saved.no;
+     /* SAMPLE & OTHER TOKEN (2026-12-20, sql/GATE_SAMPLE_TOKEN_MIGRATION.sql): a gate Sample & Other entry made with a temporary Token No. gets its serial Inward No.
+        (IN-x / IN-NB-x by this entry's type) when this save books it; the server answers with the new number in gate_entry_no. */
+     try{const g0=head.gate_entry_no,g1=saved&&saved.row&&saved.row.gate_entry_no;if(g0&&g1&&g0!==g1){sarvInwGateChosen=g1;sarvInwGate.at=0;showToast('Gate entry '+g0+' is now Inward No. '+g1,'success');}}catch(e){}
      // what follows a saved header (nothing here can undo the save)
      inwYarnUlAfter_();
      await inwGateAfter_(h.data.id);
@@ -27564,9 +27613,11 @@ let PR_TEAL=[13,92,83];
        if(sarvHasStoreCol)head.store=sarvStore;
      }
      Object.assign(head,valueNote);
+     if(sarvOutGateChosen&&!outEditId&&pVal('outEntryTypeSelect')!=='ISSUE')head.gate_out_no=sarvOutGateChosen.no;   // booked against an approved gate Out entry (Gate Entry Board)
      /* lot_no on the LINE too (the Lot sub-row and Trims "Lot N Issue" read the line first), and the machine it was
         issued to: without these an edit lost them. */
-     const ls=[];for(const r of rows){const it=await ensureItem(r.itemName,r.itemDesc,r.make,r.category,r.qtyUom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.qtyUom||it.uom,weight:r.weight,lot_no:r.issueLotNo||pVal('outLotNo')||null,machine_name:r.machineName||null,machine_no:r.machineNo||null,weight_unit:r.wUnit||null})}
+     if(rows.some(r=>r.narration)&&!(await narrCol_('outward_lines')))throw new Error('Item Narration needs sql/INWARD_NARRATION_MIGRATION.sql to be run once. Nothing was saved.');
+     const ls=[];for(const r of rows){const it=await ensureItem(r.itemName,r.itemDesc,r.make,r.category,r.qtyUom,r.itemId);ls.push({item_id:it.id,qty:r.qty,uom:r.qtyUom||it.uom,weight:r.weight,lot_no:r.issueLotNo||pVal('outLotNo')||null,machine_name:r.machineName||null,machine_no:r.machineNo||null,weight_unit:r.wUnit||null,...(r.narration?{narration:r.narration}:{})})}
      const prefix=SARV_DOC_NO_CFG[pVal('outEntryTypeSelect')==='ISSUE'?'ISSUE':'OUTWARD'].prefix();
      if(sarvDupHit&&!outEditId){   // DUPLICATE APPROVAL
        await sarvDupSend_('OUTWARD',{rows,itemRows:rows,prefix,head,lines:ls,d:collectOutwardData('(Auto on approval)'),sign:outSign,
@@ -27716,7 +27767,7 @@ async function saveRequirementWithPdf(){
      return showToast(reqEmpBad,'warn');
    }
    if(byId('p_reqEmpCode'))byId('p_reqEmpCode').value=reqEmpCode;
-   const rows=pRows('#p_itemTableBody tr').map(r=>({name:r.querySelector('.col-name')?.value||'',description:r.querySelector('.col-desc')?.value||'',make:r.querySelector('.col-make')?.value||'',category:r.querySelector('.col-cat')?.value||'',machine:r.querySelector('.col-machine')?.value||'',qty:pNum(r.querySelector('.col-qty')?.value),uom:r.querySelector('.col-uom')?.value||'',grossWeight:pNum(r.querySelector('.col-grossweight')?.value),specification:r.querySelector('.col-rem')?.value||'',itemId:r.dataset.itemId||''})).filter(x=>x.name&&x.qty>0);
+   const rows=pRows('#p_itemTableBody tr').map(r=>({name:r.querySelector('.col-name')?.value||'',description:prNarrOf_(r)||r.querySelector('.col-desc')?.value||'',narr:prNarrOf_(r),make:r.querySelector('.col-make')?.value||'',category:r.querySelector('.col-cat')?.value||'',machine:r.querySelector('.col-machine')?.value||'',qty:pNum(r.querySelector('.col-qty')?.value),uom:r.querySelector('.col-uom')?.value||'',grossWeight:pNum(r.querySelector('.col-grossweight')?.value),specification:r.querySelector('.col-rem')?.value||'',itemId:r.dataset.itemId||''})).filter(x=>x.name&&x.qty>0);
    if(!rows.length)return showToast('At least one item required','warn');
    const missingMachineRows=pRows('#p_itemTableBody tr').filter(r=>{
      const name=r.querySelector('.col-name')?.value||'',qty=pNum(r.querySelector('.col-qty')?.value);
@@ -27825,7 +27876,8 @@ async function saveRequirementWithPdf(){
      // off these rows, so a weight typed on the PR was previously lost the
      // moment the PR was saved. A database without those columns simply has
      // them dropped by the retry helper (snapshot still carries the values).
-     const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.description,r.make,r.category,r.uom,r.itemId);ls.push({item_id:it.id,specification:r.specification||r.description,requested_qty:r.qty,uom:r.uom||it.uom,gross_weight:pNum(r.grossWeight)||null,machine:r.machine||null})}
+     if(rows.some(r=>r.narr)&&!(await narrCol_('purchase_requirement_lines')))throw new Error('Item Narration needs sql/INWARD_NARRATION_MIGRATION.sql to be run once. Nothing was saved.');
+     const ls=[];for(const r of rows){const it=await ensureItem(r.name,r.description,r.make,r.category,r.uom,r.itemId);ls.push({item_id:it.id,specification:r.narr?[r.narr,r.specification].filter(Boolean).join(' — '):(r.specification||r.description),...(r.narr?{narration:r.narr}:{}),requested_qty:r.qty,uom:r.uom||it.uom,gross_weight:pNum(r.grossWeight)||null,machine:r.machine||null})}
      // header + lines in one transaction (an edit: the old lines go only if the new ones land)
      const saved=await sarvAtomicSave_('pr_save','PR',sarvEditingRequirementId,SARV_DOC_NO_CFG.REQ.prefix(),payload,ls);
      h={data:saved.row};no=saved.no;
@@ -27994,6 +28046,7 @@ async function saveRequirementWithPdf(){
    inwDraftRenderStrip_();
  }
  function clearOutwardForm(forEdit){
+   sarvOutGateChosen=null;
    sarvSaveKeyDrop_('OUT');
    sarvEditingOutwardId=null;sarvEditingOutwardNo='';
    // A cleared form is no longer a supervisor-approved Issue, nor a rejected one being corrected.
@@ -29028,7 +29081,7 @@ async function saveRequirementWithPdf(){
      // back to specification for .col-desc put the remark in BOTH columns, so a
      // reopened PR showed the remark as the item's description and reprinted it
      // that way.
-     const setRow=(s,v)=>{const e=tr.querySelector(s);if(e)e.value=v??''};setRow('.col-name',line.item_name);setRow('.col-desc',line.item?.description||'');setRow('.col-make',line.item?.make||'');setRow('.col-cat',line.item?.category||'General');setRow('.col-machine',line.machine||'');setRow('.col-qty',line.requested_qty);setRow('.col-uom',line.uom||'Pcs');setRow('.col-grossweight',pNum(line.grossWeight)||'');setRow('.col-rem',line.specification||'')});
+     const setRow=(s,v)=>{const e=tr.querySelector(s);if(e)e.value=v??''};setRow('.col-name',line.item_name);setRow('.col-desc',line.item?.description||'');setRow('.col-make',line.item?.make||'');setRow('.col-cat',line.item?.category||'General');setRow('.col-machine',line.machine||'');setRow('.col-qty',line.requested_qty);setRow('.col-uom',line.uom||'Pcs');setRow('.col-grossweight',pNum(line.grossWeight)||'');setRow('.col-narr',line.narration||'');setRow('.col-rem',narrRemOf_(line));prNarrSync_(tr)});
    refreshPurchaseTotals();const btn=byId('p_submitBtn');if(btn)btn.textContent='Update Requirement';showToast('PR '+req.req_no+' is open for editing');
  }
 
@@ -39113,7 +39166,7 @@ function inwChallanAskInvoice_(r){
    never given again, so it cannot be restored); the cancelled ones are listed by inp_cancelled_list (sql/GATE_BOARD_INP_CANCELLED_MIGRATION.sql).
    ═══════════════════════════════════════════════════════════════════════ */
 const GB_POLL_MS=(window.sarvSyncMs?sarvSyncMs('gate_board',15000):15000);   // SYNC SPEED, default 15 s
-let GB={store:'',items:[],timer:null,busy:false,sig:'',q:'',cx:[],cxNoMig:false,cxp:[]};
+let GB={store:'',items:[],timer:null,busy:false,sig:'',q:'',cx:[],cxNoMig:false,cxp:[],oa:[],oaNoMig:false};
 const GB_COLS=[
   /* the columns follow the WORKFLOW: gate entry waiting for its approver / Unloader (2026-12-17) -> ready for the Store entry -> Unloading bill (payable unloading, booked as Inward NB) -> Store Inward No. (Final Submit pending) -> Challan bill; Cancelled last */
   {k:'WAIT',t:'Waiting at the gate',   c:'#64748b', hint:'Approver or Unloader not done yet'},
@@ -39122,6 +39175,7 @@ const GB_COLS=[
   {k:'RET', t:'Pending Return',        c:'#ea580c', hint:'Repair Returns from the gate (Nature = Return)'},
   {k:'UL',  t:'Unloading bill',        c:'#0891b2', hint:'Payable unloading, booked as Inward NB'},
   {k:'INP', t:'Store Inward No.',      c:'#2563eb', hint:'Submitted, waiting / approved'},
+  {k:'OA',  t:'Out · Approved at the gate',c:'#0d9488', hint:'Approved gate Out entries: make the Store Outward'},
   {k:'CHL', t:'Challan · Bill pending',c:'#dc2626', hint:'Add the Original Invoice'},
   {k:'CX',  t:'Cancelled',             c:'#475569', hint:'Cancelled by the Admin, with the remarks'}
 ];
@@ -39256,6 +39310,7 @@ async function gbLoad_(force,manual){
       const pr=await SB.rpc('inp_cancelled_list',{p_token:tok,p_store:GB.store||sarvStore,p_days:30});
       GB.cxp=pr.error||!pr.data||pr.data.success===false?[]:(pr.data.rows||[]);
     }catch(e){GB.cxp=GB.cxp||[];}
+    await gbLoadOa_();   // OUT THROUGH APPROVAL BASIS: approved gate Out entries of this store
     GB.items=gbItems_();
     const sig=GB.items.map(i=>i.col+'|'+i.val+'|'+i.pill+'|'+i.fetchable).join('~');
     if(force||sig!==GB.sig){GB.sig=sig;gbRender_();}
@@ -39320,8 +39375,10 @@ function gbItems_(){
     lines.push('Cancelled by '+(r.cancelledBy||'-')+' · '+inwGateDmyT_(r.cancelledAt));
     out.push({kind:'CXP',col:'CX',val:'cxp:'+r.id,nb:false,no:r.no,title:r.supplier||'-',lines,pill:'Cancelled · number not used again',pillCls:'bad',tag:'',remarks:r.reason||''});
   });
+  gbOaItems_(store,out);
   if(sarvNbOff_())for(let i=out.length-1;i>=0;i--){const o=out[i];if(o.nb||(o.kind==='CX'&&/(^|-)NB-/i.test(o.no||''))||(o.kind==='CXP'&&/NB/.test((o.lines||[])[0]||'')))out.splice(i,1);}   // NB SWITCH: the NB cards (Inward NB, NB challan / Store Inward No., Unloading bill) are not offered while the Inward (NB) screen is hidden
   out.forEach(i=>{
+    if(i.kind==='OA')return;   // set by gbOaItems_
     if(i.kind==='CX'||i.kind==='CXP'){i.allowed=false;i.fetchable=false;i.why='';i.hay=[i.no,i.title,i.lines.join(' '),i.remarks,'cancelled'];return;}   // CX = gate entry (Restore), CXP = Store Inward No. (no restore)
     i.allowed=i.nb?canNb:canIn;
     i.fetchable=i.allowed&&i.col!=='WAIT';
@@ -39460,11 +39517,95 @@ async function gbAdjustFoc_(id){
   await gbLoad_(true);
 }
 
+/* ── OUT THROUGH APPROVAL BASIS on the board (2026-12-20, sql/GATE_OUT_APPROVAL_MIGRATION.sql) ──
+   A gate Out entry (gate_2 / gate_1 › Outward › OUT THROUGH APPROVAL BASIS) that the approver APPROVED is a card in the "Out · Approved at the gate" column of THIS
+   store's board (Gate-1 = Store 1, Gate-2 = Store 2): who approved (name, designation, time), when it was asked, the Gate Item Remarks, party / item / qty / vehicle /
+   driver and whether the vehicle has gone out. Make Outward opens the Material Outward form of the store with the party, the vehicle and a note filled, and remembers
+   the gate entry (sarvOutGateChosen): the saved Outward carries it in outward_entries.gate_out_no and the card leaves the board (a cancelled Outward puts it back). */
+let sarvOutGateChosen=null;
+async function gbLoadOa_(){
+  try{
+    let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+    const r=await SB.rpc('gate_outward_list',{p_token:tok,p_store:GB.store||sarvStore,p_days:30});
+    if(r.error){GB.oaNoMig=r.error.code==='PGRST202'||r.error.code==='42883'||/gate_outward_list|schema cache/i.test(r.error.message||'');GB.oa=[];}
+    else{GB.oaNoMig=false;GB.oa=(r.data&&r.data.success!==false&&r.data.rows)||[];}
+  }catch(e){GB.oa=GB.oa||[];}
+}
+function gbOaItems_(store,out){
+  const canOut=sarvStoreTabVisible(store,'HOME_OUT');
+  (GB.oa||[]).forEach(r=>{
+    const ap=r.approver||{}, gone=r.status==='OUT';
+    out.push({kind:'OA',uid:r.uid,col:'OA',val:'oa:'+r.uid,nb:false,no:r.no,title:r.party||'-',oa:r,
+      lines:[
+        (r.items||'')+(r.qty?' · Qty '+r.qty:''),
+        (r.vehicle?'Vehicle '+r.vehicle:'')+(r.driver?(r.vehicle?' · ':'')+'Driver '+r.driver:''),
+        'Gate Item Remarks: '+(r.remarks||'-'),
+        'Approved by '+(ap.name||'-')+(ap.desig?' ('+ap.desig+')':'')+(ap.emp?' · '+ap.emp:'')+' · '+inwGateDmyT_(ap.at),
+        'Asked '+inwGateDmyT_(r.requestedAt||r.inTime)+' · '+(r.gate==='G1'?'Gate-1':'Gate-2')+(r.guard?' · '+r.guard:''),
+        gone?('Gate Out '+inwGateDmyT_(r.outTime)+(r.outGuard?' · '+r.outGuard:'')):'Not out of the gate yet'
+      ].filter(Boolean),
+      pill:gone?'Gone out · Store entry pending':'Approved · Store entry pending',pillCls:gone?'wait':'ok',tag:'',btn:'Make Outward / Transfer ▸'});
+  });
+  out.forEach(i=>{
+    if(i.kind!=='OA')return;
+    i.allowed=canOut;i.fetchable=canOut;i.why=canOut?'':'No Material Outward right in '+sarvStoreLabel(store);
+    i.hay=[i.no,i.title,i.lines.join(' '),i.pill,'out approval gate outward'];
+  });
+}
+/* Make Outward / Transfer (2026-12-20): the card first asks the NATURE OF DISPATCH. TRANSFER opens Store Inter-Transfer (store-transfer.html, the board's store) with the
+   gate Out details already in its Send form (vehicle, note with the gate remarks / approver, the receiver when the gate's person is an employee, and the gate entry no. that
+   the saved Transfer carries in outward_entries.gate_out_no, so the card leaves the board); any other Nature opens the store's Material Outward form as before, with that
+   Nature chosen. The details travel to the Transfer page in localStorage sarv_tf_gate_v1 (read once, 15 minutes). */
+async function gbNatureAsk_(r){
+  let list=[];try{list=(sarvDropdownList('erp_natureOfDispatch')||[]).map(x=>String(x).trim()).filter(Boolean);}catch(e){}
+  if(!list.length)list=['Non-Returnable','Repair','Sample'];
+  list=list.filter(x=>x.toLowerCase()!=='transfer');
+  const opts=[{label:'Transfer (to the other unit)',value:'Transfer',bold:true}].concat(list.map(x=>({label:x,value:x})),[{label:'Cancel',value:null,cancel:true}]);
+  const msg='Nature of Dispatch\n'+(r.no||'')+' · '+(r.party||'')+(r.items?' · '+r.items:'')+(r.qty?' (Qty '+r.qty+')':'');
+  if(window.IosDialog&&IosDialog.choose)return await IosDialog.choose(msg,opts,{title:'Nature of Dispatch'});
+  const t=prompt('Nature of Dispatch ('+opts.filter(o=>o.value).map(o=>o.value).join(' / ')+')','Transfer');
+  return t?String(t).trim():null;
+}
+async function gbFetchOa_(it){
+  const r=it.oa||{}, store=GB.store||sarvStore;
+  if(sarvEditingOutwardId)return showToast('Outward '+escText(sarvEditingOutwardNo||'')+' is open for edit. Finish or cancel the edit first.','warn');
+  const nature=await gbNatureAsk_(r);
+  if(!nature)return;
+  const ap=r.approver||{};
+  const gateNote='Gate Out entry '+r.no+' · Gate Item Remarks: '+(r.remarks||'-')+' · approved by '+(ap.name||'-')+' '+inwGateDmyT_(ap.at)+(r.items?' · Items at the gate: '+r.items+(r.qty?' (Qty '+r.qty+')':''):'');
+  if(String(nature).toLowerCase()==='transfer'){
+    const key=store==='STORE 1'?'HOME_STORE_TRANSFER_S1':'HOME_STORE_TRANSFER_S2';
+    try{if(typeof sarvTabVisible==='function'&&!sarvTabVisible(key))return showToast('You do not have the '+sarvStoreLabel(store)+' Inter-Transfer right. Ask the Admin (Users › Manage access).','warn');}catch(e){}
+    try{localStorage.setItem('sarv_tf_gate_v1',JSON.stringify({at:Date.now(),store:store,no:r.no,uid:r.uid,gate:r.gate,party:r.party||'',person:r.person||'',items:r.items||'',qty:r.qty||'',vehicle:r.vehicle||'',driver:r.driver||'',remarks:r.remarks||'',note:gateNote,approver:{name:ap.name||'',desig:ap.desig||'',emp:ap.emp||'',at:ap.at||''}}));}catch(e){}
+    gbClose_();
+    if(sarvStore!==store&&window.sarvSetStore)window.sarvSetStore(store);
+    if(window.erpShellMarkLeaf&&GB_MOD[store])window.erpShellMarkLeaf(GB_MOD[store],'Store Inter-Transfer');
+    sarvNavigateFromHome(store==='STORE 1'?'STORE_TRANSFER_S1':'STORE_TRANSFER_S2');
+    // a page that is already open is told to read the details (a page opening now reads them itself at its start)
+    [300,1200].forEach(ms=>setTimeout(()=>{try{const fr=byId('storeTransferFrame');if(fr&&fr.contentWindow)fr.contentWindow.postMessage({type:'sarv-tf-gate'},location.origin);}catch(e){}},ms));
+    return;
+  }
+  gbClose_();
+  if(sarvStore!==store&&window.sarvSetStore)window.sarvSetStore(store);
+  if(window.erpShellMarkLeaf&&GB_MOD[store])window.erpShellMarkLeaf(GB_MOD[store],'Material Outward');
+  sarvNavigateFromHome('OUT');
+  setTimeout(()=>{
+    const set=(id,v)=>{const el=byId(id);if(el){el.value=v==null?'':v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}};
+    sarvOutGateChosen={no:r.no,uid:r.uid};
+    set('outNatureOfDispatch',nature);
+    set('outPartyName',r.party||'');
+    if(r.vehicle)set('outTransport',r.vehicle);
+    set('outRemarks',gateNote);
+    showToast('Making the Outward ('+escText(nature)+') for gate entry <b>'+escText(r.no)+'</b>: party, vehicle and the gate note are filled. Add the items and Submit.','success');
+  },120);
+}
+
 /* Fetch Data from a card: Material Inward / Inward (NB) of the board's store, opened as Home opens it (passkey,
    Nature), then the box takes the entry and its own Fetch Data fills the form. */
 function gbFetch_(val){
   const it=GB.items.find(i=>i.val===val);
   if(!it||!it.fetchable)return;
+  if(it.kind==='OA')return gbFetchOa_(it);   // OUT THROUGH APPROVAL BASIS: the Material Outward form
   if(sarvEditingInwardId)return showToast('Inward '+escText(sarvEditingInwardNo||'')+' is open for edit. Finish or cancel the edit first, then Fetch Data.','warn');
   const go=it.nb?'IN_NB':'IN', store=GB.store||sarvStore;
   const open=()=>{
@@ -41517,7 +41658,8 @@ function sarvPickPo_(){
     rowsFn:()=>{
       const dp=inwDraftPoNoSet_();
       return poOptionsForSupplier().map(po=>({key:po.po_no,party:po.vendor_name||'Vendor',items:sarvPickItemNames_(po.__itemIds,po.__itemNames),lines:po.__lines||[],date:po.po_date||'',status:po.status||'Generated',
-        info:(po.__pendTxt?'<span class="spk-pill" title="Still pending on this PO, by Bill Basis">Pending: '+escText(po.__pendTxt)+'</span>':'')
+        info:(po.__notApproved?'<span class="spk-pill" title="This PO has not been approved by the MD yet" style="background:#fef3c7;color:#92400e">MD approval pending</span>':'')
+          +(po.__pendTxt?'<span class="spk-pill" title="Still pending on this PO, by Bill Basis">Pending: '+escText(po.__pendTxt)+'</span>':'')
           +(dp.has(String(po.po_no||'').trim().toUpperCase())?'<span class="spk-pill g" title="An MD-approved draft is saved on this PO; load it from the top of this list">APPROVED DRAFT</span>':'')}));
     },
     topHtml:()=>inwDraftListHtml_(),
@@ -42126,4 +42268,53 @@ async function inwConfirmOpen_(){
     sh.style.display=foc?'inline-flex':'none';fa.style.display=foc?'none':'';
   }
   setInterval(paint,400);
+})();
+
+
+/* ═══ ITEM NARRATION for a Non-Stock item (2026-12-20; Inward first, then PR and Outward / Issue the same day; sql/INWARD_NARRATION_MIGRATION.sql) ═══
+   An item with Stock = No is only a name to buy / issue by, so its description from the Item Master means little. On the Inward / Inward NB, PR and Outward / Issue
+   forms such a row shows an editable ITEM NARRATION box in the place of the (read only) Item Description: what exactly is bought / issued, typed by the user. It is
+   saved with the LINE (inward_lines / purchase_requirement_lines / outward_lines .narration), comes back on Edit, and is printed where the description would be.
+   A Stock = Yes row is unchanged. PR: the line's specification also carries it (specification = narration — remarks), because every reader of a PR (Build PO, Vendor
+   Info, mobile, PDFs) already shows the specification as the item's description, so the narration reaches the PO line's description by itself, and an Inward loaded from
+   that PO / PR gets it back in its own narration box.
+   Which rows: the row's item is pinned by id (applyItemAutofill / loaders set dataset.itemId), else its name is looked up; an item that cannot be found keeps the normal
+   box. Switching a row to a Stock = Yes item clears its narration. */
+function narrRowNonStock_(tr,nameSel){
+  const id=tr.dataset&&tr.dataset.itemId;
+  if(id){const it=(sarvItemCatalog||[]).find(x=>String(x.id)===String(id));return it?!sarvItemStocked_(it):null;}
+  const nm=String(tr.querySelector(nameSel)?.value||'').trim().toUpperCase();if(!nm)return null;
+  return (sarvItemCatalog||[]).some(x=>String(x.name||'').trim().toUpperCase()===nm)?sarvNameNoStock_(nm):null;
+}
+function narrSync_(tr,dSel,nSel,nameSel){
+  const d=tr&&tr.querySelector(dSel),n=tr&&tr.querySelector(nSel);if(!d||!n)return;
+  const non=narrRowNonStock_(tr,nameSel);
+  if(non===true){if(n.style.display==='none'){n.style.display='';d.style.display='none';}}
+  else if(non===false){if(n.style.display!=='none'||n.value){n.style.display='none';n.value='';d.style.display='';}}
+  else if(!n.value&&n.style.display!=='none'){n.style.display='none';d.style.display='';}
+}
+/* the narration of a row that is in narration mode ('' otherwise) */
+function narrOf_(tr,nSel){const n=tr&&tr.querySelector(nSel);return n&&n.style.display!=='none'?String(n.value||'').trim():'';}
+const INW_NARR=['.item-desc','.item-narr','.item-name'],PR_NARR=['.col-desc','.col-narr','.col-name'],OUT_NARR=['.out-item-desc','.out-item-narr','.out-item-name'];
+function inwNarrSync_(tr){narrSync_(tr,INW_NARR[0],INW_NARR[1],INW_NARR[2]);}
+function prNarrSync_(tr){narrSync_(tr,PR_NARR[0],PR_NARR[1],PR_NARR[2]);}
+function outNarrSync_(tr){narrSync_(tr,OUT_NARR[0],OUT_NARR[1],OUT_NARR[2]);}
+function inwNarrOf_(tr){return narrOf_(tr,INW_NARR[1]);}
+function prNarrOf_(tr){return narrOf_(tr,PR_NARR[1]);}
+function outNarrOf_(tr){return narrOf_(tr,OUT_NARR[1]);}
+function inwNarrSyncAll_(){document.querySelectorAll('#itemTableBody tr:not(.po-info-row)').forEach(inwNarrSync_);}
+/* a PR line's remarks when the line's specification is "narration — remarks" */
+function narrRemOf_(line){const n=String(line&&line.narration||'').trim(),sp=String(line&&line.specification||'');return n&&sp.indexOf(n)===0?sp.slice(n.length).replace(/^\s*—\s*/,''):sp;}
+/* the column exists on this table? (a true answer is kept; a false one is asked again, so running the SQL needs no reload) */
+async function narrCol_(table){
+  window.__narrCol=window.__narrCol||{};if(window.__narrCol[table]===true)return true;
+  try{const r=await SB.from(table).select('narration').limit(1);if(!r.error){window.__narrCol[table]=true;return true;}}catch(e){}
+  return false;
+}
+const inwNarrCol_=()=>narrCol_('inward_lines');
+(function narrWire_(){
+  const MAP=[['#itemTableBody',inwNarrSync_],['#p_itemTableBody',prNarrSync_],['#outwardItemTableBody',outNarrSync_]];
+  const hit=e=>{const t=e.target;if(!t||!t.closest)return;for(const [sel,fn] of MAP){const tr=t.closest(sel+' tr');if(tr){setTimeout(()=>fn(tr),0);return;}}};
+  ['input','change','focusin'].forEach(ev=>document.addEventListener(ev,hit,true));
+  setInterval(()=>{for(const [sel,fn] of MAP){const tb=document.querySelector(sel);if(tb&&tb.offsetParent!==null)tb.querySelectorAll('tr:not(.po-info-row)').forEach(fn);}},1500);   // rows filled by a PO / PR / gate loader
 })();

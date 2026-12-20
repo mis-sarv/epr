@@ -11141,8 +11141,9 @@ async function mobInAll_(build,values,size){
             + '</div>'
             + '<div class="pr-f"><label>Item Name <span style="color:#dc3545;">*</span></label>'
               + '<input class="pr-in prm-name" list="prm-dl-item-names" autocomplete="off" placeholder="Choose from the Item Master"></div>'
-            + '<div class="pr-f"><label>Item Description / Spec</label>'
-              + '<input class="pr-in prm-desc" readonly placeholder="Item Master se auto"></div>'
+            + '<div class="pr-f"><label>Item Description / Spec <small style="color:#64748b;font-weight:600">(Non-Stock item: Item Narration)</small></label>'
+              + '<input class="pr-in prm-desc" readonly placeholder="Item Master se auto">'
+              + '<input class="pr-in prm-narr" maxlength="300" autocomplete="off" placeholder="Item Narration (Non-Stock item)" style="display:none"></div>'
             + '<div class="pr-f2">'
               + '<div class="pr-f"><label>Category</label><input class="pr-in prm-cat" readonly placeholder="auto"></div>'
               + '<div class="pr-f"><label>MAKE / Brand</label><input class="pr-in prm-make" list="prm-dl-item-makes" autocomplete="off" placeholder="optional"></div>'
@@ -11181,8 +11182,19 @@ async function mobInAll_(build,values,size){
         prmRenumberItems();
         return card;
     }
+    /* ITEM NARRATION (2026-12-20): a Non-Stock item is only a name, so its description box becomes an editable narration box; a Stock item clears it */
+    function prmNarrShow_(card, on){
+        const d = card.querySelector('.prm-desc'), n = card.querySelector('.prm-narr'); if(!d || !n) return;
+        n.style.display = on ? '' : 'none'; d.style.display = on ? 'none' : ''; if(!on) n.value = '';
+    }
+    async function prmNarrCol_(){
+        if(window.__prmNarrCol === true) return true;
+        try{ const r = await SB.from('purchase_requirement_lines').select('narration').limit(1); if(!r.error){ window.__prmNarrCol = true; return true; } }catch(e){}
+        return false;
+    }
     function prmClearItemCard(card){
         card.querySelectorAll('input').forEach(el => { el.value = ''; el.classList.remove('pr-missing'); });
+        prmNarrShow_(card, false);
         delete card.dataset.itemId;
     }
     function prmApplyItemAutofill(card, committed){
@@ -11201,6 +11213,7 @@ async function mobInAll_(build,values,size){
         card.dataset.itemId = it.id || '';
         const set = (sel, v) => { const e = card.querySelector(sel); if(e) e.value = (v == null ? '' : v); };
         set('.prm-desc', it.description || '');
+        prmNarrShow_(card, it.track_stock === false);   // Stock = No: Item Narration in place of the description
         set('.prm-cat',  it.category || '');
         set('.prm-uom',  it.uom || '');
         const mk = card.querySelector('.prm-make');
@@ -11303,10 +11316,12 @@ async function mobInAll_(build,values,size){
                 prmMachineCombo_(m).toLowerCase() === machine.toLowerCase()
                 || String(m.machine_name || '').trim().toLowerCase() === machine.toLowerCase());
             if(!mOk){ bad('.prm-machine', 'Choose from the Machine Master list'); return; }
+            const narr = (c.querySelector('.prm-narr')?.style.display !== 'none') ? g('.prm-narr') : '';
             rows.push({
                 itemId: it.id || '',
                 name: it.name,
-                description: g('.prm-desc') || it.description || '',
+                narr: narr,
+                description: narr || g('.prm-desc') || it.description || '',
                 make: g('.prm-make') || it.make || '',
                 category: g('.prm-cat') || it.category || '',
                 machine: machine,
@@ -11365,9 +11380,11 @@ async function mobInAll_(build,values,size){
                 // The raising user's store; dropped by the retry helper on a database without the column.
                 store: await prmUserStore_()
             };
+            if(rows.some(r => r.narr) && !(await prmNarrCol_())) return prmSay('Item Narration needs sql/INWARD_NARRATION_MIGRATION.sql to be run once. Nothing was saved.');
             const lines = rows.map(r => ({
                 item_id: r.itemId || null,
-                specification: r.specification || r.description || null,
+                specification: r.narr ? [r.narr, r.specification].filter(Boolean).join(' \u2014 ') : (r.specification || r.description || null),
+                ...(r.narr ? { narration: r.narr } : {}),
                 requested_qty: r.qty,
                 uom: r.uom,
                 // Both live on the LINE as well as in the snapshot — the

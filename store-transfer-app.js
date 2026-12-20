@@ -139,7 +139,33 @@
     if (!seen['BY HAND']) list.push('BY HAND');
     ST.veh = list;
   }
-  function newDraft() { return { inv: '', invAuto: false, date: today(), emp: null, veh: '', rem: '', rows: [] }; }
+  function newDraft() { return { inv: '', invAuto: false, date: today(), emp: null, veh: '', rem: '', rows: [], gate: null }; }
+  /* GATE OUT ENTRY → TRANSFER (2026-12-20): the ERP Gate Entry Board's "Make Outward / Transfer" (Nature = Transfer) leaves the gate entry's details in localStorage
+     sarv_tf_gate_v1 and opens this page (or tells an open one with postMessage 'sarv-tf-gate'). The Send form then holds the vehicle, a remark with the gate remarks /
+     approver / items, the receiver when the gate's Person is an Employee Master name, and d.gate = the gate entry, which saveSend writes into outward_entries.gate_out_no
+     (the card leaves the board). Read once, valid 15 minutes, only for the store of this page. The items are still chosen from the Item Master by the user. */
+  function takeGate_() {
+    var raw = null, p = null;
+    try { raw = localStorage.getItem('sarv_tf_gate_v1'); p = raw ? JSON.parse(raw) : null; } catch (e) { p = null; }
+    if (!p || !p.no) return false;
+    if (Date.now() - (+p.at || 0) > 15 * 60000) { try { localStorage.removeItem('sarv_tf_gate_v1'); } catch (e) { } return false; }
+    if (p.store && ST.store && p.store !== ST.store) return false;   // for the other store's page (its own page takes it)
+    try { localStorage.removeItem('sarv_tf_gate_v1'); } catch (e) { }
+    var d = ST.d || (ST.d = newDraft());
+    d.gate = p;
+    if (p.vehicle) d.veh = String(p.vehicle).toUpperCase();
+    d.rem = p.note || d.rem;
+    go('send', false);
+    // the receiver: the gate's Person Name when it is an employee of the Employee Master (exact name, one match)
+    if (p.person && !d.emp) loadEmps().then(function () {
+      var k = String(p.person).replace(/\s*\(.*\)\s*$/, '').trim().toUpperCase().replace(/\s+/g, ' ');
+      var hit = ST.emps.filter(function (e) { return String(e.person_name || '').trim().toUpperCase().replace(/\s+/g, ' ') === k; });
+      if (hit.length === 1 && ST.d === d && !d.emp) { d.emp = hit[0]; if (ST.tab === 'send') paintSend(); }
+    }).catch(function () { });
+    toast('Gate Out entry <b>' + esc(p.no) + '</b> is loaded: vehicle and the gate note are filled. Add the items, choose the receiver and Submit.', 'success');
+    return true;
+  }
+  window.addEventListener('message', function (ev) { if (ev && ev.data && ev.data.type === 'sarv-tf-gate' && ev.origin === location.origin) takeGate_(); });
   /* INVOICE NO. (2026-12-17): a Transfer with a FABRIC line takes the Invoice No. BY HAND (the fabric invoice numbers are their own series); any other Transfer gets
      the NEXT SERIAL of this store's non-fabric Transfers filled in (the highest all-digit Invoice No. among its Transfers that have no fabric line, + 1; Store 1 and
      Store 2 each count on their own), and it can be edited. d.invAuto = the box still holds the number we filled; typing makes it the user's own. Adding a
@@ -229,7 +255,12 @@
         + '<div class="sub">' + esc(itemSub2(r.it)) + (r.fab ? ' · Lot ' + esc(r.lot) : '') + (!r.fab && r.mach ? ' · Machine ' + esc(mchLab(r.mach)) : '') + (r.wt > 0 ? ' · Wt ' + esc(nNum_(r.wt)) + ' ' + esc(r.wu) : '') + '</div>'
         + (ST.stockOk ? '<div class="stk">Stock in ' + esc(lab(from)) + ': <b>' + esc(nNum_(have)) + '</b> → after this entry: <b class="' + (after < 0 ? 'neg' : '') + '">' + esc(nNum_(+after.toFixed(4))) + '</b></div>' : '') + '</button>';
     }).join('');
-    $('view').innerHTML =
+    var g = d.gate, gateCard = g
+      ? '<div class="sec">Gate Out entry</div><div class="grp"><div class="item"><b>' + esc(g.no) + '</b> · ' + esc(g.party || '') + '<div class="sub">' + esc([g.items ? g.items + (g.qty ? ' (Qty ' + g.qty + ')' : '') : '', g.vehicle ? 'Vehicle ' + g.vehicle : '', g.driver ? 'Driver ' + g.driver : '', g.person ? 'Person ' + g.person : ''].filter(Boolean).join(' · ')) + '</div>'
+        + '<div class="sub">Gate Item Remarks: ' + esc(g.remarks || '-') + '</div><div class="sub">Approved by ' + esc((g.approver || {}).name || '-') + ((g.approver || {}).desig ? ' (' + esc(g.approver.desig) + ')' : '') + '</div>'
+        + '<div class="sub"><button type="button" class="pill" id="gateOff" style="margin-top:6px">Remove the gate link</button></div></div></div>'
+      : '';
+    $('view').innerHTML = gateCard +
       '<div class="sec">Transfer</div><div class="grp">'
       + '<div class="row"><span class="l">Entry Type</span><span class="v set" style="color:var(--tint);font-weight:600">TRANSFER TO ' + esc(lab(to)) + '</span></div>'
       + '<div class="row"><span class="l">Transfer No.</span><span class="v set" id="noV">(Auto on Submit)</span></div>'
@@ -248,6 +279,7 @@
       + '<div class="err" id="err"></div>'
       + '<button type="button" class="btn" data-submit="1" id="subBtn">Submit Transfer</button>'
       + '<div class="sec f" style="margin-top:10px">The number above is the Store Gate Pass No. the gates use. ' + esc(lab(to)) + ' receives it afterwards from the Receive tab. No stock condition: the figures are shown for information.</div>';
+    if ($('gateOff')) $('gateOff').addEventListener('click', function () { d.gate = null; paintSend(); });
     $('fInv').addEventListener('input', function () { d.inv = $('fInv').value.toUpperCase(); d.invAuto = false; });
     invApply(d);   // Fabric = by hand, anything else = the next serial (editable)
     $('fVeh').addEventListener('input', function () { d.veh = $('fVeh').value.toUpperCase(); });
@@ -480,6 +512,7 @@
       var note = 'Inter-Transfer ' + lab(from) + ' → ' + lab(to) + (d.rem ? ' · ' + d.rem : '') + ' · by ' + (sign.name || '') + ' · receiver ' + empLabel(emp);
       var head = { entry_type: 'OUTWARD', outward_date: d.date, party_name: party(to), location: loc(to), receiver_name: emp.person_name, receiver_emp_code: emp.emp_code, receiver_designation: emp.designation || null, receiver_department: emp.department || null, transport: d.veh || null, notes: note,
         nature_of_dispatch: 'Transfer', gate_pass_no: d.inv, store: from };
+      if (d.gate && d.gate.no) head.gate_out_no = d.gate.no;   // booked against an approved gate Out entry (the ERP Gate Entry Board card leaves)
       var lines = items.map(function (x) { var l = { item_id: x.it.id, qty: x.qty, uom: x.it.uom || null }; if (x.lot) l.machine_no = x.lot; else if (x.mach) { l.machine_name = x.mach.name; if (x.mach.no) l.machine_no = x.mach.no; } if (x.wt > 0) { l.weight = x.wt; l.weight_unit = x.wu; } return l; });
       var saved = await sarvAtomicSave_('store_outward_save', KEY_OUT, null, SARV_DOC_NO_CFG.TGOUT.prefix(from), head, lines);
       var no = saved.no, id = saved.row.id;
@@ -806,6 +839,7 @@
       paintStoreLook(n); setStore(n);
     });
     go('send', true);
+    takeGate_();   // a Gate Out entry sent here from the ERP Gate Entry Board
     // the Receive badge: Transfers that can be received now (read quietly once, then with the tab)
     loadPending().then(loadGate).then(paintBadge).catch(function () { });
     setInterval(function () { if (document.visibilityState === 'visible' && !SHEETS.length && !ST.busy && (ST.tab === 'recv' || ST.tab === 'track')) { /* lists refresh with the refresh button */ } }, 60000);
