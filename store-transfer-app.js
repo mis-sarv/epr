@@ -166,6 +166,18 @@
     return true;
   }
   window.addEventListener('message', function (ev) { if (ev && ev.data && ev.data.type === 'sarv-tf-gate' && ev.origin === location.origin) takeGate_(); });
+  /* ERP Gate Entry Board › Transfers · incomplete: open the Receive / Track tab (localStorage sarv_tf_open_v1 {at, store, tab, no}, read once, valid 5 minutes) */
+  function takeOpen_() {
+    var raw = null, p = null;
+    try { raw = localStorage.getItem('sarv_tf_open_v1'); p = raw ? JSON.parse(raw) : null; } catch (e) { p = null; }
+    if (!p || !p.tab) return false;
+    if (Date.now() - (+p.at || 0) > 5 * 60000) { try { localStorage.removeItem('sarv_tf_open_v1'); } catch (e) { } return false; }
+    if (p.store && ST.store && p.store !== ST.store) return false;
+    try { localStorage.removeItem('sarv_tf_open_v1'); } catch (e) { }
+    go(p.tab === 'recv' ? 'recv' : p.tab === 'track' ? 'track' : 'send', true);
+    return true;
+  }
+  window.addEventListener('message', function (ev) { if (ev && ev.data && ev.data.type === 'sarv-tf-open' && ev.origin === location.origin) takeOpen_(); });
   /* INVOICE NO. (2026-12-17): a Transfer with a FABRIC line takes the Invoice No. BY HAND (the fabric invoice numbers are their own series); any other Transfer gets
      the NEXT SERIAL of this store's non-fabric Transfers filled in (the highest all-digit Invoice No. among its Transfers that have no fabric line, + 1; Store 1 and
      Store 2 each count on their own), and it can be edited. d.invAuto = the box still holds the number we filled; typing makes it the user's own. Adding a
@@ -840,6 +852,7 @@
     });
     go('send', true);
     takeGate_();   // a Gate Out entry sent here from the ERP Gate Entry Board
+    takeOpen_();   // the Receive / Track tab asked for by a Transfers card of the board
     // the Receive badge: Transfers that can be received now (read quietly once, then with the tab)
     loadPending().then(loadGate).then(paintBadge).catch(function () { });
     setInterval(function () { if (document.visibilityState === 'visible' && !SHEETS.length && !ST.busy && (ST.tab === 'recv' || ST.tab === 'track')) { /* lists refresh with the refresh button */ } }, 60000);

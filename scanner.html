@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<title>Scanner</title>
+<!-- the launcher's Dark / Light choice (localStorage sarv_theme; none = follow the phone / PC), set before the first paint -->
+<script>(function(){try{var t=localStorage.getItem('sarv_theme'),d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');document.querySelector('meta[name="theme-color"]').content=d?'#000000':'#f2f2f7';}catch(e){}})();</script>
+<script>window.IOS_UI = { overlays: false };   // the sheets below animate themselves</script>
+<script src="sso-preboot.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<link rel="stylesheet" href="ios-ui.css?v=20261118a">
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<script src="ios-ui.js?v=20261118a" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script>
+<!--
+  SCANNER APP (launcher app HOME_SCANNER_APP; server sql/SCANNER_APP_MIGRATION.sql; engine scanner-engine.js, logic scanner-app.js).
+  Scans paper (hard copy) the way a document-scanner app does: camera with a live frame round the page (or a picture from the gallery), automatic page detection, drag the four corners,
+  straightening (perspective), filters (Original / Magic colour / Gray / Black & White / Lighten), brightness and contrast, rotate, many pages in one document, reorder, retake,
+  delete, PDF / JPG, share. Documents stay on this phone (IndexedDB) until the user deletes them.
+  Requests: the ERP Gate Entry Board can ask a Scanner user to scan the papers of a gate entry (Request for Scan doc); the request shows in the Requests tab, Scan now, Submit sends the pages
+  back and they appear in the ERP's photo check of that entry by themselves.
+-->
+<style>
+:root{--bg:#f2f2f7;--card:#fff;--card2:#f9f9fb;--txt:#000;--sub:#6c6c70;--sep:rgba(60,60,67,.18);--tint:#0a84ff;--tint-bg:rgba(10,132,255,.12);--ok:#34c759;--bad:#ff3b30;--warn:#ff9500;--fill:rgba(120,120,128,.14);--bar:rgba(249,249,251,.85);--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);}
+:root[data-theme="dark"]{--bg:#000;--card:#1c1c1e;--card2:#2c2c2e;--txt:#fff;--sub:#98989f;--sep:rgba(84,84,88,.55);--tint:#0a84ff;--tint-bg:rgba(10,132,255,.2);--ok:#30d158;--bad:#ff453a;--warn:#ff9f0a;--fill:rgba(120,120,128,.28);--bar:rgba(28,28,30,.85);}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:16px;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+input,textarea{font:inherit;color:inherit}
+#app{max-width:720px;margin:0 auto;min-height:100dvh;padding-bottom:calc(86px + var(--sab))}
+.nav{position:sticky;top:0;z-index:20;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid var(--sep);padding:calc(10px + var(--sat)) 16px 10px;display:flex;align-items:center;gap:10px}
+.nav h1{margin:0;font-size:22px;font-weight:700;flex:1}.nav .sub{font-size:12.5px;color:var(--sub)}
+.sec{margin:18px 16px 6px;padding-left:4px;font-size:13px;color:var(--sub);text-transform:uppercase;letter-spacing:.3px}
+.grp{background:var(--card);margin:0 16px;border-radius:14px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:11px 14px;width:100%;text-align:left;position:relative}
+.row+.row::before{content:"";position:absolute;top:0;left:70px;right:0;border-top:.5px solid var(--sep)}
+.th{width:48px;height:62px;border-radius:7px;background:var(--fill) center/cover no-repeat;flex:0 0 auto;border:.5px solid var(--sep)}
+.row .tx{flex:1;min-width:0}.row .tx b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .tx small{display:block;color:var(--sub);font-size:12.5px;margin-top:2px}
+.chev{color:#c4c4c7;font-size:18px}
+.empty{text-align:center;color:var(--sub);padding:46px 26px;font-size:15px;line-height:1.5}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700;background:var(--tint-bg);color:var(--tint)}.pill.ok{background:rgba(52,199,89,.16);color:var(--ok)}.pill.warn{background:rgba(255,149,0,.16);color:var(--warn)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 20px;border-radius:13px;background:var(--tint);color:#fff;font-weight:600;font-size:16px}
+.btn.gray{background:var(--fill);color:var(--txt)}.btn.red{background:rgba(255,59,48,.14);color:var(--bad)}.btn.green{background:var(--ok);color:#fff}.btn:disabled{opacity:.45}.btn.sm{height:36px;padding:0 14px;font-size:14px;border-radius:10px}
+.btns{display:flex;gap:10px;margin:14px 16px 0;flex-wrap:wrap}.btns .btn{flex:1;min-width:130px}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--sep);padding:6px 0 calc(6px + var(--sab))}
+.tabbar .in{max-width:720px;margin:0 auto;display:flex;align-items:center}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--sub);font-size:10.5px;font-weight:500;position:relative;padding:2px 0}.tab svg{width:26px;height:26px}.tab.on{color:var(--tint)}
+.tab .bg{position:absolute;top:-2px;left:calc(50% + 8px);min-width:18px;height:18px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px}
+.fab{flex:0 0 64px;height:64px;border-radius:50%;background:var(--tint);color:#fff;margin-top:-26px;box-shadow:0 6px 18px rgba(10,132,255,.45);display:flex;align-items:center;justify-content:center}.fab svg{width:30px;height:30px}
+/* full-screen layers: camera, editor, document */
+.layer{position:fixed;inset:0;z-index:100;background:#000;color:#fff;display:flex;flex-direction:column}
+.layer.light{background:var(--bg);color:var(--txt)}
+.lh{display:flex;align-items:center;gap:10px;padding:calc(8px + var(--sat)) 12px 8px;background:rgba(0,0,0,.55);z-index:3}.layer.light .lh{background:var(--bar);border-bottom:.5px solid var(--sep)}
+.lh .t{flex:1;text-align:center;font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lh button{min-width:44px;height:36px;font-size:16px;color:var(--tint)}.layer:not(.light) .lh button{color:#fff}
+.stage{flex:1;min-height:0;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#111}
+.stage video,.stage canvas,.stage img{max-width:100%;max-height:100%;display:block}
+#camOv{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.cbar{display:flex;align-items:center;justify-content:space-around;padding:12px 16px calc(16px + var(--sab));background:rgba(0,0,0,.6)}
+.shutter{width:72px;height:72px;border-radius:50%;border:4px solid #fff;background:rgba(255,255,255,.25);position:relative}.shutter::after{content:"";position:absolute;inset:6px;border-radius:50%;background:#fff}.shutter:active::after{inset:9px}
+.cbtn{min-width:64px;text-align:center;color:#fff;font-size:12.5px;font-weight:600}.cbtn b{display:block;font-size:20px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 12px;background:var(--bar)}
+.chip{flex:0 0 auto;padding:7px 14px;border-radius:999px;background:var(--fill);font-size:13.5px;font-weight:600}.chip.on{background:var(--tint);color:#fff}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 14px;background:var(--bar);font-size:13px}
+.tools .rg{display:flex;align-items:center;gap:6px}.tools input[type=range]{width:120px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;padding:14px 16px}
+.pg{position:relative;background:var(--card);border-radius:10px;overflow:hidden;border:.5px solid var(--sep)}.pg img{width:100%;display:block;aspect-ratio:3/4;object-fit:cover;cursor:pointer}
+.pg .no{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:10px;min-width:22px;height:22px;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px}
+.pg .ac{display:flex;justify-content:space-between;padding:6px 8px;font-size:12.5px;color:var(--tint);font-weight:600}.pg .ac .x{color:var(--bad)}
+#toast{position:fixed;top:calc(10px + var(--sat));left:12px;right:12px;z-index:400;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.tt{max-width:520px;width:100%;background:var(--card2);color:var(--txt);border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:0 8px 28px rgba(0,0,0,.28)}.tt.bad{background:var(--bad);color:#fff}
+.busy{position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600}
+.spin{display:inline-block;width:20px;height:20px;border:2.4px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite;margin-right:10px;vertical-align:-4px}@keyframes sp{to{transform:rotate(360deg)}}
+.name{background:var(--fill);border:0;border-radius:10px;padding:8px 12px;font-size:16px;font-weight:600;width:100%;outline:0}
+.note{margin:10px 16px 0;padding:10px 14px;border-radius:12px;background:var(--tint-bg);font-size:13.5px}
+</style>
+</head>
+<body>
+<div id="toast"></div>
+<div id="app"><div class="empty"><span class="spin" style="border-color:var(--fill);border-top-color:var(--tint)"></span>Opening the Scanner...</div></div>
+<input type="file" id="fileIn" accept="image/*" multiple style="display:none" data-up="scanner-gallery">
+<input type="file" id="camIn" accept="image/*" capture="environment" style="display:none" data-up="scanner-camera">
+<script src="scanner-engine.js?v=20261221b"></script>
+<script src="scanner-app.js?v=20261221b"></script>
+<script src="app-back.js?v=20261203a"></script>
+</body>
+</html>

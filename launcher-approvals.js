@@ -20,6 +20,7 @@
   // in the order of the popup. name = what the button is called inside the popup (default: its own title)
   var APPS = [
     { id: 'visTile' },                                     // Gate Approvals
+    { id: 'veTile' },                                      // Existing Visitor Pending (launcher-visout.js)
     { href: 'mobile.html', name: 'PR / PO Approvals' },    // the mobile approvals app
     { id: 'lvTile' },                                      // Leave Approval
     { id: 'irTile' },                                      // Item Requests

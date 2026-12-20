@@ -232,6 +232,8 @@ button.cell:active,.cell.tap:active{background:var(--fill)}
 .meta .items{display:block;margin-top:2px;overflow-wrap:anywhere}
 /* A step's own history, under it in the pipeline */
 .step .hx{margin-top:6px;padding-left:10px;border-left:2px solid var(--fill2)}
+.step .dnref{margin-top:6px;padding:5px 9px;border-radius:9px;background:rgba(255,59,48,.1);color:var(--red);font-size:12px;font-weight:700;line-height:1.35}
+.dnt{overflow-x:auto;padding:6px 14px 10px}.dnt table{width:100%;border-collapse:collapse;font-size:12.5px}.dnt th{text-align:left;color:var(--label2);font-weight:600;padding:4px 6px;border-bottom:.5px solid var(--sep)}.dnt td{padding:5px 6px;border-bottom:.5px solid var(--sep);vertical-align:top}.dnt .n{text-align:right;white-space:nowrap}.dnt tfoot td{font-weight:800;border-bottom:0}
 .step .hx div{font-size:12.5px;color:var(--label2);margin-top:3px;overflow-wrap:anywhere}
 .step .hx div b{color:var(--label);font-weight:600}
 .th .im img,.th .im canvas{width:100%;height:100%;object-fit:cover}
@@ -883,11 +885,11 @@ async function loadList(){
       if (!tgIn[k] || (tgIn[k].cancelled && !v.cancelled)) tgIn[k] = v; });
     ins.forEach(e => { const L = e.inward_lines || [];
       if (isTransfer(e.document_no, e.nature_of_inward)) return;   // not a row (see typeOk)
-      rows.push({ kind:'inward', id:e.id, key:'inward:' + e.id, type:e.entry_type || 'INWARD', tg:isTransfer(e.document_no, e.nature_of_inward), no:e.document_no, invoice:e.invoice_no || '', foc:e.foc_info && e.foc_info.on ? e.foc_info : null, vf:e.value_flags || null, date:e.receiving_date || (e.created_at || '').slice(0, 10),
+      rows.push({ kind:'inward', id:e.id, key:'inward:' + e.id, type:e.entry_type || 'INWARD', tg:isTransfer(e.document_no, e.nature_of_inward), no:e.document_no, invoice:e.invoice_no || '', notes:e.notes || '', foc:e.foc_info && e.foc_info.on ? e.foc_info : null, vf:e.value_flags || null, date:e.receiving_date || (e.created_at || '').slice(0, 10),
         party:e.supplier_name || e.po_number || '', amount:L.reduce((s, l) => s + (+l.line_total || 0), 0), qty:L.reduce((s, l) => s + (+l.qty || 0), 0),
         items:L.map(l => l.item_name || (l.items && l.items.name)).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
     outs.forEach(e => { const L = e.outward_lines || [];
-      rows.push({ kind:'outward', id:e.id, key:'outward:' + e.id, type:e.entry_type || 'OUTWARD', tg:isTransfer(e.document_no, e.nature_of_dispatch), recv:tgIn[String(e.document_no || '').trim().toUpperCase()] || null, no:e.document_no, invoice:e.gate_pass_no || '', vf:e.value_flags || null, date:e.outward_date || (e.created_at || '').slice(0, 10),
+      rows.push({ kind:'outward', id:e.id, key:'outward:' + e.id, type:e.entry_type || 'OUTWARD', tg:isTransfer(e.document_no, e.nature_of_dispatch), recv:tgIn[String(e.document_no || '').trim().toUpperCase()] || null, no:e.document_no, invoice:e.gate_pass_no || '', notes:e.notes || '', vf:e.value_flags || null, date:e.outward_date || (e.created_at || '').slice(0, 10),
         party:e.party_name || e.receiver_name || '', amount:0, qty:L.reduce((s, l) => s + (+l.qty || 0), 0),
         items:L.map(l => l.item_name || (l.items && l.items.name)).filter(Boolean).slice(0, 3).join(', '), store:e.store || 'STORE 2', cancelled:isCancelled(e.notes), created:e.created_at || '' }); });
     rows.sort((a, b) => (b.created || '').localeCompare(a.created || ''));
@@ -968,6 +970,7 @@ async function loadAttachments(r, force){
     try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=eq.' + encodeURIComponent(r.no))).forEach(p => { if (p.public_url) pd[p.variant] = p.public_url; }); } catch (e) {}
     const ctx = { rec, invUnload:[], pd };
     ctx.who = uploaders_(r, rec);                                   // a promise: who made the entry, who marked it Out
+    ctx.who.then(w => { if (w && w.store && a.madeBy !== w.store) { a.madeBy = w.store; if (CUR && CUR.r === r) paintSheet(); } }, () => {});   // the pipeline's Store Entry step names them
     // no entry PDF at all: OKAY / DEBIT are refused (also by the server, sql/BILL_CHECK_NEEDS_COPY_MIGRATION.sql)
     a.noCopy = !!rec.id && !(pd.SINGLE || pd.TWO_PAGE || rec.pdf_url_single || rec.pdf_url_two_page);
     const run = (id, fn) => fn(r, ctx).then(x => ({ id, x }), e => ({ id, e: e.message || String(e) }));
@@ -1101,7 +1104,7 @@ async function attGateIn(r, ctx){
   if (!d) return null;
   if (d._err) return { slides:[], empty:d._err };
   const list = (d.in || []).filter(p => isPhoto_(p.image));
-  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + (/ · /.test(p.label) ? '' : gateWho_(d)), by:gateGuard_(d, p.label), byWord:'Uploaded by guard', needBy:true })),   // (a Transfer's sending-gate photo already names its own gate entry)
+  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + (/ · /.test(p.label) ? '' : gateWho_(d)), by:p.by || gateGuard_(d, p.label), byWord:p.by ? 'Uploaded by host' : 'Uploaded by guard', needBy:true })),   // (a Transfer's sending-gate photo already names its own gate entry)
            empty:'Gate entry ' + String(ctx.rec.gate_entry_no || '') + ': no photo of it at In is on the server.' };
 }
 async function attGateOut(r, ctx){
@@ -1616,20 +1619,31 @@ function nextTodo(){ LOCKS = null; const d = segData(baseRows()); const list = [
    (scs_history) and the attachment comments under it (highlighted), Party Consent after MD-1, then the comments
    of no step. Drawn in the sheet's Attachments card AND as the "Bill Check Pipeline" slide of the viewer (right
    after the Supplier Copy), so the two are always the same. */
+/* STORE ENTRY: the step before the first check of the pipeline = the Store making the entry. Display only (not a step of scs_flow_()):
+   who made it, when, and the remarks typed on the entry (notes). A cancelled bill's CANCELLED text is shown as its own line, not as remarks. */
+function storeEntryStepHtml(r){
+  const a = S.att && S.att[r.key], who = (a && a.madeBy) || '';
+  const raw = String(r.notes || '').trim(), gone = r.cancelled;
+  const rem = gone ? '' : raw;
+  const sub = [who ? 'Made by ' + who : '', r.created ? fmtStamp(r.created) : '', r.date ? 'Entry date ' + fmtDate(r.date) : ''].filter(Boolean).join(' · ');
+  return '<div class="step done"><span class="dot ok">' + IC.check + '</span><div class="bd"><b>Store Entry</b><span class="pill ok me">DONE</span><small>' + esc(sub || 'Entry saved') + '</small>'
+    + '<div class="hx"><div><b>Remarks</b> · ' + (rem ? '“' + esc(rem) + '”' : '<span style="color:var(--label2)">no remarks on the entry</span>') + '</div>'
+    + (gone ? '<div style="color:var(--red)"><b>CANCELLED</b> · ' + esc(raw) + '</div>' : '') + '</div></div></div>';
+}
 function pipeTimeline(r, actions){
-  const store = r.store, stage = stageOf(r);
+  const store = r.store, stage = stageOf(r), dnRef = dnRefHtml(r);
   // Each step carries its own history (scs_history rows of that step, oldest first) instead of a separate list at the bottom.
   const histOf = code => (CUR.hist || []).filter(x => x.step === code);
   const hxHtml = code => { const l = histOf(code); return l.length ? '<div class="hx">' + l.map(x => '<div><b>' + esc(x.status) + '</b>' + (x.old ? ' (was ' + esc(x.old) + ')' : '')
       + esc([x.remarks ? ' · “' + x.remarks + '”' : '', x.by ? ' · ' + x.by + (x.emp ? ' (' + x.emp + ')' : '') : '', x.at ? ' · ' + fmtStamp(x.at) : ''].join('')) + '</div>').join('') + '</div>' : ''; };
-  return '<div class="tl">' + S.flow.map(s => {
+  return '<div class="tl">' + storeEntryStepHtml(r) + S.flow.map(s => {
     const x = stepOf(r, s.code), can = canDo(s.code, store) && !r.cancelled, cls = x ? (x.status === 'OKAY' ? 'ok' : 'hold') : (stage.step && stage.step.code === s.code ? 'next' : '');
     const onCopy = CUR.acc && CUR.acc.stamps && CUR.acc.stamps[s.code];
     const sub = x ? [x.invoiceNo ? 'Actual Invoice No. ' + x.invoiceNo : '', x.remarks ? '“' + x.remarks + '”' : '', onCopy ? 'signed on the Accountant Copy' : '', x.by ? x.by + (x.emp ? ' (' + x.emp + ')' : '') : '', x.at ? fmtStamp(x.at) : '', x.total != null ? 'looked at ' + x.seen + ' of ' + x.total : ''].filter(Boolean).join(' · ')
       : (cls === 'next' ? 'Waiting here' : 'Not reached yet');
     const cms = (CUR.cmts || []).filter(c => c.step === s.code);
     return '<div class="step' + (x && x.status === 'OKAY' ? ' done' : '') + (cms.length ? ' has-cm' : '') + '"><span class="dot ' + cls + '">' + (cls === 'ok' ? IC.check : cls === 'hold' ? IC.bang : '') + '</span><div class="bd"><b>' + esc(s.label) + '</b>'
-      + (x ? '<span class="pill ' + (x.status === 'OKAY' ? 'ok' : 'hold') + ' me">' + esc(x.status) + '</span>' : '') + (can ? '<span class="pill blue me">Your step</span>' : '') + '<small>' + esc(sub) + '</small>' + (actions && canUncheck(r, s) ? '<button class="btn sm gray" style="margin-top:8px;color:var(--red)" data-uncheck="' + esc(s.code) + '">Un-OKAY</button>' : '') + hxHtml(s.code) + (cms.length ? '<div class="cms">' + cms.map(cmItemHtml).join('') + '</div>' : '') + '</div></div>'
+      + (x ? '<span class="pill ' + (x.status === 'OKAY' ? 'ok' : 'hold') + ' me">' + esc(x.status) + '</span>' : '') + (can ? '<span class="pill blue me">Your step</span>' : '') + '<small>' + esc(sub) + '</small>' + dnRef + (actions && canUncheck(r, s) ? '<button class="btn sm gray" style="margin-top:8px;color:var(--red)" data-uncheck="' + esc(s.code) + '">Un-OKAY</button>' : '') + hxHtml(s.code) + (cms.length ? '<div class="cms">' + cms.map(cmItemHtml).join('') + '</div>' : '') + '</div></div>'
       + (s.code === 'MD1' ? consentStepHtml(r, store) : '');
   }).join('') + (() => {
     // comments without a step of this flow (the commenter has no step here)
@@ -1726,6 +1740,23 @@ function consentStepHtml(r, store){
     + '<small>' + esc(sub) + '</small>'
     + (canV && !done ? '<button class="btn sm" style="margin-top:8px" data-debit="verify">Fill Party Consent</button>' : '') + '</div></div>';
 }
+/* The Store's Debit Note (made on the Inward form, sql/INWARD_DEBIT_NOTE_MIGRATION.sql): d.lines = [{item, basis, uom, billQty, debitQty, rate, gst, amount}], d.raisedStep 'STORE'. */
+const dnMoney = n => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits:2, maximumFractionDigits:2 });
+function dnLinesHtml(d){
+  const ls = d && Array.isArray(d.lines) ? d.lines : [];
+  if (!ls.length) return '';
+  const q = v => Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits:3 });
+  return '<div class="dnt"><table><thead><tr><th>Item</th><th class="n">Billed</th><th class="n">Debit</th><th class="n">Rate</th><th class="n">GST</th><th class="n">Amount</th></tr></thead><tbody>'
+    + ls.map(l => '<tr><td>' + esc(l.item) + '<div style="color:var(--label2);font-size:11px">on ' + esc(l.basis === 'WEIGHT' ? 'Weight' : 'Qty') + '</div></td><td class="n">' + q(l.billQty) + ' ' + esc(l.uom || '') + '</td><td class="n"><b>' + q(l.debitQty) + ' ' + esc(l.uom || '') + '</b></td><td class="n">' + dnMoney(l.rate) + '</td><td class="n">' + q(l.gst) + '%</td><td class="n">' + dnMoney(l.amount) + '</td></tr>').join('')
+    + '</tbody><tfoot><tr><td colspan="5" style="text-align:right">Final Debit Note Amt</td><td class="n" style="color:var(--red)">' + dnMoney(d.amount) + '</td></tr></tfoot></table></div>';
+}
+// the line every step of the pipeline carries while the Store's Debit Note is on the bill ("for account reference")
+function dnRefHtml(r){
+  const d = debitOf(r);
+  if (!d || d.raisedStep !== 'STORE' || d.status === 'WITHDRAWN') return '';
+  return '<div class="dnref">Debit Note ' + esc(dnMoney(d.amount)) + ' · raised by the Store' + (d.raisedBy ? ' (' + esc(d.raisedBy) + ')' : '') + (d.raisedAt ? ' · ' + esc(fmtStamp(d.raisedAt)) : '')
+    + (d.reason ? '<br>“' + esc(d.reason) + '”' : '') + (d.status === 'VERIFIED' ? '<br>Verified by the Accountant' + (d.debitNo ? ' · Debit No. ' + esc(d.debitNo) : '') : '<br>waiting for the Accountant') + '</div>';
+}
 function debitHtml(r, store, d){
   const old = (rowOf(r) || {}).debit, canMd = canDo('DEBIT_RAISE', store) && !r.cancelled, canV = canDo('DEBIT_VERIFY', store) && !r.cancelled;
   /* The EA raises too, once the bill has reached EA, and withdraws only their own (sql/BILL_CHECK_EA_DEBIT_RAISE.sql;
@@ -1747,10 +1778,11 @@ function debitHtml(r, store, d){
     return h + '</div>';
   }
   h += '<div class="kv"><span>Status</span><span><span class="pill ' + (d.status === 'VERIFIED' ? 'ok' : 'red') + '">' + (d.status === 'VERIFIED' ? 'Verified' : 'Raised · waiting for Accountant') + '</span></span></div>'
-    + '<div class="kv"><span>' + (d.status === 'RAISED' ? 'Remarks for Accountant' : 'Reason') + '</span><span style="' + (d.status === 'RAISED' ? 'color:var(--red);font-weight:600' : '') + '">' + esc(d.reason || '') + '</span></div>' + (d.raisedStep ? '<div class="kv"><span>Raised at</span><span>' + esc(labelOf(d.raisedStep)) + '</span></div>' : '') + (d.debitNo ? '<div class="kv"><span>Debit No.</span><span>' + esc(d.debitNo) + '</span></div>' : '') + (d.amount != null ? '<div class="kv"><span>Amount</span><span>' + esc(fmtAmt(+d.amount) || '₹' + d.amount) + '</span></div>' : '')
+    + '<div class="kv"><span>' + (d.status === 'RAISED' ? 'Remarks for Accountant' : 'Reason') + '</span><span style="' + (d.status === 'RAISED' ? 'color:var(--red);font-weight:600' : '') + '">' + esc(d.reason || '') + '</span></div>' + (d.raisedStep ? '<div class="kv"><span>Raised at</span><span>' + esc(d.raisedStep === 'STORE' ? 'Store, at the Inward entry' : labelOf(d.raisedStep)) + '</span></div>' : '') + (d.debitNo ? '<div class="kv"><span>Debit No.</span><span>' + esc(d.debitNo) + '</span></div>' : '') + (d.amount != null ? '<div class="kv"><span>Amount</span><span>' + esc(fmtAmt(+d.amount) || '₹' + d.amount) + '</span></div>' : '')
     + '<div class="kv"><span>Raised by</span><span>' + esc((d.raisedBy || '') + (d.raisedEmp ? ' (' + d.raisedEmp + ')' : '') + (d.raisedAt ? ' · ' + fmtStamp(d.raisedAt) : '')) + '</span></div>'
     + (d.consentName ? '<div class="kv"><span>Party Consent</span><span>' + esc(d.consentName + (d.consentMobile ? ' · ' + d.consentMobile : '')) + '</span></div>' : '')
     + (d.status === 'VERIFIED' ? '<div class="kv"><span>Verified by</span><span>' + esc((d.verifiedBy || '') + (d.verifiedEmp ? ' (' + d.verifiedEmp + ')' : '') + (d.verifiedAt ? ' · ' + fmtStamp(d.verifiedAt) : '')) + '</span></div>' + (d.verifyRemarks ? '<div class="kv"><span>Remarks</span><span>' + esc(d.verifyRemarks) + '</span></div>' : '') : '')
+    + dnLinesHtml(d)
     + proofs() + '</div>';
   if (d.status === 'RAISED') {
     if (canV) h += '<div class="gap"></div><button class="btn green" data-debit="verify">Fill Party Consent</button>';

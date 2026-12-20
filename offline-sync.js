@@ -1390,6 +1390,7 @@
     ['HOME_FMS_TRACKING', 'FMS Tracking', 'fms-tracking.html'],
     ['HOME_DESIGN_FRAMES', 'Design Frames', 'design-frames.html'],
     ['HOME_PRINT_CHECKLIST', 'Print Check List', 'print-checklist.html'],
+    ['HOME_SCANNER_APP', 'Scanner', 'scanner.html'],
     ['HOME_PRINTING_LOT_APP', 'Printing Lot Card', 'printing-lot-card.html'],
     ['HOME_FABRIC_MASTER_APP', 'Fabric Master', 'fabric-master.html'],
     ['HOME_BRAND_MASTER_APP', 'Brand Master', 'brand-master.html'],

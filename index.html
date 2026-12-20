@@ -2668,9 +2668,12 @@
                 </div>
 
                 <button class="btn btn-success" id="submitBtn">Submit Inward</button>
+                <!-- DEBIT NOTE (inwDebitOpen_ in store-core.js, sql/INWARD_DEBIT_NOTE_MIGRATION.sql): the Store's debit against the supplier, made with this entry -->
+                <button type="button" class="btn" id="inwDebitBtn" onclick="inwDebitOpen_()" style="width:100%;margin-top:8px;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;font-weight:800;">Debit Note</button>
+                <div id="inwDebitSum" style="display:none;margin-top:6px;padding:6px 10px;border-radius:8px;background:#fef2f2;color:#991b1b;font-size:11.5px;font-weight:700;"></div>
             </div>
 
-            <div class="summary-card" style="margin-top: 15px;">
+            <div class="summary-card" id="inwFreightCard" style="margin-top: 15px;">   <!-- hidden while the Entry Type is INWARD NB (inwFreightCardSync_ in store-core.js) -->
                 <div class="summary-title" style="color: #0d5c53; border-bottom: 2px solid #ccfbf1;">FREIGHT CALCULATOR</div>
 
                 <div class="summary-row">
@@ -4363,7 +4366,7 @@
 <script src="series-cfg.js?v=20261220c"></script>
 <script src="fabric-fields.js?v=20261218h"></script>
 <script src="brand-fields.js?v=20261218a"></script>
-<script src="store-core.js?v=20261220h"></script>
+<script src="store-core.js?v=20261221f"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase

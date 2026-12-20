@@ -311,14 +311,14 @@
   function phBox(key, label, camera, noReq) {
     var v = A.photos[key], img = v ? '<img alt="" src="' + esc(v) + '">' : 'No photo yet';
     return '<div class="phbox"><div class="pv">' + img + '</div><div><div style="font-weight:800;margin-bottom:8px">' + esc(label) + (noReq ? '' : ' <b style="color:var(--red)">*</b>') + '</div><div class="pb"><button type="button" class="btn sm primary" data-act="cam" data-key="' + key + '">📷 ' + (camera === 'user' ? 'Live photo' : 'Camera') + '</button>'
-      + (key === 'photo' ? (v ? '<button type="button" class="btn sm soft" data-act="adj" data-key="photo">Adjust</button>' : '') : '<button type="button" class="btn sm soft" data-act="gal" data-key="' + key + '">Upload</button>') + '</div></div></div>';
+      + (key === 'photo' ? '' : '<button type="button" class="btn sm soft" data-act="gal" data-key="' + key + '">Upload</button>') + '</div></div></div>';
   }
   function stepBody(id) {
     var h = '';
     if (id === 'id') {
       h += phBox('photo', 'Employee photo', 'user')
         + '<div class="aqrow"><button type="button" class="btn sm primary" data-act="aqr">📷 Scan Aadhaar QR</button><span>Fills name, date of birth, gender and address from the card and checks UIDAI&#39;s digital signature.</span></div>'
-        + '<div class="fgrid">' + inp('emp_code', 'Emp. Code', { req: 1 }) + inp('name', 'Name', { req: 1 }) + inp('father_name', 'Father name') + inp('gender', 'Gender', { type: 'select', opts: [['', ''], 'MALE', 'FEMALE', 'OTHER'] })
+        + '<div class="fgrid">' + inp('emp_code', 'Emp. Code', { req: 1, ro: !!A.isEdit }) + inp('name', 'Name', { req: 1 }) + inp('father_name', 'Father name') + inp('gender', 'Gender', { type: 'select', opts: [['', ''], 'MALE', 'FEMALE', 'OTHER'] })
         + inp('religion', 'Religion', { type: 'dd', req: 1 }) + inp('dob', 'Date of birth', { type: 'date' }) + inp('mobile', 'Mobile', { type: 'text', mode: 'numeric', len: 10, req: 1, ph: '10 digits' })
         + inp('aadhaar', 'Aadhaar', { type: 'text', mode: 'numeric', len: 12, req: 1, ph: '12 digits' }) + inp('pan', 'PAN', { len: 10, req: 1, ph: 'ABCDE1234F' }) + inp('address', 'Address') + inp('city', 'City', { type: 'dd' }) + inp('state', 'State', { type: 'dd' }) + '</div><div id="aqHint" class="aqhint">' + aqHintHtml() + '</div>'
         + '<div class="fsec">Aadhaar card (front and back)</div>' + phBox('aadhaar_front', 'Aadhaar front', 'environment') + phBox('aadhaar_back', 'Aadhaar back', 'environment');
@@ -342,7 +342,7 @@
       var now = new Date(), mo = [];
       for (var i = 0; i < 3; i++) { var d = new Date(now.getFullYear(), now.getMonth() - i, 1); mo.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-01'); }
       if (!A.sal.from) A.sal.from = mo[0];
-      h += '<div class="note">Leave both blank to add the salary later in HR &amp; Payroll.</div><div class="fgrid"><div class="fg"><label>Applies from month</label><select class="inp" id="s_from">' + mo.map(function (x) { return '<option value="' + x + '"' + (x === A.sal.from ? ' selected' : '') + '>' + x.slice(0, 7) + '</option>'; }).join('') + '</select></div>'
+      h += '<div class="note">' + (A.isEdit ? (A.curSal ? 'Current salary: <b>' + esc(A.curSal) + '</b>. Leave both blank to keep it; fill both to add a revision.' : 'No salary is set yet. Leave both blank to add it later in HR &amp; Payroll.') : 'Leave both blank to add the salary later in HR &amp; Payroll.') + '</div><div class="fgrid"><div class="fg"><label>Applies from month</label><select class="inp" id="s_from">' + mo.map(function (x) { return '<option value="' + x + '"' + (x === A.sal.from ? ' selected' : '') + '>' + x.slice(0, 7) + '</option>'; }).join('') + '</select></div>'
         + '<div class="fg"><label>Duty hours / day</label><select class="inp" id="s_duty"><option value="">-- Select --</option>' + Array.from({ length: 24 }, function (_, k) { return '<option' + (String(A.sal.duty) === String(k + 1) ? ' selected' : '') + '>' + (k + 1) + '</option>'; }).join('') + '</select></div>'
         + '<div class="fg"><label>Monthly salary</label><input class="inp" id="s_sal" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 18000" value="' + esc(A.sal.sal) + '"></div></div>';
     }
@@ -360,7 +360,15 @@
   function stepError(idx) {
     var id = STEPS[idx].id, p = A.p, must = function (k, l) { return String(p[k] || '').trim() ? '' : l + ' is required.'; };
     var e = '';
-    if (id === 'id') {
+    if (id === 'id' && A.isEdit) {
+      /* EDIT: the same form, but only what was CHANGED is checked again (an older record may have gaps that were never asked for) */
+      var ch = function (k) { return String(p[k] || '') !== String((A.orig || {})[k] || ''); };
+      e = must('name', 'Name');
+      if (!e && ch('mobile') && !/^\d{10}$/.test(p.mobile || '')) e = 'Mobile must be exactly 10 digits.';
+      if (!e && ch('aadhaar')) { var ac2 = AT().check(p.aadhaar || ''); if (!ac2.ok) e = ac2.error; }
+      if (!e && A.aqr && A.aqr.last4 && String(p.aadhaar).slice(-4) !== A.aqr.last4) e = 'The last 4 digits of this Aadhaar number do not match the card QR that was scanned (' + A.aqr.last4 + ').';
+      if (!e && ch('pan') && !/^[A-Z]{5}\d{4}[A-Z]$/.test(p.pan || '')) e = 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter (ABCDE1234F).';
+    } else if (id === 'id') {
       e = must('emp_code', 'Emp. Code') || must('name', 'Name') || must('religion', 'Religion');
       if (!e && !/^\d{10}$/.test(p.mobile || '')) e = 'Mobile must be exactly 10 digits.';
       if (!e) { var ac = AT().check(p.aadhaar || ''); if (!ac.ok) e = ac.error; }
@@ -372,7 +380,7 @@
       if (!e && !A.photos.aadhaar_back) e = 'Aadhaar back is required.';
     } else if (id === 'job') {
       ['department', 'sub_department', 'designation'].forEach(function (k) {
-        if (e || !p[k]) return; var l = k === 'department' ? ddList(k) : k === 'sub_department' ? subOpts(p.department) : desigOpts(p.department, p.sub_department);
+        if (e || !p[k] || (A.isEdit && p[k] === A.orig[k])) return; var l = k === 'department' ? ddList(k) : k === 'sub_department' ? subOpts(p.department) : desigOpts(p.department, p.sub_department);
         if (l.length && l.indexOf(p[k]) < 0) e = k.replace('_', ' ') + ' "' + p[k] + '" is not in the Dropdown Master list.';
       });
     } else if (id === 'stat') {
@@ -380,7 +388,7 @@
       else if (p.esi_flag && !String(p.esic_no || '').trim()) e = 'ESI is ticked, so the ESIC No. is required.';
     } else if (id === 'nom') {
       var rows = A.noms.filter(function (n) { return n.name || n.relation || n.contact || n.aadhaar; });
-      if (!rows.length) e = 'Add at least one referral / nominee member.';
+      if (!rows.length && !A.isEdit) e = 'Add at least one referral / nominee member.';
       rows.forEach(function (n) {
         if (e) return;
         if (!String(n.name || '').trim()) e = 'Nominee: Name is required.'; else if (!String(n.relation || '').trim()) e = 'Nominee: Relation is required.';
@@ -396,7 +404,7 @@
     var st = STEPS[A.step];
     setBody('<div class="steps">' + STEPS.map(function (s, i) { return '<i class="' + (i < A.step ? 'd' : i === A.step ? 'c' : '') + '"></i>'; }).join('') + '</div><div style="font-weight:800;color:var(--label2)">Step ' + (A.step + 1) + ' of ' + STEPS.length + ' · ' + esc(st.title) + '</div>' + stepBody(st.id));
     var last = A.step === STEPS.length - 1;
-    setFoot((A.step ? '<button type="button" class="btn soft" data-act="aback">← Back</button>' : '') + (last ? '<button type="button" class="btn primary" data-act="asave" style="flex:1">Save employee</button>' : '<button type="button" class="btn primary" data-act="anext" style="flex:1">Next →</button>'));
+    setFoot((A.step ? '<button type="button" class="btn soft" data-act="aback">← Back</button>' : '') + (A.isEdit && A.step < STEPS.length - 1 ? '<button type="button" class="btn soft" data-act="asave">Save now</button>' : '') + (last ? '<button type="button" class="btn primary" data-act="asave" style="flex:1">' + (A.isEdit ? 'Save changes' : 'Save employee') + '</button>' : '<button type="button" class="btn primary" data-act="anext" style="flex:1">Next →</button>'));
   }
   /* ── Aadhaar: number check + QR scan (aadhaar-tools.js) ── */
   function AT() { return window.AadhaarTools || { check: function () { return { ok: true }; }, mobileMatches: function () { return null; } }; }
@@ -487,21 +495,9 @@
     if (!S.classes) { try { var b = await rpc('hr_bootstrap'); S.classes = (b.classes || []).map(function (c) { return c.code; }).filter(Boolean); if (!S.classes.length) S.classes = null; } catch (e) { S.classes = null; } }
     A = newForm(); push({ title: 'New employee · ' + S.unit, full: true, render: paintAdd });
   }
-  function repaintForm() { if (A && A.edit) paintEdit(); else paintAdd(); }
-  /* the employee's own photo: the passport-frame camera (photo-cam.js, 35 x 45 mm, Brightness / Contrast / Levels); the phone's camera app only when this browser has none */
-  async function livePhoto(key) {
-    if (!window.SarvPhotoCam) return pickFile(key, 'user');
-    try { var d = await SarvPhotoCam.open({ title: 'Employee live photo (passport size)', facing: 'user' }); if (d) { A.photos[key] = d; repaintForm(); } }
-    catch (e) { toast('Camera not available (' + (e.message || e) + ')', true); pickFile(key, 'user'); }
-  }
-  async function adjustPhoto(key) {
-    try {
-      var src = A.photos[key]; if (!src) return;
-      if (/^https?:/i.test(src)) src = (window.sarvPhotoData ? await window.sarvPhotoData(src) : '') || await toDataUrl(src);
-      if (!src) return toast('The photo could not be opened', true);
-      var d = await SarvPhotoCam.adjust(src, { title: 'Adjust employee photo' }); if (d) { A.photos[key] = d; repaintForm(); }
-    } catch (e) { toast('The photo could not be opened for adjusting (' + (e.message || e) + ')', true); }
-  }
+  function repaintForm() { if (A && A.edit) paintEdit(); else paintAdd(); }   // A.edit = the short form; A.isEdit = the full five steps
+  /* the employee's own photo: the phone's NORMAL camera (front camera, no wide / passport frame; 2026-12-20 the passport-frame camera was removed here) */
+  function livePhoto(key) { pickFile(key, 'user'); }
   function pickFile(key, cam) {
     var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*';
     if (cam) i.setAttribute('capture', cam); i.setAttribute('data-up', key === 'photo' ? 'ed-photo' : 'ed-aadhaar'); i.style.display = 'none';
@@ -516,26 +512,46 @@
   async function saveEmployee() {
     collect();
     for (var i = 0; i < STEPS.length; i++) { var err = stepError(i); if (err) { A.step = i; paintAdd(); toast(err, true); return; } }
-    var btn = document.querySelector('[data-act="asave"]'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    var btns = [].slice.call(document.querySelectorAll('[data-act="asave"]')), btn = btns[btns.length - 1]; btns.forEach(function (b) { b.disabled = true; }); if (btn) btn.textContent = 'Saving…';
     try {
       var up1 = async function (key) { var v = A.photos[key]; if (!v) return ''; if (window.sarvIsPhotoLink && window.sarvIsPhotoLink(v)) return v; var l = window.sarvPhotoUpload ? await window.sarvPhotoUpload(v, 'hr-employee') : null; return l || v; };
       var ph = await up1('photo'), af = await up1('aadhaar_front'), ab = await up1('aadhaar_back');
       var p = Object.assign({}, A.p); p.emp_code = up(p.emp_code);
-      p.extra = { reporting_to: A.reporting_to || '', photo: ph, aadhaar_front: af, aadhaar_back: ab, nominees: A.noms };
+      p.extra = Object.assign({}, A.extra || {}, { reporting_to: A.reporting_to || '', photo: ph, aadhaar_front: af, aadhaar_back: ab, nominees: A.noms });
       if (A.aqr) p.extra.aadhaar_qr = A.aqr;
       var st = (A.sal.duty !== '' && A.sal.duty != null) ? { effective_from: A.sal.from, duty_hours: A.sal.duty, monthly_salary: A.sal.sal } : null;
       var r = await rpc('hr_save_employee', { p_emp: p, p_structure: st });
       toast('Saved ' + (r.emp_code || p.emp_code));
-      A = null; S.stack = []; await loadAll(); S.photos.clear(); openMenu();
-    } catch (e) { toast(errText(e), true); if (btn) { btn.disabled = false; btn.textContent = 'Save employee'; } }
+      var wasEdit = A.isEdit; A = null;
+      if (wasEdit) { await loadAll(); S.photos.clear(); S.stack.pop(); show(); } else { S.stack = []; await loadAll(); S.photos.clear(); openMenu(); }
+    } catch (e) { toast(errText(e), true); btns.forEach(function (x) { x.disabled = false; }); if (btn) btn.textContent = A && A.isEdit ? 'Save changes' : 'Save employee'; }
   }
 
   /* ── 6b. EDIT AN EMPLOYEE (HR / Admin / GM: the server checks it again in ed_save) ──
      Only the details shown in this app are edited here; salary, bank, Aadhaar, PF / ESI and nominees stay in HR & Payroll. */
   var EDIT_KEYS = ['name', 'father_name', 'gender', 'religion', 'dob', 'mobile', 'city', 'state', 'address', 'status', 'doj', 'doe', 'department', 'sub_department', 'designation', 'unit', 'emp_category', 'emp_type', 'lwf_id', 'shift_from', 'shift_to'];
+  var FULL_KEYS = ['emp_code', 'name', 'father_name', 'gender', 'religion', 'dob', 'mobile', 'aadhaar', 'pan', 'address', 'city', 'state', 'status', 'doj', 'doe', 'department', 'sub_department', 'designation', 'unit', 'lwf_id', 'salary_class', 'emp_category', 'emp_type', 'shift_from', 'shift_to', 'pf_flag', 'esi_flag', 'welfare_flag', 'uan', 'esic_no', 'bank_name', 'bank_ac', 'ifsc', 'remarks'];
+  /* EDIT = the SAME five steps as a new employee, filled from the HR & Payroll record (hr_employee_detail) and saved by hr_save_employee, so every HR rule and right is the same.
+     A login without the HR Employees right cannot read that record: it gets the shorter form below (ed_save). */
+  async function openEditFull(code) {
+    await loadDd();
+    if (!S.classes) { try { var b = await rpc('hr_bootstrap'); S.classes = (b.classes || []).map(function (c) { return c.code; }).filter(Boolean); if (!S.classes.length) S.classes = null; } catch (e) { S.classes = null; } }
+    var d = await rpc('hr_employee_detail', { p_code: code }), e = d && d.employee; if (!e) throw new Error('NOT_FOUND');
+    var ex = (e.extra && typeof e.extra === 'object') ? e.extra : {}, p = {};
+    FULL_KEYS.forEach(function (k) { var v = e[k]; p[k] = (k === 'pf_flag' || k === 'esi_flag' || k === 'welfare_flag') ? !!v : (v == null ? '' : String(v)); });
+    ['dob', 'doj', 'doe'].forEach(function (k) { p[k] = p[k].slice(0, 10); }); ['shift_from', 'shift_to'].forEach(function (k) { p[k] = p[k].slice(0, 5); });
+    var cur = '', best = null; (d.structures || []).forEach(function (x) { if (!best || String(x.effective_from) > String(best.effective_from)) best = x; });
+    if (best) cur = '₹' + Number(best.monthly_salary || 0).toLocaleString('en-IN') + ' for ' + best.duty_hours + ' hrs / day from ' + String(best.effective_from).slice(0, 7);
+    A = { isEdit: true, code: p.emp_code, step: 0, p: p, orig: clone(p), extra: ex, curSal: cur,
+      photos: { photo: ex.photo || '', aadhaar_front: ex.aadhaar_front || '', aadhaar_back: ex.aadhaar_back || '' },
+      noms: Array.isArray(ex.nominees) ? ex.nominees.map(function (n) { return { name: n.name || '', relation: n.relation || '', contact: n.contact || '', aadhaar: n.aadhaar || '' }; }) : [],
+      sal: { from: '', duty: '', sal: '' }, reporting_to: ex.reporting_to || '' };
+    push({ title: 'Edit · ' + (p.name || code), full: true, render: paintAdd });
+  }
   async function openEdit(code) {
+    try { toast('Opening…'); await openEditFull(code); return; }
+    catch (e0) { toast('The full HR record could not be opened (' + errText(e0) + '): the short edit form is shown.'); }
     try {
-      toast('Opening…');
       await loadDd();
       var d = await rpc('ed_one', { p_code: code }), r = d.row || {}, p = {};
       EDIT_KEYS.forEach(function (k) { var v = r[k]; p[k] = v == null ? '' : String(v); });
@@ -710,7 +726,6 @@
     else if (act === 'more') { S.lf.n += 120; paintList(true); }
     else if (act === 'lvclear') { S.lf = { q: '', dept: '', sub: '', des: '', n: 120 }; var q = $('lvq'); if (q) q.value = ''; paintList(false); }
     else if (act === 'cam') { collect(); if (a.dataset.key === 'photo') livePhoto('photo'); else pickFile(a.dataset.key, 'environment'); }
-    else if (act === 'adj') { collect(); adjustPhoto(a.dataset.key); }
     else if (act === 'edit') openEdit(a.dataset.code);
     else if (act === 'aqr') { collect(); scanAadhaar(); }
     else if (act === 'aqcert') push({ title: 'Aadhaar QR certificate', render: paintCerts });

@@ -3458,8 +3458,8 @@
                     const was = visAprStatus(local);
                     // a row changed here and not sent yet keeps its own data, but the approval belongs to the server
                     // (6E: not for a slip edited here and not sent yet: the server's decision is still the old REJECTED one)
-                    // an Admin's by-pass Out (sql/BYPASS_*.sql, data.bypassOut) wins over this phone's own old unsent copy, which would send the entry back Inside
-                    if (local._dirty && data.bypassOut && data.status === 'OUT' && local.status !== 'OUT') { local._dirty = false; local._photoDirty = false; delete local._err; }
+                    // an Admin's by-pass Out (sql/BYPASS_*.sql, data.bypassOut) or the host's Out from the launcher (data.hostOut) wins over this phone's own old unsent copy, which would send the entry back Inside
+                    if (local._dirty && (data.bypassOut || data.hostOut) && data.status === 'OUT' && local.status !== 'OUT') { local._dirty = false; local._photoDirty = false; delete local._err; }
                     if (local._dirty) { if (data.visApproval && !((Number(local.resubmitNo) || 0) > (Number(data.resubmitNo) || 0))) { local.visApproval = data.visApproval; local.photoKeys = x.photoKeys || local.photoKeys; changed = true; visDecisionNote(local, was); } return; }
                     // the server sends visApproval only while a request exists: a rejected one removed by an edit (6E) leaves here too
                     if (!data.visApproval) delete local.visApproval;
@@ -6651,7 +6651,7 @@
         function visDecisionNote(e, was) {
             const apr = visApr(e) || {};
             if (was !== 'PENDING' || (apr.status !== 'APPROVED' && apr.status !== 'REJECTED')) return false;
-            showIosBanner(`${e.name}: ${apr.status === 'APPROVED' ? 'approved' : 'rejected'} by ${apr.decidedBy || apr.host}${apr.status === 'APPROVED' && isVisitor(e) ? ' · moved to Existing Visitor' : ''}`, apr.status === 'APPROVED' ? 'success' : 'error');
+            showIosBanner(`${e.name}: ${apr.status === 'APPROVED' ? 'approved' : 'rejected'} by ${apr.decidedBy || apr.host}${apr.status === 'APPROVED' && isVisitor(e) ? ' · moved to Existing Visitor' : apr.status === 'APPROVED' && isSample(e) && !inwDkNeedsTare(e) ? ' · Inward done' : ''}`, apr.status === 'APPROVED' ? 'success' : 'error');
             return true;
         }
         // ── approval poll: gateAutoTick runs it every 5 s on every screen; opening Approval Pending checks at once ──
@@ -6702,6 +6702,7 @@
         // ── badges + whichever visitor list is open ──
         function visRefreshUi() {
             visAutoDone();
+            smpAutoDone();
             const pend = gateEntries.filter(isVisPending), inside = gateEntries.filter(isVisInside);
             const ready = pend.filter(e => visAprStatus(e) === 'APPROVED').length;
             const pb = document.getElementById('visPendBadge'), ib = document.getElementById('visInsideBadge'), mb = document.getElementById('visMainBadge');
@@ -9532,6 +9533,31 @@
             } finally { SMP_AUTO_BUSY = false; }
         }
         // Approved -> the inward is complete: non-returnable = closed, returnable = waits in Return Pending
+        // the Done · Inward step itself (shared by the button and the automatic one)
+        function smpFinishDone_(e, by) {
+            const now = new Date().toISOString();
+            e.smpDoneAt = now;
+            e.smpDoneBy = by;
+            if (smpReturnable(e)) {
+                e.smpStage = 'RETURN_PENDING';
+                e.host = `Approver: ${e.approver || '-'} • Return Pending`;
+            } else {
+                e.smpStage = 'DONE';
+                e.status = 'CLOSED';
+                e.closedAt = now;
+                e.host = `Approver: ${e.approver || '-'} • Inward Done (Non-Returnable)`;
+            }
+            touchEntry(e);
+        }
+        /* AUTO DONE (2026-12-20): a Sample & Other entry whose approver APPROVED is Done · Inward by itself (as if the guard pressed Done): a Non-Returnable one is closed,
+           a Returnable one goes to Return Pending. Run from visRefreshUi (every sync / approval poll). ONE exception: a slip weighed at In (Dharam Kanta Gross) still needs
+           the guard to type the empty vehicle's Tare (inwDkNeedsTare), so that one stays in Approval Pending for the Done button. */
+        function smpAutoDone() {
+            gateEntries.filter(e => isSmpPending(e) && visAprStatus(e) === 'APPROVED').forEach(e => {
+                if (!isSmpPending(e) || inwDkNeedsTare(e)) return;
+                smpFinishDone_(e, 'AUTO (approved by ' + ((visApr(e) || {}).decidedBy || (visApr(e) || {}).host || 'approver') + ')');
+            });
+        }
         async function smpMarkDone(id) {
             const e = gateEntries.find(x => x.id === id);
             if (!e || !isSmpPending(e)) return;
@@ -9550,19 +9576,7 @@
                 const sum = inwDkSummary(e.dk);
                 e.purpose = /\s*\|\s*DK Slip:[^|•]*/.test(e.purpose || '') ? e.purpose.replace(/\s*\|\s*DK Slip:[^|•]*/, sum) : (e.purpose || '') + sum;
             }
-            const now = new Date().toISOString();
-            e.smpDoneAt = now;
-            e.smpDoneBy = `${appSettings.guardName} (${appSettings.shiftName})`;
-            if (smpReturnable(e)) {
-                e.smpStage = 'RETURN_PENDING';
-                e.host = `Approver: ${e.approver || '-'} • Return Pending`;
-            } else {
-                e.smpStage = 'DONE';
-                e.status = 'CLOSED';
-                e.closedAt = now;
-                e.host = `Approver: ${e.approver || '-'} • Inward Done (Non-Returnable)`;
-            }
-            touchEntry(e);
+            smpFinishDone_(e, `${appSettings.guardName} (${appSettings.shiftName})`);
             showIosBanner(smpReturnable(e) ? `${e.id}: inward done, waiting to go back (Inward Status)` : `${e.id}: inward done and closed`, 'success');
             // pressed in Inward Material › Inward Status: stay there (the card moves to its Return pending part)
             const inStatus = (document.getElementById('view-inwardExisting') || { classList: { contains: () => false } }).classList.contains('active');

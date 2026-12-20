@@ -1084,6 +1084,10 @@ const APPS = [
   { key:'HOME_PRINT_CHECKLIST', href:'print-checklist.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1"/><path d="m8.5 11 1.6 1.6L13 9.8"/><path d="M8.5 16.5h7"/></svg>', accent:'#ff9f0a',
     defRoles:['ADMIN_PIN'],
     title:'Print Check List', sub:'Lot, brand, design & matching' },
+  /* Scanner (scanner.html): scans paper (hard copy) like a document-scanner app, and answers the ERP Gate Entry Board's "Request for Scan doc". Server sql/SCANNER_APP_MIGRATION.sql (requests only); Admin only by default, the Admin ticks it per user: same as HOME_SCANNER_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_SCANNER_APP', href:'scanner.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M7 12h10"/></svg>', accent:'#0d9488',
+    defRoles:['ADMIN_PIN'],
+    title:'Scanner', sub:'Scan paper documents' },
   /* Printing Lot Card (printing-lot-card.html): the lot card of the ERP (printing-lot.html) as a phone app: Order Parameters that save by themselves like a sheet, Add Design from the
      Design Master, the Printing Master part. Same tables as the ERP card. Server sql/PRINTING_LOT_CARD_APP_MIGRATION.sql; Admin / MD by default, same as HOME_PRINTING_LOT_APP in store-core.js's SARV_TABS. */
   { key:'HOME_PRINTING_LOT_APP', href:'printing-lot-card.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h6M9 16h6M9 8.5h3"/></svg>', accent:'#5856d6',
@@ -1928,6 +1932,8 @@ function renderHome(user){
   if (window.itemReqTile) itemReqTile();
   // Machine Requests (launcher-machreq.js): new machines asked for the Machine List, decided here by the chosen approver (or the Admin)
   if (window.machReqTile) machReqTile();
+  // Existing Visitor Pending (launcher-visout.js): the host's visitors who are inside, marked OUT here
+  if (window.visOutTile) visOutTile();
   // Brand Requests (launcher-qualreq.js): new brands / qualities asked from Packing (the Admin approves), or this user's own
   if (window.qualReqTile) qualReqTile();
   // Edit / Cancel Requests (launcher-changereq.js): a user's request to edit / cancel a saved Store bill, decided here by the MD
@@ -2377,6 +2383,8 @@ async function fillEmpDatalist(){
 <script src="launcher-itemreq.js?v=20261219b"></script>
 <!-- Machine Requests (launcher-machreq.js, sql/MACHINE_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new machine -->
 <script src="launcher-machreq.js?v=20261209a"></script>
+<!-- Existing Visitor Pending (launcher-visout.js, sql/GATE_VISITOR_HOST_OUT_MIGRATION.sql): the host marks his visitor OUT with the Out photo + remarks + his PIN -->
+<script src="launcher-visout.js?v=20261220b"></script>
 <!-- Brand Requests (launcher-qualreq.js, sql/QUALITY_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new quality -->
 <script src="quality-fields.js?v=20261208b"></script>
 <script src="launcher-qualreq.js?v=20261208b"></script>
@@ -2387,7 +2395,7 @@ async function fillEmpDatalist(){
 <!-- Duplicate Entry Requests (launcher-dupreq.js, sql/DUPLICATE_APPROVAL_MIGRATION.sql) -->
 <script src="launcher-dupreq.js?v=20261204a"></script>
 <!-- All Approvals (launcher-approvals.js): one home button for every approval tile; after the scripts that make them -->
-<script src="launcher-approvals.js?v=20261208a"></script>
+<script src="launcher-approvals.js?v=20261220a"></script>
 <!-- Find an app (launcher-find.js): floating search bar at the bottom middle of the home screen -->
 <script src="launcher-find.js?v=20261204a"></script>
 <!-- Gestures (launcher-gestures.js): swipe (pull = refresh, up = search, left / right = wheel), draw a taught shape to open an app, the phone icon shortcuts -->
