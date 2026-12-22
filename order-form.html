@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261223d"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
-<script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
+<script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>SARV INDIA — Order Form</title>
 <!-- Prevents the login screen from flashing; must run first. -->
@@ -3326,7 +3326,7 @@ function byvRender(){
       +ib(can.ac,'toggle',off?'Activate':'Deactivate',off?'Make Active again':'Make Inactive; it won\'t appear on new orders','MASTER_ACTIVATE',id)
       +ib(can.dl,'del','✕','Delete permanently','BUYER_DELETE',id,'del')
       +'</div>';
-    return '<tr class="'+(off?'off':'')+'"><td class="act">'+acts+'</td>'
+    return '<tr data-id="'+esc(id)+'" class="'+(off?'off':'')+'"><td class="act">'+acts+'</td>'
       +BYV_COLS.map(c=>{ const v=r[c[0]]==null?'':String(r[c[0]]);
         return '<td'+(c[0]==='address'||c[0]==='notes'?' style="max-width:260px;overflow:hidden;text-overflow:ellipsis" title="'+esc(v)+'"':'')+'>'+(c[0]==='party_name'?'<b>'+esc(v)+'</b>':esc(v))+'</td>'; }).join('')
       +'<td><span class="bmv-rev">REV '+(r.rev_no||1)+'</span></td></tr>';
@@ -8391,6 +8391,56 @@ async function generatePdfBlob(payload){
     window.scrollTo(prevScrollX,prevScrollY);
   }
 }
+</script>
+<!-- Admin: Buyer Master list editable like a sheet, every changed cell saved by itself (master-sheet-edit.js, the ERP's engine) -->
+<script src="master-sheet-edit.js?v=20261222b"></script>
+<script>
+/* BUYER MASTER SHEET EDIT (2026-12-22): home page › Buyer Master. Admin only (inside the ERP: the ERP's isAdmin; alone:
+   the login's ADMIN_PIN role) AND the Edit right BUYER_EDIT. Every cell is saved like Edit (REV unchanged): the old row is
+   archived first (byArchive_, reason "Sheet edit"), then the one column is written (nmWriteDropMissing_), and the list and
+   the Buyer / Company Name dropdown are rebuilt when nobody is typing (byAfterChange_). Columns = BYV_COLS by position
+   (cell 0 is Actions); a renamed party is checked for a duplicate and confirmed (old orders keep their name). */
+(function(){
+  if(!window.SarvSheet)return;
+  const cols={};
+  BYV_COLS.forEach(c=>{const f=BY_FIELDS.find(x=>x.k===c[0])||{};
+    cols[c[0]]={f:c[0],l:f.l||c[1],req:c[0]==='party_name',uc:(c[0]==='party_name'||c[0]==='gstin'||c[0]==='address'||c[0]==='owner_name'||c[0]==='party_staff_name'||c[0]==='notes'),
+      fmt:c[0]==='party_name'?(v=>'<b>'+esc(v==null?'':v)+'</b>'):undefined};
+    if(c[0]==='contact_no'||c[0]==='party_staff_contact_no')cols[c[0]].uc=false;
+  });
+  SarvSheet.register({
+    key:'OF_BUYER',body:'byvBody',
+    allow:()=>{
+      try{const P=bmErp_();if(P&&typeof P.isAdmin==='function')return !!P.isAdmin()&&bmCan_('BUYER_EDIT');}catch(e){}
+      try{return !!(window.SARV_GATE&&SARV_GATE.hasRole&&SARV_GATE.hasRole('ADMIN_PIN'))&&bmCan_('BUYER_EDIT');}catch(e){return false;}
+    },
+    rowOf:id=>byRow_(id),
+    colOf:td=>{const i=td.cellIndex;return i>=1&&i<=BYV_COLS.length?BYV_COLS[i-1][0]:'';},
+    cols,
+    save:async(base,patch,key)=>{
+      if(!bmCan_('BUYER_EDIT'))throw new Error('no Edit right for the Buyer Master (BUYER_EDIT)');
+      if(!SB_READY)throw new Error('Not connected to the database');
+      const k=Object.keys(patch)[0];
+      patch[k]=nmNull_(patch[k]==null?'':String(patch[k]));
+      if(k==='party_name'){
+        const clash=(BYV_ROWS||[]).find(r=>String(r.id)!==String(base.id)&&nmKey_(r.party_name)===nmKey_(patch.party_name));
+        if(clash)throw new Error('"'+clash.party_name+'" is already in the Buyer Master');
+        if(nmKey_(patch.party_name)!==nmKey_(base.party_name)
+          &&!confirm('Rename "'+base.party_name+'" to "'+patch.party_name+'"?\n\nNew orders will use the new name. Orders already saved keep the old name.'))return {cancel:1};
+      }
+      if(k==='gstin'&&patch.gstin&&patch.gstin.length!==15)toast('A GSTIN has 15 characters. Please check it.');
+      const changed=byDiff_(base,Object.assign({},base,patch));
+      if(!changed.length)return {cancel:1};
+      await byArchive_(base,'EDIT','Sheet edit',changed);
+      const upd=Object.assign({},patch,{updated_by:nmActor_(),updated_at:new Date().toISOString()});
+      const {data,error}=await nmWriteDropMissing_(b=>SB.from('buyer_master').update(b).eq('id',base.id).select().maybeSingle(),upd,'buyer_master');
+      if(error)throw error;
+      if(!data)throw new Error('The row was not updated. Someone may have deleted it, or you lack write permission. Refresh the list.');
+      Object.assign(base,data);
+    },
+    after:()=>byAfterChange_()
+  });
+})();
 </script>
 <!-- Floating "← Apps" button. The file decides by itself whether to show it (not inside the ERP iframe, and not without a single-login session). See app-back.js. -->
 <script src="app-back.js?v=20261203a"></script>

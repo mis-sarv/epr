@@ -22,6 +22,9 @@
      so it looks the same everywhere.
 
      • Only cut-off text gets a tooltip; text that fits shows none.
+     • (2026-12-23) A LOCKED box (read only or disabled: an Item Name fetched from a PO / PR, its Description "Auto from Master") that
+       carries a help title ("Against a PO, the Item Name comes from the PO ...") shows ITS FULL TEXT with that help line under it,
+       whether or not the text is cut; the browser's own title tooltip is held back meanwhile (it showed only the lock message).
      • An unlocked element with its own title (help text) keeps its native
        tooltip; this one stays out of the way there.
      • Password / PIN boxes are skipped, so a typed PIN never shows.
@@ -102,9 +105,13 @@
     }
     if(!el||el===document.body||el===document.documentElement)return null;
     if(el.matches(BOX)&&isSecret(el))return null;
-    if(el.title&&!el.disabled)return null;               // its own native tooltip shows
+    var locked=el.matches(BOX)&&(el.disabled||el.readOnly);
+    var note=locked?String(el.getAttribute('title')||el.getAttribute('data-sv-title')||'').trim():'';
+    if(el.title&&!locked)return null;                     // its own native tooltip shows
     var s=String(textOf(el)||'').trim();
-    return s&&cutOff(el)?{el:el,text:s}:null;
+    if(!s)return null;
+    if(locked&&note)return {el:el,text:s,note:note};      // a locked box with a help title: its full text + the help line
+    return cutOff(el)?{el:el,text:s}:null;
   }
 
   var tipEl=null,cur=null,timer=0,lx=0,ly=0;
@@ -125,13 +132,22 @@
     if(y+h>vh-8)y=Math.max(8,ly-h-10);                   // no room below: above the pointer
     b.style.left=x+'px';b.style.top=y+'px';
   }
+  // the browser's own title tooltip of a locked box is held back while ours shows, and put back afterwards (only while the box is still locked: an unlocked one keeps what the page set)
+  function holdTitle(el){if(el&&el.hasAttribute('title')){el.setAttribute('data-sv-title',el.getAttribute('title'));el.removeAttribute('title');}}
+  function giveTitle(el){
+    if(!el||!el.hasAttribute('data-sv-title'))return;
+    var t=el.getAttribute('data-sv-title');el.removeAttribute('data-sv-title');
+    if(!el.getAttribute('title')&&(el.disabled||el.readOnly))el.setAttribute('title',t);
+  }
   function hide(){
-    clearTimeout(timer);cur=null;
+    clearTimeout(timer);if(cur&&cur.note)giveTitle(cur.el);cur=null;
     if(tipEl)tipEl.style.display='none';
   }
   function show(p){
     var b=tipBox();
-    b.textContent=p.text;b.style.display='block';place();
+    b.textContent=p.text;
+    if(p.note){var n=document.createElement('div');n.textContent=p.note;n.style.cssText='margin-top:4px;font-weight:500;font-size:11px;color:#cbd5e1;';b.appendChild(n);}
+    b.style.display='block';place();
   }
 
   document.addEventListener('mousemove',function(e){
@@ -144,6 +160,7 @@
       return;
     }
     hide();cur=p;
+    if(p.note)holdTitle(p.el);
     // A short pause, so a tooltip does not flash under a mouse just passing over.
     timer=setTimeout(function(){if(cur===p)show(p);},350);
   },true);

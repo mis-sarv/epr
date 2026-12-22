@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261223d"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
-<script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
+<script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <!-- Prevents the login screen from flashing: with a token in localStorage
          the overlay is never painted. Must run first. -->
@@ -1061,6 +1061,7 @@
             <label style="font-size:13px;font-weight:700;color:var(--primary);">Bill Type <span class="required-star">*</span></label>
             <select id="packing-type" onchange="onPackingTypeChange()" required
                 style="font-size:15px;font-weight:700;color:var(--primary);border:2px solid var(--primary);border-radius:8px;padding:10px;">
+                <option value="" data-ds-pick="1" selected>-- Choose Bill Type --</option>
                 <option value="Billed">Billed</option>
                 <option value="Non-Bill">Non-Bill</option>
             </select>
@@ -2306,7 +2307,7 @@ function pkNbApply() {
     var hideOpt = function(sel, val, hide) { if (!sel) return; for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === val) sel.options[i].hidden = hide; };
     var ps = document.getElementById('packing-type'), os = document.getElementById('ord-type');
     if (ps) {
-        hideOpt(ps, 'Non-Bill', off);
+        hideOpt(ps, 'Non-Bill', off); hideOpt(ps, '', off);   // only Billed exists: no "Choose Bill Type" either
         if (off) { if (ps.value !== 'Billed') { ps.value = 'Billed'; try { onPackingTypeChange(); } catch (e) { } } ps.disabled = true; ps.title = 'Locked to Billed'; }
         else { ps.disabled = false; ps.title = ''; }
     }
@@ -3145,7 +3146,7 @@ async function dispatchPost(payload) {
 
             // Clear edit mode after successful save
             if (_editMode) {
-                _editMode = false; _editSlipNo = ''; _editPackingType = ''; _editModeExtraOrders = [];
+                _editMode = false; _editSlipNo = ''; _editPackingType = ''; _editModeExtraOrders = []; _editTempo = ''; try { pkDkvPaintList_(); } catch (e) { }
                 var banner = document.getElementById('edit-mode-banner');
                 if (banner) banner.style.display = 'none';
             }
@@ -5091,6 +5092,10 @@ async function fetchSlipNumberDirect() {
     if (!field) return;
     try {
         var pType = document.getElementById('packing-type') ? document.getElementById('packing-type').value : 'Billed';
+        if (!pType) { field.value = 'Choose Bill Type'; field.style.color = '#b45309'; return; }   // DIRECT SALE: no type chosen yet (pkDsTypePick_)
+        // EDIT (2026-12-22): the slip keeps its own number while its Packing Type is unchanged; another type = the NEXT number of THAT
+        // type's series (server edit_packing_slip, sql/FIX_PACKING_EDIT_TYPE_CHANGE_NUMBER.sql), so the preview is that type's next number
+        if (typeof _editMode !== 'undefined' && _editMode && _editSlipNo && pType === _editPackingType) { field.value = _editSlipNo; field.style.color = '#7c3aed'; return; }
         var { data, error } = await supabaseClient.rpc('peek_next_slip_no', { p_packing_type: pType });
         if (!error && data) {
             field.value = data;
@@ -5640,7 +5645,15 @@ function tempoFromList_(v) {
     var k = vehCleanTempo(v);
     if (!k) return '';
     if (k === VEH_SELF) return VEH_SELF;
-    return vehicleCleanMap.get(k) || '';
+    return vehicleCleanMap.get(k) || (pkEditTempoKeep_(v) ? _editTempo : '');
+}
+/* EDIT OF A SAVED SLIP (Verify › Edit, 2026-12-22): the slip's OWN Tempo No. stays in the form as it was saved and is free of every tempo
+   condition: no Dharam Kanta Tare slip needed (the vehicle has usually been weighed out / dispatched already, so the gate's open-slip rule
+   no longer finds it), not limited to the Dharam Kanta list, accepted even when the vehicle was deactivated in the Vehicles tab since.
+   A DIFFERENT tempo chosen during the edit is checked as on a new slip. _editTempo is set by loadSlipForEdit and cleared with the edit. */
+var _editTempo = '';
+function pkEditTempoKeep_(v) {
+    return typeof _editMode !== 'undefined' && _editMode && !!_editTempo && !!vehCleanTempo(v) && vehCleanTempo(v) === vehCleanTempo(_editTempo);
 }
 
 // true = empty (the "required" check handles it), in the list, or the list is
@@ -5704,7 +5717,7 @@ function buildVehicleDatalist(vehicles) {
 //   No migration = the whole list as before (pkDkCheck still refuses a vehicle without a slip);
 //   a failed read keeps the last answer.
 // ══════════════════════════════════════════════════════
-var PK_DKV_MS = 30000;
+var PK_DKV_MS = 30000;   // the plain re-read; the CHANGE SIGNAL below makes a gate change show here within seconds
 var PK_DKV = { all: [], keys: null, rows: [], at: 0, busy: false, state: '' };   // state '' / ok / nomig / error
 async function pkDkvLoad(force) {
     if (PK_DKV.busy || !pkDkToken_()) return;
@@ -5729,7 +5742,7 @@ async function pkDkvLoad(force) {
 function pkDkvOffered_(tempo) {
     var k = vehCleanTempo(tempo);
     if (!k) return false;
-    if (k === VEH_SELF || !PK_DKV.keys) return true;
+    if (k === VEH_SELF || !PK_DKV.keys || pkEditTempoKeep_(tempo)) return true;
     return PK_DKV.keys.has(k);
 }
 function pkDkvPaintList_() {
@@ -5738,6 +5751,8 @@ function pkDkvPaintList_() {
     var dl = document.createElement('datalist');
     dl.id = 'dl-tempo';
     var seen = new Set();
+    // an edited slip's own tempo is offered first, whatever its Dharam Kanta / active state
+    if (pkEditTempoKeep_(_editTempo)) { var eo = document.createElement('option'); eo.value = _editTempo; eo.label = 'This slip\'s tempo (edit)'; dl.appendChild(eo); seen.add(vehCleanTempo(_editTempo)); }
     PK_DKV.all.forEach(function (t) {
         var k = vehCleanTempo(t);
         if (!k || seen.has(k) || !pkDkvOffered_(t)) return;
@@ -5757,6 +5772,9 @@ function pkDkvPaintList_() {
             hint.textContent = n ? n + ' vehicle' + (n > 1 ? 's' : '') + ' weighed at the gate Dharam Kanta (only these are listed, + SELF)'
                                  : 'No vehicle is waiting at the gate Dharam Kanta: weigh the empty vehicle there first (only SELF can be chosen now)';
             hint.style.color = n ? '#64748b' : '#b45309';
+            // a gate slip whose vehicle is NOT in the Vehicles list (a number typed / corrected at the gate) cannot be offered: say which
+            var miss = PK_DKV.rows.filter(function (x) { var k = vehCleanTempo(x.key || x.vehicle); return k && k !== VEH_SELF && !vehicleCleanMap.has(k); }).map(function (x) { return x.vehicle; });
+            if (miss.length) { hint.textContent += ' · NOT in the Vehicles list (add it in the Vehicles tab, or correct it at the gate): ' + miss.join(', '); hint.style.color = '#b45309'; }
             hint.style.display = '';
         } else hint.style.display = 'none';
     }
@@ -5766,6 +5784,17 @@ setInterval(function () {
     if (document.hidden || navigator.onLine === false || !inp || !inp.offsetParent) return;
     pkDkvLoad(true);
 }, PK_DKV_MS);
+// THE GATE CHANGED SOMETHING (a Dharam Kanta slip made / edited / exited, any gate entry): sarv_chg_sig (area gate_appr = every write to gate_entries, CHANGE_SIGNAL_MIGRATION.sql)
+// is asked every 4 s while the Tempo box is on screen; only a changed signal re-reads the list, so a corrected vehicle number shows here within seconds, with no reload
+setInterval(function () {
+    var inp = document.getElementById('tempo-no');
+    if (document.hidden || navigator.onLine === false || !inp || !inp.offsetParent || !window.sarvChanged) return;
+    window.sarvChanged('pk_dkv', ['gate_appr'], { maxAge: 120000 }).then(function (go) { if (go) pkDkvLoad(true); });
+}, 4000);
+// coming back to the page / the window: read the gate's Dharam Kanta list at once
+function pkDkvWake_() { var inp = document.getElementById('tempo-no'); if (!document.hidden && inp && inp.offsetParent) pkDkvLoad(true); }
+document.addEventListener('visibilitychange', pkDkvWake_);
+window.addEventListener('focus', pkDkvWake_);
 
 document.addEventListener('DOMContentLoaded', function () {
     // Init IndexedDB + Network Status
@@ -5830,6 +5859,8 @@ async function fetchSlipNumber(isInitial) {
 
     try {
         var pType = document.getElementById('packing-type') ? document.getElementById('packing-type').value : 'Billed';
+        // DIRECT SALE with no Bill Type chosen yet: the poll must not show a Billed number (gasGet would read '' as Billed); the first full load still runs
+        if (!pType && !isInitial) { field.value = 'Choose Bill Type'; field.style.color = '#b45309'; lastKnownSlipNo = ''; return; }
 
         var data;
         if (isInitial) {
@@ -5857,7 +5888,11 @@ async function fetchSlipNumber(isInitial) {
             slLoadRates();   // Sr. row labour AMOUNT (Settings › Labour Rates › Item Type wise)
         }
 
-        const newNo = data.nextSlipNo || '';
+        var newNo = data.nextSlipNo || '';
+        // EDIT: the slip being edited keeps its own number while its Packing Type is unchanged (the 5 s poll used to overwrite it)
+        if (typeof _editMode !== 'undefined' && _editMode && _editSlipNo && pType === _editPackingType) newNo = _editSlipNo;
+        // no Bill Type chosen yet (the first full load read the lists with Billed): show the hint, not a Billed number
+        if (!pType) { field.value = 'Choose Bill Type'; field.style.color = '#b45309'; lastKnownSlipNo = ''; return; }
 
         if (!newNo) {
             if (isInitial) field.value = 'Error';
@@ -6196,6 +6231,7 @@ async function pkDkCheck(tempo) {
     PK_DK.tempo = tempo; PK_DK.slip = null; PK_DK.older = 0; PK_DK.err = ''; PK_DK.prevFor = null; PK_DK.prev = null; PK_DK.prevErr = '';
     if (!tempo) { PK_DK.state = ''; pkDkPaint(); return PK_DK; }
     if (vehCleanTempo(tempo) === VEH_SELF) { PK_DK.state = 'self'; pkDkPaint(); return PK_DK; }
+    if (pkEditTempoKeep_(tempo)) { PK_DK.state = 'edit'; pkDkPaint(); return PK_DK; }   // EDIT: the slip's own tempo is not checked
     PK_DK.state = 'loading'; pkDkPaint();
     try {
         var r = await sarvPublic().rpc('pk_dk_slip_for_vehicle', { p_token: pkDkToken_(), p_vehicle: tempo });
@@ -6236,6 +6272,7 @@ function pkDkPaint() {
     var again = '<button type="button" onclick="pkDkCheck(PK_DK.tempo)" style="margin-top:6px;padding:5px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font-weight:700;font-size:12px;cursor:pointer;">Try again</button>';
     if (!st || st === 'self') { box.style.display = 'none'; box.innerHTML = ''; return; }
     box.style.display = '';
+    if (st === 'edit') { box.innerHTML = card('#f5f3ff', '#c4b5fd', '<b style="color:#5b21b6;">Edit: ' + e(PK_DK.tempo) + ' is this slip\'s own tempo.</b> <span style="color:#4c1d95;">No Dharam Kanta slip / dispatch check for it while editing. Choosing another tempo is checked as usual.</span>'); return; }
     if (st === 'loading') { box.innerHTML = card('#f8fafc', '#e2e8f0', '<span style="color:#64748b;">Reading the Dharam Kanta slip of ' + e(PK_DK.tempo) + ' from the gate…</span>'); return; }
     if (st === 'nomig') { box.innerHTML = card('#fffbeb', '#fcd34d', '<b style="color:#92400e;">Dharam Kanta check is not set up yet.</b> <span style="color:#78350f;">Run sql/PACKING_DK_SLIP_LINK_MIGRATION.sql (Admin). Until then the tempo is not checked.</span>'); return; }
     if (st === 'error') { box.innerHTML = card('#fef2f2', '#fca5a5', '<b style="color:#b91c1c;">The Dharam Kanta slip could not be checked.</b> <span style="color:#7f1d1d;">' + e(PK_DK.err) + '</span><br><span style="color:#7f1d1d;">The slip cannot be finished until the check works.</span><br>' + again); return; }
@@ -6347,7 +6384,7 @@ function pkDkPhoto(which) {
 var pkDkChecking = false;
 async function pkDkReady_(tempoEl) {
     var t = String((tempoEl && tempoEl.value) || '').toUpperCase().trim();
-    if (!t || vehCleanTempo(t) === VEH_SELF) return true;
+    if (!t || vehCleanTempo(t) === VEH_SELF || pkEditTempoKeep_(t)) return true;
     await pkDkCheck(t);
     if (PK_DK.state === 'ok' || PK_DK.state === 'nomig') return true;
     if (PK_DK.state === 'none') alert('Tempo ' + t + ' has no Dharam Kanta Tare slip at the gate.\n\nWeigh the empty vehicle at the gate Dharam Kanta first, then choose the Tempo No. again.');
@@ -6365,7 +6402,7 @@ function onTempoChange(tempoInput) {
     if (!tempoNo) { pkDkCheck(''); return; }
 
     const vehicle = vehicleMap.get(tempoNo);
-    if (!vehicle) { if (vehCleanTempo(tempoNo) !== VEH_SELF) pkDkCheck(''); else pkDkCheck(tempoNo); return; }   // not in list — leave driver fields as-is
+    if (!vehicle) { if (vehCleanTempo(tempoNo) !== VEH_SELF && !pkEditTempoKeep_(tempoNo)) pkDkCheck(''); else pkDkCheck(tempoNo); return; }   // not in list — leave driver fields as-is (an edited slip's own tempo shows its note)
     pkDkCheck(tempoNo);   // the gate's Dharam Kanta slip of this vehicle (PACKING DK SLIP); none = the tempo is cleared again
 
     const driverNameEl   = document.getElementById('driver-name');
@@ -6980,6 +7017,20 @@ var PK_DIRECT = false;
 var PK_DS_NAME = 'DIRECT SALE';
 var PK_DS_HIDE = ['sub-party-name', 'third-party-name', 'dispatch-to', 'tempo-no', 'driver-name', 'driver-mobile'];
 function pkDsAllowed_() { var r = session ? String(session.role || '').toUpperCase() : ''; return r === 'ADMIN' || r === 'MD' || r === 'PACKING_INCHARGE'; }
+/* BILL TYPE IS CHOSEN BY HAND (2026-12-22, Direct Sale AND Against Order): a new slip's Bill Type box starts on "-- Choose Bill Type --" (value '', the first
+   option in the markup, so a form reset comes back to it too); the slip number box says "Choose Bill Type" and Finish refuses the slip until Billed or Non-Bill
+   is picked (the box is `required`, and handleFinish asks too). Against Order: picking an Order ID still sets the type from the Order Type
+   (syncPackingTypeFromOrders) and validateItems keeps them in step. Switching between Against Order / Direct Sale empties it again. A draft / a slip in Edit
+   sets its own saved type right after (populateFormFromDraft). With the NB switch off (pkNbOff: only Billed exists) the box stays locked to Billed. */
+function pkDsTypePick_(direct) {
+    var sel = document.getElementById('packing-type'); if (!sel) return;
+    if (typeof pkNbOff === 'function' && pkNbOff()) return;
+    var ph = sel.querySelector('option[data-ds-pick]');
+    if (!ph) { ph = document.createElement('option'); ph.value = ''; ph.textContent = '-- Choose Bill Type --'; ph.setAttribute('data-ds-pick', '1'); sel.insertBefore(ph, sel.firstChild); }
+    sel.value = '';
+    var f = document.getElementById('slip-sr-no'); if (f) { f.value = 'Choose Bill Type'; f.style.color = '#b45309'; }
+    if (typeof lastKnownSlipNo !== 'undefined') lastKnownSlipNo = '';
+}
 function pkDsInit_() { var c = document.getElementById('sale-mode-card'); if (c) c.style.display = pkDsAllowed_() ? '' : 'none'; }
 function pkDsFormHasData_() {
     var any = false;
@@ -7011,6 +7062,7 @@ function pkSaleMode(direct, o) {
         if (pkDsFormHasData_() && !confirm('Changing to ' + (direct ? 'Direct Sale' : 'Against Order') + ' clears the items typed so far.\n\nContinue?')) return;
     }
     PK_DIRECT = direct;
+    pkDsTypePick_(direct);
     var bo = document.getElementById('sale-btn-order'), bd = document.getElementById('sale-btn-direct');
     function paintBtn(b, on) { if (b) { b.style.background = on ? '#0f766e' : '#fff'; b.style.color = on ? '#fff' : '#0f766e'; } }
     paintBtn(bo, !direct); paintBtn(bd, direct);
@@ -7891,6 +7943,7 @@ function apsOpen(id) {
         + ck('address', 'Delivery Address', v(H.thirdPartyName))
         + ck('dispatchTo', 'Dispatch To', v(H.dispatchTo))
         + ck('tempo', 'Tempo No.', v(D.tempoNo) + (D.driverMobile ? ' <span style="color:#64748b;font-weight:600;">· ' + e(D.driverMobile) + '</span>' : ''))
+        + (apsTphNeeded_(D.tempoNo) ? ck('tempoPhoto', 'Tempo Photo', '<div id="aps-tph" style="font-weight:600;color:#64748b;font-size:12px;">Reading the photos of ' + e(D.tempoNo) + '…</div>') : '')
         + ck('driver', 'Driver Name', v(D.driverName))
         + ck('remarks', 'Remarks', v(D.remarks));
     h += '<div class="aps-sec">Items (' + items.length + ')</div>';
@@ -7920,8 +7973,76 @@ function apsOpen(id) {
     apsSyncBtns_();
     document.getElementById('aps-modal').style.display = 'flex';
     document.getElementById('aps-m-body').scrollTop = 0;
+    if (apsTphNeeded_(D.tempoNo)) apsTphLoad_(r, D.tempoNo);
+}
+/* APPROVE PS › TEMPO PHOTO (2026-12-22): the checklist has a "Tempo Photo" line for the slip's Tempo No. (not for SELF / empty): the vehicle's photo from
+   Packing › Vehicles (packing.vehicle_photos, by the vehicle_list row of that tempo, compared without spaces / dashes) and the vehicle photo of its gate
+   Dharam Kanta slip (pk_dk_slip_for_vehicle). COMPULSORY: its tick box stays locked until EVERY photo shown was opened full screen (tap a thumbnail);
+   a tempo with no photo anywhere unlocks it with a note; a failed read keeps it locked with Try again. Nothing is saved: it is a check of the approver. */
+var APS_TPH = { req: 0, list: [], seen: {} };
+function apsTphNeeded_(t) { var k = vehCleanTempo(t || ''); return !!k && k !== VEH_SELF; }
+function apsTphBox_(on, html) {
+    var lab = document.querySelector('#aps-m-body .aps-ck[data-k="tempoPhoto"]'), cb = lab && lab.querySelector('input');
+    if (cb) { cb.disabled = !on; if (!on && cb.checked) { cb.checked = false; APS.ticks.tempoPhoto = false; lab.classList.remove('on'); apsSyncBtns_(); } lab.style.cursor = on ? '' : 'not-allowed'; lab.title = on ? '' : 'Open every Tempo photo first (tap it)'; }
+    var box = document.getElementById('aps-tph'); if (box && html != null) box.innerHTML = html;
+}
+async function apsTphLoad_(r, tempo) {
+    var req = ++APS_TPH.req; APS_TPH.list = []; APS_TPH.seen = {}; APS_TPH.fails = [];
+    apsTphBox_(false, null);
+    var k = vehCleanTempo(tempo), list = [], fails = [];
+    try {
+        var vl = await supabaseClient.from('vehicle_list').select('id, tempo_no');
+        if (vl.error) throw vl.error;
+        var row = (vl.data || []).find(function (x) { return vehCleanTempo(x.tempo_no) === k; });
+        if (row) {
+            var vp = await supabaseClient.from('vehicle_photos').select('photo').eq('vehicle_id', row.id).maybeSingle();
+            if (vp.error) throw vp.error;
+            if (vp.data && vp.data.photo) list.push({ src: vp.data.photo, label: 'Vehicle photo · Packing › Vehicles' });
+        }
+    } catch (e) { fails.push('Vehicles tab: ' + (e.message || e)); }
+    try {
+        var d = await sarvPublic().rpc('pk_dk_slip_for_vehicle', { p_token: pkDkToken_(), p_vehicle: tempo });
+        if (d.error) throw d.error;
+        var s = d.data && d.data.slip;
+        if (s && s.vehiclePhoto) list.push({ src: s.vehiclePhoto, label: 'Vehicle photo · Dharam Kanta ' + (s.slipNo || '') + ' (' + (s.gate === 'G1' ? 'Gate-1' : 'Gate-2') + ')' });
+    } catch (e) { if (!/pk_dk_slip_for_vehicle|schema cache|PGRST202|42883/i.test(String((e && e.message) || e))) fails.push('Dharam Kanta: ' + (e.message || e)); }
+    if (req !== APS_TPH.req || !APS.cur || APS.cur !== r) return;   // another request opened meanwhile
+    APS_TPH.list = list; APS_TPH.fails = fails;
+    apsTphPaint_();
+}
+function apsTphPaint_() {
+    var fails = APS_TPH.fails || [], e = escapeHtmlJs, list = APS_TPH.list, seenN = list.filter(function (p, i) { return APS_TPH.seen[i]; }).length;
+    if (!list.length) {
+        if (fails && fails.length) return apsTphBox_(false, '<span style="color:#b91c1c;">The photos could not be read: ' + e(fails.join(' · ')) + '</span> <button type="button" onclick="event.preventDefault();event.stopPropagation();apsTphLoad_(APS.cur, ((APS.cur.form||{}).dispatch||{}).tempoNo)" style="margin-left:6px;padding:3px 10px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font-weight:700;cursor:pointer;">Try again</button>');
+        return apsTphBox_(true, '<span style="color:#b45309;">No photo of this tempo is saved (Packing › Vehicles or the gate Dharam Kanta). Check the vehicle yourself, then tick.</span>');
+    }
+    var h = '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + list.map(function (p, i) {
+        var ok = APS_TPH.seen[i];
+        return '<button type="button" onclick="event.preventDefault();event.stopPropagation();apsTphView_(' + i + ')" title="' + escapeHtmlAttr(p.label) + ' (tap to check)" style="padding:0;border:2px solid ' + (ok ? '#16a34a' : '#f59e0b') + ';border-radius:9px;overflow:hidden;background:#fff;cursor:zoom-in;width:96px;text-align:center;">'
+            + '<img src="' + p.src + '" alt="" style="width:100%;height:72px;object-fit:cover;display:block;">'
+            + '<span style="display:block;font-size:10px;font-weight:800;padding:2px 3px;color:' + (ok ? '#15803d' : '#b45309') + ';">' + (ok ? 'Checked' : 'Tap to check') + '</span></button>';
+    }).join('') + '</div>'
+        + '<div style="margin-top:4px;font-size:11.5px;color:' + (seenN === list.length ? '#15803d' : '#b45309') + ';">' + (seenN === list.length ? 'All ' + list.length + ' photo(s) checked: tick this line.' : seenN + ' of ' + list.length + ' photo(s) checked · open each one to unlock the tick')
+        + (fails && fails.length ? ' · <span style="color:#b91c1c;">' + e(fails.join(' · ')) + '</span>' : '') + '</div>';
+    apsTphBox_(seenN === list.length, h);
+}
+function apsTphView_(i) {
+    var p = APS_TPH.list[i]; if (!p) return;
+    var ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10100;background:rgba(2,6,23,.94);display:flex;align-items:center;justify-content:center;padding:56px 12px 12px;';
+    ov.innerHTML = '<div style="position:absolute;top:14px;left:16px;right:120px;color:#e2e8f0;font-weight:700;font-size:13px;"></div>'
+        + '<button type="button" data-x style="position:absolute;top:10px;right:12px;height:36px;padding:0 16px;border:0;border-radius:18px;background:#dc2626;color:#fff;font-weight:800;cursor:pointer;">✕ Close</button>'
+        + '<img alt="" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;background:#fff;">';
+    ov.firstChild.textContent = p.label + ' · ' + (((APS.cur || {}).form || {}).dispatch || {}).tempoNo;
+    ov.querySelector('img').src = p.src;
+    var close = function () { document.removeEventListener('keydown', key, true); ov.remove(); APS_TPH.seen[i] = true; apsTphPaint_(); };
+    var key = function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); } };
+    document.addEventListener('keydown', key, true);
+    ov.addEventListener('click', function (ev) { if (ev.target === ov || ev.target.hasAttribute('data-x')) close(); });
+    document.body.appendChild(ov);
 }
 function apsTick(cb, key) {
+    if (key === 'tempoPhoto' && cb.disabled) { cb.checked = false; return; }
     APS.ticks[key] = !!cb.checked;
     var lab = cb.closest('.aps-ck'); if (lab) lab.classList.toggle('on', cb.checked);
     apsSyncBtns_();
@@ -8406,6 +8527,13 @@ async function handleFinish() {
     if (!partyVal) {
         alert('Party Name is required.');
         document.getElementById('party-name').focus();
+        return;
+    }
+    // Bill Type: a Direct Sale has none until it is chosen by hand (pkDsTypePick_)
+    var ptEl = document.getElementById('packing-type');
+    if (ptEl && !ptEl.value) {
+        alert('Choose the Bill Type (Billed or Non-Bill) first.');
+        ptEl.focus();
         return;
     }
 
@@ -10516,6 +10644,8 @@ async function loadSlipForEdit(packingType, slipNo) {
         _editMode = true;
         _editSlipNo = slipNo;
         _editPackingType = packingType;
+        _editTempo = String(slipRow.tempo_no || '').toUpperCase().trim();   // stays as saved, free of the Dharam Kanta / dispatch checks (pkEditTempoKeep_)
+        pkDkvPaintList_();
 
         // Fix 3: Fetch completed orders belonging to this slip so they appear in dropdown
         try {
@@ -10563,7 +10693,7 @@ async function loadSlipForEdit(packingType, slipNo) {
 }
 
 function cancelEditMode() {
-    _editMode = false; _editSlipNo = ''; _editPackingType = ''; _editModeExtraOrders = [];
+    _editMode = false; _editSlipNo = ''; _editPackingType = ''; _editModeExtraOrders = []; _editTempo = ''; pkDkvPaintList_();
     var banner = document.getElementById('edit-mode-banner');
     if (banner) banner.style.display = 'none';
     resetForm();

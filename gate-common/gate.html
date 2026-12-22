@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- GATE APP (common to Gate-1 and Gate-2, 2026-12-16): one page for both gates; the gate comes from gate-config.js (?g=1 / ?g=2). Edit THIS file directly. --><script src="gate-config.js"></script><script src="offline-sync.js?v=20261207a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- GATE APP (common to Gate-1 and Gate-2, 2026-12-16): one page for both gates; the gate comes from gate-config.js (?g=1 / ?g=2). Edit THIS file directly. --><script src="gate-config.js"></script><script src="offline-sync.js?v=20261223d"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
@@ -15,7 +15,7 @@
     <!-- QRCode.js for Digital Gate Pass QR Generation -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <!-- One login for every app: the launcher session (sso-preboot hides the page until sso-gate has checked it) -->
-    <script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
+    <script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
     <script src="gate-entry-core.js"></script>
     <script src="sso-preboot.js"></script>
     <script src="sso-gate-link.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
@@ -510,7 +510,7 @@
                     </div>
 
                     <!-- Bill Photo & Item Photo (Compressed & Saved with Preview) -->
-                    <!-- 5B: a Returnable Inward (Repair) has NO Bill Photo (inwApplyRetMode hides #inBillBox / #inBillPrevCell) -->
+                    <!-- 5B: a Returnable Inward (Repair) needs the Bill Photo AND the Item Photo, like every other Inward (2026-12-22) -->
                     <div class="grid grid-cols-2 gap-3">
                         <div id="inBillBox">
                             <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Bill Photo *</label>
@@ -3165,7 +3165,7 @@
         const GATE_LAST_SYNC_KEY = gk('gate2_last_sync_v1');   // the last good sync, shown in the header (also after a reload / offline)
         let gateDeleteQueue = readLS(GATE_DELQ_KEY, []);
         if (!Array.isArray(gateDeleteQueue)) gateDeleteQueue = [];
-        let gateRegState_ = { state: 'idle', at: readLS(GATE_LAST_SYNC_KEY, null), err: '' }, gateRegBusy = false, gateRegSoonTimer = null, gateRegTimer = null;
+        let gateRegState_ = { state: 'idle', at: readLS(GATE_LAST_SYNC_KEY, null), err: '' }, gateRegBusy = false, gateRegSoonTimer = null, gateRegTimer = null, gateRegAgain = false;
         const GATE_PHOTO_CACHE = {};   // uid -> { field: dataUrl, _loaded: true } fetched from the server (memory only)
         const GATE_PHOTO_INFLIGHT = {}; // uid -> the call on its way
 
@@ -3353,7 +3353,8 @@
         }
 
         async function gateSync(manual) {
-            if (gateRegBusy) return;
+            // a sync is already running (a pull in flight): do not lose this call, run once more right after it. Before, an entry changed in that moment waited for the next 5-second tick.
+            if (gateRegBusy) { gateRegAgain = true; return; }
             if (!GATE_USER) {
                 gateRegState_ = Object.assign({}, gateRegState_, { state: 'offline' }); gateRegUi();
                 if (manual) showIosBanner('Please log in again', 'error');
@@ -3417,6 +3418,7 @@
                 console.error('[' + GATE_CFG.name + '] sync failed', err);
                 fatal = 'ERR:' + ((err && err.message) || err);
             } finally { gateRegBusy = false; }
+            if (gateRegAgain) { gateRegAgain = false; setTimeout(() => gateSync(false), 250); }
 
             gateRegState_ = fatal === 'NET' ? { state: 'offline', at: gateRegState_.at, err: '' }
                 : fatal === 'NO_MIGRATION' ? { state: 'nomig', at: gateRegState_.at, err: '' }
@@ -4466,15 +4468,10 @@
             }
             band.classList.toggle('hidden', !INW_RET);
             if (INW_RET) document.getElementById('inwFormTitle').textContent = 'Returnable Inward (Repair)';
-            // a repaired item comes back on the Store's own Repair Outward: no supplier bill, so no Bill Photo (Item Photo only)
-            ['inBillBox', 'inBillPrevCell'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', INW_RET); });
-            ['inItemBox', 'inItemPrevCell'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('col-span-2', INW_RET); });
-            if (INW_RET && tempPhotos.inBill) {
-                tempPhotos.inBill = null;
-                document.getElementById('inBillLabel').textContent = 'Upload Bill';
-                document.getElementById('inBillPreview').classList.add('hidden');
-                const bi = document.getElementById('inBillPhoto'); if (bi) bi.value = '';
-            }
+            // a returnable (Repair) Inward asks for the Bill Photo and the Item Photo, like every Inward: both boxes always show
+            // (older versions hid the Bill Photo here; make sure nothing stays hidden / widened from a form opened before)
+            ['inBillBox', 'inBillPrevCell'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('hidden'); });
+            ['inItemBox', 'inItemPrevCell'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('col-span-2'); });
             refreshRefNoList();
         }
         // The details of the ticked Repair Outwards (from the list, no server call)
@@ -4753,8 +4750,8 @@
         document.getElementById('formInward').addEventListener('submit', async function(e) {
             e.preventDefault();
             if (gateSaving.IN) return;
-            if (INW_RET ? !tempPhotos.inItem : (!tempPhotos.inBill || !tempPhotos.inItem)) {
-                showIosBanner(INW_RET ? 'The Item Photo is required!' : 'Both the Bill Photo and the Item Photo are required!', 'error');
+            if (!tempPhotos.inBill || !tempPhotos.inItem) {
+                showIosBanner('Both the Bill Photo and the Item Photo are required!', 'error');
                 return;
             }
             // 5B: a returnable inward's party is its Repair Outwards' party (it may be a buyer not in the supplier list)
@@ -7839,6 +7836,8 @@
             gxOvClose('dkEditOv'); DKE = null;
             renderDkPending(); dkVehicleCheck();
             showIosBanner(`Slip ${e.id} updated${vehChanged ? ' (vehicle ' + from.vehicle + ' → ' + v.veh + ')' : ''}`, 'success');
+            // Packing's Tempo No. list offers only vehicles of Packing › Vehicles: say so when the corrected number is not there (it is saved here and at the server all the same)
+            if (vehChanged) { const opts = dkVehicleOptions(); if (opts.length && !opts.some(o => dkVehKey(o.no) === dkVehKey(v.veh))) setTimeout(() => showIosBanner(`${v.veh} is not in Packing › Vehicles: Packing cannot choose it as the Tempo No. until it is added there`, 'info'), 1800); }
         }
 
         /* EDIT A SUBMITTED ENTRY, ADMIN ONLY (2026-12-14): the pass of ANY entry opened by an Admin login (gateIsAdmin) has an Edit button.
@@ -10414,6 +10413,7 @@
             if (r === 'opened') showIosBanner(`Transfer ${no} from ${GATE_OTHER_UNIT}: take the arrival photo and Receive`, 'success');
             else if (r === 'done') showIosBanner(`Transfer ${no} has already been received here`, 'info');
             else if (r === 'offline') showIosBanner(`Transfer ${no}: no internet to read what ${GATE_OTHER_NAME} sent. Try again when the net is back.`, 'error');
+            else if (r === 'notout') showIosBanner(`Transfer ${no}: ${GATE_OTHER_NAME} has NOT marked it OUT yet. It cannot be received here until the vehicle is Out at ${GATE_OTHER_NAME}.`, 'error');
             else showIosBanner(`Transfer ${no} has not been sent by ${GATE_OTHER_NAME} yet (or it is not synced). ${GATE_OTHER_NAME} must press Send to ${GATE_UNIT} first; then scan again.`, 'error');
         }
         const gateIsTransferQr = o => !!o && (isTransferPass({ party: o.p }) || /^TRANSFER$/i.test(String(o.nat || '').trim()));
@@ -10825,7 +10825,7 @@
         })();
     </script>
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
-    <script src="gate-link.js?v=20261216a"></script>
+    <script src="gate-link.js?v=20261223a"></script>
     <script src="report-style.js?v=20261217a"></script>
     <script src="gate-reports.js?v=20261217g"></script>
     

@@ -178,8 +178,11 @@
       b.addEventListener('click', function () { var g = b.getAttribute('data-gl-go'); if (g === 'send') { closeSheet(); gateOpenTransferOut(); } else if (g === 'arriving') arrivingList('TRANSFER'); else sentList(); });
     });
   }
+  /* A Unit Transfer can be received only after the SENDING gate has marked it OUT (2026-12-23; the server refuses the receive otherwise: sql/GATE_TRANSFER_IN_NEEDS_OUT_MIGRATION.sql). Send makes the entry OUT at once, so only an entry changed or reopened since is 'not out'. */
+  var transferNotOut = function (x) { return !!x && x.kind === 'TRANSFER' && String((x.data || {}).status || '').toUpperCase() !== 'OUT'; };
   function rowCard(x, act, label) {
     var d = x.data || {}, isE = x.kind === 'EMPLOYEE', isV = x.kind === 'VISITOR' || isE;
+    if (act && transferNotOut(x)) act = false;
     var line2 = isE ? [d.empCode, d.dept, d.vehicle && d.vehicle !== 'N/A' ? d.vehicle : ''] : isV ? [d.mobile, d.vehicle && d.vehicle !== 'N/A' ? d.vehicle : ''] : [d.vehicle, d.qty ? 'Qty ' + d.qty : '', d.driver];
     var line3 = isE ? 'Work: ' + String(d.purpose || '-').split('•')[0].trim() : isV ? 'Met: ' + (d.host || '-') + ' · ' + String(d.purpose || '').split('•')[0].trim() : (d.transferRef ? 'Ref ' + d.transferRef + ' · ' : '') + (d.remarks || '');
     return '<div class="rounded-2xl border border-gray-200 bg-white p-3 space-y-2.5">'
@@ -189,7 +192,7 @@
       + '<p class="text-[11px] font-semibold text-gray-500 truncate">' + esc(line2.filter(Boolean).join(' · ')) + '</p>'
       + '<p class="text-[11px] font-semibold text-gray-600 truncate">' + esc(line3) + '</p>'
       + '<p class="text-[11px] font-semibold text-gray-500">Sent ' + esc(fmt(d.outTime || x.updatedAt)) + ' by ' + esc(d.outGuard || d.guard || '-') + '</p></div></div>'
-      + (act ? btn('data-gl-act="' + esc(x.uid) + '"', label, 'bg-emerald-600 text-white') : '') + '</div>';
+      + (act ? btn('data-gl-act="' + esc(x.uid) + '"', label, 'bg-emerald-600 text-white') : (transferNotOut(x) && x.data ? '<p class="text-[11px] font-extrabold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">' + esc(GATE_OTHER_NAME) + ' has not marked this Transfer OUT yet: it cannot be received until it is.</p>' : '')) + '</div>';
   }
   function fillThumbs() {
     if (!SHEET) return;
@@ -220,6 +223,7 @@
   }
   function receiveForm(x) {
     var d = x.data || {};
+    if (transferNotOut(x)) { showIosBanner((d.id || 'This Transfer') + ' has not been marked OUT at ' + GATE_OTHER_NAME + ' yet: it cannot be received here until it is.', 'error'); try { arrivingList('TRANSFER'); } catch (er) {} return; }
     SHEET.view = 'receive'; setTitle('Receive ' + (d.id || ''), function () { arrivingList('TRANSFER'); });
     var ph = {};
     SHEET.body.innerHTML = rowCard(x, false)
@@ -256,7 +260,7 @@
   }
   /* The QR of a Store Transfer bill (Store X Receiver Copy) read at the RECEIVING gate (2026-12-12): the bill's number is the Store Gate Pass No. the sending gate
      saved as transferRef, so the matching row of what the other gate sent is found by it and its Receive form opens at once.
-     Answers 'opened' (Receive form open), 'done' (already received here, its pass is shown), 'offline', or 'none' (the other gate has not sent it yet / not synced). */
+     Answers 'opened' (Receive form open), 'done' (already received here, its pass is shown), 'offline', 'notout' (the sending gate has not marked it OUT), or 'none' (the other gate has not sent it yet / not synced). */
   async function receiveByRef(no) {
     var k = String(no || '').replace(/\s+/g, ' ').trim().toUpperCase();
     if (!k) return 'none';
@@ -268,6 +272,7 @@
     await loadIncoming(true);
     var x = INC.rows.find(function (r) { return r.kind === 'TRANSFER' && norm((r.data || {}).transferRef) === k; });
     if (!x) return 'none';
+    if (transferNotOut(x)) return 'notout';
     openSheet('Receive ' + ((x.data || {}).id || ''), null);
     receiveForm(x);
     return 'opened';

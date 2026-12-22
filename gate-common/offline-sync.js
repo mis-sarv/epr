@@ -1258,6 +1258,174 @@
   };
 })();
 
+/* ═══ PINNED CLOSE BUTTON (2026-12-23) ═══
+   A popup / sheet / dialog whose own Close (✕) button has scrolled out of sight (a long list: the button sits at the
+   bottom or at the top of the scrolled body) gets a round ✕ pinned on the screen, at the top-right corner of that
+   popup, for as long as it is open. Tapping it presses the popup's own close control (the same code runs as if the
+   real button was pressed). While the real button is in view nothing is added, so a normal popup looks as before.
+   Every page, every window (an ERP panel's own popups too). How: the top-most open popup is found like Android Back
+   does (a fixed layer covering a good part of the screen, role=dialog, .modal, .ls-sheet ...), its close control is
+   the first visible ✕ / × / Close / aria-label or title "close" / [data-close] / .close, else a Cancel; it counts as
+   "in view" when the point at its centre really is that button (so a button clipped by a scrolling body or lying
+   under another layer is "out of view"). A popup with no close control gets nothing (nothing safe to press).
+   Opt out: data-no-pinclose on the popup (or a parent); the whole feature: localStorage sarv_pinclose = 0.
+   Console: sarvPinClose.refresh(). Plain classic script, no dependency. */
+(function () {
+  'use strict';
+  if (window.__sarvPinClose) return;
+  window.__sarvPinClose = true;
+  try { if (localStorage.getItem('sarv_pinclose') === '0') return; } catch (e) { }
+  var BTN = null, CUR = { ov: null, close: null }, raf = 0, moT = 0;
+
+  function shown(el) {
+    if (!el || !el.isConnected) return false;
+    var cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || (cs.opacity !== '' && +cs.opacity === 0)) return false;
+    var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+  }
+  var SKIP = '#sarvPinClose,#sarvNetPill,#sarvAppOff,#hlPill,#hlPop,#la-host,#sarv-app-back,.ls-lock,.ls-saver,.lf-wrap,.iosdd-pop,#boot,[data-no-pinclose]';
+  var CANDS = '.iosdd-sheet,[class*="iosdlg"],.ls-sheet,.lv-pop,.sarv-ov,[role="dialog"],[aria-modal="true"],dialog[open],.modal,.modal-overlay,.fixed.inset-0,[id$="Modal"],[id$="modal"],[id$="Overlay"],[id$="Sheet"],[id$="Ov"]';
+  // the top-most open popup (same idea as ANDROID BACK's topOverlay)
+  function topOverlay() {
+    var vw = window.innerWidth, vh = window.innerHeight, best = null, bestZ = -1, bestI = -1;
+    var cands = document.querySelectorAll(CANDS);
+    for (var i = 0; i < cands.length; i++) {
+      var el = cands[i];
+      if (el.matches(SKIP) || el.closest(SKIP) || !shown(el)) continue;
+      var cs = getComputedStyle(el);
+      if (cs.pointerEvents === 'none') continue;
+      var dlg = el.matches('[role="dialog"],[aria-modal="true"],dialog[open]');
+      if (cs.position !== 'fixed' && !dlg) continue;
+      var r = el.getBoundingClientRect();
+      if (!(r.width * r.height >= vw * vh * 0.2 || dlg)) continue;
+      var z = parseInt(cs.zIndex, 10) || 0;
+      if (z > bestZ || (z === bestZ && i > bestI)) { best = el; bestZ = z; bestI = i; }
+    }
+    return best;
+  }
+  var STRONG = /^\s*(✕|✖|✗|×|x|close|esc|esc\s*[✕×x]|close\s*[✕×x]|band karo|band)\s*$/i;
+  var WEAK = /^\s*cancel\s*$/i;
+  // {el, strong}: the close control of a popup
+  function findClose(ov) {
+    var dialogLike = ov.matches('[role="dialog"],[aria-modal="true"],dialog[open],.modal,.sarv-ov,.ls-sheet,[class*="iosdlg"]');   // a Cancel only counts in a real dialog
+    var bs = ov.querySelectorAll('[data-close],[data-dismiss],[aria-label],[title],.close,.btn-close,.ls-close,.x,button,a[role="button"],[role="button"]');
+    var weak = null;
+    for (var i = 0; i < bs.length; i++) {
+      var b = bs[i];
+      if (b.closest('#sarvPinClose') || b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+      var t = (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').replace(/\s+/g, ' ').trim();
+      var strong = b.matches('[data-close],[data-dismiss],.close,.btn-close,.ls-close') || STRONG.test(t) || /^close\b/i.test(t) || /^(dismiss|close dialog|close popup)$/i.test(t);
+      if (strong) { if (shown(b)) return { el: b, strong: true }; }
+      else if (!weak && dialogLike && WEAK.test(t) && shown(b)) weak = b;
+    }
+    return weak ? { el: weak, strong: false } : null;
+  }
+  // really on screen and clickable: the point at its centre is the button (or inside it / around it)
+  function inView(b) {
+    var r = b.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    if (cx < 0 || cy < 0 || cx > window.innerWidth || cy > window.innerHeight) return false;
+    var at = document.elementFromPoint(cx, cy);
+    return !!at && (at === b || b.contains(at) || at.contains(b));
+  }
+  // the popup's visible card (a backdrop layer that fills the screen holds one smaller box)
+  function cardOf(ov) {
+    var vw = window.innerWidth, vh = window.innerHeight, r = ov.getBoundingClientRect();
+    if (r.width * r.height < vw * vh * 0.9) return r;
+    var best = null, bestA = 0, kids = ov.querySelectorAll('*'), n = Math.min(kids.length, 250);
+    for (var i = 0; i < n; i++) {
+      var k = kids[i], kr = k.getBoundingClientRect(), a = kr.width * kr.height;
+      if (a > bestA && a < vw * vh * 0.92 && a > vw * vh * 0.08 && shown(k) && kr.right > 0 && kr.left < vw) {
+        var cs = getComputedStyle(k); if (cs.position === 'fixed' || cs.position === 'absolute' || k.parentElement === ov || k.parentElement.parentElement === ov) { best = kr; bestA = a; }
+      }
+    }
+    return best || r;
+  }
+  function ensureBtn() {
+    if (BTN && BTN.isConnected) return BTN;
+    BTN = document.createElement('button');
+    BTN.id = 'sarvPinClose'; BTN.type = 'button'; BTN.setAttribute('aria-label', 'Close'); BTN.title = 'Close';
+    BTN.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    BTN.setAttribute('style', 'position:fixed;z-index:2147483600;display:none;align-items:center;justify-content:center;width:38px;height:38px;padding:0;margin:0;border:1px solid rgba(255,255,255,.28);border-radius:50%;'
+      + 'background:rgba(28,28,30,.86);color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.4);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation;');
+    // the real close control does the work; a second tap on a popup that stays open falls back to Escape
+    var again = 0;
+    BTN.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var c = CUR.close;
+      if (c && c.isConnected) { again = 0; try { c.click(); } catch (x) { } }
+      else if (++again > 0) {
+        ['keydown', 'keyup'].forEach(function (type) { document.dispatchEvent(new KeyboardEvent(type, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true })); });
+      }
+      setTimeout(update, 60);
+    }, true);
+    (document.body || document.documentElement).appendChild(BTN);
+    return BTN;
+  }
+  function hide() { if (BTN) BTN.style.display = 'none'; CUR = { ov: null, close: null }; }
+  function update() {
+    raf = 0;
+    if (document.hidden || !document.body) return;
+    var ov;
+    try { ov = topOverlay(); } catch (e) { ov = null; }
+    if (!ov) return hide();
+    var c = findClose(ov);
+    if (!c || inView(c.el)) return hide();
+    CUR = { ov: ov, close: c.el };
+    var r = cardOf(ov), vw = window.innerWidth, b = ensureBtn();
+    var right = Math.max(8, vw - r.right + 8);
+    b.style.right = right + 'px'; b.style.left = 'auto';
+    b.style.top = r.top <= 1 ? 'calc(env(safe-area-inset-top, 0px) + 8px)' : Math.max(8, r.top + 8) + 'px';
+    b.style.display = 'flex';
+  }
+  function schedule() { if (!raf) raf = requestAnimationFrame(update); }
+  function onMutation() { clearTimeout(moT); moT = setTimeout(schedule, 120); }
+  function start() {
+    try { new MutationObserver(onMutation).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-hidden'] }); } catch (e) { }
+    window.addEventListener('resize', schedule, { passive: true });
+    window.addEventListener('scroll', schedule, { capture: true, passive: true });   // a scrolled popup body: the real button may have come back into view
+    setInterval(function () { if (!document.hidden) schedule(); }, 1500);
+    schedule();
+  }
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  window.sarvPinClose = { refresh: schedule, off: function () { try { localStorage.setItem('sarv_pinclose', '0'); } catch (e) { } hide(); }, on: function () { try { localStorage.removeItem('sarv_pinclose'); } catch (e) { } } };
+})();
+
+/* ═══ CALCULATOR ON F10 (2026-12-22) ═══
+   F10 on any page opens / closes the floating calculator (calc-pop.js, loaded on first use; an ERP panel's F10 opens it in the TOP
+   window so it floats over the whole ERP). Plain F10 only (Shift+F10 / Ctrl / Alt keep their own meaning); the browser's own F10
+   (menu bar) is blocked on purpose. Off: localStorage sarv_calc = 0. Console: sarvCalc.toggle() once loaded. */
+(function () {
+  'use strict';
+  if (window.__sarvCalcKey) return;
+  window.__sarvCalcKey = true;
+  try { if (localStorage.getItem('sarv_calc') === '0') return; } catch (e) { }
+  var src = '';
+  try { src = (document.currentScript && document.currentScript.src) || ''; } catch (e) { }
+  var base = src.replace(/[^\/]*(\?.*)?$/, '');
+  function host() { try { if (window.top !== window && window.top.document && window.top.__sarvCalcKey) return window.top; } catch (e) { } return window; }
+  function toggle() {
+    var w = host();
+    try {
+      if (w.sarvCalc) { w.sarvCalc.toggle(); return; }
+      if (w.__sarvCalcLoading) return;
+      w.__sarvCalcLoading = true;
+      var s = w.document.createElement('script');
+      s.src = (base || '') + 'calc-pop.js?v=20261222c';
+      s.onload = function () { w.__sarvCalcLoading = false; try { w.sarvCalc && w.sarvCalc.toggle(); } catch (e) { } };
+      s.onerror = function () { w.__sarvCalcLoading = false; };
+      (w.document.head || w.document.documentElement).appendChild(s);
+    } catch (e) { }
+  }
+  document.addEventListener('keydown', function (e) {
+    if ((e.key === 'F10' || e.keyCode === 121) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault(); e.stopPropagation(); toggle();
+    }
+  }, true);
+  window.sarvCalcToggle = toggle;
+})();
+
 /* ═══ APP SWITCH (2026-11-28) ═══
    ERP › Admin Panel › App Switch turns a whole app OFF / ON (app_settings 'app_off' = {KEY: {off, at, by, reason,
    jobs}}, written by app_switch_set in sql/APP_SWITCH_MIGRATION.sql with the Admin PIN; that RPC also pauses the

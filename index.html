@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script><script src="nb-switch.js?v=20261217b"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css?v=20261208a"><link rel="stylesheet" href="erp-shell.css?v=20261214b"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
+<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261223d"></script><script src="sync-button.js?v=20261208a" defer></script><script src="nb-switch.js?v=20261217b"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css?v=20261208a"><link rel="stylesheet" href="erp-shell.css?v=20261214b"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a"><link rel="stylesheet" href="ios-skin-erp.css?v=20261120a"><link rel="stylesheet" href="erp-responsive.css?v=20261208c"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script><!-- SPEED (2026-12-04): the three PDF libraries (~1.3 MB) are defer: downloaded while the page is read, run in this order right before DOMContentLoaded, so they no longer hold up the first paint. Nothing uses them at load (PDFs are made on a click or by the workers after 8 s / 20 s). Only these CDN libraries: the ERP's own scripts stay classic, never defer. --></head><body>
 
 <div id="sarvLoginGate" style="position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;">
@@ -636,7 +636,7 @@
                          that has no Trims sheet. -->
                 <div class="grid-4" style="margin-bottom:10px;">
                     <div class="form-group" id="outLotNoFieldGroup" style="display:none;">
-                        <label>LOT No. <small style="color:#94a3b8;font-weight:500;">(choose a saved lot; the item list fills automatically)</small></label>
+                        <label>LOT No. <span style="color:#dc2626; font-weight:800;">★</span> <small style="color:#94a3b8;font-weight:500;">(choose a saved lot, or type your own lot / batch no.)</small></label>
                         <div id="outLotWidget" style="position:relative;display:flex;gap:6px;align-items:stretch;">
                             <input type="text" class="form-control" id="outLotNo" placeholder="Lot / Batch No." list="dl-outLotNo" autocomplete="off" style="flex:1;min-width:0;">
                             <button type="button" class="form-control" id="outLotBtn" title="Saved Trims Manager lots that still have a qty pending for issue"
@@ -1325,6 +1325,7 @@
                         <span id="itemMasterCount" style="font-size:11px; font-weight:700; color:#64748b;">0 items</span>
                         <button class="btn" id="imGenPrBtn" onclick="sarvGenerateNewPrFromItems()" style="display:none; background:#7c3aed; color:#fff; font-size:10px; height:28px; padding:0 10px; border:none;" title="Open a New PR form with the ticked items (qty = Std Order Qty, Purchaser from Category)" disabled>Generate New PR (<span id="imPrSelCount">0</span>)</button>
                         <!-- BULK: the same ticks as New PR (NEW PR column). Deactivate = Admin + PIN, Delete = the DELETE right. -->
+                        <button class="btn" id="imBulkMoveBtn" onclick="imBulkMove()" style="display:none; background:#eff6ff; color:#1d4ed8; border:1px solid #93c5fd; font-size:10px; height:28px; padding:0 10px;" title="Move every ticked item between the Stock and the Non-stock items"><span id="imBulkMoveTxt">Move to Non-stock</span> (<span id="imBulkMoveCount">0</span>)</button>
                         <button class="btn" id="imBulkOffBtn" onclick="imBulkDeactivate()" style="display:none; background:#fffbeb; color:#b45309; border:1px solid #fcd34d; font-size:10px; height:28px; padding:0 10px;" title="Make every ticked item Inactive (Admin PIN, one reason for all)">Deactivate (<span id="imBulkOffCount">0</span>)</button>
                         <button class="btn" id="imBulkDelBtn" onclick="imBulkDelete()" style="display:none; background:#fef2f2; color:#dc2626; border:1px solid #fca5a5; font-size:10px; height:28px; padding:0 10px;" title="Delete every ticked item (an item linked to any entry cannot be deleted and is skipped)">Delete (<span id="imBulkDelCount">0</span>)</button>
                         <button class="btn" id="imPrSelClearBtn" onclick="sarvClearItemPrSel()" style="display:none; background:#f1f5f9; color:#475569; font-size:10px; height:28px; padding:0 10px;" title="Remove all ticks">&#10006; Clear Ticks</button>
@@ -1365,7 +1366,6 @@
                             <thead><tr style="background:#0f172a; color:#fff; position:sticky; top:0;">
                                 <th style="padding:6px; width:4%;">#</th>
                                 <th data-imc="code" class="im-resizable" data-col="code" data-sort="code" style="padding:6px; width:7%; cursor:pointer; user-select:none;" title="Click: A&rarr;Z / Z&rarr;A sort · Drag the right edge to change the width (double-click = reset)">Code<span id="imSort-code" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-code" data-fcol="code" title="Filter">&#9662;</span><span class="im-col-resizer"></span></th>
-                                <th data-imc="sel" class="im-selcol" style="padding:6px; width:3%; text-align:center;" title="Stock Yes / No. Ticked = the item keeps stock. Untick an item (Stock page): after 10 seconds it moves to the Non-stock items; tick one on the Non-stock page to bring it back. Undo inside the 10 seconds.">Stock</th>
                                 <th data-imc="name" class="im-resizable" data-col="name" data-sort="name" style="padding:6px; width:11%; cursor:pointer; user-select:none;" title="Click: A&rarr;Z / Z&rarr;A sort · Drag the right edge to change the width (double-click = reset)">Item Name<span id="imSort-name" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-name" data-fcol="name" title="Filter">&#9662;</span><span class="im-col-resizer"></span></th>
                                 <th data-imc="desc" class="im-resizable" data-col="desc" style="padding:6px; width:8%; user-select:none;" title="Drag the right edge to change the width (double-click = reset)">Description<span class="im-fbtn" id="imF-desc" data-fcol="desc" title="Filter">&#9662;</span><span class="im-col-resizer"></span></th>
                                 <th data-imc="cat" data-sort="cat" style="padding:6px; width:7%; cursor:pointer; user-select:none;" title="Click: A&rarr;Z / Z&rarr;A sort">Category<span id="imSort-cat" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-cat" data-fcol="cat" title="Filter">&#9662;</span></th>
@@ -1383,6 +1383,9 @@
                                 <th data-imc="in" data-sort="in" style="padding:6px; width:5%; cursor:pointer; user-select:none;" title="Click to sort low&rarr;high / high&rarr;low">IN Qty<span id="imSort-in" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-in" data-fcol="in" title="Filter">&#9662;</span></th>
                                 <th data-imc="out" data-sort="out" style="padding:6px; width:5%; cursor:pointer; user-select:none;" title="Click to sort low&rarr;high / high&rarr;low">OUT Qty<span id="imSort-out" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-out" data-fcol="out" title="Filter">&#9662;</span></th>
                                 <th data-imc="bal" data-sort="bal" style="padding:6px; width:6%; cursor:pointer; user-select:none;" title="Click to sort low&rarr;high / high&rarr;low">Balance Qty<span id="imSort-bal" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-bal" data-fcol="bal" title="Filter">&#9662;</span></th>
+                                <th data-imc="bs1" data-sort="bs1" class="im-stcol" style="padding:6px; width:5%; cursor:pointer; user-select:none; color:#9f1239;" title="Balance in Store 1 (its Inward &minus; Outward). Click to sort">Store 1 Stock<span id="imSort-bs1" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-bs1" data-fcol="bs1" title="Filter">&#9662;</span></th>
+                                <th data-imc="bs2" data-sort="bs2" class="im-stcol" style="padding:6px; width:5%; cursor:pointer; user-select:none; color:#0f766e;" title="Balance in Store 2 (its Inward &minus; Outward). Click to sort">Store 2 Stock<span id="imSort-bs2" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-bs2" data-fcol="bs2" title="Filter">&#9662;</span></th>
+                                <th data-imc="btot" data-sort="btot" class="im-stcol" style="padding:6px; width:5%; cursor:pointer; user-select:none; color:#1d4ed8;" title="Store 1 + Store 2. Click to sort">Total Stock<span id="imSort-btot" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-btot" data-fcol="btot" title="Filter">&#9662;</span></th>
                                 <!-- Qty still to come in: open PO lines (ordered - received) + open PR qty not yet on a PO. Click a figure for the PR / PO list with PDFs (imOpenPipe). -->
                                 <th data-imc="pipe" data-sort="pipe" style="padding:6px; width:7%; cursor:pointer; user-select:none;" title="Qty still to be received: open POs (ordered minus received) + open PRs not yet on a PO. Green = on PO only, orange = on PR only, purple = both. Click a figure in the column for details and PDFs. Click here to sort.">Pending PR / PO<span id="imSort-pipe" style="margin-left:3px;">&#8693;</span><span class="im-fbtn" id="imF-pipe" data-fcol="pipe" title="Filter">&#9662;</span></th>
                                 <!-- Admin picks items here; "Generate New PR" opens the PR form filled with them (qty = Std Order Qty). -->
@@ -1868,6 +1871,7 @@
                             </div>
                             <div class="ap-tabs">
                                 <button type="button" class="ap-tab active" data-ap="users">Users &amp; Roles</button>
+                                <button type="button" class="ap-tab" data-ap="emproles">Employee Roles</button>
                                 <button type="button" class="ap-tab" data-ap="perms">Feature Access</button>
                                 <button type="button" class="ap-tab" data-ap="tabs">Tab Visibility</button>
                                 <button type="button" class="ap-tab" data-ap="appdef">App Defaults</button>
@@ -1954,6 +1958,11 @@
                              and every app's sync speed (SYSTEM HEALTH section of store-core.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->
                         <div class="ap-pane" data-ap-pane="health" style="display:none;">
                             <div id="ap_hlPane"><div class="ap-empty">Loading…</div></div>
+                        </div>
+
+                        <!-- Employee Roles: every login x every role, ticks saved together with one Admin PIN (EMPLOYEE ROLES section of store-core.js) -->
+                        <div class="ap-pane" data-ap-pane="emproles" style="display:none;">
+                            <div id="ap_erPane"><div class="ap-empty">Loading…</div></div>
                         </div>
 
                         <!-- App Switch: a whole app OFF / ON for everyone; while OFF its pages send nothing to the database and
@@ -3096,6 +3105,10 @@
     <datalist id="dl-inw-machine-name"></datalist>
     <datalist id="dl-lotNo"></datalist>
     <datalist id="dl-outLotNo"></datalist>
+    <!-- Employee Master lists (refreshEmployeeDatalist fills them): Issue / Outward › Receiver Details › Emp Code (#outReceiverEmpCode) shows them as a
+         search popup (ios-dropdown.js). They had gone missing from the page, so the Emp Code box opened no list (2026-12-22). -->
+    <datalist id="dl-emp-codes"></datalist>
+    <datalist id="dl-emp-names"></datalist>
 
     <!-- ═══ v8: PREVIEW MODAL ═══ -->
     <div class="secure-modal-overlay" id="previewModal" style="display:none; z-index:3000;">
@@ -4366,7 +4379,7 @@
 <script src="series-cfg.js?v=20261220c"></script>
 <script src="fabric-fields.js?v=20261218h"></script>
 <script src="brand-fields.js?v=20261218a"></script>
-<script src="store-core.js?v=20261222e"></script>
+<script src="store-core.js?v=20261223t"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
@@ -4503,6 +4516,8 @@
 <script src="po-followup-report.js?v=20261217a"></script>
 <!-- Spreadsheet keys for every entry grid: Tab = next box to type, Shift+Arrow = move between boxes / rows (grid-keys.js) -->
 <script src="grid-keys.js?v=20261219a"></script>
+<!-- Admin: edit the master lists in place like a sheet, every changed cell saved by itself (master-sheet-edit.js) -->
+<script src="master-sheet-edit.js?v=20261222b"></script>
 <script src="series-admin.js?v=20261210f"></script>
 <!-- Admin rules for every upload box (Admin Panel › Uploads). Independent of the scripts above, so it can come last. -->
 <script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>

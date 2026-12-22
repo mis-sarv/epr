@@ -178,6 +178,96 @@
     return true;
   }
   window.addEventListener('message', function (ev) { if (ev && ev.data && ev.data.type === 'sarv-tf-open' && ev.origin === location.origin) takeOpen_(); });
+  /* EDIT FROM ERP PRINT HISTORY (2026-12-23): ✎ Edit of a Store Inter-Transfer in Print History / Reports (after the usual MD / GM approval, sarvRcrGate_) no longer
+     opens the ERP's Material Outward / Inward form: the ERP leaves {at, store, kind OUT|IN, id, no, rcrId} in localStorage sarv_tf_edit_v1 (read once, 10 minutes, only by
+     this store's page) and opens this page. A Send (TG / TF OUT) opens in the Send form with everything it was saved with (Invoice No., receiver, vehicle, remarks,
+     items with their Lot / Machine / weight, its own date and number); a Receipt (TG / TF IN) opens in the Receive sheet with the received qty / weight of every line.
+     Submit saves it UNDER THE SAME NUMBER (store_outward_save / store_inward_save with the record id, like the ERP's edit), the PDF is made again (with the edit log on
+     the Account Copy) and the one-time approval is used up (rcr_use). */
+  var KEY_EDIT = 'sarv_tf_edit_v1';
+  // the remark the user typed, taken out of the note the save wrote ("Inter-Transfer A → B[ · against X] · <remark> · by S · receiver / received by E")
+  function noteRem_(notes, isIn) {
+    var t = String(notes || ''), i = t.indexOf(' · '); if (i < 0) return '';
+    t = t.slice(i + 3);
+    if (isIn) { if (/^against /.test(t)) { var j = t.indexOf(' · '); t = j < 0 ? '' : t.slice(j + 3); } }
+    if (/^by /.test(t)) return '';
+    var k = t.lastIndexOf(' · by '); return (k < 0 ? '' : t.slice(0, k)).trim();
+  }
+  function empFromRec_(code, name, desig, dept) {
+    code = String(code || '').trim(); name = String(name || '').trim();
+    var e = code ? ST.emps.find(function (x) { return String(x.emp_code || '').trim() === code; }) : null;
+    if (e) return e;
+    return name ? { person_name: name, emp_code: code, designation: desig || '', department: dept || '' } : null;
+  }
+  async function takeEdit_() {
+    var p = null;
+    try { p = JSON.parse(localStorage.getItem(KEY_EDIT) || 'null'); } catch (e) { p = null; }
+    if (!p || !p.id) return false;
+    if (Date.now() - (+p.at || 0) > 10 * 60000) { try { localStorage.removeItem(KEY_EDIT); } catch (e) { } return false; }
+    if (!$('view') || !ST.store) return false;   // the page is still starting: start() takes it
+    if (p.store && ST.store && p.store !== ST.store) return false;   // the other store's page takes it
+    try { localStorage.removeItem(KEY_EDIT); } catch (e) { }
+    while (SHEETS.length) closeSheet();
+    try { if (p.kind === 'IN') await editRecv_(p); else await editSend_(p); }
+    catch (e) { toast('The Transfer could not be opened for edit: ' + esc(e.message || e), 'error'); }
+    return true;
+  }
+  window.addEventListener('message', function (ev) { if (ev && ev.data && ev.data.type === 'sarv-tf-edit' && ev.origin === location.origin) takeEdit_(); });
+  async function editSend_(p) {
+    var h = await SB.from('outward_entries').select('*').eq('id', p.id).single(); if (h.error) throw h.error;
+    var o = h.data;
+    if (isStoreRecordCancelled_(o.notes)) throw new Error(o.document_no + ' is cancelled.');
+    var lq = await SB.from('outward_lines').select('*,items(*)').eq('outward_id', o.id).order('id'); if (lq.error) throw lq.error;
+    try { await loadEmps(); } catch (e) { }
+    var got = await SB.from('inward_entries').select('document_no,notes').eq('nature_of_inward', 'Transfer').ilike('notes', NOTE_IN).eq('gate_pass_no', o.document_no).limit(5);
+    var rcv = (got.data || []).filter(function (r) { return !isStoreRecordCancelled_(r.notes); });
+    if (rcv.length && !confirm(o.document_no + ' is already received as ' + rcv.map(function (r) { return r.document_no; }).join(', ') + '.\n\nChange the Send anyway? The Receipt is not changed with it.')) return;
+    var own = {};
+    var rows = (lq.data || []).map(function (l) {
+      var it = l.items || { id: l.item_id, name: l.item_name || '', uom: l.uom || '' }, fab = /FABRIC/i.test(String(it.category || ''));
+      own[l.item_id] = (own[l.item_id] || 0) + pNum(l.qty);
+      var mn = String(l.machine_name || '').trim(), mo = String(l.machine_no || '').trim();
+      return { it: it, qty: String(pNum(l.qty)), wt: pNum(l.weight) > 0 ? String(pNum(l.weight)) : '', wu: l.weight_unit || 'KGS', fab: fab, lot: fab ? mo.toUpperCase() : '', mach: !fab && mn ? { name: mn, no: mo } : null };
+    });
+    ST.d = { editId: o.id, editNo: o.document_no, rcrId: p.rcrId || null, own: own, keepGateOut: o.gate_out_no || null, date: o.outward_date || today(),
+      inv: String(o.gate_pass_no || ''), invAuto: false, emp: empFromRec_(o.receiver_emp_code, o.receiver_name, o.receiver_designation, o.receiver_department),
+      veh: String(o.transport || ''), rem: noteRem_(o.notes, false), rows: rows, gate: null };
+    go('send', true);
+    toast('Editing <b>' + esc(o.document_no) + '</b>: change what is needed and press Update. It is saved under the same number.', 'success');
+  }
+  async function editRecv_(p) {
+    var h = await SB.from('inward_entries').select('*').eq('id', p.id).single(); if (h.error) throw h.error;
+    var r = h.data;
+    if (isStoreRecordCancelled_(r.notes)) throw new Error(r.document_no + ' is cancelled.');
+    var oq = await SB.from('outward_entries').select('*').eq('document_no', r.gate_pass_no).limit(1); if (oq.error) throw oq.error;
+    var o = (oq.data || [])[0]; if (!o) throw new Error('The Send ' + (r.gate_pass_no || '') + ' of this Receipt was not found.');
+    var lq = await SB.from('outward_lines').select('item_id,qty,uom,weight,weight_unit,machine_no,machine_name,items(*)').eq('outward_id', o.id).order('id'); if (lq.error) throw lq.error;
+    var iq = await SB.from('inward_lines').select('*').eq('inward_id', r.id).order('id'); if (iq.error) throw iq.error;
+    try { await loadEmps(); } catch (e) { }
+    try { await loadGate(); } catch (e) { }
+    var used = {};
+    var lines = (lq.data || []).map(function (l) {
+      var fabL = /FABRIC/i.test(String((l.items && l.items.category) || '')), tx = fabL ? String(l.machine_no || '') : mchLab({ name: String(l.machine_name || '').trim(), no: String(l.machine_no || '').trim() }).replace(/^ | /, '');
+      var q = pNum(l.qty), w = pNum(l.weight), wu = l.weight_unit || 'KGS';
+      var k = -1; (iq.data || []).some(function (x, i) { if (!used[i] && String(x.item_id) === String(l.item_id)) { k = i; return true; } return false; });
+      var x = k >= 0 ? (used[k] = 1, iq.data[k]) : null;
+      return { item_id: l.item_id, fabL: fabL, lot: tx ? [tx] : [], qty: q, weight: w, wu: wu, uom: l.uom || (l.items && l.items.uom) || '', it: l.items || {},
+        rq: String(x ? pNum(x.qty) : 0), rw: x && pNum(x.weight) > 0 ? String(pNum(x.weight)) : '', ru: (x && x.weight_unit) || wu };
+    });
+    var m = /received by (.+?) \(([^)]+)\)\s*$/.exec(String(r.notes || ''));
+    o.cnt = { n: (lq.data || []).length, q: (lq.data || []).reduce(function (a, l) { return a + pNum(l.qty); }, 0) };
+    var hk = false; try { var pq = await SB.from('pdf_documents').select('variant').eq('document_no', r.document_no).eq('variant', 'INVOICE').limit(1); hk = !pq.error && !!(pq.data || []).length; } catch (e) { }
+    ST.sel = { o: o, lines: lines, kanta: [], hasKanta: hk, emp: m ? empFromRec_(m[2], m[1]) : null, date: r.receiving_date || today(), rem: noteRem_(r.notes, true),
+      editId: r.id, editNo: r.document_no, rcrId: p.rcrId || null, gateEntryNo: r.gate_entry_no || null };
+    go('recv', true);
+    recvSheet();
+    toast('Editing Receipt <b>' + esc(r.document_no) + '</b>: change the received qty / weight and press Update.', 'success');
+  }
+  // the edit's one-time approval is used up once it is saved (Record Change Approval); never stops the save
+  async function useRcr_(id) {
+    if (!id || typeof sarvRcrRpc_ !== 'function') return;
+    try { var r = await sarvRcrRpc_('rcr_use', { p_id: id }); if (!r.ok) toast('The saved change could not close its approval (' + esc(r.detail || r.error) + '). Tell the Admin.', 'warn'); } catch (e) { }
+  }
   /* INVOICE NO. (2026-12-17): a Transfer with a FABRIC line takes the Invoice No. BY HAND (the fabric invoice numbers are their own series); any other Transfer gets
      the NEXT SERIAL of this store's non-fabric Transfers filled in (the highest all-digit Invoice No. among its Transfers that have no fabric line, + 1; Store 1 and
      Store 2 each count on their own), and it can be edited. d.invAuto = the box still holds the number we filled; typing makes it the user's own. Adding a
@@ -262,7 +352,7 @@
   function paintSend() {
     var d = ST.d || (ST.d = newDraft()), from = ST.store, to = other(from), tot = 0;
     var rows = d.rows.map(function (r, i) {
-      var have = pNum(ST.stock[r.it.id]), all = d.rows.reduce(function (a, x) { return a + (x.it.id === r.it.id ? pNum(x.qty) : 0); }, 0), after = have - all;
+      var have = pNum(ST.stock[r.it.id]) + pNum((d.own || {})[r.it.id]), all = d.rows.reduce(function (a, x) { return a + (x.it.id === r.it.id ? pNum(x.qty) : 0); }, 0), after = have - all;
       return '<button type="button" class="item" data-edit="' + i + '"><span class="qty">' + esc(nNum_(r.qty)) + ' ' + esc(r.it.uom || '') + '</span><b>' + esc(r.it.name) + '</b>'
         + '<div class="sub">' + esc(itemSub2(r.it)) + (r.fab ? ' · Lot ' + esc(r.lot) : '') + (!r.fab && r.mach ? ' · Machine ' + esc(mchLab(r.mach)) : '') + (r.wt > 0 ? ' · Wt ' + esc(nNum_(r.wt)) + ' ' + esc(r.wu) : '') + '</div>'
         + (ST.stockOk ? '<div class="stk">Stock in ' + esc(lab(from)) + ': <b>' + esc(nNum_(have)) + '</b> → after this entry: <b class="' + (after < 0 ? 'neg' : '') + '">' + esc(nNum_(+after.toFixed(4))) + '</b></div>' : '') + '</button>';
@@ -272,12 +362,13 @@
         + '<div class="sub">Gate Item Remarks: ' + esc(g.remarks || '-') + '</div><div class="sub">Approved by ' + esc((g.approver || {}).name || '-') + ((g.approver || {}).desig ? ' (' + esc(g.approver.desig) + ')' : '') + '</div>'
         + '<div class="sub"><button type="button" class="pill" id="gateOff" style="margin-top:6px">Remove the gate link</button></div></div></div>'
       : '';
-    $('view').innerHTML = gateCard +
+    var ed = !!d.editId;
+    $('view').innerHTML = (ed ? '<div class="ok-note" style="display:flex;align-items:center;gap:10px"><span style="flex:1">Editing <b>' + esc(d.editNo) + '</b> (from ERP Print History). It is saved under the same number.</span><button type="button" class="pill" id="edOff">Cancel edit</button></div>' : '') + gateCard +
       '<div class="sec">Transfer</div><div class="grp">'
       + '<div class="row"><span class="l">Entry Type</span><span class="v set" style="color:var(--tint);font-weight:600">TRANSFER TO ' + esc(lab(to)) + '</span></div>'
-      + '<div class="row"><span class="l">Transfer No.</span><span class="v set" id="noV">(Auto on Submit)</span></div>'
+      + '<div class="row"><span class="l">Transfer No.</span><span class="v set" id="noV">' + (ed ? esc(d.editNo) : '(Auto on Submit)') + '</span></div>'
       + '<label class="row req" id="rInv"><span class="l">Invoice No.</span><input class="v" id="fInv" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="Required" value="' + esc(d.inv) + '"></label>'
-      + '<div class="row"><span class="l">Date</span><span class="v set" id="fDate">' + esc(STAMP(today() + 'T00:00:00').slice(0, 10)) + ' (today)</span></div>'
+      + '<div class="row"><span class="l">Date</span><span class="v set" id="fDate">' + (ed ? esc(STAMP(d.date + 'T00:00:00').slice(0, 10)) + ' (as saved)' : esc(STAMP(today() + 'T00:00:00').slice(0, 10)) + ' (today)') + '</span></div>'
       + '<div class="row"><span class="l">From</span><span class="v">' + esc(lab(from) + ' · ' + party(from)) + '</span></div>'
       + '<div class="row"><span class="l">To</span><span class="v">' + esc(lab(to) + ' · ' + party(to)) + '</span></div>'
       + '<button type="button" class="row req" id="rWho"><span class="l">Receiver / Sent by</span><span class="v ' + (d.emp ? 'set' : '') + '">' + (d.emp ? esc(empLabel(d.emp)) : 'Choose') + '</span><span class="chev">›</span></button>'
@@ -289,11 +380,12 @@
       + (ST.stockOk ? '' : '<div class="sec f"><span class="spin"></span>Reading the stock of ' + esc(lab(from)) + '...</div>')
       + '<div class="sec">Remarks</div><div class="grp"><label class="row stack"><textarea class="v" id="fRem" rows="2" placeholder="Optional">' + esc(d.rem) + '</textarea></label></div>'
       + '<div class="err" id="err"></div>'
-      + '<button type="button" class="btn" data-submit="1" id="subBtn">Submit Transfer</button>'
+      + '<button type="button" class="btn" data-submit="1" id="subBtn">' + (ed ? 'Update ' + esc(d.editNo) : 'Submit Transfer') + '</button>'
       + '<div class="sec f" style="margin-top:10px">The number above is the Store Gate Pass No. the gates use. ' + esc(lab(to)) + ' receives it afterwards from the Receive tab. No stock condition: the figures are shown for information.</div>';
     if ($('gateOff')) $('gateOff').addEventListener('click', function () { d.gate = null; paintSend(); });
+    if ($('edOff')) $('edOff').addEventListener('click', function () { if (!confirm('Stop editing ' + d.editNo + '? Nothing is changed.')) return; ST.d = newDraft(); go('send', true); });
     $('fInv').addEventListener('input', function () { d.inv = $('fInv').value.toUpperCase(); d.invAuto = false; });
-    invApply(d);   // Fabric = by hand, anything else = the next serial (editable)
+    if (!ed) invApply(d);   // Fabric = by hand, anything else = the next serial (editable); an edit keeps its own Invoice No.
     $('fVeh').addEventListener('input', function () { d.veh = $('fVeh').value.toUpperCase(); });
     $('fRem').addEventListener('input', function () { d.rem = $('fRem').value; });
     [].forEach.call(document.querySelectorAll('[data-veh]'), function (b) { b.addEventListener('click', function () { d.veh = b.getAttribute('data-veh'); $('fVeh').value = d.veh; }); });
@@ -301,7 +393,7 @@
     $('addIt').addEventListener('click', function () { itemSheet(-1); });
     [].forEach.call(document.querySelectorAll('[data-edit]'), function (b) { b.addEventListener('click', function () { itemSheet(+b.getAttribute('data-edit')); }); });
     $('subBtn').addEventListener('click', saveSend);
-    nextNo('TGOUT', from).then(function (n) { var e = $('noV'); if (e && ST.tab === 'send') e.textContent = n ? n : '(Auto on Submit)'; }).catch(function () { });
+    if (!ed) nextNo('TGOUT', from).then(function (n) { var e = $('noV'); if (e && ST.tab === 'send' && !(ST.d && ST.d.editId)) e.textContent = n ? n : '(Auto on Submit)'; }).catch(function () { });
     if (!ST.tried && (!ST.items.length || !ST.stockOk || !ST.veh.length)) refreshSend();
   }
   async function refreshSend() {
@@ -485,8 +577,8 @@
   }
   async function saveSend() {
     showErr('');
-    var d = ST.d, from = ST.store, to = other(from);
-    d.inv = ($('fInv').value || '').trim().toUpperCase().replace(/\s+/g, ' '); d.veh = ($('fVeh').value || '').trim().toUpperCase().replace(/ {2,}/g, ' '); d.rem = ($('fRem').value || '').trim(); d.date = today();
+    var d = ST.d, from = ST.store, to = other(from), ed = !!d.editId;
+    d.inv = ($('fInv').value || '').trim().toUpperCase().replace(/\s+/g, ' '); d.veh = ($('fVeh').value || '').trim().toUpperCase().replace(/ {2,}/g, ' '); d.rem = ($('fRem').value || '').trim(); if (!ed) d.date = today();
     var want = new Map(), bad = '';
     d.rows.forEach(function (r) {
       var qty = pNum(r.qty), wt = pNum(r.wt), wu = r.wu || 'KGS', lot = r.fab ? String(r.lot || '').trim().toUpperCase() : '';
@@ -507,36 +599,40 @@
     var emp = d.emp;
     if (!emp) return showErr('Choose the Receiver / Sent by from the Employee list (compulsory).');
     if (!SB_READY) return showErr('Please configure the Supabase URL/key.');
-    if (await sarvSaveLostCheck_(KEY_OUT)) return;
+    if (!ed && await sarvSaveLostCheck_(KEY_OUT)) return;
     setBusy(true);
     try {
       var items = Array.from(want.values());
       if (!(await sarvStoreReady_())) { showErr(sarvStoreLabel() + ' needs sql/STORE1_MIGRATION.sql to be run first. Nothing was saved.'); return; }
       {   // the same Invoice No. on another live Transfer of this store = a repeat
         var dq = await SB.from('outward_entries').select('document_no,notes').eq('store', from).eq('nature_of_dispatch', 'Transfer').ilike('notes', NOTE_OUT).eq('gate_pass_no', d.inv).limit(20);
-        var dup = (!dq.error ? (dq.data || []) : []).filter(function (r) { return !isStoreRecordCancelled_(r.notes); });
+        var dup = (!dq.error ? (dq.data || []) : []).filter(function (r) { return !isStoreRecordCancelled_(r.notes) && (!ed || r.document_no !== d.editNo); });
         if (dup.length) { showErr('Invoice No. ' + d.inv + ' is already on ' + dup.map(function (r) { return r.document_no; }).join(', ') + '. Check it: one Invoice No. is for one Transfer.'); return; }
       }
       setBusy(false);
-      var sign = await sarvSubmitPinGate_('Submit Transfer ' + lab(from) + ' → ' + lab(to));
+      var sign = await sarvSubmitPinGate_((ed ? 'Update Transfer ' + d.editNo + ' · ' : 'Submit Transfer ') + lab(from) + ' → ' + lab(to));
       if (!sign) return;
       setBusy(true);
       var note = 'Inter-Transfer ' + lab(from) + ' → ' + lab(to) + (d.rem ? ' · ' + d.rem : '') + ' · by ' + (sign.name || '') + ' · receiver ' + empLabel(emp);
       var head = { entry_type: 'OUTWARD', outward_date: d.date, party_name: party(to), location: loc(to), receiver_name: emp.person_name, receiver_emp_code: emp.emp_code, receiver_designation: emp.designation || null, receiver_department: emp.department || null, transport: d.veh || null, notes: note,
         nature_of_dispatch: 'Transfer', gate_pass_no: d.inv, store: from };
       if (d.gate && d.gate.no) head.gate_out_no = d.gate.no;   // booked against an approved gate Out entry (the ERP Gate Entry Board card leaves)
+      else if (ed && d.keepGateOut) head.gate_out_no = d.keepGateOut;   // an edit keeps the gate Out entry it was booked against
+      if (ed) delete head.store;   // an edit keeps its store (the ERP's edit does the same)
       var lines = items.map(function (x) { var l = { item_id: x.it.id, qty: x.qty, uom: x.it.uom || null }; if (x.lot) l.machine_no = x.lot; else if (x.mach) { l.machine_name = x.mach.name; if (x.mach.no) l.machine_no = x.mach.no; } if (x.wt > 0) { l.weight = x.wt; l.weight_unit = x.wu; } return l; });
-      var saved = await sarvAtomicSave_('store_outward_save', KEY_OUT, null, SARV_DOC_NO_CFG.TGOUT.prefix(from), head, lines);
+      var saved = await sarvAtomicSave_('store_outward_save', KEY_OUT, ed ? d.editId : null, SARV_DOC_NO_CFG.TGOUT.prefix(from), head, lines);
       var no = saved.no, id = saved.row.id;
       sarvSaveKeyDrop_(KEY_OUT);
+      try { if (typeof sarvRecheckSaid_ === 'function') sarvRecheckSaid_(saved, no); } catch (e) { }
       var pdfs = null, dd = { outwardNo: no, entryType: 'OUTWARD', date: d.date, natureOfDispatch: 'Transfer', partyName: party(to), location: loc(to), targetReturnDate: '', transport: d.veh,
         gatePass: d.inv, lotNo: '', interTransfer: true, receiverName: emp.person_name, designation: emp.designation || '', department: emp.department || '', remarks: d.rem, trimsLot: null, issuer: null, store: from };
       var rows = items.map(function (x) { return { itemName: x.it.name, itemDesc: x.it.description || '', make: x.it.make || '', category: x.it.category || '', machineName: x.lot ? '' : (x.mach ? x.mach.name : ''), machineNo: x.lot || (x.mach ? x.mach.no : ''), lotLine: !!x.lot, qty: x.qty, qtyUom: x.it.uom || '', weight: x.wt > 0 ? x.wt : 0, wUnit: x.wt > 0 ? x.wu : '', itemId: x.it.id, issueLotNo: '', trimsSheetOrder: '' }; });
-      try { sarvPendingStoreSign = sign; pdfs = await generateStorePdfs('OUTWARD', dd, rows, id, null, { images: [] }); }
+      try { sarvPendingStoreSign = sign; pdfs = await generateStorePdfs('OUTWARD', dd, rows, id, null, { images: [], isEdit: ed, withEditLog: ed }); }
       catch (e) { console.warn('[SARV] Inter-Transfer PDF:', e); toast('Transfer ' + esc(no) + ' is saved, but its PDF could not be built: ' + esc(e.message || e) + '. Use ERP › Print History › Make PDF.', 'warn'); }
       if (!pdfs || !pdfs.SINGLE || !pdfs.SINGLE.blob) toast('Transfer ' + esc(no) + ' is saved, but its Store Bill PDF was not built. Open it in ERP › Print History and press Make PDF (the gate looks for this PDF).', 'warn');
+      if (ed) await useRcr_(d.rcrId);   // RECORD CHANGE APPROVAL: the one-time edit is used up
       ST.d = newDraft(); ST.stockOk = false; ST.invNext = null;   // the next serial is read again for the next Transfer
-      doneSheet('Transfer sent', no, lab(from) + ' → ' + lab(to), 'Give this number as the Store Gate Pass No. at the gate.', pdfs, 'TRANSFER ' + no + ' — ' + lab(from) + ' → ' + lab(to), function () { go('send', true); });
+      doneSheet(ed ? 'Transfer updated' : 'Transfer sent', no, lab(from) + ' → ' + lab(to), 'Give this number as the Store Gate Pass No. at the gate.', pdfs, 'TRANSFER ' + no + ' — ' + lab(from) + ' → ' + lab(to), function () { go('send', true); });
     } catch (e) {
       showErr(e && e.sarvSave ? sentence(e.message) : 'Not saved: ' + ((e && e.message) || e));
     } finally { setBusy(false); }
@@ -643,13 +739,87 @@
     var list = ST.pend.slice().sort(function (a, b) { return rank(a) - rank(b); });
     $('view').innerHTML = '<div class="sec f" style="margin-top:12px">Every Transfer submitted by ' + esc(lab(from)) + ' shows here at once with its pipeline. The Receipt (Inward NB, TG / IN) can be made only when it reaches the last step: the gate-in is recorded.</div>'
       + (ST.gateNote ? '<div class="ok-note" style="color:var(--warn)">' + esc(ST.gateNote) + '</div>' : '')
-      + (list.length ? list.map(function (r) { return cardHtml(r, ST.gate[keyOf(r)], null, { receive: true }); }).join('') : '<div class="empty">Nothing is waiting to be received.</div>');
+      + (list.length ? list.map(function (r) { return cardHtml(r, ST.gate[keyOf(r)], null, { receive: true }); }).join('') : '<div class="empty">Nothing is waiting to be received.</div>')
+      + (isAdmin() ? '<button type="button" class="btn gray" id="cvBtn" style="margin-top:18px">Fix a wrong Outward (Admin)</button><div class="sec f">An Outward of ' + esc(lab(from)) + ' saved from the ordinary Outward form (Nature Repair / Outward ...) that is really a Transfer to ' + esc(lab(me)) + ': make it an Inter-Transfer under the SAME bill no., then receive it here.</div>' : '');
     [].forEach.call($('view').querySelectorAll('[data-pick]'), function (b) { b.addEventListener('click', function () { pickTransfer(b.getAttribute('data-pick')); }); });
+    var cv = $('cvBtn'); if (cv) cv.addEventListener('click', function () { convertSheet(''); });
   }
+
+  /* ADMIN: A WRONG OUTWARD BECOMES AN INTER-TRANSFER (2026-12-22, sql/STORE_TRANSFER_CONVERT_MIGRATION.sql). Case SIHF-I/OUT/2026-27/745: a Store 1 → Store 2
+     transfer saved from Material Outward with Nature Repair. The Receive list knows a Transfer only by Nature Transfer + the note "Inter-Transfer ...", so it
+     never showed. stf_convert_check (read only) shows the bill, its items, its gate entries and why it can / cannot be converted; stf_convert_outward (Admin +
+     own PIN + reason) sets Nature Transfer, party / location = the other unit, no Target Return Date, the Invoice No. typed, and the Inter-Transfer note. The
+     bill number never changes; the receive is then made here as for any Transfer (gate Out + gate-in still needed). Logged in store_transfer_convert_log. */
+  function convertSheet(no0) {
+    var S = { no: no0 || '', chk: null, inv: '', rsn: '', pin: '' };
+    var rec = openSheet('Fix a wrong Outward', '', { right: 'Convert', onOk: function () { go_(); } });
+    function draw() {
+      var c = S.chk, r = c && c.row;
+      rec.body.innerHTML = '<div class="sec">Outward No.</div><div class="grp"><div class="row"><input class="v" id="cvNo" style="text-align:left" placeholder="e.g. SIHF-I/OUT/2026-27/745" value="' + esc(S.no) + '" autocomplete="off"></div></div>'
+        + '<button type="button" class="btn sec2" id="cvChk">Check</button>'
+        + (c ? (c.err ? '<div class="err on">' + esc(c.err) + '</div>'
+          : '<div class="sec">Bill</div><div class="grp">'
+            + [['Bill No.', r.no], ['Store', lab(r.store) + '  →  ' + lab(other(r.store))], ['Entry Type', r.type], ['Nature now', r.nature || '-'], ['Party', r.party || '-'], ['Date', r.date ? STAMP(r.date + 'T00:00:00').slice(0, 10) : '-'], ['Receiver', r.receiver || '-'], ['Vehicle', r.transport || '-'], ['Invoice No.', r.invoice || '-']]
+                .map(function (x) { return '<div class="row"><span class="l">' + esc(x[0]) + '</span><span class="v set">' + esc(x[1]) + '</span></div>'; }).join('') + '</div>'
+            + '<div class="sec">Items</div><div class="grp">' + ((c.lines || []).map(function (l) { return '<div class="item"><b>' + esc(l.item || '') + '</b><span class="qty">' + esc(nNum_(l.qty) + ' ' + (l.uom || '')) + '</span><div class="sub">' + esc(l.category || '') + (pNum(l.weight) > 0 ? ' · ' + esc(nNum_(l.weight) + ' ' + (l.wu || '')) : '') + '</div></div>'; }).join('') || '<div class="item">No items</div>') + '</div>'
+            + '<div class="sec">Gate</div><div class="grp">' + ((c.gate || []).map(function (g) { return '<div class="row"><span class="l">' + esc((g.gate === 'G1' ? 'Gate-1' : 'Gate-2') + ' · ' + g.category) + '</span><span class="v set">' + esc((g.no || '') + ' · ' + (g.status || '') + ' · ' + STAMP(g.at)) + '</span></div>'; }).join('') || '<div class="row"><span class="v">No gate entry yet: the sending gate sends it as a Unit Transfer after the conversion.</span></div>') + '</div>'
+            + (c.why ? '<div class="err on">' + esc(c.why) + '</div>'
+              : '<div class="sec">Conversion</div><div class="grp">'
+                + '<label class="row"><span class="l">Invoice No.</span><input class="v" id="cvInv" placeholder="' + esc(r.invoice || 'Optional') + '" value="' + esc(S.inv) + '" autocomplete="off"></label>'
+                + '<label class="row stack req"><span class="l">Reason</span><textarea class="v" id="cvRsn" rows="2" placeholder="Why it was saved wrong (5 letters or more)">' + esc(S.rsn) + '</textarea></label>'
+                + '<label class="row req"><span class="l">Your PIN</span><input class="v" id="cvPin" type="password" inputmode="numeric" data-pin autocomplete="new-password" value="' + esc(S.pin) + '"></label></div>'
+                + '<div class="sec f">After Convert the bill is a Store Inter-Transfer ' + esc(lab(r.store)) + ' → ' + esc(lab(other(r.store))) + ' (same no. ' + esc(r.no) + '): Nature Transfer, party ' + esc(party(other(r.store))) + ', no Target Return Date. Items and stock do not change. It then shows in ' + esc(lab(other(r.store))) + ' › Receive. To print the bill with the new Nature use ERP › Print History › Preview › Rebuild PDF.</div>'))
+          : '')
+        + '<div class="err" id="cvErr"></div>';
+      var q = function (id) { return rec.body.querySelector('#' + id); };
+      q('cvNo').addEventListener('input', function (e) { S.no = e.target.value; });
+      q('cvNo').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); check(); } });
+      q('cvChk').addEventListener('click', check);
+      if (q('cvInv')) q('cvInv').addEventListener('input', function (e) { S.inv = e.target.value; });
+      if (q('cvRsn')) q('cvRsn').addEventListener('input', function (e) { S.rsn = e.target.value; });
+      if (q('cvPin')) q('cvPin').addEventListener('input', function (e) { S.pin = e.target.value; });
+    }
+    async function check() {
+      S.no = String(S.no || '').trim().toUpperCase(); if (!S.no) return;
+      S.chk = { err: '' }; rec.body.querySelector('#cvChk').innerHTML = '<span class="spin"></span>Checking...';
+      try {
+        var r = await SB.rpc('stf_convert_check', { p_token: tok(), p_doc: S.no });
+        if (r.error) S.chk = { err: /stf_convert_check|function/i.test(r.error.message || '') ? 'The server is not set up: run sql/STORE_TRANSFER_CONVERT_MIGRATION.sql once.' : (r.error.message || 'Could not check.') };
+        else if (!r.data || r.data.success === false) S.chk = { err: (r.data && (r.data.message || ({ NOT_ADMIN: 'Only the Admin can do this.', NOT_FOUND: 'No Outward with this number.' })[r.data.error] || r.data.error)) || 'Could not check.' };
+        else S.chk = r.data;
+      } catch (e) { S.chk = { err: 'Could not check: ' + (e.message || e) }; }
+      draw();
+    }
+    async function go_() {
+      var err = rec.body.querySelector('#cvErr'), say = function (m) { err.textContent = m; err.classList.toggle('on', !!m); if (m) err.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+      var c = S.chk;
+      if (!c || c.err || !c.row) return say('Type the Outward No. and press Check first.');
+      if (c.why) return say(c.why);
+      if (String(c.row.no).toUpperCase() !== String(S.no).trim().toUpperCase()) return say('The number was changed: press Check again.');
+      if (String(S.rsn || '').trim().length < 5) return say('Write the reason (5 letters or more).');
+      if (String(S.pin || '').length < 4) return say('Type your PIN.');
+      if (ST.busy) return; ST.busy = true;
+      try {
+        var r = await SB.rpc('stf_convert_outward', { p_token: tok(), p_pin: S.pin, p_doc: c.row.no, p_reason: S.rsn.trim(), p_invoice: String(S.inv || '').trim() || null });
+        if (r.error) return say(r.error.message || 'Not converted.');
+        var d = r.data || {};
+        if (d.success === false) { if (d.error === 'PIN_INVALID') { S.pin = ''; var p = rec.body.querySelector('#cvPin'); if (p) p.value = ''; } return say(d.message || ({ NOT_ADMIN: 'Only the Admin can do this.', PIN_INVALID: 'Wrong PIN.' })[d.error] || d.error || 'Not converted.'); }
+        closeSheet(rec);
+        toast(esc(d.no) + ' is now a Store Inter-Transfer ' + esc(lab(d.from)) + ' → ' + esc(lab(d.to)) + '. Receive it in ' + esc(lab(d.to)) + ' › Receive.');
+        if (ST.tab === 'recv') paintRecv();
+      } catch (e) { say('Not converted: ' + ((e && e.message) || e)); }
+      finally { ST.busy = false; }
+    }
+    draw();
+    if (S.no) check();
+  }
+  /* the SENDING gate must have marked the Transfer OUT (its TRANSFER OUT gate entry, linked from the gate-in): no Out at Gate-X = no Receive (2026-12-23, server: sql/GATE_TRANSFER_IN_NEEDS_OUT_MIGRATION.sql) */
+  function gateOutOk(g) { return !!(g && !g.transit && g.trf && g.trf.out && g.trf.out.at); }
   async function pickTransfer(id) {
     var o = ST.pend.find(function (r) { return String(r.id) === String(id); }); if (!o) return;
     var g0 = ST.gate[keyOf(o)];
     if (!g0 || g0.transit) return toast(esc(o.document_no) + ' has not reached the last step: it can be received only after the gate-in is recorded.', 'warn');
+    if (!gateOutOk(g0)) return toast(esc(o.document_no) + ' has no Out recorded at the sending gate: it cannot be received until that gate has marked it Out.', 'warn');
     var lq = await SB.from('outward_lines').select('item_id,qty,uom,weight,weight_unit,machine_no,machine_name,items(*)').eq('outward_id', o.id).order('id');
     if (lq.error || !(lq.data || []).length) return toast('The items of ' + esc(o.document_no) + ' could not be read.', 'error');
     /* ONE receive line per SENT line (2026-12-17): the lines used to be merged by item, so the same fabric sent in two Lots (SIHF-I/TF/OUT/2026-27/1031:
@@ -659,19 +829,38 @@
       var q = pNum(l.qty), w = pNum(l.weight), wu = l.weight_unit || 'KGS';
       return { item_id: l.item_id, fabL: fabL, lot: tx ? [tx] : [], qty: q, weight: w, wu: wu, uom: l.uom || (l.items && l.items.uom) || '', it: l.items || {}, rq: String(q), rw: w > 0 ? String(w) : '', ru: wu };
     });
-    ST.sel = { o: o, lines: lines, emp: null, date: today(), rem: '' };
+    ST.sel = { o: o, lines: lines, kanta: [], emp: null, date: today(), rem: '' };
     recvSheet();
   }
+  /* KANTA PHOTO ON RECEIVE (2026-12-23): the photo of the weighing scale (Kanta) at receiving. COMPULSORY when the Transfer has a FABRIC line (category FABRIC) that is
+     received (qty > 0), optional for everything else. 1-6 photos, camera or gallery, each shrunk to 1600 px JPEG; they become the Receipt's Original Invoice PDF
+     (generateStorePdfs opts.images, named "<Receipt No.> · KANTA PHOTO i of n"), which Bill Check shows as the Actual Bill. An edit of a Receipt that already has
+     its photos (an INVOICE PDF) may keep them: new photos replace them. */
+  var KANTA_MAX = 6;
+  function kantaFit_(file) {
+    return new Promise(function (ok, no) {
+      var rd = new FileReader(); rd.onerror = function () { no(new Error('read')); };
+      rd.onload = function () {
+        var im = new Image(); im.onerror = function () { no(new Error('image')); };
+        im.onload = function () { var k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)), w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+          var cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d').drawImage(im, 0, 0, w, h); ok(cv.toDataURL('image/jpeg', 0.85)); };
+        im.src = rd.result;
+      };
+      rd.readAsDataURL(file);
+    });
+  }
+  var kantaNeed_ = function (S) { return S.lines.some(function (l) { return l.fabL && pNum(l.rq) > 0; }); };
   function recvSheet() {
     var S = ST.sel, o = S.o, me = ST.store, from = other(me);
-    var rec = openSheet('Receive ' + o.document_no, '', { right: 'Submit', onOk: function () { saveRecv(rec); }, locked: false });
+    S.kanta = S.kanta || [];
+    var rec = openSheet((S.editId ? 'Edit ' + S.editNo : 'Receive ' + o.document_no), '', { right: S.editId ? 'Update' : 'Submit', onOk: function () { saveRecv(rec); }, locked: false });
     function draw() {
       rec.body.innerHTML = '<div class="sec">Transfer</div><div class="grp">'
         + '<div class="row"><span class="l">Entry Type</span><span class="v set" style="color:var(--tint);font-weight:600">TRANSFER FROM ' + esc(lab(from)) + '</span></div>'
-        + '<div class="row"><span class="l">Receipt No.</span><span class="v set" id="noIn">(Auto on Submit)</span></div>'
+        + '<div class="row"><span class="l">Receipt No.</span><span class="v set" id="noIn">' + (S.editId ? esc(S.editNo) : '(Auto on Submit)') + '</span></div>'
         + '<div class="row"><span class="l">Against</span><span class="v set">' + esc(o.document_no) + '</span></div>'
         + '<div class="row"><span class="l">Invoice No.</span><span class="v set">' + esc(o.gate_pass_no || '-') + '</span></div>'
-        + '<div class="row"><span class="l">Receiving Date</span><span class="v set" id="rDate">' + esc(STAMP(today() + 'T00:00:00').slice(0, 10)) + ' (today)</span></div>'
+        + '<div class="row"><span class="l">Receiving Date</span><span class="v set" id="rDate">' + (S.editId ? esc(STAMP(S.date + 'T00:00:00').slice(0, 10)) + ' (as saved)' : esc(STAMP(today() + 'T00:00:00').slice(0, 10)) + ' (today)') + '</span></div>'
         + '<button type="button" class="row req" id="rWho2"><span class="l">Received by</span><span class="v ' + (S.emp ? 'set' : '') + '">' + (S.emp ? esc(empLabel(S.emp)) : 'Choose') + '</span><span class="chev">›</span></button></div>'
         + '<div class="sec">Items</div><div class="grp">' + S.lines.map(function (l, i) {
           return '<div class="item"><b>' + esc(l.it.name || '') + '</b><div class="sub">' + esc(itemSub2(l.it)) + '</div>' + (l.lot && l.lot.length ? '<div class="sub">' + (l.fabL ? 'Lot' : 'Machine') + ': <b>' + esc(l.lot.join(', ')) + '</b></div>' : '') + '<div class="sub">Sent: <b>' + esc(nNum_(l.qty)) + ' ' + esc(l.uom) + '</b>' + (l.weight > 0 ? ' · ' + esc(nNum_(l.weight) + ' ' + l.wu) : '') + '</div>'
@@ -679,15 +868,31 @@
             + '<label style="flex:1"><span class="hint">Received weight</span><input data-rw="' + i + '" type="number" inputmode="decimal" min="0" step="any" placeholder="Optional" value="' + esc(l.rw) + '" style="width:100%;background:var(--fill);border:0;border-radius:9px;padding:9px 10px;outline:0"></label>'
             + '<label style="width:78px"><span class="hint">Unit</span><select data-ru="' + i + '" style="width:100%;background:var(--fill);border:0;border-radius:9px;padding:9px 6px;outline:0">' + WUNITS.map(function (u) { return '<option' + (u === l.ru ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></label></div></div>';
         }).join('') + '</div>'
+        + (function () {
+            var anyFab = S.lines.some(function (l) { return l.fabL; });
+            return '<div class="sec">Kanta Photo' + (anyFab ? ' <span style="color:var(--bad)">*</span>' : ' (optional)') + '</div><div class="grp"><div class="row stack">'
+              + (S.kanta.length ? '<div style="display:flex;flex-wrap:wrap;gap:8px">' + S.kanta.map(function (src, i) { return '<div style="position:relative;width:76px;height:76px;border-radius:10px;overflow:hidden;background:var(--fill)"><img src="' + src + '" alt="" style="width:100%;height:100%;object-fit:cover"><button type="button" data-kx="' + i + '" style="position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:22px">✕</button></div>'; }).join('') + '</div>' : '')
+              + (S.kanta.length < KANTA_MAX ? '<div style="display:flex;gap:8px"><label class="btn sm sec2" style="cursor:pointer">Camera<input type="file" accept="image/*" capture="environment" data-kc hidden></label><label class="btn sm gray" style="cursor:pointer">Gallery<input type="file" accept="image/*" multiple data-kg hidden></label></div>' : '')
+              + '<div class="hint">' + (anyFab ? 'Compulsory: this Transfer has Fabric. Take the photo of the Kanta (weighing scale) with the fabric on it.' : 'Optional for this Transfer (no Fabric).')
+              + (S.editId && S.hasKanta && !S.kanta.length ? ' A Kanta photo is already saved with this Receipt: it stays unless you add new ones.' : '') + '</div></div></div>';
+          })()
         + '<div class="sec">Pipeline</div><div class="grp" style="padding:12px 16px">' + pipeHtml(stepsOf(o, ST.gate[keyOf(o)], null)) + '</div>'
         + '<div class="sec">Remarks</div><div class="grp"><label class="row stack"><textarea class="v" id="rRem" rows="2" placeholder="Compulsory when a received qty is less than the sent qty">' + esc(S.rem) + '</textarea></label></div>'
         + '<div class="err" id="rErr"></div>';
       rec.body.querySelector('#rRem').addEventListener('input', function (e) { S.rem = e.target.value; });
       rec.body.querySelector('#rWho2').addEventListener('click', function () { pickEmp(function (e) { S.emp = e; draw(); }); });
+      var addK = async function (files) {
+        var fs = [].slice.call(files || []), n = 0;
+        for (var i = 0; i < fs.length && S.kanta.length < KANTA_MAX; i++) { try { S.kanta.push(await kantaFit_(fs[i])); n++; } catch (e) { } }
+        if (!n && fs.length) toast('That photo could not be read. Choose it again.', 'warn');
+        var y = rec.body.scrollTop; draw(); rec.body.scrollTop = y;
+      };
+      [].forEach.call(rec.body.querySelectorAll('[data-kc],[data-kg]'), function (x) { x.addEventListener('change', function () { var fl = x.files; addK(fl).then(function () { try { x.value = ''; } catch (e) { } }); }); });
+      [].forEach.call(rec.body.querySelectorAll('[data-kx]'), function (b) { b.addEventListener('click', function () { S.kanta.splice(+b.getAttribute('data-kx'), 1); var y = rec.body.scrollTop; draw(); rec.body.scrollTop = y; }); });
       [].forEach.call(rec.body.querySelectorAll('[data-rq]'), function (x) { x.addEventListener('input', function () { S.lines[+x.getAttribute('data-rq')].rq = x.value; }); });
       [].forEach.call(rec.body.querySelectorAll('[data-rw]'), function (x) { x.addEventListener('input', function () { S.lines[+x.getAttribute('data-rw')].rw = x.value; }); });
       [].forEach.call(rec.body.querySelectorAll('[data-ru]'), function (x) { x.addEventListener('change', function () { S.lines[+x.getAttribute('data-ru')].ru = x.value; }); });
-      nextNo('TGIN', me).then(function (n) { var e = rec.body.querySelector('#noIn'); if (e) e.textContent = n || '(Auto on Submit)'; }).catch(function () { });
+      if (!S.editId) nextNo('TGIN', me).then(function (n) { var e = rec.body.querySelector('#noIn'); if (e) e.textContent = n || '(Auto on Submit)'; }).catch(function () { });
     }
     draw();
   }
@@ -710,7 +915,7 @@
     var S = ST.sel; if (!S) return;
     var err = sh.body.querySelector('#rErr'), say = function (m) { err.textContent = m; err.classList.toggle('on', !!m); if (m) err.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
     say('');
-    var me = ST.store, from = other(me), o = S.o, date = today(), rem = (S.rem || '').trim();
+    var ed = !!S.editId, me = ST.store, from = other(me), o = S.o, date = ed ? (S.date || today()) : today(), rem = (S.rem || '').trim();
     var lines = [], anyShort = false, bad = '';
     S.lines.forEach(function (l) {
       var q = pNum(l.rq);
@@ -724,26 +929,30 @@
     if (bad) return say(bad);
     if (!lines.length) return say('Enter the received qty of at least one item.');
     var emp = S.emp; if (!emp) return say('Choose Received by from the Employee list (compulsory).');
+    if (kantaNeed_(S) && !(S.kanta || []).length && !(S.editId && S.hasKanta)) return say('Upload the Kanta Photo: it is compulsory for a Transfer with Fabric.');
     if (anyShort && rem.length < 5) return say('A received qty is less than the sent qty: write the reason in Remarks.');
     var g = ST.gate[keyOf(o)];
-    if (!g || g.transit) return say('This Transfer has not reached the last step: it can be received only after the gate-in is recorded (' + (g ? 'it is still on the way' : 'it is not at the gate yet') + ').');
+    if (!ed && (!g || g.transit)) return say('This Transfer has not reached the last step: it can be received only after the gate-in is recorded (' + (g ? 'it is still on the way' : 'it is not at the gate yet') + ').');
+    if (!ed && !gateOutOk(g)) return say('The sending gate has not marked this Transfer Out (no Gate Out is recorded for it): it cannot be received.');
     if (!SB_READY) return say('Please configure the Supabase URL/key.');
-    if (await sarvSaveLostCheck_(KEY_IN)) return;
+    if (!ed && await sarvSaveLostCheck_(KEY_IN)) return;
     ST.busy = true;
     try {
-      await loadPending();
-      if (!ST.pend.some(function (r) { return String(r.id) === String(o.id); })) { say(o.document_no + ' was received just now. Close this and refresh the list.'); return; }
+      if (!ed) await loadPending();
+      if (!ed && !ST.pend.some(function (r) { return String(r.id) === String(o.id); })) { say(o.document_no + ' was received just now. Close this and refresh the list.'); return; }
       ST.busy = false;
-      var sign = await sarvSubmitPinGate_('Receive Transfer ' + o.document_no);
+      var sign = await sarvSubmitPinGate_((ed ? 'Update Receipt ' + S.editNo + ' · against ' : 'Receive Transfer ') + o.document_no);
       if (!sign) return;
       ST.busy = true;
       var note = 'Inter-Transfer received ' + lab(from) + ' → ' + lab(me) + ' · against ' + o.document_no + (rem ? ' · ' + rem : '') + ' · by ' + (sign.name || '') + ' · received by ' + empLabel(emp);
       var head = { entry_type: 'INWARD NB', receiving_date: date, supplier_name: party(from), notes: note, nature_of_inward: 'Transfer', gate_pass_no: o.document_no, invoice_no: o.gate_pass_no || null, store: me };
-      if (g && !g.transit && g.no) head.gate_entry_no = g.no;
+      if (ed) { delete head.store; if (S.gateEntryNo) head.gate_entry_no = S.gateEntryNo; }   // an edit keeps its store and the gate entry it was booked against
+      else if (g && !g.transit && g.no) head.gate_entry_no = g.no;
       var ls = lines.map(function (x) { var l = { item_id: x.l.item_id, qty: x.qty, uom: x.l.uom || null, rate: 0, gst_pct: 0, line_total: 0 }; if (x.wt > 0) { l.weight = x.wt; l.weight_unit = x.wu; } return l; });
-      var saved = await sarvAtomicSave_('store_inward_save', KEY_IN, null, SARV_DOC_NO_CFG.TGIN.prefix(me), head, ls);
+      var saved = await sarvAtomicSave_('store_inward_save', KEY_IN, ed ? S.editId : null, SARV_DOC_NO_CFG.TGIN.prefix(me), head, ls);
       var no = saved.no, id = saved.row.id;
       sarvSaveKeyDrop_(KEY_IN);
+      try { if (typeof sarvRecheckSaid_ === 'function') sarvRecheckSaid_(saved, no); } catch (e) { }
       var pdfs = null, d = { inwardNo: no, entryType: 'INWARD NB', receivingDate: date, supplier: party(from), state: '', poNum: '', prNum: '', invoiceNum: o.gate_pass_no || '', invoiceDate: '', gatePass: o.document_no,
         lotNo: '', machineName: '', natureOfInward: 'Transfer', remarks: rem, baseTotal: 0, totalTax: 0, taxable: 0, finalAmt: 0, gstRate: 0, freightExp: 0, roundOff: 0, netWeight: +lines.reduce(function (a, x) { return a + toKg(x.wt, x.wu); }, 0).toFixed(3), grossWeight: 0,
         freightRate: 0, freightAmt: 0, costOnYarn: 0, unloader: null, supplierRef: true, yarnUlNo: '', gateEntryNo: head.gate_entry_no || '', challan: null, foc: null, interTransfer: true, outwardAt: o.created_at || '', inwardAt: new Date().toISOString(), transferPipeline: pipelineOf(o, g, no, from, me, emp, sign), receivedBy: emp.person_name, receivedDesignation: emp.designation || '', receivedDepartment: emp.department || '', store: me };
@@ -751,12 +960,14 @@
         listPrice: 0, discountPct: 0, rate: 0, tax: 0, billBasis: 'QTY', poLineId: '', prLineId: '', poOrderedQty: 0, poReceivedQty: 0, poOrderedWeight: 0, poReceivedWeight: 0, poNo: '', poBillBasis: '', poUnitPrice: undefined,
         repairOutNo: '', repairOutQty: 0, repairReceivedQty: 0, repairOutWeight: 0, repairReceivedWeight: 0, itemId: x.l.item_id, prNo: '', fbRoundId: '', prRequiredQty: 0, prReceivedQty: 0, prRequiredWeight: 0, prReceivedWeight: 0,
         savedLine: '', savedRate: undefined, total: 0 }; });
-      try { sarvPendingStoreSign = sign; pdfs = await generateStorePdfs('INWARD', d, rows, id, null, { images: [] }); }
+      try { sarvPendingStoreSign = sign; var kImgs = (S.kanta || []).map(function (src, i, a) { return { name: no + ' · KANTA PHOTO ' + (i + 1) + ' of ' + a.length, type: 'image/jpeg', dataUrl: src }; });
+        pdfs = await generateStorePdfs('INWARD', d, rows, id, null, { images: kImgs, isEdit: ed, withEditLog: ed }); }
       catch (e) { console.warn('[SARV] Inter-Transfer receipt PDF:', e); toast('Receipt ' + esc(no) + ' is saved, but its PDF could not be built: ' + esc(e.message || e) + '. Use ERP › Print History › Make PDF.', 'warn'); }
       if (!pdfs || !pdfs.SINGLE || !pdfs.SINGLE.blob) toast('Receipt ' + esc(no) + ' is saved, but its Store Bill PDF was not built. Open it in ERP › Print History and press Make PDF.', 'warn');
+      if (ed) await useRcr_(S.rcrId);   // RECORD CHANGE APPROVAL: the one-time edit is used up
       ST.sel = null;
       closeSheet(sh);
-      doneSheet('Transfer received', no, 'Against ' + o.document_no + ' · ' + lab(from) + ' → ' + lab(me), 'The Receipt is saved in ' + lab(me) + '.', pdfs, 'TRANSFER RECEIVED ' + no + ' — ' + lab(from) + ' → ' + lab(me), function () { go('recv', true); });
+      doneSheet(ed ? 'Receipt updated' : 'Transfer received', no, 'Against ' + o.document_no + ' · ' + lab(from) + ' → ' + lab(me), 'The Receipt is saved in ' + lab(me) + '.', pdfs, 'TRANSFER RECEIVED ' + no + ' — ' + lab(from) + ' → ' + lab(me), function () { go('recv', true); });
     } catch (e) {
       say(e && e.sarvSave ? sentence(e.message) : 'Not saved: ' + ((e && e.message) || e));
     } finally { ST.busy = false; }
@@ -853,6 +1064,7 @@
     go('send', true);
     takeGate_();   // a Gate Out entry sent here from the ERP Gate Entry Board
     takeOpen_();   // the Receive / Track tab asked for by a Transfers card of the board
+    takeEdit_();   // ✎ Edit from ERP Print History
     // the Receive badge: Transfers that can be received now (read quietly once, then with the tab)
     loadPending().then(loadGate).then(paintBadge).catch(function () { });
     setInterval(function () { if (document.visibilityState === 'visible' && !SHEETS.length && !ST.busy && (ST.tab === 'recv' || ST.tab === 'track')) { /* lists refresh with the refresh button */ } }, 60000);

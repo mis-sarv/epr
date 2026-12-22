@@ -2914,7 +2914,7 @@ async function inwOpenPosByBasis_(all){
     po.__pendTxt=ut.owed;
     po.__itemIds=ls.map(l=>l.item_id).filter(Boolean);   // for the store filter (prpoVisibleIn_)
     po.__itemNames=ls.map(l=>l.item_name).filter(Boolean);   // the PICKER POPUP's Item Name filter
-    po.__lines=ls.map(l=>({id:l.id,itemId:l.item_id,name:l.item_name||'',sub:'Order '+nNum_(l.ordered_qty)+' · Pending '+nNum_(Math.max(0,pNum(l.ordered_qty)-pNum(l.received_qty)))+' '+(l.uom||'')}));   // ITEM-WISE picking
+    po.__lines=ls.map(l=>({id:l.id,itemId:l.item_id,name:l.item_name||'',sub:((d=>d?d+' · ':'')(String(((sarvItemCatalog||[]).find(i=>String(i.id)===String(l.item_id))||{}).description||l.item_description||'').trim().slice(0,80)))+'Order '+nNum_(l.ordered_qty)+' · Pending '+nNum_(Math.max(0,pNum(l.ordered_qty)-pNum(l.received_qty)))+' '+(l.uom||'')}));   // ITEM-WISE picking
     out.push(po);
   });
   // Best-effort and not awaited: the picker must not wait on the write-back.
@@ -3094,7 +3094,11 @@ async function loadPoIntoInward(poNo){
     // still gets pinned once the name resolves it.
     if(it.id||line.item_id)tr.dataset.itemId=it.id||line.item_id;
     const set=(s,v)=>{const e=tr.querySelector(s);if(e)e.value=v??''};
-    set('.item-name',line.item_name||it.name||'');set('.item-desc',it.description||'');set('.item-narr',(line.item_description&&String(line.item_description).trim()!==String(it.description||'').trim())?line.item_description:'');inwNarrSync_(tr);set('.item-make',it.make||line.make||'');set('.item-cat',it.category||'');set('.qty-field','');   // Qty is typed by the Store (2026-12-19); only the rate comes from the POset('.item-uom',line.uom||it.uom||'');set('.list-price-field',line.unit_price||0);set('.discount-field',poDisc||0);set('.rate-field',pNum(tr.dataset.poUnitPrice));set('.item-gst-field',line.tax_pct||0);
+    set('.item-name',line.item_name||it.name||'');set('.item-desc',it.description||'');set('.item-narr',String(line.item_description||it.description||'').trim());inwNarrSync_(tr);set('.item-make',it.make||line.make||'');set('.item-cat',it.category||'');
+    set('.qty-field','');   // Qty is typed by the Store (2026-12-19); only the rate comes from the PO
+    /* (2026-12-23) the line below had been swallowed by the comment above (written on the same line), so a PO fetch left UOM, List Price, Disc %, Rate and GST % EMPTY.
+       A Non-stock item shows its description in the Item Narration box: the PO line's own text (the PR's narration / specification), else the Item Master's; a stock item keeps the Master's in Description (inwNarrSync_ empties the narration then). */
+    set('.item-uom',line.uom||it.uom||'');set('.list-price-field',line.unit_price||0);set('.discount-field',poDisc||0);set('.rate-field',pNum(tr.dataset.poUnitPrice));set('.item-gst-field',line.tax_pct||0);
     /* Qty and Weight are NOT prefilled any more (2026-12-19): the Store types what the bill and the material say. The PO's own
        order / received / pending figures stay in the strip under the row. A row left without Qty stops Submit. */
     // Bill Basis follows the PO line and is LOCKED (Admin / GM PIN to change it): a WEIGHT-billed order arriving as a QTY receipt would re-cost itself.
@@ -8659,8 +8663,14 @@ const SARV_PERM_ROLES=[
      (admin_save_user) and every app still know it as CMP_USER. PK_USER is
      not offered for new users any more (nobody had it); a user who has it
      keeps it. */
+  /* REQUESTER / RECEIVER (2026-12-22): extra roles to group the people who ask for material (PRs / requests) and who receive it. They start with
+     NOTHING in Feature Access / Tab Visibility (sarvDefOf_) and are never a PRIMARY role (SARV_ROLE_EXTRA_ONLY: the primary role decides the PIN key
+     and admin_save_user's own role list); the Admin ticks what they may do, and gives them per person in Admin Panel › Employee Roles. */
+  {code:'REQUESTER',label:'Requester'},{code:'RECEIVER',label:'Receiver'},
   {code:'CMP_USER',label:'Other Apps'},{code:'PK_USER',label:'Packing (old)'}
 ];
+// Extra roles only: never offered as the primary role of the user form
+const SARV_ROLE_EXTRA_ONLY=['REQUESTER','RECEIVER'];
 // Not offered in the user form's role lists unless the user already has it (see above).
 const SARV_ROLE_HIDDEN_IN_FORM=['PK_USER'];
 // No ERP screens: offered as a primary role only, never as an extra role.
@@ -9212,7 +9222,10 @@ const SARV_SALES_ROLES=[
 ];
 const sarvSalesRoleLabel_=v=>{const r=SARV_SALES_ROLES.find(x=>x.v===v);return r?r.l:'';};
 
-function sarvDefOf_(d,role){
+function sarvDefOf_(d,role,feat){
+  // Requester / Receiver: in FEATURE ACCESS they start like every other role (an 'ALL' / 'W' feature is ticked, 2026-12-22, the user's choice);
+  // in TAB VISIBILITY they start with nothing until the Admin ticks a tab (a new role must not open screens / apps by itself)
+  if(SARV_ROLE_EXTRA_ONLY.indexOf(role)>=0&&!feat)return Array.isArray(d.def)&&d.def.includes(role);
   if(d.def==='ALL')return true;
   if(d.def==='W')return role!=='VIEW_PIN';
   return Array.isArray(d.def)&&d.def.includes(role);
@@ -9222,7 +9235,7 @@ function sarvMatrixVal_(matrix,defs,key,role){
   if(d.lock&&d.lock.includes(role))return true;
   const m=matrix&&matrix[key];
   if(m&&typeof m[role]==='boolean')return m[role];
-  return sarvDefOf_(d,role);
+  return sarvDefOf_(d,role,defs===SARV_FEATURES);
 }
 function sarvCanRole(role,key){return sarvMatrixVal_(sarvSettings.role_permissions,SARV_FEATURES,key,role);}
 /* Access = the UNION of all roles. If any one role says YES, access is granted. */
@@ -9575,6 +9588,129 @@ function sarvShowApPane_(p){
   if(p==='series'&&window.SarvSeriesAdmin)window.SarvSeriesAdmin.load();   // Number Series (series-admin.js): fresh on every opening
   if(p==='recovery')sarvRcLoad_();         // Data Recovery: fresh on every opening
   if(p==='shortcuts')sarvScLoad_();        // Keyboard Shortcuts: fresh on every opening
+  if(p==='emproles')sarvErLoad_();         // Employee Roles: the users read fresh on every opening (unsaved ticks are kept)
+}
+/* ══ ADMIN PANEL › EMPLOYEE ROLES (2026-12-22) ══════════════════════════
+   One table: every login (row) x every role (column), a tick = the person has that role. Ticks are changed freely and saved together with ONE
+   Admin PIN (admin_set_user_roles per changed person, the same RPC the user form uses). The PRIMARY role (P) is locked here: it decides the
+   person's PIN key (a Purchaser's PIN is kept under the name) and admin_save_user's checks, so it is changed only in Users & Roles. Saving a
+   person's roles ends their open sessions (the server does it), so they log in again. Search (every word anywhere), role / store / active
+   filters, a count of people per role in the header, the changed rows marked; nothing is saved until Save. */
+const ER={edits:{},q:'',role:'',store:'',inactive:false,busy:false,st:{}};
+const sarvErStore_=u=>(ER.st&&ER.st[u.id])||u.store||'';   // app_users.store is not in the shared users read: read here
+function sarvErRolesOf_(u){
+  const set=new Set((Array.isArray(u.roles)&&u.roles.length?u.roles:[u.role]).filter(Boolean));
+  if(u.role)set.add(u.role);
+  return set;
+}
+function sarvErCols_(){
+  const used=new Set();(sarvAppUsers||[]).forEach(u=>sarvErRolesOf_(u).forEach(r=>used.add(r)));
+  return SARV_PERM_ROLES.filter(r=>SARV_ROLE_HIDDEN_IN_FORM.indexOf(r.code)<0||used.has(r.code));
+}
+function sarvErCur_(u){return ER.edits[u.id]?new Set(ER.edits[u.id]):sarvErRolesOf_(u);}
+function sarvErDirty_(u){
+  if(!ER.edits[u.id])return false;
+  const a=sarvErRolesOf_(u),b=ER.edits[u.id];
+  return a.size!==b.size||[...b].some(r=>!a.has(r));
+}
+async function sarvErLoad_(){
+  const box=byId('ap_erPane');if(!box)return;
+  if(!Object.keys(ER.edits).length)box.innerHTML='<div class="ap-empty">Loading…</div>';
+  try{await sarvLoadAppUsers_(true);}catch(e){}
+  try{const q=await SB.from('app_users').select('id,store');if(!q.error){ER.st={};(q.data||[]).forEach(x=>{ER.st[x.id]=x.store||'';});}}catch(e){}
+  sarvErRender_();
+}
+function sarvErCss_(){
+  if(byId('apErCss'))return;
+  const st=document.createElement('style');st.id='apErCss';
+  st.textContent='#ap_erPane .er-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}'
+   +'#ap_erPane .er-wrap{overflow:auto;max-height:calc(100vh - 260px);border:1px solid #e2e8f0;border-radius:8px;background:#fff}'
+   +'#ap_erPane table{border-collapse:separate;border-spacing:0;font-size:11.5px;min-width:100%}'
+   +'#ap_erPane th{position:sticky;top:0;z-index:2;background:#f1f5f9;padding:6px 6px;border-bottom:1px solid #cbd5e1;font-size:10.5px;color:#334155;text-align:center;white-space:nowrap}'
+   +'#ap_erPane th.n,#ap_erPane td.n{position:sticky;left:0;z-index:1;background:#fff;text-align:left;min-width:190px;border-right:1px solid #e2e8f0}'
+   +'#ap_erPane th.n{z-index:3;background:#f1f5f9}'
+   +'#ap_erPane td{padding:4px 6px;border-bottom:1px solid #f1f5f9;text-align:center;white-space:nowrap}'
+   +'#ap_erPane tr.chg td{background:#fffbeb}#ap_erPane tr.chg td.n{background:#fef3c7}'
+   +'#ap_erPane tr.off td{color:#94a3b8}'
+   +'#ap_erPane th.new{background:#ede9fe;color:#5b21b6}'
+   +'#ap_erPane .er-p{display:inline-block;min-width:16px;padding:0 4px;border-radius:4px;background:#1d4ed8;color:#fff;font-weight:800;font-size:10px}'
+   +'#ap_erPane input[type=checkbox]{width:15px;height:15px;cursor:pointer}'
+   +'#ap_erPane .er-c{display:block;font-weight:600;color:#64748b;font-size:9.5px}';
+  document.head.appendChild(st);
+}
+function sarvErRender_(){
+  const box=byId('ap_erPane');if(!box)return;
+  sarvErCss_();
+  if(sarvAppUsersMissing){box.innerHTML='<div class="ap-empty">The app_users table was not found. Run ADMIN_PANEL_MIGRATION.sql.</div>';return;}
+  const cols=sarvErCols_(),all=sarvAppUsers||[];
+  const list=all.filter(u=>(ER.inactive||u.is_active!==false)
+    &&(!ER.store||sarvErStore_(u)===ER.store)
+    &&(!ER.role||sarvErCur_(u).has(ER.role))
+    &&(!ER.q||sarvSearchMatch([u.user_name,u.emp_code,u.designation,u.department,sarvErStore_(u),[...sarvErCur_(u)].map(sarvRoleLabelOf_).join(' ')],ER.q)));
+  const cnt={};all.filter(u=>u.is_active!==false).forEach(u=>sarvErCur_(u).forEach(r=>{cnt[r]=(cnt[r]||0)+1;}));
+  const dirty=all.filter(sarvErDirty_);
+  const keep=byId('erQ')&&document.activeElement===byId('erQ');
+  box.innerHTML='<div class="er-bar">'
+    +'<input type="text" class="form-control" id="erQ" placeholder="Search name, Emp Code, role ..." value="'+escText(ER.q)+'" style="flex:1;min-width:180px;height:32px;font-size:11px">'
+    +'<select class="form-control" id="erRole" style="width:170px;height:32px;font-size:11px"><option value="">Every role</option>'+cols.map(r=>'<option value="'+r.code+'"'+(ER.role===r.code?' selected':'')+'>'+escText(r.label)+'</option>').join('')+'</select>'
+    +'<select class="form-control" id="erStore" style="width:120px;height:32px;font-size:11px"><option value="">Both stores</option><option'+(ER.store==='STORE 1'?' selected':'')+'>STORE 1</option><option'+(ER.store==='STORE 2'?' selected':'')+'>STORE 2</option></select>'
+    +'<label style="font-size:11px;display:flex;align-items:center;gap:5px;margin:0"><input type="checkbox" id="erInact"'+(ER.inactive?' checked':'')+'> Show inactive logins</label>'
+    +'<button type="button" class="btn btn-neutral" id="erReload" style="height:32px;font-size:11px">Refresh</button>'
+    +'<button type="button" class="btn" id="erUndo" style="height:32px;font-size:11px;'+(dirty.length?'':'display:none;')+'background:#f1f5f9;border:1px solid #cbd5e1">Undo changes</button>'
+    +'<button type="button" class="btn btn-primary" id="erSave" style="height:32px;font-size:11px"'+(dirty.length?'':' disabled')+'>Save changes'+(dirty.length?' ('+dirty.length+' '+(dirty.length===1?'person':'people')+')':'')+'</button></div>'
+    +'<div style="font-size:11px;color:#64748b;margin:0 0 8px">Tick the roles each person has. <span class="er-p">P</span> = the person\'s primary role: change it in Users &amp; Roles. '
+    +'Requester and Receiver are new roles: they give nothing until you tick them in Feature Access / Tab Visibility. Saving a person\'s roles logs them out once.</div>'
+    +'<div class="er-wrap"><table><thead><tr><th class="n">Employee ('+list.length+')</th><th>Emp Code</th><th>Store</th>'
+    +cols.map(r=>'<th'+(SARV_ROLE_EXTRA_ONLY.indexOf(r.code)>=0?' class="new"':'')+' title="'+escText(r.code)+'">'+escText(r.label)+'<span class="er-c">'+(cnt[r.code]||0)+'</span></th>').join('')
+    +'</tr></thead><tbody>'
+    +(list.length?list.map(u=>{
+      const cur=sarvErCur_(u);
+      return '<tr class="'+(sarvErDirty_(u)?'chg ':'')+(u.is_active===false?'off':'')+'"><td class="n"><b>'+escText(u.user_name||'')+'</b>'+(u.is_active===false?' <span style="font-size:9px;color:#b91c1c">INACTIVE</span>':'')+'</td>'
+        +'<td>'+escText(u.emp_code||'—')+'</td><td>'+escText(sarvErStore_(u).replace('STORE ','S')||'—')+'</td>'
+        +cols.map(r=>r.code===u.role
+          ?'<td title="Primary role: change it in Users &amp; Roles"><span class="er-p">P</span></td>'
+          :'<td><input type="checkbox" data-er-u="'+escText(String(u.id))+'" data-er-r="'+escText(r.code)+'"'+(cur.has(r.code)?' checked':'')+(r.code===SARV_ROLE_APPS_ONLY?' title="Other Apps has no ERP work: as an extra role it gives nothing"':'')+'></td>').join('')+'</tr>';
+    }).join(''):'<tr><td class="n" colspan="'+(3+cols.length)+'" style="padding:16px;color:#64748b">No login matches.</td></tr>')
+    +'</tbody></table></div>';
+  const q=byId('erQ');q.oninput=()=>{ER.q=q.value;sarvErRender_();};if(keep){q.focus();q.setSelectionRange(q.value.length,q.value.length);}
+  byId('erRole').onchange=e=>{ER.role=e.target.value;sarvErRender_();};
+  byId('erStore').onchange=e=>{ER.store=e.target.value;sarvErRender_();};
+  byId('erInact').onchange=e=>{ER.inactive=e.target.checked;sarvErRender_();};
+  byId('erReload').onclick=()=>{if(Object.keys(ER.edits).some(id=>{const u=(sarvAppUsers||[]).find(x=>String(x.id)===id);return u&&sarvErDirty_(u);})&&!confirm('Unsaved ticks are kept and shown over the fresh list. Refresh?'))return;sarvErLoad_();};
+  byId('erUndo').onclick=()=>{ER.edits={};sarvErRender_();};
+  byId('erSave').onclick=sarvErSave_;
+  box.querySelectorAll('input[data-er-u]').forEach(cb=>cb.onchange=()=>{
+    const u=(sarvAppUsers||[]).find(x=>String(x.id)===cb.dataset.erU);if(!u)return;
+    const set=sarvErCur_(u);if(cb.checked)set.add(cb.dataset.erR);else set.delete(cb.dataset.erR);
+    set.add(u.role);ER.edits[u.id]=set;
+    const tr=cb.closest('tr');if(tr)tr.classList.toggle('chg',sarvErDirty_(u));
+    const n=(sarvAppUsers||[]).filter(sarvErDirty_).length,b=byId('erSave'),un=byId('erUndo');
+    if(b){b.disabled=!n;b.textContent='Save changes'+(n?' ('+n+' '+(n===1?'person':'people')+')':'');}
+    if(un)un.style.display=n?'':'none';
+  });
+}
+async function sarvErSave_(){
+  if(ER.busy)return;
+  const dirty=(sarvAppUsers||[]).filter(sarvErDirty_);if(!dirty.length)return;
+  const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:'Save the roles of '+dirty.length+' '+(dirty.length===1?'person':'people'),
+    recordInfo:dirty.slice(0,8).map(u=>u.user_name).join(', ')+(dirty.length>8?' …':'')+' · they are logged out once',label:'Admin PIN',confirmText:'Save'});
+  if(pin==null)return;
+  ER.busy=true;const b=byId('erSave');if(b){b.disabled=true;b.textContent='Saving…';}
+  let ok=0;const fail=[];
+  for(const u of dirty){
+    const set=ER.edits[u.id];
+    const roles=[u.role].concat(SARV_PERM_ROLES.map(r=>r.code).filter(c=>c!==u.role&&set.has(c))).concat([...set].filter(c=>c!==u.role&&!SARV_PERM_ROLES.some(r=>r.code===c)));
+    try{
+      const r=await SB.rpc('admin_set_user_roles',{p_admin_pin:String(pin).trim(),p_user_id:String(u.id),p_roles:roles,p_primary_role:u.role});
+      if(r.error)throw r.error;
+      if(!(r.data&&r.data.success)){const er=(r.data&&r.data.error)||'unknown';if(er==='ADMIN_PIN_INVALID'){fail.push('Wrong Admin PIN');break;}throw new Error(er);}
+      ok++;delete ER.edits[u.id];
+    }catch(e){fail.push(u.user_name+': '+((e&&e.message)||e));}
+  }
+  ER.busy=false;
+  showToast(ok+' '+(ok===1?'person':'people')+' saved'+(fail.length?' · not saved: '+fail.slice(0,3).join('; '):''),fail.length?'warn':'success');
+  await sarvErLoad_();
+  try{sarvRenderUsers_();}catch(e){}
 }
 function sarvRoleLabelOf_(code){const r=SARV_PERM_ROLES.find(x=>x.code===code);return r?r.label:(SARV_ROLE_LABEL[code]||code);}
 function sarvRenderUsers_(){
@@ -10811,7 +10947,7 @@ function sarvOpenUserModal(id,presetRole){
       /* ERP roles, then "Other Apps" (CMP_USER) on its own. A hidden role
          (PK_USER) is listed only for the user who already has it. */
       +'<optgroup label="ERP roles">'
-      +SARV_PERM_ROLES.filter(r=>r.code!==SARV_ROLE_APPS_ONLY&&(SARV_ROLE_HIDDEN_IN_FORM.indexOf(r.code)<0||r.code===role))
+      +SARV_PERM_ROLES.filter(r=>r.code!==SARV_ROLE_APPS_ONLY&&((SARV_ROLE_HIDDEN_IN_FORM.indexOf(r.code)<0&&SARV_ROLE_EXTRA_ONLY.indexOf(r.code)<0)||r.code===role))
         .map(r=>'<option value="'+r.code+'"'+(r.code===role?' selected':'')+'>'+escText(r.label)+'</option>').join('')+'</optgroup>'
       +'<optgroup label="No ERP work"><option value="'+SARV_ROLE_APPS_ONLY+'"'+(role===SARV_ROLE_APPS_ONLY?' selected':'')+'>Other Apps (launcher apps from Manage access)</option></optgroup>'
       +'</select><small data-f="rolehint" style="display:none;font-size:10.5px;color:#475569;margin-top:4px;line-height:1.45;"></small></div>'
@@ -12246,6 +12382,9 @@ const SARV_IM_FILTER_COLS={
   in:  {label:'IN Qty',             numeric:true, get:r=>r.inQty},
   out: {label:'OUT Qty',            numeric:true, get:r=>r.outQty},
   bal: {label:'Balance Qty',        numeric:true, get:r=>r.bal},
+  bs1: {label:'Store 1 Stock',      numeric:true, get:r=>r.s1},
+  bs2: {label:'Store 2 Stock',      numeric:true, get:r=>r.s2},
+  btot:{label:'Total Stock',        numeric:true, get:r=>r.stot},
   // null until the background PR / PO lookup lands (imLoadPipeline_), then a
   // number, 0 included: "nothing pending" is a value you can filter on.
   pipe:{label:'Pending PR / PO Qty',numeric:true, get:r=>r.pipe==null?null:r.pipe}
@@ -12908,17 +13047,27 @@ window.imToggleSlicerPanel=function(){
    mid-render; only the colspan of the SUBTOTAL label cell is counted.
    #, NEW PR and Edit/Delete are always shown: they are action columns, not
    data (NEW PR has its own access rule). */
-const IM_VIEW_COLS=['code','sel','name','desc','cat','size','mat','rate','avg','gst','uom','make','msv','soq','xtol','in','out','bal','pipe','newpr'];
+/* the Store 1 / Store 2 / Total stock cells of one row (both-stores Item Master; hidden in a one-store Item Stock view by .im-stcol + body.sarv-im-stock) */
+function imStoreCells_(row,q2){
+  if(row.noStock)return '<td data-imc="bs1" class="im-stcol" style="padding:5px 6px;text-align:center;color:#94a3b8;background:#f1f5f9;">—</td><td data-imc="bs2" class="im-stcol" style="padding:5px 6px;text-align:center;color:#94a3b8;background:#f1f5f9;">—</td><td data-imc="btot" class="im-stcol" style="padding:5px 6px;text-align:center;color:#94a3b8;background:#f1f5f9;">—</td>';
+  const c=v=>v>0?'#166534':v<0?'#dc2626':'#94a3b8';
+  return '<td data-imc="bs1" class="im-stcol" style="padding:5px 6px;text-align:center;font-weight:600;color:'+c(row.s1)+';">'+q2(row.s1||0)+'</td>'
+    +'<td data-imc="bs2" class="im-stcol" style="padding:5px 6px;text-align:center;font-weight:600;color:'+c(row.s2)+';">'+q2(row.s2||0)+'</td>'
+    +'<td data-imc="btot" class="im-stcol" style="padding:5px 6px;text-align:center;font-weight:800;color:'+c(row.stot)+';background:#f8fafc;">'+q2(row.stot||0)+'</td>';
+}
+(function(){try{if(document.getElementById('imStColCss'))return;const st=document.createElement('style');st.id='imStColCss';
+  st.textContent='body.sarv-im-stock #itemMasterTable .im-stcol{display:none!important}';document.head.appendChild(st);}catch(e){}})();
+const IM_VIEW_COLS=['code','name','desc','cat','size','mat','rate','avg','gst','uom','make','msv','soq','xtol','in','out','bal','bs1','bs2','btot','pipe','newpr'];
 // names of the two columns that are not filter columns (the tick column after Code, the NEW PR tick column)
 const IM_EXTRA_LABELS={sel:'Stock tick column (after Code)',newpr:'NEW PR tick column'};
 const imColLabel_=k=>IM_EXTRA_LABELS[k]||(SARV_IM_FILTER_COLS[k]||{}).label||k;
 // The SUBTOTAL label spans these (from # to Make).
-const IM_LABEL_COLS=['code','sel','name','desc','cat','size','mat','rate','avg','gst','uom','make'];
+const IM_LABEL_COLS=['code','name','desc','cat','size','mat','rate','avg','gst','uom','make'];
 const IM_COLHIDE_KEY='sarv_im_hidecols';
 /* THE TWO PAGES OF THE ITEM MASTER (2026-12-19): 'STOCK' = items that keep stock, 'NOSTOCK' = names only (Stock = No). Each has its own saved
    column choice; the Non-stock page starts with only these columns (a name-only item has no description, category, rate, stock ...). */
 let sarvImKind='STOCK';
-const IM_NS_COLS=['code','sel','name','uom','pipe','newpr'];
+const IM_NS_COLS=['code','name','uom','pipe','newpr'];   // (the Stock tick column 'sel' was removed 2026-12-22: Stock <-> Non-stock is the NEW PR ticks + Move button)
 const imColKey_=()=>sarvImKind==='NOSTOCK'?IM_COLHIDE_KEY+'_ns':IM_COLHIDE_KEY;
 function imColHidden_(){
   let saved=null;
@@ -12951,7 +13100,7 @@ window.imCloseColPick=imCloseColPick;
 /* columns with nothing in them for any item (read through the same getters the CSV uses) */
 function imEmptyCols_(){
   const rows=sarvItemMasterRows||[],ec={};IM_EXPORT_COLS.forEach(c=>{ec[c.k]=c;});
-  const zeroEmpty=['rate','avg','msv','soq','in','out','bal','pipe'];
+  const zeroEmpty=['rate','avg','msv','soq','in','out','bal','bs1','bs2','btot','pipe'];
   return IM_VIEW_COLS.filter(k=>{
     if(k==='code'||k==='name'||k==='sel'||k==='newpr'||!ec[k])return false;
     return rows.every(r=>{const v=ec[k].get(r);return v==null||(typeof v==='string'&&!v.trim())||(zeroEmpty.indexOf(k)>=0&&Number(v)===0);});
@@ -14238,6 +14387,9 @@ const SARV_ITEM_SORTERS={
   in:  {text:false,get:r=>r.inQty},
   out: {text:false,get:r=>r.outQty},
   bal: {text:false,get:r=>r.bal},
+  bs1: {text:false,get:r=>r.s1},
+  bs2: {text:false,get:r=>r.s2},
+  btot:{text:false,get:r=>r.stot},
   pipe:{text:false,get:r=>r.pipe==null?null:r.pipe}
 };
 /* Sort state. key===null means the list keeps the name order it arrives in. */
@@ -14375,7 +14527,7 @@ window.renderItemMasterTable=function(){
       +'</td></tr>';
     return;
   }
-  let totalIn=0,totalOut=0,totalBal=0,totalPipe=0;
+  let totalIn=0,totalOut=0,totalBal=0,totalPipe=0,tS1=0,tS2=0;
   /* Display only: a whole number stays as it is (12), a decimal one is
      rounded to two places (12.345 → 12.35, 0.1+0.2 → 0.30). The MSV check,
      sorting and filters still work on the exact figures. */
@@ -14383,7 +14535,7 @@ window.renderItemMasterTable=function(){
   // Admin Panel › Tab Visibility › Item Master › New PR Generation (default: Admin only).
   const prAdmin=sarvTabVisible('MD_ITEM_NEWPR');
   byId('itemMasterTable')?.classList.toggle('im-hide-newpr',!prAdmin);
-  rows.forEach(row=>{totalIn+=row.inQty;totalOut+=row.outQty;totalBal+=row.bal;totalPipe+=pNum(row.pipe);});
+  rows.forEach(row=>{totalIn+=row.inQty;totalOut+=row.outQty;totalBal+=row.bal;totalPipe+=pNum(row.pipe);tS1+=pNum(row.s1);tS2+=pNum(row.s2);});
   const rowHtml=(row,i)=>{
     const{it,inQty,outQty,bal}=row;
     const balColor=bal>0?'#166534':bal<0?'#dc2626':'#64748b';
@@ -14397,7 +14549,6 @@ window.renderItemMasterTable=function(){
     return `<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;${off?'background:#f8fafc;opacity:.62;':''}" data-id="${it.id}">
         <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
         <td data-imc="code" style="padding:5px 6px;font-weight:700;color:#0369a1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escText(it.item_code)}">${escText(it.item_code)}</td>
-        <td data-imc="sel" class="im-selcol" style="padding:5px 6px;text-align:center;"><input type="checkbox" class="im-sel" data-id="${it.id}"${(sarvImMove.has(String(it.id))?sarvImMove.get(String(it.id)).to==='YES':!row.noStock)?' checked':''} title="${sarvImMove.has(String(it.id))?'Moving in a few seconds: tick / untick again to stop it':'Ticked = this item keeps stock. Untick: it moves to the Non-stock items in 10 seconds (tick it on the Non-stock page to bring it back).'}" style="width:14px;height:14px;cursor:pointer;"></td>
         <td data-imc="name" style="padding:5px 6px;font-weight:700;">${escText(it.name)}${off?` <span style="background:#fee2e2;color:#b91c1c;border-radius:99px;padding:1px 7px;font-size:9px;font-weight:800;" title="${escText('Inactive'+(it.deactivated_by?' by '+it.deactivated_by:'')+(it.deactivate_reason?': '+it.deactivate_reason:'')+' — not offered in new entries; this name stays reserved')}">INACTIVE</span>`:''}${(it.rev_no||1)>1?` <span style="color:#7c3aed;font-size:9px;font-weight:800;" title="${escText('Revision '+it.rev_no+(it.rev_reason?': '+it.rev_reason:''))}">REV ${it.rev_no}</span>`:''}</td>
         <td data-imc="desc" style="padding:5px 6px;color:#64748b;">${escText(it.description||'—')}</td>
         <td data-imc="cat" style="padding:5px 6px;">${escText(it.category||'—')}</td>
@@ -14411,9 +14562,9 @@ window.renderItemMasterTable=function(){
         <td data-imc="msv" style="padding:5px 6px;text-align:center;font-weight:600;color:#475569;">${msv!=null?q2(msv):'—'}</td>
         <td data-imc="soq" style="padding:5px 6px;text-align:center;font-weight:600;color:#475569;">${soq!=null?q2(soq):'—'}</td>
         <td data-imc="xtol" style="padding:5px 6px;text-align:center;font-weight:600;color:#7c3aed;" title="Up to this % over the PO line (qty / weight, same rate) is received without MD Inward Approval${it.excess_tol_pct==null||String(it.excess_tol_pct).trim()===''?' · default':''}">${q2(itemExcessTol_(it))}%</td>
-        ${row.noStock?`<td data-imc="in" style="padding:5px 6px;text-align:center;font-weight:800;font-size:10px;color:#64748b;background:#f1f5f9;white-space:nowrap;" title="Stock = No: a name only, no stock is kept for this item">NO STOCK</td><td data-imc="out" style="padding:5px 6px;text-align:center;color:#94a3b8;background:#f1f5f9;">—</td><td data-imc="bal" style="padding:5px 6px;text-align:center;color:#94a3b8;background:#f1f5f9;">—</td>`:`<td data-imc="in" style="padding:5px 6px;text-align:center;font-weight:600;color:#15803d;">${q2(inQty)}</td>
+        ${row.noStock?`<td data-imc="in" style="padding:5px 6px;text-align:center;font-weight:800;font-size:10px;color:#64748b;background:#f1f5f9;white-space:nowrap;" title="Stock = No: a name only, no stock is kept for this item">NO STOCK</td><td data-imc="out" style="padding:5px 6px;text-align:center;color:#94a3b8;background:#f1f5f9;">—</td><td data-imc="bal" style="padding:5px 6px;text-align:center;color:#94a3b8;background:#f1f5f9;">—</td>${imStoreCells_(row,q2)}`:`<td data-imc="in" style="padding:5px 6px;text-align:center;font-weight:600;color:#15803d;">${q2(inQty)}</td>
         <td data-imc="out" style="padding:5px 6px;text-align:center;font-weight:600;color:#b91c1c;">${q2(outQty)}</td>
-        <td data-imc="bal" style="padding:5px 6px;text-align:center;background:${below?'#fee2e2':'transparent'};font-weight:700;color:${below?'#b91c1c':balColor};"${below?` title="Balance ${q2(bal)} is below the minimum stock qty of ${q2(msv)}"`:''}>${q2(bal)}${below?'':''}</td>`}
+        <td data-imc="bal" style="padding:5px 6px;text-align:center;background:${below?'#fee2e2':'transparent'};font-weight:700;color:${below?'#b91c1c':balColor};"${below?` title="Balance ${q2(bal)} is below the minimum stock qty of ${q2(msv)}"`:''}>${q2(bal)}${below?'':''}</td>${imStoreCells_(row,q2)}`}
         <td data-imc="pipe" style="padding:5px 6px;text-align:center;">${imPipeCell_(it,q2)}</td>
         <td data-imc="newpr" class="im-newpr-col" style="padding:5px 6px;text-align:center;"><input type="checkbox" class="im-pr-sel" data-id="${it.id}"${sarvItemPrSel.has(String(it.id))?' checked':''}${prAdmin?'':' disabled'} title="${prAdmin?(soq!=null?'Qty '+soq+' on the New PR (Std Order Qty)':'No Std Order Qty set; enter the qty on the PR yourself'):'Only the Admin can tick this'}" style="width:14px;height:14px;cursor:${prAdmin?'pointer':'not-allowed'};"></td>
         <td style="padding:5px 6px;text-align:center;">
@@ -14438,6 +14589,9 @@ window.renderItemMasterTable=function(){
       <td data-imc="in" style="padding:6px;text-align:center;color:#15803d;">${q2(totalIn)}</td>
       <td data-imc="out" style="padding:6px;text-align:center;color:#b91c1c;">${q2(totalOut)}</td>
       <td data-imc="bal" style="padding:6px;text-align:center;color:${totalBal<0?'#b91c1c':'#0f172a'};">${q2(totalBal)}</td>
+      <td data-imc="bs1" class="im-stcol" style="padding:6px;text-align:center;color:#9f1239;">${q2(tS1)}</td>
+      <td data-imc="bs2" class="im-stcol" style="padding:6px;text-align:center;color:#0f766e;">${q2(tS2)}</td>
+      <td data-imc="btot" class="im-stcol" style="padding:6px;text-align:center;color:${tS1+tS2<0?'#b91c1c':'#1d4ed8'};">${q2(tS1+tS2)}</td>
       <td data-imc="pipe" style="padding:6px;text-align:center;color:#1d4ed8;" title="Pending PR / PO qty of the items shown">${sarvImPipe?q2(totalPipe):'…'}</td>
       <td data-imc="newpr" class="im-newpr-col" style="padding:6px;text-align:center;" title="Ticked for New PR">${sarvItemPrSel.size||'—'}</td>
       <td></td>
@@ -14499,6 +14653,9 @@ const IM_EXPORT_COLS=[
   {k:'in',   h:'IN Qty',              w:14, num:true, total:true, tint:[240,253,244], get:r=>r.inQty},
   {k:'out',  h:'OUT Qty',             w:14, num:true, total:true, tint:[254,242,242], get:r=>r.outQty},
   {k:'bal',  h:'Balance Qty',         w:15, num:true, total:true, tint:[239,246,255], lowFlag:true, get:r=>r.bal},
+  {k:'bs1',  h:'Store 1 Stock',       w:14, num:true, total:true, both:true, tint:[253,242,244], get:r=>r.s1},
+  {k:'bs2',  h:'Store 2 Stock',       w:14, num:true, total:true, both:true, tint:[240,253,250], get:r=>r.s2},
+  {k:'btot', h:'Total Stock',         w:14, num:true, total:true, both:true, tint:[239,246,255], get:r=>r.stot},
   // Open PO qty still to come in + PR qty not yet on any PO (imLoadPipeline_).
   // Blank if the lookup hasn't finished, rather than a misleading 0.
   {k:'pipe', h:'Pending PR / PO Qty', w:16, num:true, total:true, get:r=>r.pipe==null?null:r.pipe},
@@ -14532,7 +14689,7 @@ function imExportSaveSelKeys_(keys){
 // last week's copy of itself.
 function imExportSelCols_(){
   const keys=new Set(imExportSelKeys_());
-  return IM_EXPORT_COLS.filter(c=>keys.has(c.k));
+  return IM_EXPORT_COLS.filter(c=>keys.has(c.k)&&!(c.both&&sarvItemMasterStore));   // Store 1 / Store 2 / Total: only in the both-stores Item Master
 }
 /* One line saying what the file is OF. Printed on the PDF and written as the
    CSV's first line, because a filtered export that does not say what it was
@@ -14868,7 +15025,9 @@ function sarvSyncItemPrSelUi_(){
   if(clr)clr.style.display=(admin&&n)?'':'none';
   if(cnt)cnt.textContent=n;
   // bulk Deactivate (Admin) / Delete (DELETE right) work on the same ticks
-  const bo=byId('imBulkOffBtn'),bd=byId('imBulkDelBtn');
+  const bo=byId('imBulkOffBtn'),bd=byId('imBulkDelBtn'),bm=byId('imBulkMoveBtn');
+  if(bm){bm.style.display=(admin&&n&&sarvCan('EDIT'))?'':'none';const c=byId('imBulkMoveCount');if(c)c.textContent=n;
+    const t=byId('imBulkMoveTxt');if(t)t.textContent=sarvImKind==='NOSTOCK'?'Move to Stock':'Move to Non-stock';}
   if(bo){bo.style.display=(admin&&n&&isAdmin())?'':'none';const c=byId('imBulkOffCount');if(c)c.textContent=n;}
   if(bd){bd.style.display=(admin&&n&&sarvCan('DELETE'))?'':'none';const c=byId('imBulkDelCount');if(c)c.textContent=n;}
   const all=byId('imPrSelAll');
@@ -15461,18 +15620,26 @@ window.loadItemMaster=async function(){
     // One store, or both (sarvItemMasterStore). The filter is on the line's own store column.
     if(sarvItemMasterStore)await sarvCheckStoreCol_();
     const oneStore=sarvItemMasterStore&&(sarvHasStoreCol||sarvItemMasterStore==='STORE 1')?(q=>q.eq('store',sarvItemMasterStore)):null;
+    /* STORE-WISE STOCK (2026-12-22): the main (both-stores) Item Master also shows each item's balance in Store 1 and Store 2 and their Total
+       (columns bs1 / bs2 / btot), from the same lines read with their store column (a line without one = STORE 2, all data from before the two
+       stores). A one-store Item Stock view does not show them (body.sarv-im-stock hides the cells, imStoreColsOn_). */
+    if(!sarvItemMasterStore)await sarvCheckStoreCol_();
+    const withSt=!sarvItemMasterStore&&sarvHasStoreCol;
+    const lc=withSt?'item_id,qty,store':'item_id,qty';
     const [items,inLines,outLines]=await Promise.all([
       fetchAllRows('items','*','name'),
-      fetchAllRows('inward_lines','item_id,qty','id',oneStore),
-      fetchAllRows('outward_lines','item_id,qty','id',oneStore)
+      fetchAllRows('inward_lines',lc,'id',oneStore),
+      fetchAllRows('outward_lines',lc,'id',oneStore)
     ]);
-    const inMap={},outMap={};
-    inLines.forEach(r=>{inMap[r.item_id]=(inMap[r.item_id]||0)+Number(r.qty||0);});
-    outLines.forEach(r=>{outMap[r.item_id]=(outMap[r.item_id]||0)+Number(r.qty||0);});
+    const inMap={},outMap={},s1Map={},s2Map={};
+    const stOf=r=>String(r.store||'STORE 2').toUpperCase()==='STORE 1'?s1Map:s2Map;
+    inLines.forEach(r=>{const q=Number(r.qty||0);inMap[r.item_id]=(inMap[r.item_id]||0)+q;const m=stOf(r);m[r.item_id]=(m[r.item_id]||0)+q;});
+    outLines.forEach(r=>{const q=Number(r.qty||0);outMap[r.item_id]=(outMap[r.item_id]||0)+q;const m=stOf(r);m[r.item_id]=(m[r.item_id]||0)-q;});
     sarvItemMasterRows=items.map(it=>{
       const noStock=!sarvItemStocked_(it);   // Stock = No: never any IN / OUT / balance
       const inQty=noStock?0:(inMap[it.id]||0),outQty=noStock?0:(outMap[it.id]||0);
-      return {it,inQty,outQty,noStock,bal:inQty-outQty,catKey:(it.category&&it.category.trim())?it.category.trim():'(No Category)'};
+      const s1=noStock?0:(s1Map[it.id]||0),s2=noStock?0:(s2Map[it.id]||0);
+      return {it,inQty,outQty,noStock,bal:inQty-outQty,s1,s2,stot:s1+s2,catKey:(it.category&&it.category.trim())?it.category.trim():'(No Category)'};
     });
     /* Column filters deliberately SURVIVE a Refresh. Someone narrowing down to
        one vendor's electricals and then hitting Refresh wants the same view
@@ -16121,6 +16288,38 @@ window.imBulkDelete=async function(){
   if(done.length)showToast('Deleted '+done.length+' item(s)'+(failed.length?', '+failed.length+' could not be deleted':''),failed.length?'warn':'success');
   if(failed.length)showToast('Not deleted: '+failed.slice(0,6).map(f=>escText(f.name)+' ('+escText(f.why)+')').join('; ')+(failed.length>6?' …':''),'warn');
 };
+/* BULK STOCK <-> NON-STOCK (2026-12-22; replaced the Stock tick column 'sel'): the items ticked in the NEW PR column move to the OTHER page, on the
+   Stock page to the Non-stock items, on the Non-stock page to the Stock items. One confirm; EDIT right; an item that still has a stock balance
+   cannot become a Non-stock item and is skipped (listed); each change is archived as a revision (imRevArchive_) and saved like the old tick
+   (saveItemRow_ track_stock); moved items are un-ticked and the list is read again. */
+window.imBulkMove=async function(){
+  if(!sarvCan('EDIT'))return sarvDeny('EDIT');
+  const toStock=sarvImKind==='NOSTOCK',flag=toStock;
+  const ids=[...sarvItemPrSel],rows=ids.map(id=>sarvItemMasterRows.find(r=>String(r.it.id)===id)).filter(Boolean);
+  const todo=rows.filter(r=>toStock?r.noStock:!r.noStock);
+  const held=toStock?[]:todo.filter(r=>Math.abs(Number(r.bal)||0)>0.0001);
+  const go=todo.filter(r=>held.indexOf(r)<0);
+  if(!go.length){
+    showToast(held.length?'None moved: every ticked item still has a stock balance ('+held.slice(0,5).map(r=>r.it.name).join(', ')+(held.length>5?' ...':'')+'). An item with stock cannot become a Non-stock item.':'The ticked items are already '+(toStock?'Stock':'Non-stock')+' items.','warn');
+    return;
+  }
+  if(!confirm('Move '+go.length+' ticked item'+(go.length>1?'s':'')+' to the '+(toStock?'STOCK':'NON-STOCK')+' items?'
+    +(held.length?'\n\n'+held.length+' item(s) still have a stock balance and are skipped: '+held.slice(0,6).map(r=>r.it.name).join(', ')+(held.length>6?' ...':''):'')
+    +(rows.length-todo.length?'\n'+(rows.length-todo.length)+' ticked item(s) are already '+(toStock?'Stock':'Non-stock')+' items.':'')))return;
+  let ok=0,fail=[];
+  for(const r of go){
+    const id=String(r.it.id);
+    try{
+      await imRevArchive_(r.it,'EDIT',null,[{k:'track_stock',l:'STOCK (YES / NO)',o:flag?'false':'true',n:flag?'true':'false'}]);
+      const {error,dropped}=await saveItemRow_({track_stock:flag},id);
+      if(error)throw error;
+      if((dropped||[]).indexOf('track_stock')>=0){warnItemColumnsMissing_(dropped);break;}   // the column is missing: nothing can be saved
+      ok++;sarvItemPrSel.delete(id);
+    }catch(e){fail.push(r.it.name+': '+((e&&e.message)||e));}
+  }
+  showToast(ok+' item'+(ok===1?'':'s')+' moved to '+(toStock?'Stock':'Non-stock')+' items'+(held.length?' · '+held.length+' skipped (stock balance)':'')+(fail.length?' · '+fail.length+' failed: '+fail.slice(0,3).join('; '):''),fail.length?'warn':'success');
+  if(typeof loadItemMaster==='function')loadItemMaster();
+};
 window.imBulkDeactivate=async function(){
   if(!isAdmin())return showToast('Only the Admin can make items Inactive','warn');
   const picked=imBulkPicked_();
@@ -16424,7 +16623,7 @@ window.renderSupplierMasterTable=function(){
   if(cnt)cnt.textContent=q?rows.length+' of '+sarvSupplierMasterRows.length+' suppliers':rows.length+' suppliers';
   if(!sarvSupplierMasterRows.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:20px;color:#94a3b8;">No suppliers yet — Add your first supplier above</td></tr>';return;}
   if(!rows.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:20px;color:#94a3b8;">No supplier matches this search.</td></tr>';return;}
-  tb.innerHTML=rows.map((s,i)=>`<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;">
+  tb.innerHTML=rows.map((s,i)=>`<tr data-id="${escText(s.id)}" style="border-bottom:1px solid #f1f5f9;font-size:11px;">
       <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
       <td style="padding:5px 6px;font-weight:700;color:#0369a1;">${escText(s.supplier_code||'—')}</td>
       <td style="padding:5px 6px;font-weight:700;">${escText(s.supplier_name)}</td>
@@ -16632,7 +16831,7 @@ window.renderEmployeeMasterTable=function(){
   if(cnt)cnt.textContent=q?rows.length+' of '+sarvEmployeeMasterRows.length+' employees':rows.length+' employees';
   if(!sarvEmployeeMasterRows.length){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:#94a3b8;">No employees yet — Add above</td></tr>';return;}
   if(!rows.length){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:#94a3b8;">No employee matches this search.</td></tr>';return;}
-  tb.innerHTML=rows.map((e,i)=>`<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;">
+  tb.innerHTML=rows.map((e,i)=>`<tr data-id="${escText(e.id)}" style="border-bottom:1px solid #f1f5f9;font-size:11px;">
       <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
       <td style="padding:5px 6px;font-weight:800;color:#6d28d9;">${escText(e.emp_code)}</td>
       <td style="padding:5px 6px;font-weight:700;">${escText(e.person_name)}</td>
@@ -16759,7 +16958,7 @@ window.renderContractorMasterTable=function(){
     const u=cmUserOf_(c.contractor_id);
     const userCell=u?`<span title="Login: ${escText(u.user_name)} (${escText(sarvRoleLabelOf_(u.role))})" style="display:inline-block;background:#dcfce7;color:#166534;border-radius:4px;padding:2px 7px;font-size:10px;font-weight:700;margin-right:3px;">User ✓</span>`
       :isAdmin()?`<button onclick="cmAddUser_('${c.id}')" style="background:#ecfdf5;border:1px solid #6ee7b7;color:#047857;${B}" title="Create a login (Admin Panel › Users) with this Contractor ID as its Emp Code">＋ User</button>`:'';
-    return `<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;">
+    return `<tr data-id="${escText(c.id)}" style="border-bottom:1px solid #f1f5f9;font-size:11px;">
       <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
       <td style="padding:5px 6px;font-weight:800;color:#c2410c;">${escText(c.contractor_id)}</td>
       <td style="padding:5px 6px;font-weight:700;">${escText(c.firm_name||'—')}</td>
@@ -17126,7 +17325,7 @@ window.renderMachineMasterTable=function(){
   };
   if(!sarvMachineMasterRows.length){tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">'+(sarvMachineAdmin_()?'No machines yet — Add above':'No machines yet')+'</td></tr>';return;}
   if(!rows.length){tb.innerHTML='<tr><td colspan="6" style="text-align:center;padding:20px;color:#94a3b8;">No machine matches this search.</td></tr>';return;}
-  tb.innerHTML=rows.map((m,i)=>`<tr style="border-bottom:1px solid #f1f5f9;font-size:11px;">
+  tb.innerHTML=rows.map((m,i)=>`<tr data-id="${escText(m.id)}" style="border-bottom:1px solid #f1f5f9;font-size:11px;">
       <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
       <td style="padding:5px 6px;font-weight:700;">${escText(m.machine_name)}</td>
       <td style="padding:5px 6px;color:#475569;">${escText(m.machine_no||'—')}</td>
@@ -21269,6 +21468,13 @@ window.editStoreRecord=async function(kind,id,no){
   if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
   if(!id)return showToast('The record id was not found. Please refresh Reports.','warn');
   if(!await sarvRcrGate_('EDIT',kind,id,no))return;   // RECORD CHANGE APPROVAL: the MD's approval (or the old Edit right without the migration)
+  // STORE INTER-TRANSFER (2026-12-23): a Send / Receipt of Store Inter-Transfer is edited in its own page (store-transfer.html), not in Material Outward / Inward
+  try{
+    const isOut=kind==='outward';
+    const hq=await SB.from(isOut?'outward_entries':'inward_entries').select(isOut?'id,document_no,store,nature_of_dispatch,notes':'id,document_no,store,nature_of_inward,notes').eq('id',id).single();
+    const h=hq.data;
+    if(h&&(isOut?(h.nature_of_dispatch==='Transfer'&&/^Inter-Transfer /.test(h.notes||'')):(h.nature_of_inward==='Transfer'&&/^Inter-Transfer received/.test(h.notes||''))))return sarvOpenTransferEdit_(kind,h);
+  }catch(e){console.warn('[SARV] Inter-Transfer check before edit:',e.message||e);}
   const busy=sarvEditingInwardNo||sarvEditingOutwardNo;
   if(busy&&busy!==no&&!window.confirm(busy+' is open in edit mode.\nLeave it and open '+no+'?'))return;
   try{
@@ -21277,6 +21483,22 @@ window.editStoreRecord=async function(kind,id,no){
   }catch(e){dbError(e);}
 };
 
+/* EDIT OF A STORE INTER-TRANSFER (2026-12-23): the record goes to its own page, store-transfer.html of the record's store (the ERP panel STORE_TRANSFER_S1 / _S2), through
+   localStorage sarv_tf_edit_v1 {at, store, kind OUT|IN, id, no, rcrId} (+ a postMessage for a page already open). The page loads it into its Send form / Receive sheet,
+   saves it under the same number and uses up the one-time approval (rcrId) itself. */
+function sarvOpenTransferEdit_(kind,h){
+  const store=h.store||'STORE 2', key=store==='STORE 1'?'HOME_STORE_TRANSFER_S1':'HOME_STORE_TRANSFER_S2';
+  let can=true;try{can=typeof sarvTabVisible!=='function'||sarvTabVisible(key);}catch(e){}
+  if(!can){showToast(escText(h.document_no)+' is a Store Inter-Transfer: it is edited in '+escText(sarvStoreLabel(store))+' Inter-Transfer, which is switched off for your login. Ask the Admin (Users › Manage access).','warn');return;}
+  const ak=sarvRcrKey_(kind,h.id)+'|EDIT', a=SARV_RCR.act[ak];
+  try{localStorage.setItem('sarv_tf_edit_v1',JSON.stringify({at:Date.now(),store,kind:kind==='outward'?'OUT':'IN',id:h.id,no:h.document_no,rcrId:a?a.id:null}));}catch(e){showToast('The edit could not be handed to the Inter-Transfer page (browser storage blocked).','error');return;}
+  if(a)delete SARV_RCR.act[ak];   // the Inter-Transfer page uses the approval up after its save
+  if(sarvStore!==store&&window.sarvSetStore)window.sarvSetStore(store);
+  try{if(window.erpShellMarkLeaf&&typeof GB_MOD!=='undefined'&&GB_MOD[store])window.erpShellMarkLeaf(GB_MOD[store],'Store Inter-Transfer');}catch(e){}
+  sarvNavigateFromHome(store==='STORE 1'?'STORE_TRANSFER_S1':'STORE_TRANSFER_S2');
+  [300,1200,2500].forEach(ms=>setTimeout(()=>{try{const fr=byId('storeTransferFrame');if(fr&&fr.contentWindow)fr.contentWindow.postMessage({type:'sarv-tf-edit'},location.origin);}catch(e){}},ms));
+  showToast(escText(h.document_no)+' opens in '+escText(sarvStoreLabel(store))+' Inter-Transfer for the edit.');
+}
 /* ══ MAKE PDF (2026-12-02) ════════════════════════════════════════════
    A saved entry whose PDF never got made (the page was closed, or failed, between the save and the PDF) gets it from
    Print History, without an edit: the record is loaded into its own form exactly as for an edit, the PDF is built from
@@ -26839,7 +27061,7 @@ let PR_TEAL=[13,92,83];
        each of them checks the bill. */
     let accBase=null;
     const allSigs=d.__sigs;
-    const editLog=(recordId&&!opts.images)?await sarvEditLogFor_(kind,recordId):null;   // EDIT LOG for the Account Copy (every approved edit of this bill)
+    const editLog=(recordId&&(!opts.images||opts.withEditLog))?await sarvEditLogFor_(kind,recordId):null;   // (opts.withEditLog: a page that passes its own images, Store Inter-Transfer, on an edit)   // EDIT LOG for the Account Copy (every approved edit of this bill)
     for(const variant of ['SINGLE','ACCOUNT_BASE']){
       const filename=storePdfFilename_(kind,d,variant);
       try{
@@ -27650,6 +27872,9 @@ let PR_TEAL=[13,92,83];
      // The dropdown opens unselected on OUTWARD, so the pick has to be checked
      // here — nothing else stops a blank Nature of Dispatch from being saved.
      outReq.push({id:'outNatureOfDispatch',label:'Nature of Dispatch'});
+   }else{
+     // ISSUE: the LOT No. is compulsory (2026-12-22): a saved Trims lot from the list or any lot / batch no. typed by hand
+     outReq.push({id:'outLotNo',label:'LOT No.'});
    }
    if(!validateRequiredFields(outReq))return;
    /* A photo of the gate pass / material is mandatory — it becomes the Original
@@ -33883,7 +34108,7 @@ function sarvFbmRenderHead_(code){
 function sarvFbmRowHtml_(code,r,n){
   const cfg=sarvFbmCfg_(code),fields=cfg.fields,first=fields[0];
   const inactive=r.is_active===false;
-  let h='<tr'+(inactive?' class="fbm-inactive"':'')+'>'
+  let h='<tr data-id="'+escText(r.id)+'"'+(inactive?' class="fbm-inactive"':'')+'>'
     +'<td class="fbm-stick1">'+n+'</td>'
     +'<td class="fbm-stick2">'+escText((sarvFbmFmt_(first,r[first.k])+(first.k==='fabric_name'&&r[first.k]!=null&&r[first.k]!==''?' KG':''))||'—')+'</td>';   // the Fabric Master's first column IS the Fabric Name
   sarvFbmCfg_(code).groups.forEach(g=>{
@@ -33941,7 +34166,7 @@ function sarvFbmCellHtml0_(code,r,f,g){
   // Long text (address, notes) is truncated in the table; the full text is
   // in the hover title, and the form always shows it in full.
   const clip=(f.t==='text'||f.t==='area')&&v.length>24;
-  return '<td data-cg="'+g+'"'+(cls?' class="'+cls+'"':'')+' '
+  return '<td data-sk="'+escText(f.k)+'" data-cg="'+g+'"'+(cls?' class="'+cls+'"':'')+' '
     +(clip?'title="'+escText(v)+'"':'')+'>'
     +escText(v===''?'—':(clip?v.slice(0,24)+'…':v))+'</td>';
 }
@@ -36140,11 +36365,20 @@ if(document.readyState!=='loading')scsFillFilter_();
 const SRV={seq:0,rec:null,row:null,slides:[],i:0,zoom:false,pick:'',hist:null,histErr:'',
   mode:'slide',order:[],hidden:new Set(),layouts:{},drag:null,io:null};
 const SRV_SOURCES=[
-  {id:'STORE',label:r=>r.kind==='inward'?'In PDF':'Out PDF',when:()=>true,load:srvSrcStorePdf_},
-  {id:'ACCOUNT',label:()=>'Accountant Copy',when:()=>true,load:srvSrcAccount_},
-  {id:'BILL',label:r=>r.kind==='inward'?'Actual Bill':'Attachments',when:()=>true,load:srvSrcBill_},
-  {id:'UNLOAD',label:()=>'Unloader',when:r=>r.kind==='inward',load:srvSrcUnload_},
-  {id:'FIELD',label:()=>'Field Boy',when:r=>r.kind==='inward',load:srvSrcFieldBoy_}
+  {id:'PSTOCK',label:()=>'Previous Stock',when:(r,ctx)=>srvIsPs_(r,ctx),load:srvSrcPrevStock_},
+  {id:'STORE',label:r=>r.kind==='inward'?'In PDF':'Out PDF',when:(r,ctx)=>!srvIsPs_(r,ctx),load:srvSrcStorePdf_},   // a Previous Stock entry has no PDF at all (not a bill)
+  {id:'ACCOUNT',label:()=>'Accountant Copy',when:(r,ctx)=>!srvIsPs_(r,ctx),load:srvSrcAccount_},
+  {id:'YARN',label:()=>'Yarn Unloading',when:r=>r.kind==='inward',load:srvSrcYarn_},
+  {id:'PO',label:()=>'PO',when:r=>r.kind==='inward',load:srvSrcPo_},
+  {id:'PR',label:()=>'PR',when:r=>r.kind==='inward',load:srvSrcPr_},
+  {id:'REPAIR',label:()=>'Repair Outward',when:r=>r.kind==='inward',load:srvSrcRepair_},
+  {id:'ISSUE_REF',label:()=>'Against Issue',when:(r,ctx)=>r.kind==='inward'&&String((ctx&&ctx.rec&&ctx.rec.entry_type)||'').toUpperCase()==='ISSUE RETURN',load:srvSrcIssueRef_},
+  {id:'BILL',label:r=>r.kind==='inward'?'Actual Bill':'Attachments',when:(r,ctx)=>!srvIsPs_(r,ctx),load:srvSrcBill_},
+  {id:'GATE_IN',label:()=>'Gate Inward',when:()=>true,load:srvSrcGateIn_},
+  {id:'FIELD',label:()=>'Field Boy',when:r=>r.kind==='inward',load:srvSrcFieldBoy_},
+  {id:'UNLOAD',label:()=>'Unloader',when:(r,ctx)=>r.kind==='inward'&&!/^(ISSUE RETURN|PREVIOUS STOCK)$/i.test(String((ctx&&ctx.rec&&ctx.rec.entry_type)||'')),load:srvSrcUnload_},   // an Issue Return / Previous Stock is never unloaded
+  {id:'ISSUER',label:()=>'Issue Supervisor',when:(r,ctx)=>r.kind==='outward'&&!!(ctx&&ctx.rec&&ctx.rec.issue_info),load:srvSrcIssuer_},
+  {id:'GATE_OUT',label:r=>r.kind==='inward'?'Gate Out':'Gate Outward',when:()=>true,load:srvSrcGateOut_}
 ];
 function srvCss_(){
   if(byId('srvCss'))return;
@@ -36306,16 +36540,18 @@ window.srvOpen=async function(key){
     SRV.rec=q.data||{};
   }catch(e){console.warn('[SARV] Preview: record not read:',e.message||e);SRV.rec={};}
   if(seq!==SRV.seq)return;
-  const ctx={r,rec:SRV.rec,invUnloadPages:[]};
+  const ctx={r,rec:SRV.rec,invUnloadPages:[],invIssuePages:[]};
   /* BILL first: it may hand the Unloader pages of the Original Invoice to
      UNLOAD (ctx.invUnloadPages); the others load in parallel. */
   const srcs=SRV_SOURCES.filter(s=>{try{return s.when(r,ctx);}catch(e){return false;}});
   const run=s=>Promise.resolve().then(()=>s.load(r,ctx)).then(x=>x,e=>({error:e.message||String(e)}));
   const out={};
   const bill=srcs.find(s=>s.id==='BILL');
-  await Promise.all(srcs.filter(s=>s.id!=='UNLOAD').map(s=>run(s).then(x=>{out[s.id]=x;})));
+  await Promise.all(srcs.filter(s=>s.id!=='UNLOAD'&&s.id!=='ISSUER').map(s=>run(s).then(x=>{out[s.id]=x;})));
   const ul=srcs.find(s=>s.id==='UNLOAD');
   if(ul)out.UNLOAD=await run(ul);
+  const iss=srcs.find(s=>s.id==='ISSUER');   // after BILL: it may take the Issue Supervisor's pages of the Original Document PDF (ctx.invIssuePages)
+  if(iss)out.ISSUER=await run(iss);
   if(seq!==SRV.seq)return;
   const slides=[];
   srcs.forEach(s=>{
@@ -36477,6 +36713,7 @@ function srvGo_(i){
   const box=$v('slide');
   if(s.type==='status'){box.innerHTML='';box.appendChild(srvStatusEl_());}
   else if(s.type==='msg')box.innerHTML='<div class="msg"><b>'+escText(s.title||'')+'</b>'+escText(s.text||'')+'</div>';
+  else if(s.type==='html')box.innerHTML='<div class="msg" style="max-width:900px;width:100%;text-align:left;overflow:auto;max-height:100%">'+s.html+'</div>';   // built by the source itself, every value through escText
   else if(s.type==='img'){box.innerHTML='';const im=new Image();im.alt=s.caption||'';im.src=s.src;
     im.onerror=()=>{box.innerHTML='<div class="msg"><b>Photo could not be shown</b>'+escText(s.caption||'')+'</div>';};box.appendChild(im);}
   else if(s.type==='pdf')srvShowPdf_(s,box,i);
@@ -36810,10 +37047,12 @@ async function srvSrcBill_(r,ctx){
     const cap=(txt.match(/((?:UNLOADING PHOTO|Photo)[^·]*?)\s+·\s+Printed:/i)||[])[1]||'';
     const s={type:'pdf',doc,page:p,open:url,caption:(r.kind==='inward'?'Actual bill':'Attachment')+' · page '+p+' of '+n+(cap?' · '+cap.trim():'')};
     if(/UNLOADING PHOTO/i.test(txt)&&r.kind==='inward'){ctx.invUnloadPages.push(Object.assign({},s,{caption:cap.trim()||('Unloading photo · Original Invoice page '+p)}));continue;}
+    // an Issue: the Issue Supervisor's photos are appended as "ISSUE PHOTO i of n - verified by X" (issBuildPdf_): they go to the Issue Supervisor group
+    if(/ISSUE PHOTO/i.test(txt)&&r.kind==='outward'&&ctx.rec&&ctx.rec.issue_info){ctx.invIssuePages.push(Object.assign({},s,{caption:((txt.match(/(ISSUE PHOTO[^·]*?)\s+·\s+Printed:/i)||[])[1]||('Issue photo · attachment page '+p)).trim()}));continue;}
     slides.push(s);
   }
-  // Every page was an Unloader photo: then the store attached no bill of its own.
-  return {slides,empty:'The Original Invoice PDF holds only the Unloader\'s photos; no bill photo of its own.'};
+  // Every page was an Unloader photo (Inward) / Issue Supervisor photo (Issue): then the store attached nothing of its own.
+  return {slides,empty:r.kind==='inward'?'The Original Invoice PDF holds only the Unloader\'s photos; no bill photo of its own.':'The attachment PDF holds only the Issue Supervisor\'s photos; no document photo of the Store\'s own.'};
 }
 async function srvSrcUnload_(r,ctx){
   const u=unloadInfoFrom_(ctx.rec&&ctx.rec.unload_info);
@@ -36833,7 +37072,203 @@ async function srvSrcUnload_(r,ctx){
   if(photos.length)return {slides:photos.map((p,i)=>({type:'img',src:p.image_data,
     caption:'Unloading photo '+(i+1)+' of '+photos.length+(who?' · verified by '+who:'')}))};
   if(ctx.invUnloadPages.length)return {slides:ctx.invUnloadPages};
+  const ui=ctx.rec&&ctx.rec.unload_info;
+  if(ui&&typeof ui==='object'&&(ui.via==='GATE'||ui.viaGate))return {slides:[],empty:'Unloaded by '+(who||'-')+' (assigned by the gate approver): the photos they uploaded are in the Actual Bill.'};
   return {slides:[],empty:u?('Verified by '+who+', but no photo was saved.'):'This Inward was not verified by an Unloader Supervisor (an older entry, an Admin edit, or saved before the Unloader step).'};
+}
+/* ISSUE SUPERVISOR in the Preview (2026-12-22): an Issue approved in issuer.html (outward_entries.issue_info) shows who requested it, who verified it and the
+   supervisor's photos. The photos are the pages of the Issue's attachment PDF (INVOICE) named "ISSUE PHOTO i of n - verified by X" (taken out of the
+   Attachments group by srvSrcBill_, ctx.invIssuePages); the table issue_approval_photos is not open to the pages (token RPCs only), so it is not read. */
+async function srvSrcIssuer_(r,ctx){
+  const i=(ctx.rec&&ctx.rec.issue_info)||{};
+  const who=(i.name||'')+(i.emp_code?' ('+i.emp_code+')':'')+(i.at?' · '+pStamp(i.at):'');
+  const req=(i.requested_by?'requested by '+i.requested_by+(i.requested_at?' · '+pStamp(i.requested_at):''):'')+(i.request_no?' · request '+i.request_no:'');
+  if(ctx.invIssuePages.length)return {slides:ctx.invIssuePages.map(s=>Object.assign({},s,{caption:s.caption+(req?' · '+req:'')}))};
+  return {slides:[],empty:(who?'Verified by '+who:'Issue Supervisor approval')+(req?' · '+req:'')+(Number(i.photo_count)>0?' · '+i.photo_count+' photo(s) taken: they are not in the attachment PDF yet (the PDF is still being made, or it was made before the photos were added).':' · no photo was taken.')};
+}
+/* PREVIOUS STOCK in the Preview (2026-12-22): a Previous Stock entry (previous-stock.html, inward entry type PREVIOUS STOCK) is not a bill: it has no PDF,
+   no supplier, no photo. Its Preview is ONE details slide (type 'html'): store, stock-as-on date, number, who made it and when (previous_stock_entries when
+   readable, else the entry), remarks, and every item with qty / UOM / weight. In PDF / Accountant Copy / Actual Bill / Unloader are not shown for it. */
+const srvIsPs_=(r,ctx)=>r.kind==='inward'&&String((ctx&&ctx.rec&&ctx.rec.entry_type)||r.type||'').toUpperCase()==='PREVIOUS STOCK';
+async function srvSrcPrevStock_(r,ctx){
+  const rec=ctx.rec||{},e=escText,td='padding:6px 8px;border-bottom:1px solid #334155;';
+  let ps=null;
+  try{const q=await SB.from('previous_stock_entries').select('by_name,by_emp,created_at,entry_date,remarks,lines').eq('inward_id',r.id).limit(1);if(!q.error)ps=(q.data||[])[0]||null;}catch(x){}
+  let lines=[];
+  if(ps&&Array.isArray(ps.lines)&&ps.lines.length)lines=ps.lines.map(l=>({name:l.name||'',code:l.code||'',qty:l.qty,uom:l.uom||'',wt:l.weight,wu:l.weightUnit||'',rem:l.remarks||''}));
+  else{
+    try{const q=await SB.from('inward_lines').select('qty,uom,weight,weight_unit,item_name,items(name,item_code)').eq('inward_id',r.id).order('id');
+      if(!q.error)lines=(q.data||[]).map(l=>({name:l.item_name||(l.items&&l.items.name)||'',code:(l.items&&l.items.item_code)||'',qty:l.qty,uom:l.uom||'',wt:l.weight,wu:l.weight_unit||'',rem:''}));}catch(x){}
+  }
+  const by=ps&&ps.by_name?ps.by_name+(ps.by_emp?' ('+ps.by_emp+')':'')+(ps.created_at?' · '+pStamp(ps.created_at):''):(rec.created_at?pStamp(rec.created_at):'');
+  const rem=(ps&&ps.remarks)||rec.notes||'';
+  const th=(t,al)=>'<th style="'+td+'text-align:'+al+'">'+t+'</th>';
+  const cell=(h,al)=>'<td style="'+td+'text-align:'+(al||'left')+'">'+h+'</td>';
+  const rows=lines.map((l,i)=>'<tr>'+cell(String(i+1))+cell('<b>'+e(l.name)+'</b>'+(l.code?'<br><small style="color:#94a3b8">'+e(l.code)+'</small>':''))
+    +cell(e(l.qty==null?'':l.qty)+' '+e(l.uom),'right')+cell(Number(l.wt)>0?e(l.wt+' '+l.wu):'-','right')+cell(e(l.rem))+'</tr>').join('');
+  const html='<b style="font-size:16px">Previous Stock · '+e(rec.document_no||r.no||'')+'</b>'
+    +'<div style="margin:6px 0 10px;color:#cbd5e1;font-size:13px;line-height:1.6">'+e(sarvStoreLabel(rec.store||'STORE 2'))+' · stock as on '+e(pDate((ps&&ps.entry_date)||rec.receiving_date||''))
+    +(by?' · made by '+e(by):'')+'<br>Stock taken over from the old company, booked into this store. Not a bill: no PDF, supplier or photo.'+(rem?'<br>Remarks: '+e(rem):'')+'</div>'
+    +(lines.length?'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>'+th('#','left')+th('Item','left')+th('Qty','right')+th('Weight','right')+th('Remarks','left')+'</tr></thead><tbody>'+rows+'</tbody></table>'
+      :'<div style="color:#fca5a5">The items could not be read.</div>');
+  return {slides:[{type:'html',html,title:'Previous Stock',text:lines.length+' item(s)',caption:'Previous Stock '+(rec.document_no||'')+' · '+lines.length+' item(s)'}]};
+}
+/* ISSUE RETURN › AGAINST ISSUE in the Preview (2026-12-22): an Issue Return (inward entry type ISSUE RETURN) shows the Issue(s) it returns against, so the
+   checker sees what was issued: per Issue its Store bill (pdf_documents SINGLE else TWO_PAGE), its own attachment photos and its Issue Supervisor's photos
+   (the attachment PDF pages "ISSUE PHOTO i of n - verified by X"). The Issue nos. = store_issue_returns.issue_no of this return (when readable), else the
+   return's gate_pass_no (sir_save writes the Issue No. there). */
+async function srvSrcIssueRef_(r,ctx){
+  const rec=ctx.rec||{};
+  let nos=[];
+  try{const q=await SB.from('store_issue_returns').select('issue_no').eq('return_id',r.id);if(!q.error)nos=srvNos_((q.data||[]).map(x=>x.issue_no));}catch(e){}
+  if(!nos.length)nos=srvNos_(rec.gate_pass_no);
+  if(!nos.length)return {slides:[],empty:'Issue Return: the Issue No. it returns against is not saved on this bill.'};
+  const oq=await SB.from('outward_entries').select('document_no,outward_date,issue_info').in('document_no',nos);
+  const outs=(oq&&oq.data)||[];
+  const pq=await SB.from('pdf_documents').select('document_no,variant,public_url').in('document_no',nos);
+  const pd={};((pq&&pq.data)||[]).forEach(x=>{if(x.public_url)(pd[x.document_no]||(pd[x.document_no]={}))[x.variant]=x.public_url;});
+  const slides=[],miss=[];
+  for(const no of nos){
+    const o=outs.find(x=>x.document_no===no);
+    if(!o){miss.push(no+': no such Issue is found');continue;}
+    const d=pd[no]||{},i=o.issue_info||{},tag='Issue '+no+(o.outward_date?' · '+pDate(o.outward_date):'');
+    const bill=d.SINGLE||d.TWO_PAGE;
+    if(bill){const x=await srvPdfList_([{name:tag+' · Store Bill',url:bill}],'');slides.push(...x.slides);if(!x.slides.length)miss.push(no+': its Store Bill PDF could not be opened');}
+    else miss.push(no+': no Store Bill PDF saved');
+    if(d.INVOICE){
+      try{
+        const doc=await srvPdfDoc_(d.INVOICE),n=doc.numPages;
+        for(let p=1;p<=n;p++){
+          let txt='';try{const pg=await doc.getPage(p);const tc=await pg.getTextContent();txt=tc.items.map(x=>x.str).join(' ');}catch(e){}
+          const sup=/ISSUE PHOTO/i.test(txt),ic=((txt.match(/(ISSUE PHOTO[^·]*?)\s+·\s+Printed:/i)||[])[1]||'').trim();
+          slides.push({type:'pdf',doc,page:p,open:d.INVOICE,caption:tag+' · '+(sup?(ic||'Issue Supervisor photo')+(i.requested_by?' · requested by '+i.requested_by:''):'attachment page '+p+' of '+n)});
+        }
+      }catch(e){miss.push(no+': its attachment PDF could not be opened');}
+    }
+  }
+  return {slides,empty:miss.length?miss.join(' · '):'Issue '+nos.join(', ')+': nothing saved to show.'};
+}
+/* PO / PR / YARN UNLOADING / REPAIR OUTWARD in the Preview (2026-12-22, the same as bill-check.html attPo / attPr / attYarn / attRepair): the saved PDFs
+   of the documents an Inward was booked against, one slide per page, counted for "every page seen" like the rest.
+     PO      inward_entries.po_number (comma list) -> purchase_orders.pdf_url_single / pdf_url / pdf_url_two_page
+     PR      inward_entries.req_no + the PRs behind those POs (linked_req_nos) -> purchase_requirements.pdf_url_single / ...
+     YARN    inward_entries.yarn_ul_no -> yarn_unloading_drafts.pdf_url
+     REPAIR  a Repair Return (Nature Repaired): every Repair Outward it returns against (inward_lines.repair_outward_no + the header gate_pass_no):
+             its Store bill, its attachments and its gate Out photos
+   null = does not apply; a PDF that is missing / cannot be opened is a note, never an error. */
+const srvNos_=v=>[...new Set((Array.isArray(v)?v:String(v||'').split(/[,;]/)).map(x=>String(x||'').trim()).filter(Boolean))];
+const srvDocUrl_=d=>d.pdf_url_single||d.pdf_url||d.pdf_url_two_page||'';
+async function srvPdfList_(list,emptyText){
+  const slides=[],miss=[];
+  for(const it of list){
+    if(!it.url){miss.push(it.name+': no PDF saved');continue;}
+    try{const doc=await srvPdfDoc_(it.url);for(let p=1;p<=doc.numPages;p++)slides.push({type:'pdf',doc,page:p,open:it.url,caption:it.name+(doc.numPages>1?' · page '+p+' of '+doc.numPages:'')});}
+    catch(e){miss.push(it.name+': the PDF could not be opened');}
+  }
+  return {slides,empty:miss.length?miss.join(' · '):emptyText};
+}
+function srvPos_(ctx){
+  if(ctx.posP)return ctx.posP;
+  const nos=srvNos_(ctx.rec&&ctx.rec.po_number);
+  if(!nos.length)return (ctx.posP=Promise.resolve({nos,rows:[]}));
+  return (ctx.posP=SB.from('purchase_orders').select('po_no,pdf_url,pdf_url_single,pdf_url_two_page,linked_req_nos').in('po_no',nos)
+    .then(q=>{if(q.error)throw q.error;return {nos,rows:q.data||[]};}));
+}
+async function srvSrcPo_(r,ctx){
+  const p=await srvPos_(ctx);
+  if(!p.nos.length)return null;
+  return srvPdfList_(p.nos.map(n=>{const x=p.rows.find(y=>y.po_no===n);return {name:'PO '+n,url:x?srvDocUrl_(x):''};}),'PO '+p.nos.join(', ')+': no PDF saved.');
+}
+async function srvSrcPr_(r,ctx){
+  let fromPo=[];try{const p=await srvPos_(ctx);fromPo=p.rows.reduce((a,x)=>a.concat(srvNos_(x.linked_req_nos)),[]);}catch(e){}
+  const nos=srvNos_(srvNos_(ctx.rec&&ctx.rec.req_no).concat(fromPo));
+  if(!nos.length)return null;
+  const q=await SB.from('purchase_requirements').select('req_no,pdf_url,pdf_url_single,pdf_url_two_page').in('req_no',nos);
+  if(q.error)throw q.error;
+  return srvPdfList_(nos.map(n=>{const x=(q.data||[]).find(y=>y.req_no===n);return {name:'PR '+n,url:x?srvDocUrl_(x):''};}),'PR '+nos.join(', ')+': no PDF saved.');
+}
+async function srvSrcYarn_(r,ctx){
+  const no=String((ctx.rec&&ctx.rec.yarn_ul_no)||'').trim();
+  if(!no)return null;
+  let row=null;
+  try{const q=await SB.from('yarn_unloading_drafts').select('serial_no,pdf_url,box_count,total_weight').eq('serial_no',no).limit(1);if(!q.error)row=(q.data||[])[0]||null;}catch(e){}
+  const name='Yarn Unloading '+no+(row&&row.box_count?' · '+row.box_count+' boxes · '+(Number(row.total_weight)||0).toFixed(2)+' kg':'');
+  return srvPdfList_([{name,url:row&&/^https?:/i.test(row.pdf_url||'')?row.pdf_url:''}],name+': its PDF is not in the cloud yet (it goes up when the report is saved or printed with internet on).');
+}
+async function srvSrcRepair_(r,ctx){
+  const rec=ctx.rec||{},ret=/repair/i.test(String(rec.nature_of_inward||''));
+  let lines=[];
+  try{const q=await SB.from('inward_lines').select('repair_outward_no').eq('inward_id',r.id);if(!q.error)lines=q.data||[];}catch(e){}
+  if(!ret&&!lines.some(l=>l.repair_outward_no))return null;
+  const nos=srvNos_(lines.map(l=>l.repair_outward_no).concat(ret?[rec.gate_pass_no]:[]));
+  if(!nos.length)return {slides:[],empty:'Repair Return: no Repair Outward no. is saved on this bill.'};
+  const oq=await SB.from('outward_entries').select('document_no,outward_date').in('document_no',nos);
+  const outs=(oq&&oq.data)||[],real=nos.filter(n=>outs.some(o=>o.document_no===n));
+  if(!real.length)return {slides:[],empty:'Repair Return against '+nos.join(', ')+': no such Outward is found.'};
+  const pq=await SB.from('pdf_documents').select('document_no,variant,public_url').in('document_no',real);
+  const pd={};((pq&&pq.data)||[]).forEach(x=>{if(x.public_url)(pd[x.document_no]||(pd[x.document_no]={}))[x.variant]=x.public_url;});
+  const slides=[],miss=[];
+  for(const no of real){
+    const o=outs.find(x=>x.document_no===no)||{},d=pd[no]||{},tag='Repair Outward '+no+(o.outward_date?' · '+pDate(o.outward_date):'');
+    const bill=d.SINGLE||d.TWO_PAGE;
+    if(bill){const x=await srvPdfList_([{name:tag+' · Store Bill',url:bill}],'');slides.push(...x.slides);if(!x.slides.length)miss.push(no+': its Store Bill PDF could not be opened');}
+    else miss.push(no+': no Store Bill PDF saved');
+    if(d.INVOICE){const x=await srvPdfList_([{name:tag+' · attachment',url:d.INVOICE}],'');slides.push(...x.slides);}
+    try{const g=await srsRpc_('bc_gate_photos',{p_kind:'outward',p_doc_no:no,p_gate_no:null});
+      ((g&&g.out)||[]).filter(p=>sarvIsPhoto_(p.image)).forEach(p=>slides.push({type:'img',src:p.image,caption:tag+' · '+p.label}));}catch(e){}
+  }
+  return {slides,empty:miss.length?miss.join(' · '):'Repair Outward '+real.join(', ')+': nothing saved to show.'};
+}
+/* GATE PHOTOS in the Preview (2026-12-22, the same as bill-check.html attGateIn / attGateOut; server bc_gate_photos of
+   sql/BILL_CHECK_GATE_PHOTOS_MIGRATION.sql, any ERP login): one call per record, shared by both groups.
+     Gate Inward  an Inward booked against a gate entry (gate_entry_no): the guard's Bill / Item / Vehicle / Visitor / Hydra / Work complete photos
+                  at In, the host's photos of a visitor, a Transfer receive's sending-gate photos; a Store Inter-Transfer Outward: the RECEIVING gate's photos
+     Gate Out     an Inward: the photo at Out; an Outward: the gate's Out From Store / Unit Transfer photos of this bill (data.passNo)
+   null = does not apply (no gate entry); no migration = a note. Captions of a Hydra / Visitor / Sample entry say what the photo is. */
+function srvGatePhotos_(r,ctx){
+  if(ctx.gateP)return ctx.gateP;
+  const gno=String((ctx.rec&&ctx.rec.gate_entry_no)||'').trim();
+  if(r.kind==='inward'&&!gno)return (ctx.gateP=Promise.resolve(null));
+  return (ctx.gateP=srsRpc_('bc_gate_photos',{p_kind:r.kind,p_doc_no:r.no,p_gate_no:gno||null})
+    .catch(e=>({_err:/bc_gate_photos|schema cache|could not find|PGRST202/i.test(String(e.message||e))?'The gate photos need sql/BILL_CHECK_GATE_PHOTOS_MIGRATION.sql (Admin).':String(e.message||e)})));
+}
+const srvGateWho_=d=>{const g=((d&&d.entries)||[])[0];return g?' · '+(g.gate==='G1'?'Gate-1':'Gate-2')+' '+g.no:'';};
+const srvRecvGate_=p=>/receiving gate/i.test(String((p&&p.label)||''));
+const srvIsTrOut_=(r,ctx)=>r.kind==='outward'&&/^transfer$/i.test(String((ctx.rec&&ctx.rec.nature_of_dispatch)||''))&&/Inter-Transfer /i.test(String((ctx.rec&&ctx.rec.notes)||''));
+function srvGateLabel_(d,label,side){
+  const c=String((((d&&d.entries)||[])[0]||{}).category||'').toUpperCase(),l=String(label||'');
+  if(c==='HYDRA / JCB')return side==='out'?l.replace(/^Vehicle at Out \(after unloading\)/i,'Hydra / JCB at Out (work done, left the gate)'):l;
+  if(c==='VISITOR')return side==='out'?l.replace(/^Vehicle at Out \(after unloading\)/i,'Visitor at Out (left the gate)'):l.replace(/^Vehicle at the gate \(weighbridge\)/i,'Visitor\'s vehicle at the gate');
+  if(c==='SAMPLE / OTHER')return side==='out'?l.replace(/^Vehicle at Out \(after unloading\)/i,'Photo at Out'):l;
+  return l;
+}
+const srvGuard_=(d,label)=>{const l=(d&&d.entries)||[],g=l.find(x=>String(label||'').endsWith('· '+x.no))||l[0];return (g&&g.guard)||'';};
+async function srvSrcGateIn_(r,ctx){
+  const d=await srvGatePhotos_(r,ctx);
+  if(srvIsTrOut_(r,ctx)){
+    if(!d||d._err||!(d.entries||[]).length)return null;
+    return {slides:(d.out||[]).filter(p=>srvRecvGate_(p)&&sarvIsPhoto_(p.image)).map(p=>({type:'img',src:p.image,caption:p.label+(srvGuard_(d,p.label)?' · guard '+srvGuard_(d,p.label):'')})),
+            empty:'The receiving gate has no arrival photo of this Transfer yet.'};
+  }
+  if(r.kind!=='inward')return null;
+  if(!d)return null;
+  if(d._err)return {slides:[],empty:d._err};
+  const list=(d.in||[]).filter(p=>sarvIsPhoto_(p.image));
+  return {slides:list.map(p=>{const g=p.by?'host '+p.by:srvGuard_(d,p.label)?'guard '+srvGuard_(d,p.label):'';
+            return {type:'img',src:p.image,caption:srvGateLabel_(d,p.label,'in')+(/ · /.test(p.label)?'':srvGateWho_(d))+(g?' · '+g:'')};}),
+          empty:'Gate entry '+String((ctx.rec&&ctx.rec.gate_entry_no)||'')+': no photo of it at In is on the server.'};
+}
+async function srvSrcGateOut_(r,ctx){
+  const d=await srvGatePhotos_(r,ctx);
+  if(!d)return null;
+  if(d._err)return r.kind==='inward'?null:{slides:[],empty:d._err};   // one note per record is enough (Gate Inward says it)
+  const tr=srvIsTrOut_(r,ctx);
+  const list=(d.out||[]).filter(p=>sarvIsPhoto_(p.image)&&!(tr&&srvRecvGate_(p)));
+  if(!list.length&&r.kind==='outward'&&!(d.entries||[]).length)return null;   // this Outward never went through a gate
+  return {slides:list.map(p=>({type:'img',src:p.image,caption:(r.kind==='inward'?srvGateLabel_(d,p.label,'out')+srvGateWho_(d):p.label)+(srvGuard_(d,p.label)?' · guard '+srvGuard_(d,p.label):'')})),
+          empty:r.kind==='inward'
+            ?((((d.entries||[])[0]||{}).category==='SAMPLE / OTHER')?'Sample & Other entry: the gate closes it with Done · Inward and takes no Out photo (a Returnable one shows its photo when it is returned).':'The vehicle has no Out photo at the gate yet.')
+            :'No photo of this Outward at the gate.'};
 }
 async function srvSrcFieldBoy_(r,ctx){
   const nos=String((ctx.rec&&ctx.rec.req_no)||'').split(',').map(s=>s.trim()).filter(Boolean);
@@ -38183,8 +38618,12 @@ async function inwGateGate_(){
   }
   if(!v){
     if(mine)return true;                       // an older record without one stays as it is
-    // TRANSFER (2026-12-12): stock from the other unit has no gate delivery entry: never compulsory, never asked about (a Gate Entry No. may still be chosen)
-    if((byId('inwNatureOfInward')?.value||'')==='Transfer')return true;
+    // TRANSFER (2026-12-23, replaces the 2026-12-12 rule "never compulsory"): a Transfer Receive Bill is made only against a Transfer the SENDING gate marked OUT and this gate received: the Gate Entry No. (the Transfer) is compulsory
+    if((byId('inwNatureOfInward')?.value||'')==='Transfer'){
+      byId('inwGateGroup')?.scrollIntoView({behavior:'smooth',block:'center'});highlightRequiredField('inwGateEntryNo');
+      showToast('A Transfer can be received only after the sending gate has marked it <b>Out</b> and this gate has received it. Choose the Transfer in <b>Gate Entry No.</b> (the list shows each one with its pipeline), press Fetch Data, then Submit.','warn');
+      return false;
+    }
     // EXPENSE (2026-12-17): an expense bill (freight, repair, service ...) has no gate delivery: the Gate Entry No. is OPTIONAL (never compulsory, never asked about); one may still be chosen
     if(inwIsExpenseForm_())return true;
     if(S.required){
@@ -38206,6 +38645,12 @@ async function inwGateGate_(){
   if(r&&r.transit&&!mine){
     byId('inwGateGroup')?.scrollIntoView({behavior:'smooth',block:'center'});
     showToast('Transfer <b>'+escText(v)+'</b> is still on the way: '+escText(inwGateStepTxt_(r))+'. Submit again once the gate has received it.','warn');
+    return false;
+  }
+  // a Unit Transfer whose sending gate has NO Out recorded for it cannot be booked (the gate also refuses the receive; this is the Store side of the same rule)
+  if(r&&!mine&&inwGateIsTrEntry_(r)&&!r.transit&&!(r.trf&&r.trf.out&&r.trf.out.at)){
+    byId('inwGateGroup')?.scrollIntoView({behavior:'smooth',block:'center'});
+    showToast('Transfer <b>'+escText(v)+'</b> has no Gate Out recorded at the sending gate, so it cannot be booked. The sending gate must mark it Out first.','error');
     return false;
   }
   // still waiting for its approver (listed, but not bookable yet)
@@ -39351,7 +39796,7 @@ const GB_COLS=[
   {k:'UL',  t:'Unloading bill',        c:'#0891b2', hint:'Payable unloading, booked as Inward NB'},
   {k:'INP', t:'Store Inward No.',      c:'#2563eb', hint:'Submitted, waiting / approved'},
   {k:'OA',  t:'Out · Approved at the gate',c:'#0d9488', hint:'Approved gate Out entries: make the Store Outward'},
-  {k:'TR',  t:'Transfers · incomplete',c:'#0284c7', hint:'Store Inter-Transfers not received yet (this store sent or has to receive)'},
+  {k:'TR',  t:'Transfers · arriving',c:'#0284c7', hint:'Store Inter-Transfers the OTHER store sent to this store, not received yet (each with its pipeline)'},
   {k:'CHL', t:'Challan · Bill pending',c:'#dc2626', hint:'Add the Original Invoice'},
   {k:'CX',  t:'Cancelled',             c:'#475569', hint:'Cancelled by the Admin, with the remarks'}
 ];
@@ -39423,6 +39868,7 @@ function gbEnsure_(){
   byId('gbClose').addEventListener('click',gbClose_);
   byId('gbCols').addEventListener('click',e=>{
     const b=e.target.closest('.gb-fetch');if(b)return gbFetch_(b.getAttribute('data-v'));
+    const tp=e.target.closest('.gb-trph');if(tp)return gbTrPhotos_(tp.getAttribute('data-v'));
     const fo=e.target.closest('.gb-foc');if(fo)return gbAdjustFoc_(fo.getAttribute('data-id'));
     const cp=e.target.closest('.gb-cxp');if(cp)return gbCancelInp_(cp.getAttribute('data-id'));
     const c=e.target.closest('.gb-cx');if(c)return gbCancel_(c.getAttribute('data-uid'));
@@ -39565,15 +40011,31 @@ function gbItems_(){
   });
   return out;
 }
+// a Transfer card's pipeline: done (green) / now (the step it waits at, blue) / later (grey)
+function gbTrPipeHtml_(steps){
+  const col={done:'#16a34a',now:'#0284c7',later:'#cbd5e1'};
+  return '<div style="margin:6px 0 2px;">'+steps.map((x,i)=>{
+    const c=col[x.st]||col.later, last=i===steps.length-1, d=(x.d||[]).filter(Boolean);
+    return '<div style="display:flex;gap:8px;">'
+      +'<div style="display:flex;flex-direction:column;align-items:center;width:12px;flex:0 0 12px;"><span style="width:10px;height:10px;border-radius:50%;margin-top:3px;background:'+(x.st==='later'?'#fff':c)+';border:2px solid '+c+';'+(x.st==='now'?'box-shadow:0 0 0 3px rgba(2,132,199,.18);':'')+'"></span>'
+      +(last?'':'<span style="flex:1;width:2px;min-height:10px;background:'+(x.st==='done'?col.done:col.later)+';"></span>')+'</div>'
+      +'<div style="padding-bottom:'+(last?0:6)+'px;min-width:0;font-size:11px;line-height:1.35;">'
+      +'<b style="color:'+(x.st==='later'?'#94a3b8':'#0f172a')+';">'+escText(x.t)+'</b>'+(x.no?' <span style="font-weight:800;color:#0f172a;">'+escText(x.no)+'</span>':'')
+      +(x.at?'<div style="color:#475569;">'+escText(inwGateDmyT_(x.at))+'</div>':'')
+      +d.map(t=>'<div style="color:#64748b;">'+escText(t)+'</div>').join('')+'</div></div>';
+  }).join('')+'</div>';
+}
 function gbCard_(i,c){
   return '<div class="gb-card" style="--c:'+c+';">'
     +'<div><span class="no">'+escText(i.no)+'</span>'+(i.tag?'<span class="gb-tag">'+escText(i.tag)+'</span>':'')+'</div>'
     +'<div class="pt">'+escText(i.title)+'</div>'
     +i.lines.map(l=>'<div class="ln">'+escText(l)+'</div>').join('')
+    +(i.pipe||'')
     +'<span class="gb-pill '+escText(i.pillCls||'')+'">'+escText(i.pill||'')+'</span>'
     +(i.kind==='CX'||i.kind==='CXP'?'<div class="gb-why"><b>Remarks:</b> '+escText(i.remarks||'-')+'</div>':'')
     +'<div class="gb-act">'+(i.fetchable?'<button type="button" class="gb-fetch" data-v="'+escText(i.val)+'">'+escText(i.btn||'Fetch Data ▸')+'</button>'
       :i.why?'<span class="gb-note">'+escText(i.why)+'</span>':'')
+    +(i.kind==='TR'&&i.trUids&&i.trUids.length?'<button type="button" class="gb-foc gb-trph" data-v="'+escText(i.val)+'" title="The gate photos of this Transfer (sending and receiving gate): look, rotate, crop, replace. Edits are saved.">Photos</button>':'')
     +(i.canFoc&&isAdmin()?'<button type="button" class="gb-foc" data-id="'+escText(String(i.cid))+'" title="No bill will come: close this challan entry as FOC (Admin, with a reason + your PIN)">Adjust as FOC</button>':'')
     +(i.canCancel&&isAdmin()?'<button type="button" class="gb-cx" data-uid="'+escText(i.uid)+'" title="Cancel this gate entry (Admin, with remarks + PIN)">Cancel</button>':'')
     +(i.canCancelInp&&isAdmin()?'<button type="button" class="gb-cx gb-cxp" data-id="'+escText(String(i.pid))+'" title="Cancel this Store Inward No. (Admin, with remarks + your PIN). The number is not used again.">Cancel</button>':'')
@@ -39749,17 +40211,12 @@ async function gbLoadTr_(){
     if(iq.error)throw iq.error;
     const got=new Set();(iq.data||[]).forEach(r=>{if(!isStoreRecordCancelled_(r.notes))got.add(String(r.gate_pass_no||'').trim().toUpperCase());});
     const keyOf=r=>String(r.document_no||'').trim().toUpperCase();
-    const pend=(oq.data||[]).filter(r=>!isStoreRecordCancelled_(r.notes)&&!got.has(keyOf(r)));
+    // 2026-12-23: ONLY the Transfers the OTHER store sent to this store (what this store sent shows on the other store's board)
+    const pend=(oq.data||[]).filter(r=>!isStoreRecordCancelled_(r.notes)&&!got.has(keyOf(r))&&(r.store||'STORE 2')!==me);
     // the gate side: the rows this store would receive (already read with the gate list) and the rows the OTHER store would receive (= what this store sent)
     const mapOf=rows=>{const m={};(rows||[]).forEach(r=>{const no=String((r.trf&&((r.trf.outward&&r.trf.outward.no)||r.trf.ref))||'').trim().toUpperCase();if(no)m[no]=r;});return m;};
     const gIn=mapOf((sarvInwGate.list||[]).filter(inwGateIsTrEntry_));
-    let gOut={};
-    try{
-      let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
-      const t=await SB.rpc('gate_transfer_list',{p_token:tok,p_store:ot,p_days:60});
-      if(t.error)GB.trNote='The gate status of the Transfers this store sent could not be read.';
-      else if(t.data&&t.data.success!==false)gOut=mapOf(t.data.rows||[]);
-    }catch(e){GB.trNote='The gate status of the Transfers this store sent could not be read.';}
+    const gOut={};   // (what this store sent is not listed any more)
     const cnt={};
     for(let i=0;i<pend.length;i+=60){
       const lq=await SB.from('outward_lines').select('outward_id,qty').in('outward_id',pend.slice(i,i+60).map(r=>r.id));
@@ -39785,14 +40242,26 @@ function gbTrItems_(store,out){
       (t.cnt.n?t.cnt.n+' item'+(t.cnt.n>1?'s':'')+' · Qty '+nNum_(t.cnt.q)+' · ':'')+'Sent by '+(o.receiver_name||'-'),
       o.transport&&o.transport!=='BY HAND'?'Vehicle '+o.transport:'',
       'Outward '+gbD_(o.outward_date||String(o.created_at||'').slice(0,10)),
-      outG?'Gate Out '+(outG.no||'-')+' · '+inwGateDmyT_(outG.at)+(outG.guard?' · '+outG.guard:''):'',
-      arrived?'Gate In '+arrived.no+' · '+inwGateDmyT_(arrived.inTime):''].filter(Boolean);
+      ].filter(Boolean);   // the gate Out / In are in the pipeline under the lines
     const act=t.dir==='IN'&&stage==='READY';
-    out.push({kind:'TR',col:'TR',val:'tr:'+o.document_no,nb:false,no:o.document_no,title:t.dir==='IN'?'To receive from '+sarvStoreLabel(t.from):'Sent to '+sarvStoreLabel(t.to),lines,
+    const pipe=gbTrPipeHtml_([
+      {st:'done',t:sarvStoreLabel(t.from)+' · Outward',no:o.document_no,at:o.created_at,d:['Sent by '+(o.receiver_name||'-')+(o.gate_pass_no?' · Invoice '+o.gate_pass_no:'')]},
+      outG?{st:'done',t:gn(fromG)+' · Out',no:outG.no||'',at:outG.at,d:[outG.guard?'Guard '+outG.guard:'',outG.vehicle&&outG.vehicle!=='N/A'?'Vehicle '+outG.vehicle:'',outG.driver?'Driver / Person '+outG.driver:'']}
+          :{st:'now',t:gn(fromG)+' · Out',d:['Not out of '+gn(fromG)+' yet']},
+      arrived?{st:'done',t:gn(toG)+' · In',no:arrived.no||'',at:arrived.inTime,d:[arrived.guard?'Guard '+arrived.guard:'',arrived.vehicle&&arrived.vehicle!=='N/A'?'Vehicle '+arrived.vehicle:'']}
+          :{st:outG?'now':'later',t:gn(toG)+' · In',d:[outG?'On the way: not received at '+gn(toG)+' yet':'Waits for the Out at '+gn(fromG)]},
+      {st:arrived?'now':'later',t:sarvStoreLabel(t.to)+' · Inward',d:[arrived?'Ready: press Receive':'Allowed once '+gn(toG)+' has received it']}]);
+    const trUids=[outG&&outG.uid?outG.uid:(g&&g.transit?g.uid:null),arrived?arrived.uid:null].filter(Boolean);
+    out.push({kind:'TR',col:'TR',val:'tr:'+o.document_no,nb:false,no:o.document_no,trUids,pipe,title:t.dir==='IN'?'To receive from '+sarvStoreLabel(t.from):'Sent to '+sarvStoreLabel(t.to),lines,
       pill,pillCls:act?'ok':'wait',tag:t.dir==='IN'?'TO RECEIVE':'SENT',btn:act?'Receive ▸':'Track ▸',tr:t,
       allowed:can,fetchable:can,why:can?'':'No '+sarvStoreLabel(store)+' Inter-Transfer right',
       hay:[o.document_no,o.gate_pass_no,o.receiver_name,o.transport,sarvStoreLabel(t.from),sarvStoreLabel(t.to),pill,'transfer inter-transfer']});
   });
+}
+// the gate photos of a Transfer card, in the Fetch Data photo viewer (view / edit mode)
+async function gbTrPhotos_(val){
+  const it=(GB.items||[]).find(i=>i.val===val);if(!it||!it.trUids||!it.trUids.length)return showToast('This Transfer has no gate entry yet: no gate photo to show.','warn');
+  await gbPhotoPreview_(it,{no:it.no,trUids:it.trUids},{view:true});
 }
 // the Store Inter-Transfer page of this store: Receive (a Transfer to receive) or Track (one this store sent)
 function gbFetchTr_(it){
@@ -39936,9 +40405,42 @@ function gbPhBake_(src,rot,br,ct){
     im.src=src;
   });
 }
+/* CROP (2026-12-23): cut the picture to the part chosen in the viewer; fx / fy / fw / fh are fractions (0..1) of the picture, so they do not depend on
+   how large it is drawn on the screen. JPEG, at most 2400 px on the long side (the size every other edit keeps). */
+function gbPhCrop_(src,fx,fy,fw,fh){
+  return new Promise((ok,no)=>{
+    const im=new Image();im.onerror=()=>no(new Error('image'));
+    im.onload=()=>{
+      const W=im.naturalWidth,H=im.naturalHeight;
+      const sx=Math.max(0,Math.round(fx*W)),sy=Math.max(0,Math.round(fy*H)),sw=Math.max(8,Math.min(W-sx,Math.round(fw*W))),sh=Math.max(8,Math.min(H-sy,Math.round(fh*H)));
+      const k=Math.min(1,2400/Math.max(sw,sh)),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(sw*k));cv.height=Math.max(1,Math.round(sh*k));
+      const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.drawImage(im,sx,sy,sw,sh,0,0,cv.width,cv.height);
+      ok(cv.toDataURL('image/jpeg',0.9));
+    };
+    im.src=src;
+  });
+}
+function gbPhCropCss_(){
+  if(byId('gbPhCropCss'))return;
+  const s=document.createElement('style');s.id='gbPhCropCss';
+  s.textContent='#gbPhOv .ph-stage{position:relative}'
+   +'#gbPhOv .ph-cropl{position:absolute;z-index:3;touch-action:none;}'
+   +'#gbPhOv .ph-cropb{position:absolute;border:2px solid #38bdf8;box-shadow:0 0 0 9999px rgba(2,6,23,.62);cursor:move;touch-action:none;}'
+   +'#gbPhOv .ph-cropb:before,#gbPhOv .ph-cropb:after{content:"";position:absolute;pointer-events:none;border:1px dashed rgba(255,255,255,.55);}'
+   +'#gbPhOv .ph-cropb:before{left:33.33%;right:33.33%;top:0;bottom:0;border-top:0;border-bottom:0;}'
+   +'#gbPhOv .ph-cropb:after{top:33.33%;bottom:33.33%;left:0;right:0;border-left:0;border-right:0;}'
+   +'#gbPhOv .ph-croph{position:absolute;width:18px;height:18px;background:#fff;border:2px solid #0ea5e9;border-radius:4px;touch-action:none;}'
+   +'#gbPhOv .ph-croph[data-h=nw]{left:-10px;top:-10px;cursor:nwse-resize}#gbPhOv .ph-croph[data-h=ne]{right:-10px;top:-10px;cursor:nesw-resize}'
+   +'#gbPhOv .ph-croph[data-h=sw]{left:-10px;bottom:-10px;cursor:nesw-resize}#gbPhOv .ph-croph[data-h=se]{right:-10px;bottom:-10px;cursor:nwse-resize}'
+   +'#gbPhOv .ph-cropbar{position:absolute;z-index:4;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:8px;background:rgba(15,23,42,.92);padding:8px 10px;border-radius:12px;border:1px solid #334155;}'
+   +'#gbPhOv .ph-cropbar button{padding:8px 14px;border:0;border-radius:9px;font-weight:800;font-size:12.5px;cursor:pointer}'
+   +'#gbPhOv .ph-cropbar .ok{background:#16a34a;color:#fff}#gbPhOv .ph-cropbar .no{background:#334155;color:#e2e8f0}#gbPhOv .ph-cropbar .all{background:#1e293b;color:#cbd5e1;border:1px solid #334155}';
+  document.head.appendChild(s);
+}
 // the photos of one gate entry: [{kind,label,src,include,locked}]. Throws {skip:true} when the server cannot give them (no migration)
 async function gbPhotoList_(r){
   let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+  if(r&&Array.isArray(r.trUids))return gbTrPhotoList_(r,tok);
   const q=await SB.rpc('gate_inward_photos',{p_token:tok,p_uid:r.uid});
   if(q.error){const m=String(q.error.message||'');const e=new Error(m);e.skip=q.error.code==='PGRST202'||q.error.code==='42883'||/gate_inward_photos|schema cache/i.test(m);throw e;}
   const d=q.data||{};if(d.success===false)throw new Error(String(d.error||'NOT_FOUND'));
@@ -39956,8 +40458,64 @@ async function gbPhotoList_(r){
   const hpAll=(d.hostPhotos||[]), hpN=hpAll.filter(x=>sarvIsPhoto_(x.image)).length;
   let hpI=0;
   for(let i=0;i<hpAll.length;i++){if(!sarvIsPhoto_(hpAll[i].image))continue;hpI++;const src=await sarvPhotoBytes_(hpAll[i].image);if(src)list.push(gbPhMk_('host','Host · Photo '+hpI+' of '+hpN+(hpAll[i].by?' · '+hpAll[i].by:''),src,{key:hpAll[i].id!=null?'h:'+hpAll[i].id:'',srcAtLoad:src}));}
+  // a Pending Returnable gate entry (refType REPAIR): the Store bills of the Repair Outwards it returns against, for comparing what went out with what came back
+  try{(await gbRepairBills_(r)).forEach(p=>list.push(p));}catch(e){console.warn('[SARV] Repair Outward bills:',e);}
   // with no Unloader photo the guard's Bill is the only bill the Store has: attached by default
   if(!list.some(p=>p.kind==='ul'))list.forEach(p=>{if(p.kind==='bill')p.include=true;});
+  // a photo whose EDITED picture is saved on the server (sql/GATE_PHOTO_EDITS_MIGRATION.sql): it already shows the edited one; Original can put the gate's photo back
+  {const ed=new Set(d.edited||[]);list.forEach(p=>{if(p.key&&ed.has(p.key))p.savedEdit=true;});}
+  return list;
+}
+/* PENDING RETURNABLE › STORE BILLS OF THE REPAIR OUTWARDS (2026-12-22): a gate entry made through the gate's Pending Returnable (refType REPAIR, refNo = the
+   Repair Outward no(s).) shows, in the same photo check, every page of each Outward's Store bill (its Receiver Copy, pdf_documents SINGLE else TWO_PAGE) and of
+   its own attachments (the Original Document photos, INVOICE), drawn by pdf.js into pictures: the Store compares what went out for repair with what came back.
+   Kind 'rbill', NOT attached to the Inward by default (tick Attach to add one), never saved as a gate photo edit (no key). Max 12 pages per Outward. */
+async function gbRepairBills_(r){
+  if(!r||!inwGateIsRetEntry_(r))return [];
+  const nos=[...new Set(String(r.refNo||'').split(/[,;]/).map(x=>x.trim()).filter(Boolean))];
+  if(!nos.length)return [];
+  const q=await SB.from('pdf_documents').select('document_no,variant,public_url').in('document_no',nos);
+  if(q.error)throw q.error;
+  const pd={};(q.data||[]).forEach(d=>{if(d.public_url)(pd[d.document_no]||(pd[d.document_no]={}))[d.variant]=d.public_url;});
+  const lib=await sarvPdfJs_(), out=[];
+  const pages=async(url,label)=>{
+    const doc=await lib.getDocument({url,withCredentials:false}).promise, n=Math.min(doc.numPages,12);
+    for(let p=1;p<=n;p++){
+      const pg=await doc.getPage(p), v0=pg.getViewport({scale:1}), k=Math.min(3,1600/v0.width), vp=pg.getViewport({scale:k});
+      const cv=document.createElement('canvas');cv.width=Math.round(vp.width);cv.height=Math.round(vp.height);
+      const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);
+      await pg.render({canvasContext:c,viewport:vp}).promise;
+      out.push(gbPhMk_('rbill',label+(doc.numPages>1?' · page '+p+' of '+doc.numPages:''),cv.toDataURL('image/jpeg',0.85),{key:''}));
+    }
+  };
+  for(const no of nos){
+    const d=pd[no]||{}, bill=d.SINGLE||d.TWO_PAGE;
+    if(bill){try{await pages(bill,'Store Bill · Repair Outward '+no);}catch(e){console.warn('[SARV] Repair Outward bill '+no+':',e);}}
+    if(d.INVOICE){try{await pages(d.INVOICE,'Repair Outward '+no+' · attachment');}catch(e){console.warn('[SARV] Repair Outward attachment '+no+':',e);}}
+  }
+  return out;
+}
+/* GATE ENTRY BOARD › TRANSFERS (2026-12-23, sql/GATE_TRANSFER_PHOTOS_MIGRATION.sql): the photos of a Store Inter-Transfer's two gate entries, the SENDING gate's
+   TRANSFER OUT and the RECEIVING gate's TRANSFER IN, for the same viewer as Fetch Data (rotate / crop / replace ... saved at once, per gate entry: p.uid). */
+const GB_TR_PH={OUT:{passPhoto:['Store Bill',1],itemPhoto:['Item photo',2],vehiclePhoto:['Vehicle',3],outPhoto:['Photo at Out',4],billPhoto:['Bill photo',5]},
+  IN:{vehiclePhoto:['Vehicle at arrival',1],itemPhoto:['Item photo',2],outPhoto:['Photo at Out',3],passPhoto:['Store Bill',4],billPhoto:['Bill photo',5]}};
+async function gbTrPhotoList_(r,tok){
+  const uids=r.trUids.filter(Boolean);if(!uids.length)return [];
+  const q=await SB.rpc('gate_transfer_photos',{p_token:tok,p_uids:uids});
+  if(q.error){const m=String(q.error.message||'');const e=new Error(/gate_transfer_photos|schema cache/i.test(m)||q.error.code==='PGRST202'?'The Transfer photos need sql/GATE_TRANSFER_PHOTOS_MIGRATION.sql (Admin).':m);throw e;}
+  const d=q.data||{};if(d.success===false)throw new Error(String(d.error||'NOT_FOUND'));
+  const list=[];
+  for(const en of (d.entries||[])){
+    const side=en.category==='TRANSFER IN'?'IN':'OUT', map=GB_TR_PH[side], ph=en.photos||{}, ed=new Set(en.edited||[]);
+    const gn=(en.gate==='G1'?'Gate-1':'Gate-2')+' '+(en.no||'')+' · '+(side==='OUT'?'sending gate':'receiving gate');
+    const ks=Object.keys(ph).filter(k=>sarvIsPhoto_(ph[k])).sort((a,b)=>((map[a]||['',9])[1])-((map[b]||['',9])[1]));
+    for(const k of ks){
+      const src=await sarvPhotoBytes_(ph[k]);if(!src)continue;
+      const p=gbPhMk_(side==='OUT'?'trout':'trin',((map[k]||[k])[0])+' · '+gn,src,{key:'g:'+k,srcAtLoad:src,uid:en.uid,by:en.guard||''});
+      if(ed.has(p.key))p.savedEdit=true;
+      list.push(p);
+    }
+  }
   return list;
 }
 function gbPhFiles_(no,list){
@@ -40066,9 +40624,14 @@ function gbScanAsk_(no,title){
    OVERLAY of the original (public.gate_photo_edits, key g:<field> / u:<seq> / h:<id>); gate_inward_photos (the Entry form's strip) and bc_gate_photos (Bill Check's Gate Inward group)
    return the edited picture in its place. The original is never touched. A photo ADDED here (or a scanned page) has no original: it only goes into Photos / Original Invoice.
    A failure never blocks Continue (the edited picture still goes into the Entry form): a warning says Bill Check keeps the original. Saved once per change (p.savedSrc). */
-async function gbPhSaveEdits_(r,list){
-  const todo=list.filter(p=>p.key&&!p.added&&(p.edited||p.replaced)&&p.src&&p.src!==p.srcAtLoad&&p.savedSrc!==p.src);
-  if(!todo.length||!r||!r.uid)return;
+async function gbPhSaveEdits_(r,list,opt){
+  const quiet=!!(opt&&opt.quiet);
+  const todo=list.filter(p=>p.key&&!p.added&&(p.edited||p.replaced)&&p.src&&p.src!==p.srcAtLoad&&p.savedSrc!==p.src&&(p.uid||(r&&r.uid)));
+  if(!todo.length)return;
+  // a photo of another gate entry (a Transfer's two entries): saved under its own uid
+  const byUid=new Map();todo.forEach(p=>{const u=p.uid||r.uid;(byUid.get(u)||byUid.set(u,[]).get(u)).push(p);});
+  if(byUid.size>1){let ok=true;for(const ps of byUid.values()){if(!(await gbPhSaveEdits_(Object.assign({},r,{uid:ps[0].uid||r.uid}),ps,opt)))ok=false;}return ok;}
+  r=Object.assign({},r,{uid:todo[0].uid||r.uid});
   const edits=[];
   for(const p of todo){
     let img=null;
@@ -40079,13 +40642,15 @@ async function gbPhSaveEdits_(r,list){
   }
   if(!edits.length)return;
   const q=await gbRpc_('gate_photo_edit_save',{p_uid:r.uid,p_edits:edits.map(x=>({key:x.key,image:x.image}))});
-  if(q.ok){edits.forEach(x=>{x.p.savedSrc=x.p.src;});
+  if(q.ok){edits.forEach(x=>{x.p.savedSrc=x.p.src;x.p.savedEdit=true;x.p.saveErr='';});
     try{if(typeof sarvInwGatePh!=='undefined'){sarvInwGatePh.sig='';if(sarvInwGatePh.uid===String(r.uid))inwGatePhotosLoad_(r);}}catch(e){}   // the Entry form's strip reads the edited pictures
-    showToast(edits.length+' edited photo(s) saved: Bill Check will show them too.','success');}
-  else showToast(q.error==='NO_MIGRATION'?'The edited photos are not saved for Bill Check: the Admin must run sql/GATE_PHOTO_EDITS_MIGRATION.sql. They still go into the Entry form.':'The edited photos could not be saved for Bill Check ('+escText(q.detail||q.error)+'). They still go into the Entry form.','warn');
+    if(!quiet)showToast(edits.length+' edited photo(s) saved: Bill Check will show them too.','success');}
+  else{edits.forEach(x=>{x.p.saveErr=q.error||'ERR';});if(!quiet||q.error==='NO_MIGRATION')showToast(q.error==='NO_MIGRATION'?'The edited photos are not saved for Bill Check: the Admin must run sql/GATE_PHOTO_EDITS_MIGRATION.sql. They still go into the Entry form.':'The edited photos could not be saved for Bill Check ('+escText(q.detail||q.error)+'). They still go into the Entry form.','warn');}
+  return q.ok;
 }
 /* STEP 1: the viewer. Resolves {files} (the photos to attach, edited ones included) or null (cancelled). */
-function gbPhotoPreview_(it,r){
+function gbPhotoPreview_(it,r,vopt){
+  const VIEW=!!(vopt&&vopt.view);   // look / edit / save only (Gate Entry Board › Transfers): no Attach, no Add, no Scan request, Done instead of Continue
   return new Promise(async resolve=>{
     gbPhCss_();
     const no=r.no||it.no;
@@ -40096,9 +40661,9 @@ function gbPhotoPreview_(it,r){
       +'<div class="ph-stage" data-stage><button type="button" class="ph-nav" data-p style="left:10px">‹</button><img class="ph-img" data-img alt="" style="display:none"><div data-msg style="color:#94a3b8;font-weight:700"></div><button type="button" class="ph-nav" data-n style="right:10px">›</button></div>'
       +'<div class="ph-cap" data-cap>&nbsp;</div>'
       +'<div class="ph-tools" data-tools>'
-        +'<button type="button" class="ph-b" data-rl title="Rotate left">⟲ Rotate</button><button type="button" class="ph-b" data-rr title="Rotate right">⟳ Rotate</button>'
+        +'<button type="button" class="ph-b" data-rl title="Rotate left">⟲ Rotate</button><button type="button" class="ph-b" data-rr title="Rotate right">⟳ Rotate</button><button type="button" class="ph-b" data-crop title="Crop: keep only a part of the photo (drag the corners, then Apply crop)">✂ Crop</button>'
         +'<span class="ph-rg">Brightness <input type="range" min="-60" max="60" value="0" data-br></span><span class="ph-rg">Contrast <input type="range" min="-60" max="60" value="0" data-ct></span>'
-        +'<button type="button" class="ph-b" data-ap>Apply</button><button type="button" class="ph-b" data-rs>Reset</button>'
+        +'<button type="button" class="ph-b" data-ap>Apply</button><button type="button" class="ph-b" data-rs>Reset</button><button type="button" class="ph-b" data-orig title="Put the gate\'s own photo back (the saved edit is removed)" style="display:none">↺ Original</button>'
         +'<label class="ph-b">Replace<input type="file" accept="image/*" data-rep></label><button type="button" class="ph-b" data-scan title="Ask a Scanner App user to scan the paper documents of this entry" style="border-color:#0d9488;color:#5eead4">Request for Scan doc</button><label class="ph-b">＋ Add more attachments<input type="file" accept="image/*" multiple data-add></label>'
         +'<button type="button" class="ph-b" data-rm style="display:none">Remove</button><button type="button" class="ph-b" data-zm>Zoom</button>'
         +'<label class="ph-inc"><input type="checkbox" data-inc> Attach to the Inward (Photos / Original Invoice)</label></div>'
@@ -40111,17 +40676,18 @@ function gbPhotoPreview_(it,r){
     let dirty=false;
     const cur=()=>list[S.i];
     const SC={reqs:[],imported:new Set(),timer:null,busy:false};
-    const done=v=>{clearTimeout(S.timer);clearInterval(SC.timer);document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
+    const done=v=>{try{cropEnd();}catch(x){}clearTimeout(S.timer);clearInterval(SC.timer);document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
     const seenN=()=>list.filter(p=>p.seen).length;
     const upd=()=>{
       const all=list.length&&seenN()===list.length;
       const c=$('[data-cnt]');c.textContent=list.length?'Seen '+seenN()+' of '+list.length:'No photo';c.classList.toggle('ok',!list.length||all);
-      $('[data-go]').disabled=!!list.length&&!all;
+      $('[data-go]').disabled=VIEW?false:(!!list.length&&!all);
+      if(VIEW){$('[data-go]').textContent='Done';$('[data-hint]').textContent=!list.length?'No photo of this Transfer is on the server.':'Edits are saved by themselves.';return;}
       $('[data-hint]').textContent=!list.length?'This gate entry has no photo: you can continue.':all?'All photos checked.':'Look at every photo (each one has to stay on screen for a moment) to continue.';
     };
     const paintStrip=()=>{
       $('[data-strip]').innerHTML=list.map((p,i)=>'<button type="button" class="ph-th'+(i===S.i?' on':'')+(p.seen?' seen':'')+'" data-i="'+i+'" title="'+escText(p.label)+'"><img src="'+p.src+'" alt="">'
-        +(p.added?'<span class="at">NEW</span>':p.edited||p.replaced?'<span class="at">EDITED</span>':'')+'<span class="tk">'+(p.seen?'✓':(i+1))+'</span></button>').join('');
+        +(p.added?'<span class="at">NEW</span>':(p.edited||p.replaced)&&p.savedSrc!==p.src?'<span class="at">EDITED</span>':(p.savedEdit||p.savedSrc)&&p.key?'<span class="at" style="background:#16a34a">SAVED</span>':'')+'<span class="tk">'+(p.seen?'✓':(i+1))+'</span></button>').join('');
       [].forEach.call(ov.querySelectorAll('.ph-th'),b=>b.addEventListener('click',()=>go(+b.dataset.i)));
     };
     const markSeenSoon=()=>{clearTimeout(S.timer);const p=cur();if(!p||p.seen)return;S.timer=setTimeout(()=>{if(cur()===p&&!p.seen){p.seen=true;paintStrip();upd();}},700);};
@@ -40133,7 +40699,10 @@ function gbPhotoPreview_(it,r){
       $('[data-msg]').textContent='';img.style.display='';img.src=p.src;img.classList.toggle('zoom',S.zoom);
       img.style.filter=(p.pend.br||p.pend.ct)?'brightness('+(1+p.pend.br/100)+') contrast('+(1+p.pend.ct/100)+')':'';
       $('[data-br]').value=p.pend.br;$('[data-ct]').value=p.pend.ct;
-      $('[data-cap]').textContent=(S.i+1)+' of '+list.length+' · '+p.label+(p.edited?' · edited':'')+(p.replaced?' · replaced':'');
+      const svd=p.key&&p.savedEdit&&(!(p.edited||p.replaced)||p.savedSrc===p.src), sving=p.key&&(p.edited||p.replaced)&&p.savedSrc!==p.src;
+      $('[data-cap]').textContent=(S.i+1)+' of '+list.length+' · '+p.label+(p.edited?' · edited':'')+(p.replaced?' · replaced':'')
+        +(svd?' · edit SAVED (Bill Check and the next preview show it)':sving?(p.saveErr?' · NOT saved ('+p.saveErr+')':' · saving…'):'');
+      $('[data-orig]').style.display=p.key&&(p.savedEdit||p.savedSrc)?'':'none';
       const inc=$('[data-inc]');inc.checked=!!p.include;inc.disabled=!!p.locked;inc.parentNode.title=p.locked?'The Unloader\'s photos are always attached':'';
       $('[data-rm]').style.display=p.added?'':'none';
       paintStrip();upd();markSeenSoon();
@@ -40142,30 +40711,123 @@ function gbPhotoPreview_(it,r){
     const bakeOne=async(p,rot)=>{
       const br=p.pend.br,ct=p.pend.ct;if(!rot&&!br&&!ct)return;
       S.busy=true;try{p.src=await gbPhBake_(p.src,rot||0,br,ct);p.edited=true;if(!p.locked)p.include=true;p.pend={br:0,ct:0};dirty=true;}catch(e){showToast('This photo could not be changed: '+escText(e.message||e),'warn');}finally{S.busy=false;}
+      saveSoon(p);
+    };
+    /* (2026-12-23) every edit of a gate / Unloader / host photo is SAVED at once (a moment after the last change), not only at Continue: Cancel, closing the
+       wizard or choosing another entry no longer loses it, and the next preview (and Bill Check, and the Entry form's photo strip) shows the edited picture. */
+    const saveT=new Map();
+    const saveSoon=p=>{
+      if(!p||!p.key||p.added)return;
+      clearTimeout(saveT.get(p));
+      saveT.set(p,setTimeout(async()=>{saveT.delete(p);await gbPhSaveEdits_(r,[p],{quiet:true});if(cur()===p)show();else paintStrip();},900));
+    };
+    const unsaved=()=>list.some(p=>p.added||(p.key&&(p.edited||p.replaced)&&p.savedSrc!==p.src));
+    /* CROP MODE: a frame over the photo (drag inside = move, drag a corner = resize, the thirds grid helps), Apply crop cuts the picture (gbPhCrop_) and the
+       edit is saved like any other (saveSoon). Esc / Cancel leave the photo as it was. The frame is kept inside the picture, at least 24 px. */
+    let CR=null;
+    const cropEnd=()=>{if(CR){CR.layer.remove();CR=null;}};
+    const cropStart=async()=>{
+      const p=cur();if(!p||S.busy||CR)return;
+      await commit();
+      if(S.zoom){S.zoom=false;show();}
+      const img=$('[data-img]'),stage=$('[data-stage]');
+      if(!img.naturalWidth){await new Promise(r0=>{img.onload=()=>r0();setTimeout(r0,1500);});}
+      gbPhCropCss_();
+      const ir=img.getBoundingClientRect(),sr=stage.getBoundingClientRect();
+      const L={x:ir.left-sr.left+stage.scrollLeft,y:ir.top-sr.top+stage.scrollTop,w:ir.width,h:ir.height};
+      if(L.w<40||L.h<40){showToast('The photo is too small on the screen to crop.','warn');return;}
+      const layer=document.createElement('div');layer.className='ph-cropl';
+      layer.style.cssText='left:'+L.x+'px;top:'+L.y+'px;width:'+L.w+'px;height:'+L.h+'px;';
+      layer.innerHTML='<div class="ph-cropb" data-cb>'+['nw','ne','sw','se'].map(h=>'<span class="ph-croph" data-h="'+h+'"></span>').join('')+'</div>';
+      const bar=document.createElement('div');bar.className='ph-cropbar';
+      bar.innerHTML='<button type="button" class="all" data-cfull>Whole photo</button><button type="button" class="no" data-cno>Cancel</button><button type="button" class="ok" data-cok>✓ Apply crop</button>';
+      layer.appendChild(bar);
+      stage.appendChild(layer);
+      const box=layer.querySelector('[data-cb]');
+      const R={x:L.w*0.05,y:L.h*0.05,w:L.w*0.9,h:L.h*0.9},MIN=24;
+      const paint=()=>{box.style.left=R.x+'px';box.style.top=R.y+'px';box.style.width=R.w+'px';box.style.height=R.h+'px';};
+      paint();
+      CR={layer,p};
+      let drag=null;
+      const down=e=>{
+        if(e.target.closest('.ph-cropbar'))return;
+        const h=e.target.getAttribute&&e.target.getAttribute('data-h');
+        if(!h&&!e.target.closest('[data-cb]'))return;
+        e.preventDefault();e.stopPropagation();
+        drag={h:h||'move',sx:e.clientX,sy:e.clientY,r:Object.assign({},R),id:e.pointerId};
+        try{layer.setPointerCapture(e.pointerId);}catch(x){}
+      };
+      const move=e=>{
+        if(!drag||e.pointerId!==drag.id)return;
+        const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy,o=drag.r;
+        if(drag.h==='move'){R.x=Math.min(Math.max(0,o.x+dx),L.w-o.w);R.y=Math.min(Math.max(0,o.y+dy),L.h-o.h);}
+        else{
+          let x1=o.x,y1=o.y,x2=o.x+o.w,y2=o.y+o.h;
+          if(drag.h.indexOf('w')>=0)x1=Math.min(Math.max(0,o.x+dx),x2-MIN);
+          if(drag.h.indexOf('e')>=0)x2=Math.max(Math.min(L.w,o.x+o.w+dx),x1+MIN);
+          if(drag.h.indexOf('n')>=0)y1=Math.min(Math.max(0,o.y+dy),y2-MIN);
+          if(drag.h.indexOf('s')>=0)y2=Math.max(Math.min(L.h,o.y+o.h+dy),y1+MIN);
+          R.x=x1;R.y=y1;R.w=x2-x1;R.h=y2-y1;
+        }
+        paint();
+      };
+      const up=e=>{if(drag&&e.pointerId===drag.id){drag=null;try{layer.releasePointerCapture(e.pointerId);}catch(x){}}};
+      layer.addEventListener('pointerdown',down);layer.addEventListener('pointermove',move);layer.addEventListener('pointerup',up);layer.addEventListener('pointercancel',up);
+      bar.querySelector('[data-cno]').onclick=e=>{e.stopPropagation();cropEnd();};
+      bar.querySelector('[data-cfull]').onclick=e=>{e.stopPropagation();R.x=0;R.y=0;R.w=L.w;R.h=L.h;paint();};
+      bar.querySelector('[data-cok]').onclick=async e=>{
+        e.stopPropagation();
+        const fx=R.x/L.w,fy=R.y/L.h,fw=R.w/L.w,fh=R.h/L.h;
+        cropEnd();
+        if(fx<0.002&&fy<0.002&&fw>0.996&&fh>0.996)return;   // the whole photo: nothing to cut
+        S.busy=true;
+        try{p.src=await gbPhCrop_(p.src,fx,fy,fw,fh);p.edited=true;if(!p.locked)p.include=true;dirty=true;}
+        catch(x){showToast('This photo could not be cropped: '+escText(x.message||x),'warn');}
+        finally{S.busy=false;}
+        saveSoon(p);show();
+      };
     };
     const commit=async()=>{const p=cur();if(p&&(p.pend.br||p.pend.ct))await bakeOne(p,0);};
-    const go=async j=>{if(S.busy||j<0||j>=list.length)return;await commit();S.i=j;show();};
+    const go=async j=>{if(S.busy||j<0||j>=list.length)return;cropEnd();await commit();S.i=j;show();};
     const onKey=e=>{
+      if(CR){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cropEnd();}else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();const b=CR.layer.querySelector('[data-cok]');if(b)b.click();}return;}
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();}
       else if(e.key==='ArrowLeft'&&!/INPUT/.test((e.target||{}).tagName||'')){e.preventDefault();go(S.i-1);}
       else if(e.key==='ArrowRight'&&!/INPUT/.test((e.target||{}).tagName||'')){e.preventDefault();go(S.i+1);}
     };
-    const cancel=()=>{if(dirty&&!confirm('Leave without using the changes you made to the photos?'))return;done(null);};
+    const cancel=()=>{if(dirty&&unsaved()&&!confirm('Leave without using the changes you made to the photos? (Edits already SAVED stay saved; added photos are not kept.)'))return;done(null);};
     document.addEventListener('keydown',onKey,true);
     $('[data-x]').onclick=cancel;
     $('[data-p]').onclick=()=>go(S.i-1);$('[data-n]').onclick=()=>go(S.i+1);
     $('[data-img]').onclick=()=>{S.zoom=!S.zoom;show();};$('[data-zm]').onclick=()=>{S.zoom=!S.zoom;show();};
     $('[data-rl]').onclick=async()=>{const p=cur();if(!p||S.busy)return;await bakeOne(p,-1);show();};
     $('[data-rr]').onclick=async()=>{const p=cur();if(!p||S.busy)return;await bakeOne(p,1);show();};
+    $('[data-crop]').onclick=()=>cropStart();
     $('[data-br]').oninput=e=>{const p=cur();if(!p)return;p.pend.br=+e.target.value;show();};
     $('[data-ct]').oninput=e=>{const p=cur();if(!p)return;p.pend.ct=+e.target.value;show();};
     $('[data-ap]').onclick=async()=>{const p=cur();if(!p||S.busy)return;await bakeOne(p,0);show();};
     $('[data-rs]').onclick=()=>{const p=cur();if(!p)return;p.pend={br:0,ct:0};show();};
+    $('[data-orig]').onclick=async()=>{
+      const p=cur();if(!p||!p.key||S.busy)return;
+      if(!confirm('Put the original photo back? The saved edit of this photo is removed (Bill Check shows the original again).'))return;
+      clearTimeout(saveT.get(p));saveT.delete(p);
+      S.busy=true;
+      try{
+        const q=await gbRpc_('gate_photo_edit_clear',{p_uid:p.uid||r.uid,p_keys:[p.key]});
+        if(!q.ok){showToast('The original could not be put back ('+escText(q.detail||q.error)+')','warn');return;}
+        const fresh=await gbPhotoList_(r), o=fresh.find(x=>x.key===p.key&&(x.uid||'')===(p.uid||''));
+        if(o){p.src=o.src;p.srcAtLoad=o.src;}
+        p.edited=false;p.replaced=false;p.savedEdit=false;p.savedSrc=null;p.saveErr='';p.pend={br:0,ct:0};
+        showToast('Original photo put back.','success');
+      }catch(e){showToast('The original could not be read again: '+escText(e.message||e),'warn');}
+      finally{S.busy=false;show();}
+    };
     $('[data-inc]').onchange=e=>{const p=cur();if(p&&!p.locked){p.include=e.target.checked;dirty=true;}};
     $('[data-rep]').onchange=async e=>{
       const p=cur(),f=e.target.files&&e.target.files[0];e.target.value='';if(!p||!f)return;
-      try{S.busy=true;p.src=await gbPhFit_(f,2000);p.replaced=true;p.edited=false;p.pend={br:0,ct:0};if(!p.locked)p.include=true;p.seen=true;dirty=true;}
+      let ok=false;try{S.busy=true;p.src=await gbPhFit_(f,2000);p.replaced=true;p.edited=false;p.pend={br:0,ct:0};if(!p.locked)p.include=true;p.seen=true;dirty=true;ok=true;}
       catch(x){showToast('That photo could not be read. Choose it again.','warn');}finally{S.busy=false;}
+      if(ok)saveSoon(p);
       show();
     };
     $('[data-add]').onchange=async e=>{
@@ -40177,7 +40839,7 @@ function gbPhotoPreview_(it,r){
     };
     $('[data-rm]').onclick=()=>{const p=cur();if(!p||!p.added)return;list.splice(S.i,1);S.i=Math.min(S.i,list.length-1);dirty=true;show();};
     $('[data-go]').onclick=async()=>{
-      await commit();if(list.length&&seenN()!==list.length)return;
+      await commit();if(!VIEW&&list.length&&seenN()!==list.length)return;
       // rotated / adjusted / replaced gate photos are SAVED on the server, so Bill Check and the Entry form's photo strip show the same picture
       const b=$('[data-go]');b.disabled=true;const t0=b.textContent;b.textContent='Saving the photos…';
       try{await gbPhSaveEdits_(r,list);}catch(e){}
@@ -40224,7 +40886,8 @@ function gbPhotoPreview_(it,r){
       $('[data-msg]').textContent='Reading the photos…';$('[data-tools]').style.visibility='hidden';
       try{
         list=await gbPhotoList_(r);S.i=0;show();
-        scSync(true);if(!SC.timer)SC.timer=setInterval(()=>scSync(false),4000);   // pages a scanner submitted (earlier or meanwhile)
+        if(VIEW){[].forEach.call(ov.querySelectorAll('[data-scan],[data-add],[data-inc]'),el=>{(el.closest('label')||el).style.display='none';});}
+        else{scSync(true);if(!SC.timer)SC.timer=setInterval(()=>scSync(false),4000);}   // pages a scanner submitted (earlier or meanwhile)
       }catch(e){
         if(e.skip){done({files:[],skipped:true,count:0,list:[]});showToast('The photo check needs sql/GATE_INWARD_PHOTOS_MIGRATION.sql (Admin): skipped this time.','warn');return;}
         $('[data-msg]').innerHTML='<span class="ph-err">The photos could not be read ('+escText(e.message||e)+').</span><br><br><button type="button" class="ph-b" data-retry>Try again</button>';

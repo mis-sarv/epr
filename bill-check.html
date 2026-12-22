@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261223d"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -651,6 +651,8 @@ const accVisible = r => ISSUE_MODE || ((isEa(r.store) || canDo('AC', r.store)) &
    (sheet buttons + the viewer's Download). Every other step / bill shows the full set as before. */
 const acMode = r => { if (ISSUE_MODE || !r || r.kind !== 'inward' && r.kind !== 'outward') return false; const m = mineStep(r); return !!m && m.step.code === 'AC'; };
 const AC_GROUPS = ['ACCOUNT', 'BILL'];
+const AC_GROUPS_SVC = ['ACCOUNT', 'BILL', 'GATE_IN', 'GATE_OUT'];   // a service bill (Hydra / Visitor / Sample gate entry): + the gate's In / Out photos
+const GATE_SVC_CATS = ['HYDRA / JCB', 'VISITOR', 'SAMPLE / OTHER'];
 
 /* ── Print Account Copy (EA only) ─────────────────────────────────────────
    Every bill past MD-1 (not cancelled) of a store where the user is EA, series by series (seqSeries / seqCmp, the check order),
@@ -944,7 +946,7 @@ function pdfJs(){
 }
 async function pdfDoc(url){ const lib = await pdfJs(); return lib.getDocument({ url, withCredentials:false }).promise; }
 const ATT_LABEL = { STORE:r => r.kind === 'inward' ? 'Supplier Copy' : 'Receiver Copy', RECV:() => 'Receiving Slip', ACCOUNT:() => 'Accountant Copy', BILL:r => r.kind === 'inward' ? 'Actual Bill' : 'Attachments',
-  PO:() => 'PO', PR:() => 'PR', YARN:() => 'Yarn Unloading', UNLOAD:() => 'Unloader', FIELD:() => 'Field Boy',
+  PO:() => 'PO', PR:() => 'PR', REPAIR:() => 'Repair Outward', YARN:() => 'Yarn Unloading', UNLOAD:() => 'Unloader', ISSUER:() => 'Issue Supervisor', ISSRET:() => 'Issue Return', FIELD:() => 'Field Boy',
   GATE_IN:() => 'Gate Inward', GATE_OUT:r => r.kind === 'inward' ? 'Gate Out' : 'Gate Outward' };
 /* Slide order on the sheet and in the viewer (2026-11-24):
      1 Supplier / Receiver Copy, Accountant Copy   2 Yarn Unloading (when one was made)   3 PO   4 PR   5 Actual Bill
@@ -954,13 +956,15 @@ const ATT_LABEL = { STORE:r => r.kind === 'inward' ? 'Supplier Copy' : 'Receiver
    its own short set (AC_GROUPS). */
 /* A Store Inter-Transfer (r.tg) has its own order: 1 Receiver Copy, 2 Gate Outward photos (the SENDING gate), 3 Gate Inward photos (the RECEIVING gate, arrival), 4 the other store's Inward PDF (Receiving Slip) */
 const ATT_ORDER_TG = ['STORE', 'GATE_OUT', 'GATE_IN', 'RECV', 'ACCOUNT', 'YARN', 'PO', 'PR', 'BILL', 'FIELD', 'UNLOAD'];
-const ATT_ORDER = ['STORE', 'ACCOUNT', 'YARN', 'PO', 'PR', 'BILL', 'GATE_IN', 'FIELD', 'UNLOAD', 'GATE_OUT'];
+const ATT_ORDER = ['STORE', 'ACCOUNT', 'YARN', 'PO', 'PR', 'REPAIR', 'BILL', 'GATE_IN', 'FIELD', 'UNLOAD', 'ISSUER', 'ISSRET', 'GATE_OUT'];   // ISSUER = an Issue's supervisor photos (attIssuer); REPAIR = a Repair Return's linked Outward bills (attRepair)
 
 async function loadAttachments(r, force){
   let a = S.att[r.key];
   // the set is made again when the Accountant Copy has to appear / go (MD-1 passed it meanwhile)
-  if (a && !force && a.state !== 'error' && a.accShown === accVisible(r) && a.acMode === acMode(r)) return a;
-  a = S.att[r.key] = { state:'loading', slides:[], errs:[], accShown:accVisible(r), acMode:acMode(r) };
+  // a set whose gate photos were missing is read again after a minute (the gate may have sent them meanwhile, or the server got the gate entry later: a Sample & Other token renumbered), else the app showed the old empty set until it was reloaded
+  const gateStale = a && a.gateEmpty && Date.now() - (a.at || 0) > 60000;
+  if (a && !force && !gateStale && a.state !== 'error' && a.accShown === accVisible(r) && a.acMode === acMode(r)) return a;
+  a = S.att[r.key] = { state:'loading', slides:[], errs:[], accShown:accVisible(r), acMode:acMode(r), at:Date.now() };
   const ac = a.acMode;
   paintSheet();
   try {
@@ -968,7 +972,7 @@ async function loadAttachments(r, force){
     const rec = q[0] || {};
     const pd = {};
     try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=eq.' + encodeURIComponent(r.no))).forEach(p => { if (p.public_url) pd[p.variant] = p.public_url; }); } catch (e) {}
-    const ctx = { rec, invUnload:[], pd };
+    const ctx = { rec, invUnload:[], invIssue:[], pd };
     ctx.who = uploaders_(r, rec);                                   // a promise: who made the entry, who marked it Out
     ctx.who.then(w => { if (w && w.store && a.madeBy !== w.store) { a.madeBy = w.store; if (CUR && CUR.r === r) paintSheet(); } }, () => {});   // the pipeline's Store Entry step names them
     // no entry PDF at all: OKAY / DEBIT are refused (also by the server, sql/BILL_CHECK_NEEDS_COPY_MIGRATION.sql)
@@ -978,12 +982,18 @@ async function loadAttachments(r, force){
     const inw = r.kind === 'inward';
     const skip = Promise.resolve(null);
     const first = await Promise.all([ac ? skip : run('STORE', attStore), !ac && r.tg && r.kind === 'outward' ? run('RECV', attRecv) : skip, run('ACCOUNT', attAccount), run('BILL', attBill),
-      inw && !ac ? run('FIELD', attField) : skip, inw && !ac ? run('PO', attPo) : skip, inw && !ac ? run('YARN', attYarn) : skip,
-      ac ? skip : run('GATE_IN', attGateIn), ac ? skip : run('GATE_OUT', attGateOut)]);
+      inw && !ac ? run('FIELD', attField) : skip, inw && !ac ? run('PO', attPo) : skip, inw && !ac ? run('YARN', attYarn) : skip, inw && !ac ? run('REPAIR', attRepair) : skip,
+      run('GATE_IN', attGateIn), run('GATE_OUT', attGateOut)]);
     first.forEach(o => { if (o) out[o.id] = o; });
+    /* AC MODE + a SERVICE bill (2026-12-22): a bill booked against a gate Hydra / JCB, Visitor (Working / paid job) or Sample & Other entry has no material and
+       often no bill photo: its proof is the gate's In / Out photos, so the Accounts Check sees them too (AC_GROUPS_SVC). Any other bill keeps the short set. */
+    let acSvc = false;
+    if (ac && inw) { try { const gd = await gatePhotos_(r, ctx); acSvc = !!(gd && !gd._err && (gd.entries || []).some(x => GATE_SVC_CATS.indexOf(String(x.category || '').toUpperCase()) >= 0)); } catch (e) {} }
     if (inw && !ac) { const [u, pr] = await Promise.all([run('UNLOAD', attUnload), run('PR', attPr)]); out.UNLOAD = u; out.PR = pr; }
+    if (!inw && rec.issue_info) out.ISSUER = await run('ISSUER', attIssuer);
+    if (!inw && String(rec.entry_type || '').toUpperCase() === 'ISSUE') out.ISSRET = await run('ISSRET', attIssueRet);   // after BILL: it takes the supervisor's pages of the attachment PDF (ctx.invIssue)
     const slides = [];
-    const order = ac ? AC_GROUPS : (r.tg && r.kind === 'outward' ? ATT_ORDER_TG : ATT_ORDER);
+    const order = ac ? (acSvc ? AC_GROUPS_SVC : AC_GROUPS) : (r.tg && r.kind === 'outward' ? ATT_ORDER_TG : ATT_ORDER);
     // 11: anything not in the list (not named 'rest': that is the REST reader this function uses above)
     const others = ac ? [] : Object.keys(out).filter(id => order.indexOf(id) < 0 && ATT_LABEL[id]);
     let pipeAt = -1;
@@ -994,7 +1004,7 @@ async function loadAttachments(r, force){
       if (o.e) { a.errs.push(label + ': ' + o.e); return; }
       if (o.x == null) return;                                    // does not apply (Field Boy on a normal receipt)
       const list = o.x.slides || [];
-      if (!list.length) a.empty = (a.empty || []).concat({ label, text:o.x.empty || 'Nothing attached.' });
+      if (!list.length) { a.empty = (a.empty || []).concat({ label, text:o.x.empty || 'Nothing attached.' }); if (id === 'GATE_IN' || id === 'GATE_OUT') a.gateEmpty = true; }
       list.forEach((s, i) => slides.push(Object.assign({ group:id, label, pos:i + 1, of:list.length }, s)));
     });
     // The Bill Check Pipeline slide (history, remarks, comments): not an attachment, never counted as "to look at" (needSeen)
@@ -1068,9 +1078,11 @@ async function attBill(r, ctx){
     const cap = ((txt.match(/((?:UNLOADING PHOTO|Photo)[^·]*?)\s+·\s+Printed:/i) || [])[1] || '').trim();
     const s = { type:'pdf', doc, page:p, open:url, by:footWho_(txt) || who.store, byWord:'Uploaded by', needBy:true, caption:(r.kind === 'inward' ? 'Actual bill' : 'Attachment') + ' · page ' + p + ' of ' + doc.numPages + (cap ? ' · ' + cap : '') };
     if (/UNLOADING PHOTO/i.test(txt) && r.kind === 'inward') { ctx.invUnload.push(Object.assign({}, s, { caption:cap || ('Unloading photo · invoice page ' + p) })); continue; }
+    // an Issue: the Issue Supervisor's photos are appended as "ISSUE PHOTO i of n - verified by X" (ERP issBuildPdf_): they go to the Issue Supervisor group
+    if (/ISSUE PHOTO/i.test(txt) && r.kind === 'outward' && ctx.rec.issue_info) { const ic = ((txt.match(/(ISSUE PHOTO[^·]*?)\s+·\s+Printed:/i) || [])[1] || ('Issue photo · attachment page ' + p)).trim(); ctx.invIssue.push(Object.assign({}, s, { caption:ic, by:((ic.match(/verified by\s+(.+)$/i) || [])[1] || '').trim() || s.by, byWord:'Verified by' })); continue; }
     slides.push(s);
   }
-  return { slides, empty:"The Original Invoice PDF holds only the Unloader's photos; no bill photo of its own." };
+  return { slides, empty:r.kind === 'inward' ? "The Original Invoice PDF holds only the Unloader's photos; no bill photo of its own." : "The attachment PDF holds only the Issue Supervisor's photos; no document photo of the Store's own." };
 }
 /* GATE photos (sql/BILL_CHECK_GATE_PHOTOS_MIGRATION.sql, bc_gate_photos): one call per bill, shared by both groups.
      GATE_IN   an Inward booked against a gate entry (inward_entries.gate_entry_no): Bill / Item / Vehicle / Visitor
@@ -1092,6 +1104,16 @@ const gateWho_ = d => { const g = ((d && d.entries) || [])[0]; return g ? ' · '
 const gateGuard_ = (d, label) => { const l = (d && d.entries) || [], g = l.find(x => String(label || '').endsWith('· ' + x.no)) || l[0]; return (g && g.guard) || ''; };
 // bc_gate_photos answers a Transfer Outward's photos in ONE list: the sending gate's (item / vehicle / Out) first, then the receiving gate's (arrival / Out): split by the label the server gives
 const recvGatePhoto_ = p => /receiving gate/i.test(String(p && p.label || ''));
+/* the server's captions are written for a goods Inward ("Vehicle at Out (after unloading)", "Vehicle at the gate (weighbridge)"); for a Hydra / JCB, Visitor or
+   Sample & Other entry they are worded for what the photo really is (2026-12-22) */
+const gateCat_ = d => String((((d && d.entries) || [])[0] || {}).category || '').toUpperCase();
+function gateSvcLabel_(d, label, side){
+  const c = gateCat_(d), l = String(label || '');
+  if (c === 'HYDRA / JCB') return side === 'out' ? l.replace(/^Vehicle at Out \(after unloading\)/i, 'Hydra / JCB at Out (work done, left the gate)') : l;
+  if (c === 'VISITOR') return side === 'out' ? l.replace(/^Vehicle at Out \(after unloading\)/i, 'Visitor at Out (left the gate)') : l.replace(/^Vehicle at the gate \(weighbridge\)/i, 'Visitor\'s vehicle at the gate');
+  if (c === 'SAMPLE / OTHER') return side === 'out' ? l.replace(/^Vehicle at Out \(after unloading\)/i, 'Photo at Out') : l;
+  return l;
+}
 async function attGateIn(r, ctx){
   if (r.kind === 'outward' && r.tg) {                                // Transfer: the RECEIVING gate's photos (the goods arriving at the other store)
     const d = await gatePhotos_(r, ctx);
@@ -1104,7 +1126,7 @@ async function attGateIn(r, ctx){
   if (!d) return null;
   if (d._err) return { slides:[], empty:d._err };
   const list = (d.in || []).filter(p => isPhoto_(p.image));
-  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + (/ · /.test(p.label) ? '' : gateWho_(d)), by:p.by || gateGuard_(d, p.label), byWord:p.by ? 'Uploaded by host' : 'Uploaded by guard', needBy:true })),   // (a Transfer's sending-gate photo already names its own gate entry)
+  return { slides:list.map(p => ({ type:'img', src:p.image, caption:gateSvcLabel_(d, p.label, 'in') + (/ · /.test(p.label) ? '' : gateWho_(d)), by:p.by || gateGuard_(d, p.label), byWord:p.by ? 'Uploaded by host' : 'Uploaded by guard', needBy:true })),   // (a Transfer's sending-gate photo already names its own gate entry)
            empty:'Gate entry ' + String(ctx.rec.gate_entry_no || '') + ': no photo of it at In is on the server.' };
 }
 async function attGateOut(r, ctx){
@@ -1114,8 +1136,12 @@ async function attGateOut(r, ctx){
   const list = (d.out || []).filter(p => isPhoto_(p.image) && !(r.tg && r.kind === 'outward' && recvGatePhoto_(p)));   // a Transfer: the SENDING gate only here, the receiving gate is Gate Inward
   if (!list.length && r.kind === 'outward' && !(d.entries || []).length) return null;   // this Outward never went through a gate
   const who = await ctx.who;
-  return { slides:list.map(p => ({ type:'img', src:p.image, caption:p.label + (r.kind === 'inward' ? gateWho_(d) : ''), by:(r.kind === 'inward' && who.gateOut) || gateGuard_(d, p.label), byWord:'Uploaded by guard', needBy:true })),
-           empty:r.kind === 'inward' ? 'The vehicle has no Out photo at the gate yet.' : 'No photo of this Outward at the gate.' };
+  return { slides:list.map(p => ({ type:'img', src:p.image, caption:(r.kind === 'inward' ? gateSvcLabel_(d, p.label, 'out') : p.label) + (r.kind === 'inward' ? gateWho_(d) : ''), by:(r.kind === 'inward' && who.gateOut) || gateGuard_(d, p.label), byWord:'Uploaded by guard', needBy:true })),
+           empty:r.kind === 'inward'
+             ? (((d.entries || [])[0] || {}).category === 'SAMPLE / OTHER'
+                 ? 'Sample & Other entry: the gate closes it with Done · Inward and takes no Out photo (a Returnable one shows its photo when it is returned).'
+                 : 'The vehicle has no Out photo at the gate yet.')
+             : 'No photo of this Outward at the gate.' };
 }
 async function attUnload(r, ctx){
   const src = ctx.rec.unload_info, a = src && typeof src === 'object' ? ((src.approver && typeof src.approver === 'object') ? src.approver : src) : null;
@@ -1130,6 +1156,28 @@ async function attUnload(r, ctx){
   if (ctx.invUnload.length) return { slides:ctx.invUnload.map(s => Object.assign({}, s, { by:s.by || who })) };
   if (src && (src.via === 'GATE' || src.viaGate)) return { slides:[], empty:'Unloaded by ' + (who || '-') + ' (assigned by the gate approver): the photos they uploaded are in the Actual Bill.' };
   return { slides:[], empty:a ? ('Verified by ' + who + ', but no photo was saved.') : 'This Inward was not verified by an Unloader Supervisor (older entry or Admin edit).' };
+}
+/* ISSUE SUPERVISOR (2026-12-22, the same as the ERP Print History Preview srvSrcIssuer_): an Issue approved in issuer.html (outward_entries.issue_info) shows
+   the supervisor's photos = the pages of the Issue's attachment PDF (INVOICE) named "ISSUE PHOTO i of n - verified by X" (taken out of Attachments by attBill,
+   ctx.invIssue), each with who requested it; none = a note with who verified and the photo count (issue_approval_photos is not open to the pages). */
+async function attIssuer(r, ctx){
+  const i = (ctx.rec && ctx.rec.issue_info) || {};
+  const who = (i.name || '') + (i.emp_code ? ' (' + i.emp_code + ')' : '');
+  const req = (i.requested_by ? 'requested by ' + i.requested_by : '') + (i.request_no ? ' · request ' + i.request_no : '');
+  if (ctx.invIssue.length) return { slides:ctx.invIssue.map(s => Object.assign({}, s, { caption:s.caption + (req ? ' · ' + req : '') })) };
+  return { slides:[], empty:(who ? 'Verified by ' + who : 'Issue Supervisor approval') + (req ? ' · ' + req : '') + (Number(i.photo_count) > 0 ? ' · ' + i.photo_count + ' photo(s) taken: they are not in the attachment PDF yet.' : ' · no photo was taken.') };
+}
+/* ISSUE RETURN of an Issue (2026-12-22): Issue Returns are not bills, so they are not in the Bill Check list; instead an ISSUE shows the Issue Returns made
+   against it (inward_entries entry type ISSUE RETURN, gate_pass_no = this Issue's number, not cancelled): each return's Store copy, page by page, with its
+   date, so the checker sees what came back. null = nothing returned. (The ERP Print History Preview of an Issue Return shows the other way: its Issue.) */
+async function attIssueRet(r, ctx){
+  let rows = [];
+  try { rows = (await rest('inward_entries?select=id,document_no,receiving_date,notes,created_at&entry_type=eq.' + encodeURIComponent('ISSUE RETURN') + '&gate_pass_no=eq.' + encodeURIComponent(r.no) + '&order=created_at')).filter(x => !isCancelled(x.notes)); } catch (e) {}
+  if (!rows.length) return null;
+  const pd = {};
+  try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=in.' + encodeURIComponent(inList(rows.map(x => x.document_no))))).forEach(p => { if (p.public_url) (pd[p.document_no] = pd[p.document_no] || {})[p.variant] = p.public_url; }); } catch (e) {}
+  return pdfSlides(rows.map(x => ({ name:'Issue Return ' + x.document_no + ' · ' + fmtDate(x.receiving_date || (x.created_at || '').slice(0, 10)), url:(pd[x.document_no] || {}).SINGLE || (pd[x.document_no] || {}).TWO_PAGE || '' })),
+    rows.length + ' Issue Return(s) against ' + r.no + ': no PDF saved.');
 }
 async function attField(r, ctx){
   const nos = String(ctx.rec.req_no || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -1191,6 +1239,38 @@ async function attPr(r, ctx){
   const prs = await rest('purchase_requirements?select=req_no,pdf_url,pdf_url_single,pdf_url_two_page&req_no=in.' + encodeURIComponent(inList(nos)));
   const list = nos.map(n => { const p = prs.find(x => x.req_no === n); return { name:'PR ' + n, url:p ? docUrl(p) : '' }; });
   return pdfSlides(list, 'PR ' + nos.join(', ') + ': no PDF saved.');
+}
+/* REPAIR RETURN (2026-12-22): an Inward with Nature of Inward Repaired (Return) shows EVERY Repair Outward it returns against, so the checker compares what went out with
+   what came back: per Outward its Store bill (Receiver Copy, pdf_documents SINGLE else TWO_PAGE), its own attachments (INVOICE = the Original Document photos) and the
+   gate's photos of it going out (bc_gate_photos, kind outward). The Outward nos. = inward_lines.repair_outward_no (each returned line) + the header gate_pass_no
+   (older Returns). null = not a Repair Return. */
+async function attRepair(r, ctx){
+  const rec = ctx.rec || {};
+  let lines = [];
+  try { lines = await rest('inward_lines?select=repair_outward_no&inward_id=eq.' + encodeURIComponent(r.id)); } catch (e) {}
+  const isRet = /repair/i.test(String(rec.nature_of_inward || '')) || lines.some(l => l.repair_outward_no);
+  if (!isRet) return null;
+  const nos = splitNos(lines.map(l => l.repair_outward_no).concat(/repair/i.test(String(rec.nature_of_inward || '')) ? [rec.gate_pass_no] : []));
+  if (!nos.length) return { slides:[], empty:'Repair Return: no Repair Outward no. is saved on this bill.' };
+  let outs = [];
+  try { outs = await rest('outward_entries?select=document_no,party_name,outward_date&document_no=in.' + encodeURIComponent(inList(nos))); } catch (e) {}
+  const real = nos.filter(n => outs.some(o => o.document_no === n));
+  if (!real.length) return { slides:[], empty:'Repair Return against ' + nos.join(', ') + ': no such Outward is found.' };
+  const pd = {};
+  try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=in.' + encodeURIComponent(inList(real)))).forEach(p => { if (p.public_url) (pd[p.document_no] = pd[p.document_no] || {})[p.variant] = p.public_url; }); } catch (e) {}
+  const slides = [], miss = [];
+  for (const no of real) {
+    const o = outs.find(x => x.document_no === no) || {}, d = pd[no] || {}, tag = 'Repair Outward ' + no + (o.outward_date ? ' · ' + fmtDate(o.outward_date) : '');
+    const bill = d.SINGLE || d.TWO_PAGE;
+    if (bill) { const x = await pdfSlides([{ name:tag + ' · Store Bill', url:bill }], ''); slides.push(...x.slides); if (!x.slides.length) miss.push(no + ': its Store Bill PDF could not be opened'); }
+    else miss.push(no + ': no Store Bill PDF saved');
+    if (d.INVOICE) { const x = await pdfSlides([{ name:tag + ' · attachment', url:d.INVOICE }], ''); slides.push(...x.slides); }
+    try {
+      const g = await rpc('bc_gate_photos', { p_kind:'outward', p_doc_no:no, p_gate_no:null });
+      ((g && g.out) || []).filter(p => isPhoto_(p.image)).forEach(p => slides.push({ type:'img', src:p.image, caption:tag + ' · ' + p.label, by:gateGuard_(g, p.label), byWord:'Uploaded by guard', needBy:true }));
+    } catch (e) {}
+  }
+  return { slides, empty:miss.length ? miss.join(' · ') : 'Repair Outward ' + real.join(', ') + ': nothing saved to show.' };
 }
 async function attYarn(r, ctx){
   const no = String(ctx.rec.yarn_ul_no || '').trim();
