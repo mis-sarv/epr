@@ -22,6 +22,11 @@ body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Di
 }
 .ios-navbar { border-bottom: 0.5px solid var(--ios-sep); }
 .ios-tabbar { border-top: 0.5px solid var(--ios-sep); }
+/* PINNED: the bottom tab bar (and the New Complaint button) stay on the screen whatever the list under them does: their own
+   layer (a frosted bar over a long, lazily drawn list is dropped by some phones while scrolling) and always above the list */
+.ios-tabbar { position: fixed !important; left: 0; right: 0; bottom: 0; z-index: 40;
+    -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+@media (min-width: 640px) { .ios-tabbar { display: none !important; } }
 .ios-tabbar button { transition: color 0.2s; }
 .ios-tabbar button:active svg { transform: scale(0.86); }
 .ios-tabbar svg { transition: transform 0.25s var(--ios-pop); }

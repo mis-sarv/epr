@@ -350,5 +350,11 @@
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) refresh(); });
+  if (window.AprQ) AprQ.reg('brand', { label: 'Brand Request', refresh: refresh, open: function (id) { openDetail(id); },
+    items: function () {
+      return ((INBOX || {}).pending || []).map(function (r) {
+        return { id: r.id, title: nameOf(r) || '-', sub: ['New brand', 'by ' + (r.requestedBy || '-')].join(' · '), since: r.requestedAt };
+      });
+    } });
   if (loggedIn()) window.qualReqTile();
 })();

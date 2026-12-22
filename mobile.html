@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script>
+<head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script>
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -27,7 +27,7 @@
          screen, or at once when a PDF is first needed (window.mobLoadPdfLibs, awaited before every PDF is built in mobile-core.js). -->
 
     <!-- Build stamp: see the note on mobile-core.js at the end of the page. -->
-    <link rel="stylesheet" href="mobile.css?v=20261212a">
+    <link rel="stylesheet" href="mobile.css?v=20261222a">
     <!-- iOS look, motion and phone / tablet / desktop fit. Loaded after mobile.css; only overrides it. -->
     <link rel="stylesheet" href="mobile-ios.css?v=20261118b">
     <link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
@@ -123,6 +123,13 @@
             <span id="roleBadge" onclick="logoutRole()">-</span>
         </span>
     </header>
+
+    <!-- UNIT FILTER (top): narrows every list and every tab badge to one unit
+         (Unit-1 = Store 1, Unit-2 = Store 2). Drawn by renderUnitBar_() once somebody is logged in. -->
+    <div id="unitBar" style="display:none;">
+        <span class="ub-l">Unit</span>
+        <div class="seg" id="unitSeg"></div>
+    </div>
 
     <!-- FIELD BOY SCORE REPORT (mobile-core.js fbrScoreOpen_) -->
     <div class="modal-overlay" id="fbrScoreModal" style="z-index:1150;">
@@ -1023,7 +1030,7 @@
      next. Change the stamp (here and on mobile.css above) whenever
      mobile-core.js or mobile.css changes. -->
 <script src="series-cfg.js?v=20261214a"></script>
-<script src="mobile-core.js?v=20261220a"></script>
+<script src="mobile-core.js?v=20261222c"></script>
 <!-- Sliding tabs, sheet animations, swipe to close, pull to refresh, lazy PDF libraries. Optional: the app works without it. -->
 <script src="mobile-ios.js?v=20261118b"></script>
 <!-- Every <select> / datalist list opens as an iOS-style popover (sheet on a phone). See ios-dropdown.js. -->

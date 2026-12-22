@@ -489,5 +489,12 @@
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) refresh(); });
+  if (window.AprQ) AprQ.reg('item', { label: 'Item Request', refresh: refresh, open: function (id) { openDetail(id); },
+    items: function () {
+      return ((INBOX || {}).pending || []).map(function (r) {
+        var it = r.finalItem || r.item || {};
+        return { id: r.id, title: it.name || '-', sub: ['New item', [it.category, it.uom].filter(Boolean).join(' · '), 'by ' + (r.requestedBy || '-')].filter(Boolean).join(' · '), since: r.requestedAt };
+      });
+    } });
   if (loggedIn()) window.itemReqTile();
 })();

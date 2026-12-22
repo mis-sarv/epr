@@ -706,5 +706,14 @@
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) refresh(); });
   // the home screen may already be drawn when this file arrives
+  /* PENDING APPROVALS, ONE BY ONE (launcher-queue.js): the gate entries this user has to decide */
+  if (window.AprQ) AprQ.reg('gate', { label: 'Gate Approval', refresh: refresh, open: function (uid) { openDetail(uid); },
+    items: function () {
+      return ((INBOX || {}).pending || []).map(function (v) {
+        var kind = isHyd(v) ? 'Hydra / JCB' : isSmp(v) ? 'Sample / Other' : isInw(v) ? 'Inward material' : isOa(v) ? 'Out approval' : isDsp(v) ? 'Dispatch' : isEo(v) ? 'Early Out' : 'Visitor';
+        var what = (isInw(v) || isEo(v)) ? inwRef(v) : (v.purpose || '');
+        return { id: v.uid, title: v.name || '-', sub: [kind, what, v.vehicle && v.vehicle !== 'N/A' ? v.vehicle : '', v.entryId || ''].filter(Boolean).join(' · '), since: v.requestedAt };
+      });
+    } });
   if (loggedIn()) window.visApprovalTile();
 })();

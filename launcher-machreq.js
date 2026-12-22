@@ -366,5 +366,12 @@
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) refresh(); });
+  if (window.AprQ) AprQ.reg('machine', { label: 'Machine Request', refresh: refresh, open: function (id) { openDetail(id); },
+    items: function () {
+      return ((INBOX || {}).pending || []).map(function (r) {
+        var it = r.finalMachine || r.machine || {};
+        return { id: r.id, title: it.machine_name || '-', sub: ['New machine', [it.unit, it.machine_no].filter(Boolean).join(' · '), 'by ' + (r.requestedBy || '-')].filter(Boolean).join(' · '), since: r.requestedAt };
+      });
+    } });
   if (loggedIn()) window.machReqTile();
 })();

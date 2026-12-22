@@ -9836,8 +9836,19 @@ const SARV_APP_INNER_GROUPS=[
   {title:'Packing & Dispatch tabs',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('PK_TAB_')===0).map(t=>t.key)},
   {title:'FMS rights',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('FMS_')===0).map(t=>t.key)},
   {title:'Task Tracker rights',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('TT_')===0).map(t=>t.key)},
-  {title:'Print History / Reports rights',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('RPT_')===0).map(t=>t.key)}
+  {title:'Print History / Reports rights',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('RPT_')===0).map(t=>t.key)},
+  /* Masters sub-tabs (Item / Supplier / Employee / Contractor / Machine / Fabric / Brand / Buyer / Trims Rate /
+     Dropdown / Settings): the SAME keys as the role-wise Tab Visibility rows and the sidebar leaves, so a user's own
+     ON / OFF here (app_access) wins over the role in sarvTabVisible. Listed from SARV_MASTER_SUB_KEY, so a new
+     sub-tab added there shows up in Manage access by itself. */
+  // Price Master is a sidebar leaf (an action), not a sub-tab, but it belongs in the same list.
+  {title:'Master Data sub-tabs',keys:Object.keys(SARV_MASTER_SUB_KEY).map(id=>SARV_MASTER_SUB_KEY[id]).concat(['HOME_PRICE_MASTER'])}
 ];
+// Readable names for those keys in Manage access ("Master Data › Item Master").
+Object.keys(SARV_MASTER_SUB_KEY).map(id=>SARV_MASTER_SUB_KEY[id]).concat(['HOME_PRICE_MASTER']).forEach(k=>{
+  const d=SARV_TABS.find(t=>t.key===k);
+  if(!SARV_APP_LABEL[k])SARV_APP_LABEL[k]='Master Data › '+((d&&d.label)||k);
+});
 /* Apps a NEW login does not get until the Admin switches them ON: the user
    form starts them at OFF, and NEW_USER_APP_DEFAULTS_MIGRATION.sql does the
    same on the server for self-signups (launcher). Existing users keep what
@@ -10096,11 +10107,16 @@ function sarvAccKeyLabel_(k){
   if(m){const s=SARV_STORE_SCREENS.find(x=>x.k===m[2]);return 'Store '+m[1]+' · '+(s?s.l:(SARV_APP_LABEL[m[2]]||m[2]));}
   if(k==='CMP_MACHINE')return 'Complaint · Machine';
   if(k==='CMP_FABRIC')return 'Complaint · Fabric';
+  if(k==='PR_REQ_NA')return 'PR Store · Not Applicable';
   return SARV_APP_LABEL[k]||(SARV_TABS.find(t=>t.key===k)||{}).label||k;
 }
 // Inner buttons / rights shown under their app (by key prefix).
 const SARV_ACCESS_PARENT={PK_TAB_:'HOME_PACKING',TM_:'HOME_TASK_MANAGER',HR_:'HOME_HR_PAYROLL',YU_:'HOME_YARN_UNLOADING',WS_:'HOME_WASTE_SALE',ED_:'HOME_EMPLOYEE_DATA',PLA_:'HOME_PRINTING_LOT_APP',FMT_:'HOME_FMS_TRACKING',FMS_:'HOME_FMS_VIEW',TT_:'HOME_TASK_TRACKER',RPT_:'HOME_REPORTS'};
-const sarvAccParentOf_=k=>{const p=Object.keys(SARV_ACCESS_PARENT).find(x=>k.indexOf(x)===0);return p?SARV_ACCESS_PARENT[p]:'';};
+// The Masters sub-tabs sit under Master Data (HOME_MASTER) by exact key, not by prefix: MD_ also starts MD_APPROVAL (mobile) and the Master column keys.
+const SARV_ACCESS_PARENT_KEYS={};
+Object.keys(SARV_MASTER_SUB_KEY).forEach(id=>{SARV_ACCESS_PARENT_KEYS[SARV_MASTER_SUB_KEY[id]]='HOME_MASTER';});
+SARV_ACCESS_PARENT_KEYS.HOME_PRICE_MASTER='HOME_MASTER';
+const sarvAccParentOf_=k=>{if(SARV_ACCESS_PARENT_KEYS[k])return SARV_ACCESS_PARENT_KEYS[k];const p=Object.keys(SARV_ACCESS_PARENT).find(x=>k.indexOf(x)===0);return p?SARV_ACCESS_PARENT[p]:'';};
 function sarvAccCss_(){
   if(byId('acpCss'))return;
   const s=document.createElement('style');s.id='acpCss';
@@ -10321,7 +10337,7 @@ function sarvAccessPanel_(ov,u){
   pn.innerHTML='<div class="pn" role="dialog" aria-label="Manage access">'
     +'<div class="hd"><div class="t"><h3>Manage access · '+escText(nameNow)+'</h3><button type="button" class="x" data-a="close" title="Done (Esc)">✕</button></div>'
     +'<div class="rl" data-a="roles"></div>'
-    +'<div class="tools"><input type="search" data-a="q" placeholder="Search app / button…" autocomplete="off">'
+    +'<div class="tools"><input type="search" data-a="q" placeholder="Search app / button (any word, any order)…" autocomplete="off">'
     +'<select data-a="copy"><option value="">Copy access from a user…</option>'
     +(sarvAppUsers||[]).filter(x=>x.is_active!==false&&(!u||x.id!==u.id)).sort((a,b)=>String(a.user_name).localeCompare(String(b.user_name)))
       .map(x=>'<option value="'+escText(String(x.id))+'">'+escText(x.user_name+' · '+sarvRoleLabelOf_(x.role))+'</option>').join('')+'</select></div>'
@@ -10343,8 +10359,23 @@ function sarvAccessPanel_(ov,u){
   // Anything new that no area names yet still shows, under Other.
   const rest=all.filter(k=>!placed.has(k));
   if(rest.length)tree.push({t:'Other',apps:rest.map(k=>({k,subs:[]}))});
+  /* Google-style search: every typed word anywhere in any order over the row's name, key, hint, its app and its
+     area ("master data price" finds Master Data › Price Master); case / dots / hyphens ignored, words typed
+     together or apart, half-typed words and small spelling mistakes forgiven (the same matcher as the search
+     lists, IosDropdown.search). Operators ("phrase", -exclude, a OR b) keep the exact matcher. */
+  const areaOf={},parOf={},srchIt={};
+  tree.forEach(g=>g.apps.forEach(a=>{areaOf[a.k]=g.t;a.subs.forEach(s=>{areaOf[s]=g.t;parOf[s]=a.k;});}));
+  const qHit=(k,q)=>{
+    const hay=[m.label(k),k.replace(/_/g,' '),m.hint(k),parOf[k]?m.label(parOf[k]):'',areaOf[k]||''];
+    if(sarvSearchMatch(hay,q))return true;
+    if(/["|\-]|\sOR\s/i.test(q)||!(window.IosDropdown&&IosDropdown.search))return false;
+    const S=IosDropdown.search,fq=S.fold(q),ws=fq?fq.split(' '):[];
+    if(!ws.length)return true;
+    const it=srchIt[k]||(srchIt[k]={text:hay.filter(Boolean).join(' ')});
+    return S.score(it,fq,ws)>=0;
+  };
   const pass=k=>{
-    if(q&&!sarvSearchMatch([m.label(k),k,m.hint(k)],q))return false;
+    if(q&&!qHit(k,q))return false;
     const e=m.eff(k);
     return filt==='ALL'||(filt==='ON'&&e)||(filt==='OFF'&&!e)||(filt==='DIFF'&&e!==m.roleVal(k))
       ||(filt==='CHG'&&m.changed(k))||(filt==='EXT'&&!!SARV_APP_EXTERNAL[k]);
@@ -10821,8 +10852,8 @@ function sarvOpenUserModal(id,presetRole){
         +'<div style="display:flex;gap:8px;flex-wrap:wrap;">'+opt('STORE 1','Store 1')+opt('STORE 2','Store 2')+opt('BOTH','Both')+'</div>'
         +'<small data-f="ustoreacchint" style="display:block;font-size:10.5px;color:#64748b;margin-top:4px;"></small></div>';
     })()
-    +'<div class="fg"><label>Store <small style="text-transform:none;font-weight:600;">(the PRs this user raises belong to it)</small></label>'
-      +'<select data-f="ustore"><option value="STORE 2">Store 2</option><option value="STORE 1">Store 1</option></select>'
+    +'<div class="fg"><label>PR Store <small style="text-transform:none;font-weight:600;">(the PRs this user raises belong to it; the PR form\'s Requested By list shows the users of the same store; Not Applicable = this user is not listed there)</small></label>'
+      +'<select data-f="ustore"><option value="STORE 2">Store 2</option><option value="STORE 1">Store 1</option><option value="NA">Not Applicable</option></select>'
       +'<small data-f="ustorehint" style="display:block;font-size:10.5px;color:#64748b;margin-top:2px;"></small></div>'
     /* Field Boy (sql/FIELD_BOY_PERSONS_MIGRATION.sql): any Purchaser person can
        be one. PRs booked to their name then take the Field Boy route (no PO,
@@ -10899,6 +10930,8 @@ function sarvOpenUserModal(id,presetRole){
       return;
     }
     storeWas=(r.data&&r.data.store)||'STORE 2';f('ustore').value=storeWas;
+    // Not Applicable is kept in app_access.PR_REQ_NA (no column of its own), the store column keeps its value.
+    if(u.app_access&&u.app_access.PR_REQ_NA===true)f('ustore').value='NA';
     sarvStoreAccSync_();   // a single-store access still fixes the Store field
   });
   /* Packing Role, read on its own like the store (packing.profiles is not
@@ -11210,13 +11243,18 @@ function sarvOpenUserModal(id,presetRole){
               acc.ERP_WAREHOUSE=storeAcc==='STORE 2'||storeAcc==='BOTH';
               uniNote+=' · Store access: '+(storeAcc==='BOTH'?'Store 1 + Store 2':sarvStoreLabel(storeAcc));
             }
+            /* PR Store = Not Applicable: this user is left out of the PR form's Requested By list (sarvPrReqUsers_).
+               Only a true flag is kept; any other store choice drops it. A store column that could not be read
+               (select locked) leaves the saved flag as it was. */
+            if(f('ustore')&&!f('ustore').dataset.noCol){if(f('ustore').value==='NA')acc.PR_REQ_NA=true;}
+            else if(u&&u.app_access&&u.app_access.PR_REQ_NA===true)acc.PR_REQ_NA=true;
             const ar=await SB.rpc('admin_set_user_app_access',
               {p_admin_pin:adminPin.trim(),p_user_id:String(saved.id),p_app_access:acc});
             if(ar.error||!(ar.data&&ar.data.success))
               uniNote+='; Warning: App access was not saved: '+((ar.error&&ar.error.message)||(ar.data&&ar.data.error)||'unknown');
             else{
-              const n=Object.keys(acc).filter(k=>acc[k]).length;
-              uniNote+=' · '+n+' app/button ON';
+              const n=Object.keys(acc).filter(k=>acc[k]&&k!=='PR_REQ_NA').length;
+              uniNote+=' · '+n+' app/button ON'+(acc.PR_REQ_NA?' · PR Store: Not Applicable':'');
 
               /* For Complaint / Packing, writing the jsonb isn't enough: those
                  apps also need their own account, otherwise the user sees
@@ -11303,7 +11341,7 @@ function sarvOpenUserModal(id,presetRole){
       // Disabled because Store Access fixed it still saves; only an unreadable column (noCol) skips.
       if(f('ustore')&&!f('ustore').dataset.noCol){
         const want=f('ustore').value;
-        if(want!==(storeWas||'STORE 2')){
+        if(want!=='NA'&&want!==(storeWas||'STORE 2')){
           let sid=finalId||(u&&u.id)||null;
           if(!sid){
             await sarvLoadAppUsers_(true);
@@ -16532,19 +16570,38 @@ function refreshEmployeeDatalist(employees){
    matched by Emp Code), not the whole Employee Master. The box still accepts any code of the Employee Master that is typed (Add New Employee fills it too); only the
    LIST is narrowed. If the app users cannot be read, the whole list is shown as before. Read again after 5 minutes and whenever the box gets the cursor. */
 let sarvActiveUserCodes_=null,sarvActiveUserAt_=0;
+/* Emp Code -> {store} of every ACTIVE app login that is not "Not Applicable" (admin form: PR Store, app_access.PR_REQ_NA).
+   A login with no store is Store 2 (the store that has always run). */
 async function sarvLoadActiveUserCodes_(){
   if(sarvActiveUserCodes_&&Date.now()-sarvActiveUserAt_<300000)return sarvActiveUserCodes_;
   try{
-    const r=await SB.from('app_users').select('emp_code,is_active');if(r.error)throw r.error;
-    const set=new Set();(r.data||[]).forEach(u=>{if(u&&u.is_active!==false&&u.emp_code)set.add(String(u.emp_code).trim().toUpperCase());});
-    sarvActiveUserCodes_=set;sarvActiveUserAt_=Date.now();
+    let r=await SB.from('app_users').select('emp_code,is_active,store,app_access');
+    if(r.error)r=await SB.from('app_users').select('emp_code,is_active');   // store column not there yet: no store filter
+    if(r.error)throw r.error;
+    const map=new Map();
+    (r.data||[]).forEach(u=>{
+      if(!u||u.is_active===false||!u.emp_code)return;
+      const code=String(u.emp_code).trim().toUpperCase();
+      if(u.app_access&&u.app_access.PR_REQ_NA===true){if(!map.has(code))map.set(code,{na:true});return;}   // Not Applicable (a code with another, listed login stays)
+      map.set(code,{store:u.store||'STORE 2'});
+    });
+    map.forEach((v,k)=>{if(v.na)map.delete(k);});
+    sarvActiveUserCodes_=map;sarvActiveUserAt_=Date.now();
   }catch(e){console.warn('[SARV] active app users not read:',e&&e.message||e);}
   return sarvActiveUserCodes_;
 }
+/* PERSONNEL ITEM REQUIREMENT FORM › Requested By list: the users of the store this form belongs to (the store of the
+   logged-in user, sarvUserStore_: a PR belongs to the store of whoever raises it). Not Applicable users are not listed. */
 async function refreshPrEmpDatalist_(){
   const list=byId('dl-emp-codes-pr');if(!list)return;
-  const set=SB_READY?await sarvLoadActiveUserCodes_():null;
-  const emps=(sarvEmployeeCatalog||[]).filter(e=>!set||set.has(String(e.emp_code||'').trim().toUpperCase()));
+  const map=SB_READY?await sarvLoadActiveUserCodes_():null;
+  let store=null;
+  if(map){try{store=await sarvUserStore_();}catch(e){}}
+  const emps=(sarvEmployeeCatalog||[]).filter(e=>{
+    if(!map)return true;
+    const v=map.get(String(e.emp_code||'').trim().toUpperCase());
+    return !!v&&(!store||!v.store||v.store===store);
+  });
   list.innerHTML=emps.map(e=>`<option value="${escText(e.emp_code)}">${escText(e.person_name)} — ${escText(e.designation||'')} (${escText(e.department||'')})</option>`).join('');
 }
 document.addEventListener('focusin',e=>{if(e.target&&e.target.id==='p_reqEmpCode')refreshPrEmpDatalist_();});
@@ -39890,12 +39947,15 @@ async function gbPhotoList_(r){
   for(const k of keys){
     if(!sarvIsPhoto_(g[k]))continue;
     const m=GB_PH_FIELDS[k]||['other','Gate · '+k,99], src=await sarvPhotoBytes_(g[k]);
-    if(src)list.push(gbPhMk_(m[0],m[1],src));
+    // key = what the server saves an edit under (sql/GATE_PHOTO_EDITS_MIGRATION.sql): g:<field> / u:<seq> / h:<id>; srcAtLoad = the picture as the server holds it now
+    if(src)list.push(gbPhMk_(m[0],m[1],src,{key:'g:'+k,srcAtLoad:src}));
   }
-  const ul=(d.unloader||[]).filter(x=>sarvIsPhoto_(x)), by=((d.ul||{}).doneBy)||'';
-  for(let i=0;i<ul.length;i++){const src=await sarvPhotoBytes_(ul[i]);if(src)list.push(gbPhMk_('ul','Unloader · Photo '+(i+1)+' of '+ul.length+(by?' · '+by:''),src,{include:true,locked:true,by}));}
-  const hp=(d.hostPhotos||[]).filter(x=>sarvIsPhoto_(x.image));
-  for(let i=0;i<hp.length;i++){const src=await sarvPhotoBytes_(hp[i].image);if(src)list.push(gbPhMk_('host','Host · Photo '+(i+1)+' of '+hp.length+(hp[i].by?' · '+hp[i].by:''),src));}
+  const ulAll=(d.unloader||[]), ulSeq=d.unloaderSeq||[], ulN=ulAll.filter(x=>sarvIsPhoto_(x)).length, by=((d.ul||{}).doneBy)||'';
+  let ulI=0;
+  for(let i=0;i<ulAll.length;i++){if(!sarvIsPhoto_(ulAll[i]))continue;ulI++;const src=await sarvPhotoBytes_(ulAll[i]);if(src)list.push(gbPhMk_('ul','Unloader · Photo '+ulI+' of '+ulN+(by?' · '+by:''),src,{include:true,locked:true,by,key:ulSeq[i]!=null?'u:'+ulSeq[i]:'',srcAtLoad:src}));}
+  const hpAll=(d.hostPhotos||[]), hpN=hpAll.filter(x=>sarvIsPhoto_(x.image)).length;
+  let hpI=0;
+  for(let i=0;i<hpAll.length;i++){if(!sarvIsPhoto_(hpAll[i].image))continue;hpI++;const src=await sarvPhotoBytes_(hpAll[i].image);if(src)list.push(gbPhMk_('host','Host · Photo '+hpI+' of '+hpN+(hpAll[i].by?' · '+hpAll[i].by:''),src,{key:hpAll[i].id!=null?'h:'+hpAll[i].id:'',srcAtLoad:src}));}
   // with no Unloader photo the guard's Bill is the only bill the Store has: attached by default
   if(!list.some(p=>p.kind==='ul'))list.forEach(p=>{if(p.kind==='bill')p.include=true;});
   return list;
@@ -40002,6 +40062,28 @@ function gbScanAsk_(no,title){
     users=r.data.rows||[];paint();$('[data-q]').focus();
   });
 }
+/* SAVE THE EDITS (2026-12-22, sql/GATE_PHOTO_EDITS_MIGRATION.sql): a gate / Unloader / host photo that was rotated, adjusted or replaced in the photo check is stored as an
+   OVERLAY of the original (public.gate_photo_edits, key g:<field> / u:<seq> / h:<id>); gate_inward_photos (the Entry form's strip) and bc_gate_photos (Bill Check's Gate Inward group)
+   return the edited picture in its place. The original is never touched. A photo ADDED here (or a scanned page) has no original: it only goes into Photos / Original Invoice.
+   A failure never blocks Continue (the edited picture still goes into the Entry form): a warning says Bill Check keeps the original. Saved once per change (p.savedSrc). */
+async function gbPhSaveEdits_(r,list){
+  const todo=list.filter(p=>p.key&&!p.added&&(p.edited||p.replaced)&&p.src&&p.src!==p.srcAtLoad&&p.savedSrc!==p.src);
+  if(!todo.length||!r||!r.uid)return;
+  const edits=[];
+  for(const p of todo){
+    let img=null;
+    try{img=await sarvPhotoUpload(p.src,'gate-edit');}catch(e){}
+    if(!img)img=p.src;
+    if(String(img).length>2900000){showToast('A photo is too big to save for Bill Check: '+escText(p.label)+'. It still goes into the Entry form.','warn');continue;}
+    edits.push({key:p.key,image:img,p});
+  }
+  if(!edits.length)return;
+  const q=await gbRpc_('gate_photo_edit_save',{p_uid:r.uid,p_edits:edits.map(x=>({key:x.key,image:x.image}))});
+  if(q.ok){edits.forEach(x=>{x.p.savedSrc=x.p.src;});
+    try{if(typeof sarvInwGatePh!=='undefined'){sarvInwGatePh.sig='';if(sarvInwGatePh.uid===String(r.uid))inwGatePhotosLoad_(r);}}catch(e){}   // the Entry form's strip reads the edited pictures
+    showToast(edits.length+' edited photo(s) saved: Bill Check will show them too.','success');}
+  else showToast(q.error==='NO_MIGRATION'?'The edited photos are not saved for Bill Check: the Admin must run sql/GATE_PHOTO_EDITS_MIGRATION.sql. They still go into the Entry form.':'The edited photos could not be saved for Bill Check ('+escText(q.detail||q.error)+'). They still go into the Entry form.','warn');
+}
 /* STEP 1: the viewer. Resolves {files} (the photos to attach, edited ones included) or null (cancelled). */
 function gbPhotoPreview_(it,r){
   return new Promise(async resolve=>{
@@ -40094,7 +40176,13 @@ function gbPhotoPreview_(it,r){
       show();
     };
     $('[data-rm]').onclick=()=>{const p=cur();if(!p||!p.added)return;list.splice(S.i,1);S.i=Math.min(S.i,list.length-1);dirty=true;show();};
-    $('[data-go]').onclick=async()=>{await commit();if(list.length&&seenN()!==list.length)return;done({files:gbPhFiles_(no,list),count:list.length,list});};
+    $('[data-go]').onclick=async()=>{
+      await commit();if(list.length&&seenN()!==list.length)return;
+      // rotated / adjusted / replaced gate photos are SAVED on the server, so Bill Check and the Entry form's photo strip show the same picture
+      const b=$('[data-go]');b.disabled=true;const t0=b.textContent;b.textContent='Saving the photos…';
+      try{await gbPhSaveEdits_(r,list);}catch(e){}
+      b.textContent=t0;done({files:gbPhFiles_(no,list),count:list.length,list});
+    };
     // REQUEST FOR SCAN DOC: the status line, the sync of the submitted pages, the button
     const scPaint=()=>{
       const box=$('[data-scst]'),pend=SC.reqs.filter(x=>x.status==='PENDING');

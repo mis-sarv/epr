@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -3139,6 +3139,9 @@ async function dispatchPost(payload) {
             if (data && data.success && data.slipNo && payload.quickPackAt && !wasEdit) {
                 await pkQuickPackMark_(data.slipNo, payload.quickPackAt, (session && (session.fullName || session.username)) || '', payload.packingType || 'Billed');
             }
+
+            // TEMPO BILL AUTO UPDATE: an edited slip is saved again (new id, new time, maybe another Tempo No.): its saved Tempo-Bill follows
+            if (wasEdit && data && data.success) setTimeout(function () { try { tbAutoRun_(); } catch (e) { } }, 4000);
 
             // Clear edit mode after successful save
             if (_editMode) {
@@ -17359,6 +17362,7 @@ async function tbLoadPick() {
         tbPaintPick(); tbPaintBill();
         // TEMPO BILL AUTO SAVE: the closed trips of this list get their number now
         if (await tbAutoSaveReady_(rep)) { tbPaintPick(); tbPaintBill(); tbLoadSavedList(true); }
+        if (await tbResyncSaved_(rep)) { tbPaintPick(); tbPaintBill(); tbLoadSavedList(true); }   // TEMPO BILL AUTO UPDATE: a saved bill follows its trip
     } catch (e) {
         console.error('[Tempo-Bill]', e);
         box.innerHTML = '<div class="fr-note bad">The tempo list could not be read: ' + escapeHtmlJs(e.message || String(e)) + '</div>';
@@ -17634,7 +17638,7 @@ async function tbSaveDay(key) {
     if (st.cls === 'none') { alert('There is no packing slip on trip ' + g.dk + ' of ' + g.vehicle + '.'); return; }
     if (!confirm('Save the Tempo-Bill of ' + g.vehicle + ' · trip ' + g.dk + ' · ' + frDmy(g.date) + '?\n\n' + g.tot.slipIds.length + ' packing slip(s) · Freight ' + frMoney(g.tot.freight) + ' · Loaded ' + tbKg_(g.tot.weight)
         + '\n\nIt gets its Tempo Bill No. now and cannot be changed later.'
-        + (st.soon ? '\nA packing slip saved on this tempo until ' + new Date(st.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ' still belongs to this trip but will NOT be on this bill (it saves itself then).' : ''))) return;
+        + (st.soon ? '\nA packing slip saved on this tempo until ' + new Date(st.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ' still belongs to this trip: it is added to this bill by itself (Tempo Bill auto update).' : ''))) return;
     tbRepaint_();
     var p = tbSaveTrip_(g, false);
     tbRepaint_();   // shows Saving...
@@ -17655,6 +17659,70 @@ function tbChangedSince_(g, sv) {
     if (sv.dk_slip && Math.abs((Number(sv.weight) || 0) - g.tot.weight) > 0.0009) out.push('loaded ' + tbKg_(sv.weight) + ' → ' + tbKg_(g.tot.weight));
     return out;
 }
+/* ── TEMPO BILL AUTO UPDATE (2026-12-23, sql/PACKING_TEMPO_BILL_AUTO_UPDATE_MIGRATION.sql) ──
+   A saved bill used to be frozen. But a packing slip edited later (Verify › Edit, e.g. its Tempo No. changed) is DELETED and saved
+   again with a new id and a new time (edit_packing_slip), so a saved bill kept listing the old slip: SIHF-TB-2026-27-0316 (HR67D4660,
+   trip DK-12002) still had PS-3524 (243.55 Kg) after PS-3524 moved to UP43BT8691: Loaded 1332.20 Kg instead of 1088.65 Kg.
+   Now a saved per-trip bill FOLLOWS its trip: when the live trip differs from it in the packing slips or the Loaded weight
+   (tbBuild_ = the same maths as the bill itself), the bill is rewritten by update_tempo_trip_bill (same Tempo Bill No., same
+   vehicle / Dharam Kanta slip / date / maker; the old figures are kept in tempo_bill_revisions). It runs with the 5-minute auto run
+   (Admin / MD / Packing Incharge, the last TB_AUTO_DAYS days of the page's list: bills up to TB_RESYNC_DAYS old), when the Tempo-Bill
+   tab reads its list, and a few seconds after a slip is edited. Freight alone (a rate change) never rewrites a saved bill.
+   A list with the Non-Bill slips left out (rep.nbFiltered) never rewrites anything. A bill whose trip has NO slip left is left as it is. */
+var TB_RESYNC_DAYS = 7, tbNoRevAt = 0, tbResyncBusy = false, tbResyncTried = {};
+// the SQL file may be run while the page is open: a "function missing" answer pauses the update for 2 minutes only, then it asks again
+function tbNoRevFn_() { return !!tbNoRevAt && Date.now() - tbNoRevAt < 120000; }
+function tbRevNote_(sv) {
+    var sn = sv && sv.snapshot;
+    return sn && sn.revNo ? ' · Revised ' + tbWhen_(sn.revisedAt) + (sn.revisedBy ? ' by ' + sn.revisedBy : '') + ' (revision ' + sn.revNo + ')' : '';
+}
+async function tbResyncSaved_(rep) {
+    if (!rep || rep.nbFiltered || rep.savedOk !== true || tbNoRevFn_() || tbResyncBusy || !tbAutoAllowed_()) return 0;
+    tbResyncBusy = true;
+    var n = 0, touched = false;
+    try {
+        var since = new Date(Date.now() - TB_RESYNC_DAYS * 86400000).toISOString().slice(0, 10);
+        var todo = [];
+        (rep.days || []).forEach(function (g) {
+            var sv = rep.saved && rep.saved[g.key];
+            if (!sv || !sv.dk_slip || String(sv.bill_date) < since || tbSaving[g.key]) return;
+            var live = g.tot.slipIds.map(String).sort(), was = (sv.slip_ids || []).map(String).sort();
+            var sameSlips = live.join(',') === was.join(',');
+            var dW = Math.abs((Number(sv.weight) || 0) - g.tot.weight);
+            if (sameSlips && dW <= 0.0009) return;
+            if (!live.length) return;   // every slip left this trip: look at it by hand
+            var key = sv.bill_no + '|' + live.join(',') + '|' + g.tot.weight;
+            if (tbResyncTried[key]) return;
+            todo.push({ g: g, sv: sv, key: key, live: live, was: was, sameSlips: sameSlips });
+        });
+        // a bill that loses a slip is rewritten first, so the bill that gets it next is not refused (SLIP_ON_BILL)
+        todo.sort(function (a, b) { return (a.live.length - a.was.length) - (b.live.length - b.was.length); });
+        for (var i = 0; i < todo.length; i++) {
+            var t = todo[i], why = [];
+            if (!t.sameSlips) why.push('packing slips ' + t.was.length + ' → ' + t.live.length);
+            why.push('loaded ' + tbKg_(t.sv.weight) + ' → ' + tbKg_(t.g.tot.weight));
+            try {
+                var r = await supabaseClient.rpc('update_tempo_trip_bill', { p_bill_no: t.sv.bill_no, p_snapshot: tbSnapshot_(t.g, true), p_totals: t.g.tot, p_reason: 'AUTO: ' + why.join(' · ') });
+                if (r.error) throw r.error;
+                var d = r.data || {};
+                if (d.success === false) {
+                    if (d.error !== 'SLIP_ON_BILL') tbResyncTried[t.key] = true;   // SLIP_ON_BILL: the other bill is updated in this / the next run, then this one goes through
+                    console.warn('[Tempo-Bill auto update]', t.sv.bill_no, d.error, d.billNo || '');
+                    continue;
+                }
+                tbResyncTried[t.key] = true;
+                if (!d.unchanged) { n++; touched = true; showToast('Tempo-Bill ' + t.sv.bill_no + ' updated automatically · ' + t.g.vehicle + ' · ' + why.join(' · ')); }
+            } catch (e) {
+                var m = String((e && (e.message || e.details)) || e);
+                if (/update_tempo_trip_bill|schema cache|PGRST202|42883|Could not find the function/i.test(m)) { tbNoRevAt = Date.now(); console.warn('[Tempo-Bill auto update] needs sql/PACKING_TEMPO_BILL_AUTO_UPDATE_MIGRATION.sql (Admin); asking again in 2 minutes'); break; }
+                console.warn('[Tempo-Bill auto update]', t.sv.bill_no, m);
+                if (navigator.onLine === false) break;
+            }
+        }
+        if (touched) await tbLoadSaved_(rep);
+    } finally { tbResyncBusy = false; }
+    return n;
+}
 function tbDayTotHtml_(t) {
     return '<div class="tb-sum" style="margin-top:8px;"><span>Total · ' + t.trips + ' trip(s)</span><span>Qty ' + frNum(t.packs) + '</span><span>Pcs ' + frNum(t.pcs) + '</span>'
         + '<span>Loaded ' + tbKg_(t.weight) + '</span><span>Freight ' + frMoney(t.freight) + '</span><span>Tare ' + tbKg_(t.tare) + '</span><span>Expected Gross ' + tbKg_(t.expected) + '</span>'
@@ -17665,7 +17733,7 @@ function tbDayHtml_(g, rep) {
     var e = escapeHtmlJs, sv = rep.saved && rep.saved[g.key], busy = !!tbSaving[g.key];
     var right;
     if (sv) right = '<div style="text-align:right;"><span class="tb-no">' + e(sv.bill_no) + '</span><div class="sub">Saved ' + e(tbWhen_(sv.created_at)) + (sv.created_by ? ' by ' + e(sv.created_by) : '')
-        + (sv.dk_slip ? '' : ' · day bill') + '</div>'
+        + (sv.dk_slip ? '' : ' · day bill') + e(tbRevNote_(sv)) + '</div>'
         + '<button type="button" class="fr-btn ghost" style="margin-top:4px;padding:5px 10px;font-size:12px;" onclick="tbPrintSaved(\'' + e(sv.bill_no) + '\')">Print saved bill</button></div>';
     else if (rep.savedOk === false || tbNoTripFn) right = '<div class="sub" style="text-align:right;color:#b45309;">Tempo Bill No.: run PACKING_TEMPO_BILL_PER_TRIP_MIGRATION.sql (Admin)</div>';
     else {
@@ -17677,7 +17745,7 @@ function tbDayHtml_(g, rep) {
         + '<div class="sub">Trip ' + e(g.dk) + ' · ' + g.tot.slipIds.length + ' packing slip(s) · Freight ' + frMoney(g.tot.freight) + '</div></div>' + right + '</div>';
     if (sv) {
         var ch = tbChangedSince_(g, sv);
-        if (ch.length) h += '<div class="fr-note warn" style="margin-top:0;">Changed since this bill was saved: ' + e(ch.join(' · ')) + '. The saved bill keeps what was saved (Print saved bill).</div>';
+        if (ch.length) h += '<div class="fr-note warn" style="margin-top:0;">Changed since this bill was saved: ' + e(ch.join(' · ')) + '. A saved bill follows its trip by itself (slips / Loaded weight); freight changes alone do not rewrite it. Print saved bill = the saved figures.</div>';
     }
     g.bills.forEach(function (b) { h += tbTripHtml_(b); });
     if (g.bills.length > 1) h += tbDayTotHtml_(g.tot);
@@ -17713,6 +17781,7 @@ async function tbAutoRun_() {
             rep = await tbBuild_(frDateInput(d), to, '');
             await tbLoadSaved_(rep);
             await tbAutoSaveReady_(rep);
+            await tbResyncSaved_(rep);   // TEMPO BILL AUTO UPDATE
         }
         await pkTriKantaRefresh_(rep);
     } catch (e) { console.warn('[Tempo-Bill auto save]', e && (e.message || e)); }
@@ -18038,7 +18107,7 @@ function tbPrintSaved(key) {
     var e = escapeHtmlJs, sn = sv.snapshot, bills = sn.bills || [], qr = tbQrHtml_(sv);
     var h = '<div class="tb-day"><div class="tb-head" style="align-items:flex-start;"><div><div class="veh">TEMPO-BILL · ' + e(sv.vehicle) + ' · ' + e(frDmy(sv.bill_date)) + '</div>'
         + '<div class="sub">' + (sv.dk_slip ? 'Trip ' + e(sv.dk_slip) : bills.length + ' trip(s)' + ((sv.dk_slips || []).length ? ' · Dharam Kanta ' + e(sv.dk_slips.join(', ')) : '')) + ' · ' + (sv.slip_ids || []).length + ' packing slip(s)' + ((sv.snapshot || {}).auto ? ' · saved automatically' : '') + ((sv.snapshot || {}).confirmed ? ' · confirmed by ' + e(sv.snapshot.confirmed.by || '-') + ' at dispatch' : '') + '</div></div>'
-        + '<div style="display:flex;gap:10px;align-items:flex-start;"><div style="text-align:right;"><span class="tb-no">' + e(sv.bill_no) + '</span><div class="sub">Saved ' + e(tbWhen_(sv.created_at)) + (sv.created_by ? ' by ' + e(sv.created_by) : '') + '</div></div>'
+        + '<div style="display:flex;gap:10px;align-items:flex-start;"><div style="text-align:right;"><span class="tb-no">' + e(sv.bill_no) + '</span><div class="sub">Saved ' + e(tbWhen_(sv.created_at)) + (sv.created_by ? ' by ' + e(sv.created_by) : '') + e(tbRevNote_(sv)) + '</div></div>'
         + qr + '</div></div>';
     if (!qr) h += '<div class="fr-note warn">The gate QR could not be drawn (no internet for the QR library): print again in a moment.</div>';
     bills.forEach(function (b) { h += tbTripHtml_(b); });

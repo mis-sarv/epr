@@ -230,5 +230,11 @@
   // CHANGE CHECK (offline-sync.js, sql/CHANGE_SIGNAL_MIGRATION.sql): the timer reads the list only when area 'dup' changed (or every 2 min); a read after an action / on coming back calls refresh() directly
   function tick() { if (window.sarvChgTick) window.sarvChgTick('launcher:dup', ['dup'], refresh); else refresh(); } }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
+  if (window.AprQ) AprQ.reg('dup', { label: 'Duplicate Entry', refresh: refresh, open: function (id) { openDetail(id); },
+    items: function () {
+      return ((INBOX || {}).pending || []).map(function (r) {
+        return { id: r.id, title: (r.requestNo || '-') + ' · ' + (KIND[r.kind] || r.kind || ''), sub: ['by ' + (r.requestedBy || '-'), r.items || ''].filter(Boolean).join(' · '), since: r.requestedAt };
+      });
+    } });
   if (loggedIn()) window.dupReqTile();
 })();

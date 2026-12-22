@@ -1172,3 +1172,9 @@
 .mpv-bottom .mpv-x { flex-shrink:0; padding:10px 16px; border:1px solid #475569; border-radius:10px; background:#1f2937; color:#fff; font-weight:800; font-size:0.85rem; cursor:pointer; }
 
 /* FIELD BOY ROUNDS: the item cards, the Score report and its header button are styled by mobile-core.js itself (FBR_CSS, fbrCss_), so a deploy that misses this file still shows them right. */
+
+/* UNIT FILTER (top bar, under the header): All Units / Unit-1 (Store 1) / Unit-2 (Store 2). */
+#unitBar { display: none; align-items: center; gap: 10px; padding: 7px 10px; background: #fff; border-bottom: 1px solid var(--border); }
+#unitBar .ub-l { font-size: 0.68rem; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; flex: 0 0 auto; }
+#unitBar .seg { flex: 1 1 auto; display: flex; }
+#unitBar .seg button { flex: 1 1 0; text-align: center; padding: 6px 8px; font-size: 0.78rem; font-weight: 700; }

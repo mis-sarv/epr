@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
+<head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
@@ -62,7 +62,7 @@
 <script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- The iOS look of this page (system colours, translucent bars, sheets, segmented tabs, banner toasts): complaint-ios.css -->
-<link rel="stylesheet" href="complaint-ios.css?v=20261208b">
+<link rel="stylesheet" href="complaint-ios.css?v=20261223a">
 </head>
 <body class="text-black antialiased min-h-screen">
 
@@ -5286,15 +5286,18 @@ function App(){
       </main>
 
       {/* ===== FAB — New Complaint (mobile: bottom-right above nav, desktop: inline) ===== */}
-      <button onClick={openNew}
+      {/* PINNED ON THE SCREEN (2026-12-23): the New Complaint button and the bottom tab bar are drawn into <body> (portal), so
+          "fixed" always means the screen: on a long list they used to go out of sight when a parent of the page made its own
+          positioning context (transform / filter / contain / content-visibility on the list). */}
+      {ReactDOM.createPortal(<button onClick={openNew}
         title="New Complaint (Machine / Fabric, or scan)"
         className={`ios-btn sm:hidden fixed z-50 right-4 bottom-20 w-14 h-14 rounded-full text-white shadow-[0_8px_24px_rgba(0,0,0,0.22)] flex items-center justify-center ${D.fabCls}`}
         style={{marginBottom:'env(safe-area-inset-bottom,0px)'}}>
         <Ico d={I.plus} className="w-7 h-7" />
-      </button>
+      </button>, document.body)}
 
       {/* ===== BOTTOM TAB BAR (iOS: translucent, tint = active, red badge) ===== */}
-      <nav className="ios-tabbar fixed bottom-0 inset-x-0 z-40 sm:hidden pb-safe">
+      {ReactDOM.createPortal(<nav className="ios-tabbar fixed bottom-0 inset-x-0 z-40 sm:hidden pb-safe">
         <div className="flex items-stretch">
           {navItems.map(n => {
             const isActive = view === n.key;
@@ -5314,7 +5317,7 @@ function App(){
             );
           })}
         </div>
-      </nav>
+      </nav>, document.body)}
 
       {/* ===== DESKTOP TOP TABS (hidden on mobile, shown on sm+) ===== */}
       <div className="hidden sm:block fixed bottom-0 inset-x-0 z-40 pointer-events-none">

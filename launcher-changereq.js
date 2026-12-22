@@ -323,5 +323,12 @@
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) refresh(); });
+  if (window.AprQ) AprQ.reg('change', { label: 'Edit / Cancel Request', refresh: refresh, open: function (id) { openDetail(id); },
+    items: function () {
+      return ((INBOX || {}).pending || []).map(function (r) {
+        var s = r.summary || {};
+        return { id: r.id, title: r.documentNo || '-', sub: [r.action === 'CANCEL' ? 'Cancel' : 'Edit', [s.type, s.party].filter(Boolean).join(' · '), 'by ' + (r.requestedBy || '-')].filter(Boolean).join(' · '), since: r.requestedAt };
+      });
+    } });
   if (loggedIn()) window.changeReqTile();
 })();

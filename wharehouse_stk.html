@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261220a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Warehouse Stock</title>
@@ -473,6 +473,8 @@
         color: #000000 !important;
       }
     }
+    /* Barcode Scan tab: with the Rack Barcode Convention card hidden, the scan form uses the whole row (desktop) */
+    @media (min-width: 1024px) { body:not(.view-mobile) #scanFormCol.scan-wide { grid-column: span 12 / span 12; } }
   </style>
 <link rel="stylesheet" href="tw/wharehouse_stk.css?v=f05ae9b8" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
@@ -710,9 +712,9 @@
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h2 id="rackMapHeading" class="text-base sm:text-lg font-bold text-slate-900">Floor-Wise Rack Map</h2>
-                <p id="rackMapHintText" class="text-xs text-slate-500">Select a floor and click any rack to view its exact items and stock in/out status.</p>
+                <p id="rackMapHintText" class="text-xs text-slate-500">Select a floor and click any rack to open its pop-up card with Stock In / Out / Transfer & Esc.</p>
               </div>
-              <span id="mobileTapBadge" class="hidden text-[10px] font-semibold px-2.5 py-1 rounded-full bg-brand-50 text-brand-700 border border-brand-200 shrink-0">
+              <span id="mobileTapBadge" class="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-brand-50 text-brand-700 border border-brand-200 shrink-0">
                 Tap Rack → Pop-Up
               </span>
             </div>
@@ -810,7 +812,7 @@
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
 
         <!-- Scanner Form -->
-        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-6 space-y-5">
+        <div id="scanFormCol" class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-6 space-y-5">
           <div class="border-b border-slate-100 pb-4">
             <h2 class="text-base sm:text-lg font-bold text-slate-900">Per-Rack Barcode Scan Entry</h2>
             <p class="text-xs text-slate-500 mt-0.5">
@@ -818,8 +820,8 @@
             </p>
           </div>
 
-          <!-- DIRECT USB / BLUETOOTH BARCODE SCAN BOX (2-Second Express Entry) -->
-          <div class="rounded-2xl bg-brand-50/70 border border-brand-200 p-4 space-y-3">
+          <!-- DIRECT USB / BLUETOOTH BARCODE SCAN BOX (2-Second Express Entry). Hidden by default; the Admin shows it in Rack Admin > Dashboard Editor -->
+          <div id="directScanBox" class="hidden rounded-2xl bg-brand-50/70 border border-brand-200 p-4 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span class="text-[11px] font-bold uppercase tracking-wider text-brand-700">USB / Bluetooth Direct Scan Box</span>
@@ -919,7 +921,7 @@
                 <label for="scanPacksInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
                   Packs
                 </label>
-                <input type="number" id="scanPacksInput" min="0" step="1" value="1" inputmode="numeric" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none" />
+                <input type="number" id="scanPacksInput" min="0" step="1" value="" placeholder="Packs" inputmode="numeric" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm focus:outline-none" />
               </div>
               <div>
                 <label for="scanLooseInput" class="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -935,6 +937,8 @@
               </div>
             </div>
             <p id="scanQtyCalc" class="text-[11px] font-semibold text-slate-500 -mt-2"></p>
+            <!-- Rack Transfer / Stock Out: more than the source rack's balance of the item = "Not in Stock", the entry cannot be submitted -->
+            <p id="scanStockWarn" class="hidden" style="color:#dc2626;font-weight:700;font-size:12px;margin-top:-4px;" role="alert"></p>
 
             <!-- Lot No. of the goods put into the rack: Stock In (+) only (wh_moves.lot_no, sql/WAREHOUSE_LOT_NO_MIGRATION.sql) -->
             <div id="scanLotWrapper">
@@ -955,8 +959,8 @@
           </form>
         </div>
 
-        <!-- Right: Live Scannable Rack Sticker Preview -->
-        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-6 space-y-4">
+        <!-- Right: Live Scannable Rack Sticker Preview (Rack Barcode Convention). Hidden by default; the Admin shows it in Rack Admin > Dashboard Editor -->
+        <div id="rackConventionCard" class="hidden lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-6 space-y-4">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-base font-bold text-slate-900">Rack Barcode Convention</h3>
             <button type="button" id="btnOpenPrintFromScanner" class="text-xs font-semibold text-brand-700 hover:underline">
@@ -1205,6 +1209,8 @@
           <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-4">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 id="itemFormHeading" class="text-sm sm:text-base font-bold text-slate-900">Add New Item / SKU</h3>
+              <!-- Brand Master app (brand-master.html, right HOME_BRAND_MASTER_APP): shown only to a login that may open it, like the Order Form's Brand Master button -->
+              <a id="btnOpenBrandMasterApp" href="brand-master.html" class="hidden items-center gap-1 px-2.5 py-1.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 text-xs font-semibold whitespace-nowrap" style="text-decoration:none;" title="Open the Brand Master app: add / edit the brands (items); use your browser's Back to come back here">↗ Brand Master</a>
               <button type="button" id="btnCancelItemEdit" class="hidden text-xs font-semibold text-slate-500 hover:text-slate-800">Cancel Edit</button>
             </div>
             <form id="itemAdminForm" class="space-y-3.5">
@@ -1339,6 +1345,19 @@
                   <label for="dashLowPctInput" class="block text-xs font-semibold text-slate-700 mb-1">Low Stock Alert Threshold (%)</label>
                   <input type="number" id="dashLowPctInput" min="1" max="95" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm" />
                 </div>
+              </div>
+
+              <!-- Barcode Scan tab: two blocks that are hidden for everyone until the Admin ticks them here -->
+              <div class="space-y-2 pt-2 border-t border-slate-100">
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-500">Barcode Scan tab (hidden by default)</p>
+                <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="dashShowScanBox" />
+                  <span>Show &ldquo;USB / Bluetooth Direct Scan Box&rdquo; (also holds Camera Scan)</span>
+                </label>
+                <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="dashShowConvention" />
+                  <span>Show &ldquo;Rack Barcode Convention&rdquo; card</span>
+                </label>
               </div>
 
               <!-- KPI Card Labels + Show/Hide Toggles -->
@@ -1713,6 +1732,8 @@
           brandSubtitle: 'Rack-wise warehouse stock • Packs + Pcs • Per-Rack In / Transfer / Out',
           rackMapHeading: 'Floor-Wise Rack Map',
           lowThresholdPct: 25,
+          showScanBox: false,          // USB / Bluetooth Direct Scan Box on the Barcode Scan tab: hidden until the Admin shows it
+          showBarcodeConvention: false, // Rack Barcode Convention card: hidden until the Admin shows it
           kpiLabels: {
             units: 'Total Stock (Packs)',
             occupied: 'Occupied Racks',
@@ -2166,16 +2187,15 @@
         document.getElementById('btnViewMobile').classList.toggle('active', isMobile);
 
         const tapBadge = document.getElementById('mobileTapBadge');
-        if (tapBadge) tapBadge.classList.toggle('hidden', !isMobile);
+        if (tapBadge) tapBadge.classList.remove('hidden');   // the rack pop-up is used in both views now
 
         const hintEl = document.getElementById('rackMapHintText');
         if (hintEl) {
           hintEl.textContent = isMobile
             ? 'Tap any rack to open its pop-up card with Stock In / Out & Esc.'
-            : 'Select a floor and click any rack to view its exact items and stock in/out status.';
+            : 'Select a floor and click any rack to open its pop-up card with Stock In / Out / Transfer & Esc.';
         }
 
-        if (!isMobile) closeMobileRackModal();
         applyReportsVisibility(false);
         if (shouldPersist) persistUiSelectionToDB();
       }
@@ -2285,6 +2305,10 @@
         document.getElementById('kpiCardOccupied').classList.toggle('hidden', !cfg.kpiVisible.occupied);
         document.getElementById('kpiCardLow').classList.toggle('hidden', !cfg.kpiVisible.low);
         document.getElementById('kpiCardMovements').classList.toggle('hidden', !cfg.kpiVisible.movements);
+
+        document.getElementById('directScanBox').classList.toggle('hidden', cfg.showScanBox !== true);
+        document.getElementById('rackConventionCard').classList.toggle('hidden', cfg.showBarcodeConvention !== true);
+        document.getElementById('scanFormCol').classList.toggle('scan-wide', cfg.showBarcodeConvention !== true);
 
         document.getElementById('navTabRacks').textContent = cfg.tabLabels.racks;
         document.getElementById('navTabScanner').textContent = cfg.tabLabels.scanner;
@@ -2457,6 +2481,7 @@
       /* =====================================================================
          SCANNER TAB & DIRECT BARCODE / CAMERA SCAN LOGIC
          ===================================================================== */
+      let scanAllSkuHtml = '';   // every offered item (Stock In); Rack Transfer / Stock Out list only the source rack's balance (scanSkuOptions)
       function populateScannerDropdowns() {
         const rackOptionsHtml = state.floors.map((fl) => {
           const flRacks = state.racks.filter((r) => r.floor === fl.id);
@@ -2476,28 +2501,75 @@
         const skuSelect = document.getElementById('scanSkuSelect');
         const transferSkuSelect = document.getElementById('transferSkuSelect');
 
-        const prevPrimary = primarySelect.value || state.selectedRackCode || state.racks[0]?.code || '';
-        const prevDest = destSelect.value || state.racks.find((r) => r.floor === 4)?.code || state.racks[1]?.code || '';
-        const prevSku = skuSelect.value || state.catalog.find(itemOffered)?.sku || '';
+        /* Rack and item boxes of the Stock In / Rack Transfer / Stock Out forms start BLANK ("-- Select --"): nothing is
+           pre-chosen. A choice the user (or a scan / the rack pop-up) already made is kept when the lists are redrawn. */
+        const prevPrimary = primarySelect.value || '';
+        const prevDest = destSelect.value || '';
+        const prevSku = skuSelect.value || '';
+        const prevTSku = transferSkuSelect.value || '';
 
-        primarySelect.innerHTML = rackOptionsHtml;
-        destSelect.innerHTML = rackOptionsHtml;
-        skuSelect.innerHTML = skuOptionsHtml;
-        transferSkuSelect.innerHTML = skuOptionsHtml;
+        primarySelect.innerHTML = '<option value="">— Select rack —</option>' + rackOptionsHtml;
+        destSelect.innerHTML = '<option value="">— Select rack —</option>' + rackOptionsHtml;
+        scanAllSkuHtml = skuOptionsHtml;
+        skuSelect.innerHTML = '<option value="">— Select item / SKU —</option>' + skuOptionsHtml;
+        transferSkuSelect.innerHTML = '<option value="">— Select item / SKU —</option>' + skuOptionsHtml;
 
-        if (getRackByCode(prevPrimary)) primarySelect.value = prevPrimary;
-        if (getRackByCode(prevDest)) destSelect.value = prevDest;
-        if (state.catalog.some((c) => c.sku === prevSku && itemOffered(c))) {
-          skuSelect.value = prevSku;
-          transferSkuSelect.value = prevSku;
-        }
+        primarySelect.value = getRackByCode(prevPrimary) ? prevPrimary : '';
+        destSelect.value = getRackByCode(prevDest) ? prevDest : '';
+        const skuOk = (v) => !!v && state.catalog.some((c) => c.sku === v && itemOffered(c));
+        skuSelect.value = skuOk(prevSku) ? prevSku : '';
+        transferSkuSelect.value = skuOk(prevTSku) ? prevTSku : '';
 
         updateScannerModeUI();
         updateScanStockHint();
       }
 
+      /* RACK TRANSFER / STOCK OUT depend on the SOURCE RACK's balance: the item list holds only the items that have stock in that
+         rack (name, SKU and the balance), and a Qty above the balance is "Not in Stock" and cannot be submitted. Stock In lists
+         every offered item (as before). */
+      function scanSkuOptions() {
+        const head = '<option value="">— Select item / SKU —</option>';
+        if (state.scanMode === 'IN') return head + scanAllSkuHtml;
+        const rack = getRackByCode(document.getElementById('scanRackSelect').value);
+        if (!rack) return '<option value="">— Choose the source rack first —</option>';
+        const rows = Object.entries(rack.items || {}).filter(([, q]) => q > 0)
+          .map(([sku, q]) => ({ sku, q, info: getSkuInfo(sku) }))
+          .sort((a, b) => String(a.info.name || a.sku).localeCompare(String(b.info.name || b.sku)));
+        if (!rows.length) return '<option value="">— This rack has no stock —</option>';
+        return head + rows.map((r) =>
+          `<option value="${escapeHtml(r.sku)}">${escapeHtml(r.info.name || r.sku)} — ${escapeHtml(r.sku)} · Balance ${escapeHtml(qtyText(r.sku, r.q))} (${r.q} pcs)</option>`).join('');
+      }
+      function refreshScanSkuOptions() {
+        const html = scanSkuOptions();
+        ['scanSkuSelect', 'transferSkuSelect'].forEach((id) => {
+          const sel = document.getElementById(id); if (!sel) return;
+          const prev = sel.value;
+          sel.innerHTML = html;
+          sel.value = [...sel.options].some((o) => o.value === prev && prev) ? prev : '';
+        });
+      }
+      // null = fine; else what is wrong (Transfer / Out: more than the source rack holds of the item)
+      function scanStockProblem() {
+        if (state.scanMode === 'IN') return null;
+        const q = scanQty();
+        const rack = getRackByCode(document.getElementById('scanRackSelect').value);
+        if (!rack || !q.sku || q.pcs <= 0) return null;
+        const bal = Number(rack.items && rack.items[q.sku]) || 0;
+        if (q.pcs <= bal) return null;
+        return { rack: rack.code, sku: q.sku, bal, pcs: q.pcs, std: q.std };
+      }
+      function updateScanStockWarn() {
+        const el = document.getElementById('scanStockWarn'); if (!el) return;
+        const p = scanStockProblem();
+        el.classList.toggle('hidden', !p);
+        el.textContent = p ? `Not in Stock — ${p.rack} has only ${qtyText(p.sku, p.bal)} (${p.bal} pcs) of ${p.sku}; you entered ${p.pcs} pcs.` : '';
+        const btn = document.getElementById('btnSubmitScan');
+        if (btn && !srv.saving) { btn.disabled = !!p; btn.classList.toggle('opacity-60', !!p); }
+      }
+
       function updateScannerModeUI() {
         const mode = state.scanMode;
+        refreshScanSkuOptions();
         const labelPrimary = document.getElementById('labelPrimaryRack');
         const destWrapper = document.getElementById('destRackWrapper');
         const skuWrapper = document.getElementById('skuSelectWrapper');
@@ -2542,7 +2614,8 @@
       }
 
       function updateScanStockHint() {
-        const rackCode = document.getElementById('scanRackSelect').value || 'F1-R01';
+        const chosenRack = document.getElementById('scanRackSelect').value;
+        const rackCode = chosenRack || 'F1-R01';   // the sticker preview shows an example while no rack is chosen
         const sku = state.scanMode === 'TRANSFER'
           ? document.getElementById('transferSkuSelect').value
           : document.getElementById('scanSkuSelect').value;
@@ -2552,6 +2625,12 @@
 
         document.getElementById('stickerCode').textContent = rackCode;
         document.getElementById('stickerBarcodeContainer').innerHTML = generateCode39Svg(rackCode, 44);
+        if (!chosenRack || !sku) {
+          document.getElementById('scanCurrentStockHint').textContent = 'Choose the rack and the item / SKU to see the current stock.';
+          updateBrandInfo(sku);
+          updateQtyCalc();
+          return;
+        }
         document.getElementById('scanCurrentStockHint').innerHTML =
           `Current stock of <strong class="text-slate-900">${escapeHtml(info.name || sku)}</strong> <span class="font-mono">(${escapeHtml(sku)})</span> in rack <strong class="text-slate-900">${escapeHtml(rackCode)}</strong>: <strong class="text-brand-700">${escapeHtml(qtyText(sku, currentQty))}</strong> <span class="text-slate-500">(${currentQty} pcs)</span>`;
         updateBrandInfo(sku);
@@ -2584,6 +2663,7 @@
         const el = document.getElementById('scanQtyCalc'); if (!el) return;
         const q = scanQty();
         el.textContent = q.sku ? `= ${q.pcs} pcs  (${q.packs} pack${q.packs === 1 ? '' : 's'} × Std PCS ${q.std}${q.loose ? ' + ' + q.loose + ' loose' : ''})` : '';
+        updateScanStockWarn();
       }
 
       function processDirectBarcodeValue(rawCode) {
@@ -2621,6 +2701,16 @@
           statusEl.textContent = `${matchedSku.sku} (${matchedSku.name}) is Inactive in the Brand Master.`;
           showNotification(`${matchedSku.name} is Inactive in the Brand Master and has no stock here.`, 'error');
           return;
+        }
+        if (matchedSku && state.scanMode !== 'IN') {   // Transfer / Out: only an item the source rack holds
+          const srcRack = getRackByCode(document.getElementById('scanRackSelect').value);
+          const have = srcRack ? Number(srcRack.items && srcRack.items[matchedSku.sku]) || 0 : 0;
+          if (!srcRack || have <= 0) {
+            playScanBeep('error');
+            statusEl.textContent = !srcRack ? 'Scan / choose the Source Rack first.' : `Not in Stock: ${matchedSku.sku} has no balance in ${srcRack.code}.`;
+            showNotification(!srcRack ? 'Scan / choose the Source Rack first.' : `Not in Stock: ${matchedSku.name} has no balance in ${srcRack.code}.`, 'error');
+            return;
+          }
         }
         if (matchedSku) {
           playScanBeep('success');
@@ -3085,6 +3175,8 @@
         document.getElementById('dashBrandSubtitleInput').value = cfg.brandSubtitle;
         document.getElementById('dashRackMapHeadingInput').value = cfg.rackMapHeading;
         document.getElementById('dashLowPctInput').value = cfg.lowThresholdPct;
+        document.getElementById('dashShowScanBox').checked = cfg.showScanBox === true;
+        document.getElementById('dashShowConvention').checked = cfg.showBarcodeConvention === true;
 
         document.getElementById('dashKpiUnitsLabel').value = cfg.kpiLabels.units;
         document.getElementById('dashKpiUnitsVisible').checked = cfg.kpiVisible.units;
@@ -3362,7 +3454,8 @@
           renderRackGrid();
         });
 
-        // Rack tile click (Desktop = Inspector Panel, Mobile = Blurred iOS Pop-Up)
+        // Rack tile click: the same iOS pop-up (Stock In / Stock Out / Rack Transfer / Esc) in Desktop AND Mobile view;
+        // the Inspector Panel on the right is still updated (Desktop).
         document.getElementById('racksGrid').addEventListener('click', (e) => {
           const tile = e.target.closest('.rack-tile');
           if (!tile) return;
@@ -3370,9 +3463,7 @@
           renderRackGrid();
           renderInspector();
           persistUiSelectionToDB();
-          if (state.viewMode === 'mobile') {
-            openMobileRackModal(state.selectedRackCode);
-          }
+          openMobileRackModal(state.selectedRackCode);
         });
 
         // Desktop Inspector buttons
@@ -3402,6 +3493,8 @@
           });
         });
 
+        // Transfer / Out: the item list follows the source rack's balance (registered first, so the stock hint below sees the new list)
+        document.getElementById('scanRackSelect').addEventListener('change', refreshScanSkuOptions);
         ['scanRackSelect', 'scanSkuSelect', 'transferSkuSelect'].forEach((id) => {
           document.getElementById(id).addEventListener('change', updateScanStockHint);
         });
@@ -3446,7 +3539,10 @@
           if (mode === 'IN' && SKU_MAP[String(q.sku).toUpperCase()].active === false) { showNotification(`${info.name} is Inactive in the Brand Master: Stock-In is not allowed.`, 'error'); return; }
           if (q.packs < 0 || q.loose < 0 || q.pcs <= 0) { showNotification('Enter Packs and / or Loose Pcs (more than 0).', 'error'); return; }
           const sourceRack = getRackByCode(primaryCode);
-          if (!sourceRack) { showNotification('Selected rack not found.', 'error'); return; }
+          if (!sourceRack) { showNotification(primaryCode ? 'Selected rack not found.' : (mode === 'IN' ? 'Choose the Target Rack.' : 'Choose the Source Rack.'), 'error'); return; }
+          const noStock = scanStockProblem();
+          if (noStock) { updateScanStockWarn(); showNotification(`Not in Stock: ${noStock.rack} has only ${qtyText(noStock.sku, noStock.bal)} (${noStock.bal} pcs) of ${noStock.sku}.`, 'error'); return; }
+          if (mode === 'TRANSFER' && !getRackByCode(destCode)) { showNotification('Choose the Destination Rack.', 'error'); return; }
           if (mode === 'TRANSFER' && primaryCode === destCode) { showNotification('Source and destination racks must be different for a transfer.', 'error'); return; }
           const args = {
             p_key: newKey(), p_type: mode, p_item_id: info.id,
@@ -3472,12 +3568,19 @@
             showNotification(mode === 'IN' ? `Stock-In saved: +${what} into ${primaryCode}.`
               : mode === 'OUT' ? `Stock-Out saved: −${what} from ${primaryCode}.` : `Transferred ${what}: ${primaryCode} → ${destCode}.`, 'success');
             if (mode === 'IN') document.getElementById('scanLotInput').value = '';
+            // a saved entry leaves a blank form again: rack(s) and item are chosen afresh for the next one
+            ['scanRackSelect', 'scanDestRackSelect', 'scanSkuSelect', 'transferSkuSelect'].forEach((id) => { document.getElementById(id).value = ''; });
+            document.getElementById('scanPacksInput').value = '';
+            expressScanPendingRack = null; expressScanPendingDest = null;
+            refreshScanSkuOptions();
+            updateScanStockHint();
             playScanBeep('success');
           } catch (err) {
             showNotification(err && err.missing && args.p_lot_no ? 'The server has no Lot No. column yet: the Admin must run sql/WAREHOUSE_LOT_NO_MIGRATION.sql (or save without a Lot No.).' : errText(err), 'error');
             if (!err.net) reloadAll(false);   // someone else may have moved this stock meanwhile
           } finally {
             srv.saving = false; btn.disabled = false; btn.classList.remove('opacity-60');
+            updateScanStockWarn();
           }
         });
 
@@ -3712,6 +3815,8 @@
           cfg.brandSubtitle = document.getElementById('dashBrandSubtitleInput').value.trim();
           cfg.rackMapHeading = document.getElementById('dashRackMapHeadingInput').value.trim() || 'Floor-Wise Rack Map';
           cfg.lowThresholdPct = Math.max(1, Math.min(95, Number(document.getElementById('dashLowPctInput').value) || 25));
+          cfg.showScanBox = document.getElementById('dashShowScanBox').checked;
+          cfg.showBarcodeConvention = document.getElementById('dashShowConvention').checked;
 
           cfg.kpiLabels.units = document.getElementById('dashKpiUnitsLabel').value.trim() || 'Total Stock (Packs)';
           cfg.kpiVisible.units = document.getElementById('dashKpiUnitsVisible').checked;
@@ -3798,6 +3903,10 @@
           }
           // resolves only when this login may use the app; otherwise the gate shows the reason / goes to the launcher
           await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'Warehouse Stock' });
+          try {   // the Brand Master app link: only for a login that may open that app
+            const bm = document.getElementById('btnOpenBrandMasterApp');
+            if (bm && SARV_GATE.can('HOME_BRAND_MASTER_APP')) { bm.classList.remove('hidden'); bm.classList.add('inline-flex'); bm.style.display = 'inline-flex'; }
+          } catch (e) { }
           await reloadAll(false);
           resetItemForm();
         } catch (e) {

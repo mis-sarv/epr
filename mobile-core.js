@@ -1397,6 +1397,9 @@
     // Search bar state. Declared up here with the rest of the module state so
     // paintList() can never reach it inside its temporal dead zone.
     let searchTerm = '', vendorInfoOnly = false;
+    // UNIT FILTER (top bar): 'ALL' | 'STORE 1' (Unit-1) | 'STORE 2' (Unit-2); kept on this phone.
+    let unitFilter = 'ALL';
+    try{ const u = localStorage.getItem('mob_unit_filter'); if(u === 'STORE 1' || u === 'STORE 2') unitFilter = u; }catch(e){}
 
     // ── Login / PIN gate ─────────────────────────────────────────
     function setBusy(on, text){
@@ -1812,6 +1815,7 @@
                 c.classList.toggle('alert', newRej > 0);
             }
         });
+        renderUnitBar_();
         renderViewSeg();
         renderStoreTypeSeg();   // after renderViewSeg: it may have corrected currentView
         const note = document.getElementById('accessNote');
@@ -2678,7 +2682,46 @@
         return (pos || []).filter(p => !PO_DEAD(p) && heldAt_(p, tab));
     }
     // The sections other than Hold never list what is on hold at that tab (a Field Boy has no Hold: his lists stay as they were)
-    function tabRows(tab, view){
+    /* ── UNIT FILTER ───────────────────────────────────────────────────
+       Applied here, so the list, the section counts and the tab badges all follow the chosen unit.
+       A PR / PO with no store is STORE 2 (all data from before the two stores); an Inward Approval carries the
+       store in its payload; a row whose store cannot be told is kept (never hidden by guess). */
+    function rowStore_(r){
+        if(!r) return '';
+        if(r.store) return String(r.store);
+        if(r.request_no !== undefined || r.payload !== undefined){
+            const p = inwAppPayload(r), x = p.extra || {};
+            return String(p.store || x.store || '');
+        }
+        if(r.req_no !== undefined || r.po_no !== undefined) return 'STORE 2';
+        return '';
+    }
+    function unitRows_(rows){
+        if(unitFilter === 'ALL') return rows;
+        return rows.filter(r => { const s = rowStore_(r); return !s || s === unitFilter; });
+    }
+    function setUnitFilter(v){
+        unitFilter = (v === 'STORE 1' || v === 'STORE 2') ? v : 'ALL';
+        try{ localStorage.setItem('mob_unit_filter', unitFilter); }catch(e){}
+        const list = document.getElementById('list');
+        if(list) list.scrollTop = 0;
+        paintList();
+    }
+    function renderUnitBar_(){
+        const bar = document.getElementById('unitBar'), seg = document.getElementById('unitSeg');
+        if(!bar || !seg) return;
+        bar.style.display = myStage ? 'flex' : 'none';
+        if(!myStage){ seg.innerHTML = ''; return; }
+        /* The number on each button = the cards the section on screen would show for that unit (like the Store Check
+           type chips), so it follows the tab and Pending / Hold / Done the user is looking at. */
+        const base = tabRows0_(currentStageTab, currentView);
+        const cnt = u => u === 'ALL' ? base.length : base.filter(r => { const x = rowStore_(r); return !x || x === u; }).length;
+        seg.innerHTML = [['ALL', 'All Units'], ['STORE 1', 'Unit-1'], ['STORE 2', 'Unit-2']].map(u => { const n = cnt(u[0]);
+            return `<button type="button" data-unit="${u[0]}"${u[0] === unitFilter ? ' class="active"' : ''}>${u[1]}<span class="seg-n${n ? '' : ' zero'}">${n > 99 ? '99+' : n}</span></button>`; }).join('');
+        seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => setUnitFilter(b.dataset.unit)));
+    }
+    function tabRows(tab, view){ return unitRows_(tabRows0_(tab, view)); }
+    function tabRows0_(tab, view){
         if(view === HOLD_VIEW) return holdRows_(tab);
         const rows = tabRowsBase_(tab, view);
         if(!HOLD_TABS[tab] || view === INWAPP_VIEW || view === REJPO_VIEW || isFieldBoy()) return rows;
@@ -10858,6 +10901,7 @@ async function mobInAll_(build,values,size){
         return String(it && it[k] != null ? it[k] : '');
     }
     let prmItemMaster = [], prmMachineList = [], prmEmployeeList = [], prmCatPurchaser = {};
+    let prmUserMap = null, prmMyStore = null;   // Emp Code -> {store} of the listed app logins (null = not read: whole list)
     // UNIT-WISE machines (machines.unit): the New PR offers the user's own unit, "+ Add Item" the PR's unit
     let prmMachineAll = [], prmMyUnit = '';
     const prmUnitOfStore_ = s => s === 'STORE 1' ? 'Unit-1' : 'Unit-2';
@@ -11043,6 +11087,25 @@ async function mobInAll_(build,values,size){
                 });
             }
         }catch(e){ console.warn('[MOBILE PR] Purchaser list load failed:', e.message || e); }
+        /* Requested By list = the users of this PR's store; a user whose PR Store is Not Applicable is left out
+           (ERP Admin Panel › Users › PR Store, app_users.store + app_access.PR_REQ_NA). Only the LIST: a code typed
+           by hand is still checked against the Employee Master. Unreadable = the whole list, as before. */
+        try{
+            let uq = await SB.from('app_users').select('emp_code,is_active,store,app_access');
+            if(uq.error) uq = await SB.from('app_users').select('emp_code,is_active');
+            if(!uq.error){
+                const m = new Map();
+                (uq.data || []).forEach(u => {
+                    if(!u || u.is_active === false || !u.emp_code) return;
+                    const c = String(u.emp_code).trim().toUpperCase();
+                    if(u.app_access && u.app_access.PR_REQ_NA === true){ if(!m.has(c)) m.set(c, {na: true}); return; }
+                    m.set(c, {store: u.store || 'STORE 2'});
+                });
+                m.forEach((v, k) => { if(v.na) m.delete(k); });
+                prmUserMap = m;
+                try{ prmMyStore = await prmUserStore_(); }catch(e){ prmMyStore = null; }
+            }
+        }catch(e){ console.warn('[MOBILE PR] App users load failed:', e.message || e); }
         prmMastersLoaded = true;
         prmFillDatalists();
         prmRenderEmpDetails();               // a code typed while the list loaded
@@ -11057,7 +11120,11 @@ async function mobInAll_(build,values,size){
         put('prm-dl-item-names', prmItemMaster.map(i => i.name));
         put('prm-dl-item-makes', prmItemMaster.map(i => i.make));
         put('prm-dl-machines',   prmMachineList.map(prmMachineCombo_));
-        put('prm-dl-emp-codes',  prmEmployeeList.map(e => e.emp_code));
+        put('prm-dl-emp-codes',  prmEmployeeList.filter(e => {
+            if(!prmUserMap) return true;
+            const v = prmUserMap.get(String(e.emp_code || '').trim().toUpperCase());
+            return !!v && (!prmMyStore || !v.store || v.store === prmMyStore);
+        }).map(e => e.emp_code));
     }
 
     async function prmNextReqNo(){
