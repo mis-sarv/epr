@@ -61,6 +61,7 @@
     { key: 'GATE_G1DK',   grp: 'Gate-1', label: 'Dharam Kanta Slip No. (Gate-1)', tpl: 'G1-DK-',   pad: 4, server: true, where: 'Gate-1 Dharam Kanta slip' },
     { key: 'GATE_G1VIS',  grp: 'Gate-1', label: 'Visitor Sequence No. (Gate-1)', tpl: 'G1-VSN-',   pad: 4, server: true, where: 'Gate-1 New Visitor Pass' },
     { key: 'TB',  grp: 'Other series', label: 'Tempo-Bill No.',                tpl: 'SIHF-TB-{FY}-', pad: 4, server: true, needFy: true, where: 'Packing Tempo-Bill (one counter per financial year)' },
+    { key: 'WSTB', grp: 'Other series', label: 'Waste Tempo-Bill No.',        tpl: 'WS-TB-{FY}-',   pad: 4, server: true, needFy: true, where: 'Waste Sale Tempo-Bill (sql/WASTE_TEMPO_BILL_MIGRATION.sql; a new prefix starts again at the First number)' },
     { key: 'WS1', grp: 'Other series', label: 'Waste Sale Slip No. (Unit 1)',  tpl: 'WS-1/{FY}/',    pad: 4, server: true, slash: true, where: 'Waste Sale, Unit 1 (one counter per prefix)' },
     { key: 'WS2', grp: 'Other series', label: 'Waste Sale Slip No. (Unit 2)',  tpl: 'WS-2/{FY}/',    pad: 4, server: true, slash: true, where: 'Waste Sale, Unit 2 (one counter per prefix)' },
     { key: 'WSNB1', grp: 'Other series', label: 'Waste Sale NB Slip No. (Unit 1)', tpl: 'WS-NB-1/{FY}/', pad: 4, server: true, slash: true, where: 'Waste Sale, Entry Type NB, Unit 1 (one counter per prefix)' },

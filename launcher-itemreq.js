@@ -206,8 +206,11 @@
       + '<p class="ls-sub" style="text-align:left;margin:0 2px 4px">' + (isApr ? 'New items asked for the ERP Item Master. Open one, correct anything that is wrong, then approve with your PIN: it is added to the Item Master at once. Or reject it with a reason.'
         : 'The new items you asked for. An approver adds them to the Item Master.') + '</p>';
     if (isApr) {
+      // BULK ADD (sql/ITEM_BULK_ADD_MIGRATION.sql): the requests of one sent sheet (same batchNo) are ONE card, decided in one go
+      var bt = batches(wait), singles = wait.filter(function (r) { return !r.batchNo || (bt.map[r.batchNo] || []).length < 2; });
       h += '<div class="lv-sec">Waiting for you · ' + wait.length + '</div>'
-        + (wait.length ? '<div class="lv-group">' + wait.map(function (r) { return rowHtml(r, 'pending'); }).join('') + '</div>' : '<div class="lv-group"><div class="lv-empty">Nothing is waiting for you.</div></div>');
+        + (wait.length ? '<div class="lv-group">' + bt.order.filter(function (b) { return bt.map[b].length >= 2; }).map(function (b) { return batchRowHtml(b, bt.map[b]); }).join('')
+          + singles.map(function (r) { return rowHtml(r, 'pending'); }).join('') + '</div>' : '<div class="lv-group"><div class="lv-empty">Nothing is waiting for you.</div></div>');
       if (rec.length) h += '<div class="lv-sec">Decided in the last 3 days</div><div class="lv-group">' + rec.map(function (r) { return rowHtml(r, 'recent'); }).join('') + '</div>';
     }
     if (mine.length) h += '<div class="lv-sec">My requests · last 30 days</div><div class="lv-group">' + mine.map(function (r) { return rowHtml(r, 'mine'); }).join('') + '</div>';
@@ -216,8 +219,121 @@
     SHEET.body.innerHTML = h;
     SHEET.body.querySelector('.lv-ref').addEventListener('click', refresh);
     SHEET.body.querySelector('.lv-close').addEventListener('click', function () { closeSheet(); });
-    [].forEach.call(SHEET.body.querySelectorAll('.lv-row'), function (b) { b.addEventListener('click', function () { openDetail(b.getAttribute('data-id')); }); });
+    [].forEach.call(SHEET.body.querySelectorAll('.lv-row'), function (b) {
+      b.addEventListener('click', function () { if (b.getAttribute('data-batch')) openBatch(b.getAttribute('data-batch')); else openDetail(b.getAttribute('data-id')); });
+    });
     spin(busy);
+  }
+
+  /* ── BULK ADD batch: one card, every item with a tick, Approve / Reject the ticked ones with ONE PIN ── */
+  var BAT = null;
+  function batches(list) {
+    var map = {}, order = [];
+    (list || []).forEach(function (r) { if (!r.batchNo) return; if (!map[r.batchNo]) { map[r.batchNo] = []; order.push(r.batchNo); } map[r.batchNo].push(r); });
+    return { map: map, order: order };
+  }
+  function batchRowHtml(b, rows) {
+    var r0 = rows[0];
+    return '<button class="lv-row" data-batch="' + esc(b) + '">'
+      + '<span class="lv-av">' + rows.length + '</span>'
+      + '<span class="lv-tx"><b>Bulk Add ' + esc(b) + ' · ' + rows.length + ' new items</b><small>' + esc(rows.slice(0, 4).map(function (r) { return (r.item || {}).name; }).join(', ') + (rows.length > 4 ? ' …' : '')) + '</small>'
+      + '<small class="l2">By ' + esc(r0.requestedBy || '-') + (r0.requestedEmp ? ' (' + esc(r0.requestedEmp) + ')' : '') + ' · ' + esc(when(r0.requestedAt)) + (r0.approver ? ' · sent to ' + esc(r0.approver) : '') + '</small>'
+      + '<span class="lv-chips"><span class="lv-chip">' + esc(ago(r0.requestedAt)) + '</span><span class="lv-chip gr">Approve in one go</span></span></span>'
+      + '<span class="lv-chev">' + IC.chev + '</span></button>';
+  }
+  function openBatch(b) {
+    var rows = (batches(lists().pending).map[b]) || [];
+    if (!rows.length) { toast('This batch is no longer waiting'); backToList(); return; }
+    var keep = BAT && BAT.b === b ? BAT.off : {};
+    BAT = { b: b, off: keep };
+    if (!SHEET) openSheet('batch'); SHEET.kind = 'batch';
+    renderBatch();
+  }
+  function batchRows() { return BAT ? ((batches(lists().pending).map[BAT.b]) || []) : []; }
+  function renderBatch() {
+    if (!SHEET || !BAT) return;
+    var rows = batchRows(), on = rows.filter(function (r) { return !BAT.off[r.id]; });
+    var cell = function (v) { return '<td style="padding:6px 8px;border-top:1px solid rgba(127,127,127,.18);white-space:nowrap">' + esc(v == null || v === '' ? '—' : v) + '</td>'; };
+    var r0 = rows[0] || {};
+    var h = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' Item Requests</button></div>'
+      + '<div class="ls-title">Bulk Add ' + esc(BAT.b) + '</div>'
+      + '<p class="ls-sub">' + rows.length + ' new items asked by ' + esc(r0.requestedBy || '-') + (r0.requestedEmp ? ' (' + esc(r0.requestedEmp) + ')' : '') + ' · ' + esc(when(r0.requestedAt))
+      + '. Untick an item to leave it waiting, tap its name to correct it first. Approve adds the ticked items to the Item Master at once.</p>'
+      + '<div style="overflow:auto;max-height:52vh;border-radius:12px;border:1px solid rgba(127,127,127,.22)"><table style="border-collapse:collapse;font-size:13px;min-width:100%">'
+      + '<thead><tr style="font-size:11px;text-transform:uppercase;opacity:.7;text-align:left"><th style="padding:6px 8px"><input type="checkbox" class="ib-all"' + (on.length === rows.length ? ' checked' : '') + ' aria-label="Tick all"></th>'
+      + '<th style="padding:6px 8px">Item</th><th style="padding:6px 8px">UOM</th><th style="padding:6px 8px">Stock</th><th style="padding:6px 8px">Category</th><th style="padding:6px 8px">Make</th><th style="padding:6px 8px">Size</th><th style="padding:6px 8px">GST %</th><th style="padding:6px 8px">Rate</th></tr></thead><tbody>'
+      + rows.map(function (r) {
+        var it = r.item || {}, no = stockVal(it.track_stock) === 'NO';
+        return '<tr><td style="padding:6px 8px;border-top:1px solid rgba(127,127,127,.18)"><input type="checkbox" class="ib-one" data-id="' + esc(r.id) + '"' + (BAT.off[r.id] ? '' : ' checked') + '></td>'
+          + '<td style="padding:6px 8px;border-top:1px solid rgba(127,127,127,.18)"><a href="#" class="ib-open" data-id="' + esc(r.id) + '" style="font-weight:700;color:inherit">' + esc(it.name || '-') + '</a>'
+          + (it.description ? '<div style="font-size:11px;opacity:.65">' + esc(it.description) + '</div>' : '') + '</td>'
+          + cell(it.uom) + cell(no ? 'NO' : 'YES') + cell(no ? '' : it.category) + cell(no ? '' : it.make) + cell(no ? '' : it.item_size) + cell(no ? '' : it.gst_pct) + cell(no ? '' : it.rate) + '</tr>';
+      }).join('') + '</tbody></table></div>'
+      + '<div class="lv-err" aria-live="polite"></div>'
+      + '<div class="lv-acts"><button class="ls-btn red ib-rej"' + (on.length ? '' : ' disabled') + '>Reject ' + on.length + '</button><button class="ls-btn green ib-apr"' + (on.length ? '' : ' disabled') + '>Approve ' + on.length + '</button></div>';
+    SHEET.body.innerHTML = h;
+    var q = function (s) { return SHEET.body.querySelector(s); };
+    q('.lv-back').addEventListener('click', function () { BAT = null; backToList(); });
+    q('.ib-all').addEventListener('change', function (e) { rows.forEach(function (r) { if (e.target.checked) delete BAT.off[r.id]; else BAT.off[r.id] = 1; }); renderBatch(); });
+    [].forEach.call(SHEET.body.querySelectorAll('.ib-one'), function (c) { c.addEventListener('change', function () { if (c.checked) delete BAT.off[c.getAttribute('data-id')]; else BAT.off[c.getAttribute('data-id')] = 1; renderBatch(); }); });
+    [].forEach.call(SHEET.body.querySelectorAll('.ib-open'), function (a) { a.addEventListener('click', function (e) { e.preventDefault(); openDetail(a.getAttribute('data-id')); }); });
+    q('.ib-apr').addEventListener('click', function () { askBatchPin('APPROVE'); });
+    q('.ib-rej').addEventListener('click', function () { askBatchPin('REJECT'); });
+  }
+  function askBatchPin(act) {
+    var ids = batchRows().filter(function (r) { return !BAT.off[r.id]; }).map(function (r) { return r.id; });
+    if (!ids.length) return;
+    var rej = act === 'REJECT';
+    SHEET.body.innerHTML = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' ' + esc(BAT.b) + '</button></div>'
+      + '<div class="ls-title">' + (rej ? 'Reject ' : 'Approve ') + ids.length + ' items</div>'
+      + '<p class="ls-sub">' + (rej ? 'Write why these ' + ids.length + ' items are not added, then your PIN. The requester sees the reason.'
+        : 'Enter your PIN to add these ' + ids.length + ' items to the Item Master in one go. An item whose name is in the Item Master by now is skipped and named.') + '</p>'
+      + (rej ? '<textarea class="lv-reason" placeholder="Reason (the requester sees it)" maxlength="400"></textarea>' : '')
+      + '<div class="lv-pinbox"><input class="lv-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="Your PIN" name="ib-approve-pin"></div>'
+      + '<div class="lv-err" aria-live="polite"></div>'
+      + '<div class="lv-acts"><button class="ls-btn gray lv-cancel">Cancel</button><button class="ls-btn ' + (rej ? 'red' : 'green') + ' lv-go">' + (rej ? 'Reject ' : 'Approve ') + ids.length + '</button></div>';
+    var q = function (s) { return SHEET.body.querySelector(s); };
+    var pin = q('.lv-pin'), reason = q('.lv-reason');
+    var back = function () { clearTimeout(autoT); renderBatch(); };
+    q('.lv-back').addEventListener('click', back); q('.lv-cancel').addEventListener('click', back);
+    q('.lv-go').addEventListener('click', function () { submitBatch(act, ids); });
+    pin.addEventListener('input', function () {
+      pin.value = pin.value.replace(/\D/g, '').slice(0, 8); q('.lv-err').textContent = ''; clearTimeout(autoT);
+      if (!rej && pin.value.length >= 4) autoT = setTimeout(function () { submitBatch(act, ids); }, AUTO_MS);
+    });
+    pin.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(autoT); submitBatch(act, ids); } });
+    setTimeout(function () { (reason || pin).focus(); }, 280);
+  }
+  async function submitBatch(act, ids) {
+    if (sending || !SHEET) return;
+    var q = function (s) { return SHEET.body.querySelector(s); };
+    var pin = q('.lv-pin'), reason = q('.lv-reason'), err = q('.lv-err'), go = q('.lv-go');
+    if (!pin) return;
+    if (act === 'REJECT' && !(reason && reason.value.trim())) { err.textContent = ERR.REASON_REQUIRED; reason.focus(); return; }
+    if (pin.value.length < 4) { err.textContent = 'Enter your PIN'; pin.focus(); return; }
+    sending = true; go.disabled = true; go.textContent = act === 'REJECT' ? 'Rejecting...' : 'Adding ' + ids.length + '...';
+    var r = await rpc('item_req_decide_batch', { p_ids: ids, p_action: act, p_pin: pin.value, p_remarks: reason ? reason.value.trim() : null });
+    sending = false;
+    if (!SHEET) return;
+    if (!r.ok) {
+      go.disabled = false; go.textContent = (act === 'REJECT' ? 'Reject ' : 'Approve ') + ids.length;
+      err.textContent = r.error === 'NO_MIGRATION' ? 'The server needs ITEM_BULK_ADD_MIGRATION.sql (Admin)' : (ERR[r.error] || ('Not saved: ' + (r.detail || r.error)));
+      if (r.error === 'WRONG_PIN') { buzz([14, 50, 14]); pin.value = ''; pin.classList.remove('shake'); void pin.offsetWidth; pin.classList.add('shake'); pin.focus(); }
+      return;
+    }
+    buzz(20);
+    var d = r.data || {}, res = d.results || [], skip = res.filter(function (x) { return x.status === 'SKIPPED'; });
+    var why = { ALREADY_IN_MASTER: 'already in the Item Master', ALREADY_DONE: 'already decided', NOT_ALLOWED: 'sent to another approver', NOT_FOUND: 'no longer there' };
+    toast((act === 'REJECT' ? d.done + ' item(s) rejected' : d.done + ' item(s) added to the Item Master') + (skip.length ? ' · ' + skip.length + ' skipped' : ''));
+    if (skip.length) {
+      SHEET.body.innerHTML = '<div class="ls-title">' + (act === 'REJECT' ? 'Rejected ' : 'Added ') + d.done + ' of ' + ids.length + '</div>'
+        + '<p class="ls-sub">These were not ' + (act === 'REJECT' ? 'rejected' : 'added') + ':</p><div class="lv-group">'
+        + skip.map(function (x) { return '<div class="lv-kv"><span>' + esc(x.name || '-') + '</span><b>' + esc(why[x.error] || ERR[x.error] || x.detail || x.error) + '</b></div>'; }).join('')
+        + '</div><div class="lv-acts"><button class="ls-btn gray lv-ok">OK</button></div>';
+      SHEET.body.querySelector('.lv-ok').addEventListener('click', function () { BAT = null; backToList(); });
+      refresh(); return;
+    }
+    BAT = null; backToList();
   }
   function backToList() { if (!SHEET) return; SHEET.kind = 'list'; DET = null; renderList(); refresh(); }
 

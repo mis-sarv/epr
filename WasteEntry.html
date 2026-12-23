@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<head><script src="offline-sync.js?v=20261223e"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sarv India - Waste Sale Entry</title>
     <script src="date-dmy.js"></script>
     <script src="caps-input.js?v=20261202a"></script>
-    <script src="hover-tip.js"></script>
+    <script src="hover-tip.js?v=20261223a"></script>
     <!-- ERP single sign-on: login only from launcher.html (app key HOME_WASTE_SALE) -->
     <script src="sso-preboot.js"></script>
     <script src="nb-switch.js?v=20261217b"></script>
@@ -76,7 +76,7 @@
             @page { size: auto; margin: 10mm; }
         }
     </style>
-<link rel="stylesheet" href="tw/WasteEntry.css?v=cbeeb5b1" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/WasteEntry.css?v=7bf9fc19" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans min-h-screen pb-12 relative overflow-x-hidden">
 
@@ -90,6 +90,7 @@
                 <button onclick="switchTab('entry')" id="tabEntry" class="flex-1 sm:flex-none px-4 sm:px-6 py-2 rounded-md bg-white text-indigo-700 font-semibold shadow-sm text-sm transition-all">Data Entry</button>
                 <button onclick="switchTab('report')" id="tabReport" class="flex-1 sm:flex-none px-4 sm:px-6 py-2 rounded-md text-indigo-100 hover:text-white font-medium text-sm transition-all">Reports</button>
                 <button onclick="switchTab('pay')" id="tabPay" class="flex-1 sm:flex-none px-4 sm:px-6 py-2 rounded-md text-indigo-100 hover:text-white font-medium text-sm transition-all">Payment <span id="tabPayCount" class="hidden ml-1 text-[11px] font-bold bg-amber-400 text-slate-900 rounded-full px-1.5"></span></button>
+                <button onclick="switchTab('tb')" id="tabTb" class="hidden flex-1 sm:flex-none px-4 sm:px-6 py-2 rounded-md text-indigo-100 hover:text-white font-medium text-sm transition-all">Tempo-Bill</button>
             </div>
         </div>
     </header>
@@ -336,6 +337,28 @@
                     <input type="text" id="payQ" oninput="paintPayments()" autocomplete="off" placeholder="Search slip / party / vehicle" class="flex-1 min-w-[160px] px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500">
                 </div>
                 <div id="payList" class="space-y-2"></div>
+            </section>
+        </div>
+
+        <!-- TEMPO-BILL VIEW (waste-tempo.js, sql/WASTE_TEMPO_BILL_MIGRATION.sql): one bill per Dharam Kanta trip of a waste vehicle -->
+        <div id="tempoView" class="hidden fade-in space-y-4 sm:space-y-6">
+            <section class="bg-white p-4 sm:p-6 rounded-xl shadow-sm border border-slate-200 w-full overflow-hidden">
+                <h3 class="text-lg font-semibold border-b border-slate-100 pb-3 mb-4 flex items-center gap-2">
+                    Tempo-Bill · waste trips
+                    <span id="tbStatus" class="ml-auto text-xs font-normal text-slate-500"></span>
+                </h3>
+                <p class="text-xs text-slate-500 mb-3">One bill per Dharam Kanta trip: its waste bills, Tare + loaded KG against the Kanta Gross. A trip is saved by itself (WS-TB-&lt;FY&gt;-0001) once the gate weighs the loaded vehicle; then enter the freight of the tempo (rate per KG, fixed, or no freight).</p>
+                <div class="flex flex-wrap items-center gap-2 mb-4">
+                    <div class="flex gap-1 bg-slate-100 p-1 rounded-lg">
+                        <button id="tbDays3" data-tb-days="3" class="px-3 py-1.5 rounded-md text-sm font-semibold">3 days</button>
+                        <button id="tbDays7" data-tb-days="7" class="px-3 py-1.5 rounded-md text-sm font-semibold">7 days</button>
+                        <button id="tbDays15" data-tb-days="15" class="px-3 py-1.5 rounded-md text-sm font-semibold">15 days</button>
+                        <button id="tbDays30" data-tb-days="30" class="px-3 py-1.5 rounded-md text-sm font-semibold">30 days</button>
+                    </div>
+                    <input type="text" id="tbQ" autocomplete="off" placeholder="Search vehicle / slip / party / bill no." class="flex-1 min-w-[160px] px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                    <button type="button" onclick="WasteTempo.load()" class="px-4 py-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold">Refresh</button>
+                </div>
+                <div id="tbList" class="space-y-2"></div>
             </section>
         </div>
 
@@ -1394,11 +1417,13 @@
             $('entryView').classList.toggle('hidden', tab !== 'entry');
             $('reportsView').classList.toggle('hidden', tab !== 'report');
             $('paymentView').classList.toggle('hidden', tab !== 'pay');
+            $('tempoView').classList.toggle('hidden', tab !== 'tb');
             // className resets "hidden" too: keep the rights' choice (applyRights)
-            [['tabEntry', 'entry', 'WS_ENTRY'], ['tabReport', 'report', 'WS_REPORT'], ['tabPay', 'pay', 'WS_PAYMENT']].forEach(([id, t, k]) => {
+            [['tabEntry', 'entry', 'WS_ENTRY'], ['tabReport', 'report', 'WS_REPORT'], ['tabPay', 'pay', 'WS_PAYMENT'], ['tabTb', 'tb', 'WS_TEMPO_BILL']].forEach(([id, t, k]) => {
                 $(id).className = (tab === t ? on : off) + (can(k) ? '' : ' hidden');
             });
             if (tab === 'pay') paintPayments();
+            if (tab === 'tb' && window.WasteTempo) WasteTempo.show();
             if (tab === 'report') {
                 if (!$('filterFrom').value) $('filterFrom').value = localToday();
                 if (!$('filterTo').value) $('filterTo').value = localToday();
@@ -1797,18 +1822,19 @@
         }
         function applyRights() {
             nbEntryType();
-            const E = can('WS_ENTRY'), R = can('WS_REPORT'), P = can('WS_PAYMENT');
+            const E = can('WS_ENTRY'), R = can('WS_REPORT'), P = can('WS_PAYMENT'), T = can('WS_TEMPO_BILL');
             $('tabEntry').classList.toggle('hidden', !E);
             $('tabReport').classList.toggle('hidden', !R);
             $('tabPay').classList.toggle('hidden', !P);
+            $('tabTb').classList.toggle('hidden', !T);
             $('btnAddParty').classList.toggle('hidden', !E || !can('WS_MASTER'));
             $('btnAddItem').classList.toggle('hidden', !E || !can('WS_MASTER'));
-            $('noRightsBar').classList.toggle('hidden', E || R || P);
-            document.querySelector('main').classList.toggle('hidden', !E && !R && !P);
+            $('noRightsBar').classList.toggle('hidden', E || R || P || T);
+            document.querySelector('main').classList.toggle('hidden', !E && !R && !P && !T);
             // stay on a tab the user may use
-            const cur = !$('entryView').classList.contains('hidden') ? 'entry' : !$('reportsView').classList.contains('hidden') ? 'report' : !$('paymentView').classList.contains('hidden') ? 'pay' : '';
-            const okTab = { entry: E, report: R, pay: P };
-            if (!cur || !okTab[cur]) { const t = E ? 'entry' : R ? 'report' : P ? 'pay' : ''; if (t) switchTab(t); else ['entryView', 'reportsView', 'paymentView'].forEach(id => $(id).classList.add('hidden')); }
+            const cur = !$('entryView').classList.contains('hidden') ? 'entry' : !$('reportsView').classList.contains('hidden') ? 'report' : !$('paymentView').classList.contains('hidden') ? 'pay' : !$('tempoView').classList.contains('hidden') ? 'tb' : '';
+            const okTab = { entry: E, report: R, pay: P, tb: T };
+            if (!cur || !okTab[cur]) { const t = E ? 'entry' : R ? 'report' : P ? 'pay' : T ? 'tb' : ''; if (t) switchTab(t); else ['entryView', 'reportsView', 'paymentView', 'tempoView'].forEach(id => $(id).classList.add('hidden')); }
             if (VIEW_BILL && !$('slipBillView').classList.contains('hidden')) showBill(VIEW_BILL);
             if (E && !VEH.at) loadVehicles();
         }
@@ -1841,6 +1867,8 @@
             setInterval(() => { if (Date.now() - (lsGet(LS_MASTERS, {}).at || 0) > 600000 && !document.hidden) loadMasters(); }, 60000);
         }
     </script>
+    <!-- Tempo-Bill tab (one bill per Dharam Kanta trip of a waste vehicle; sql/WASTE_TEMPO_BILL_MIGRATION.sql) -->
+    <script src="waste-tempo.js?v=20261223c"></script>
     <!-- Floating "← Apps" button back to the launcher (hidden inside iframes / without a session). See app-back.js. -->
     <script src="app-back.js?v=20261203a"></script>
 </body>

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261223a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261223e"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
-<script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js"></script>
+<script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>HR & Payroll</title>
 <script src="sso-preboot.js"></script>
@@ -1123,7 +1123,11 @@ window.hrScanAadhaar = async function(){
     if (p.name) HR_WIZ.p.name = p.name; if (p.dob) HR_WIZ.p.dob = p.dob; if (p.gender) HR_WIZ.p.gender = p.gender; if (p.address) HR_WIZ.p.address = p.address;
     if (p.kind === 'XML' && p.aadhaar && !HR_WIZ.p.aadhaar) HR_WIZ.p.aadhaar = p.aadhaar;
     HR_WIZ.aqr = { state: v.state, kind: p.kind, last4: p.last4, name: p.name, dob: p.dob || '', by: v.by || '', at: new Date().toISOString() };
+    if (p.district) HR_WIZ.p.district = String(p.district).toUpperCase();
+    const qrPin = /^\d{6}$/.test(p.pincode || '') ? p.pincode : '';
+    if (qrPin) { HR_WIZ.p.pincode = qrPin; HR_PIN.last = ''; }
     hrWizRender(); toast(v.state === 'VALID' ? 'Filled from the Aadhaar QR (signature verified)' : 'Filled from the Aadhaar QR');
+    if (qrPin && $('ef_pincode')) hrPinTyped($('ef_pincode'));   // State / District / City from the PIN code master
   } catch (e) { toast((e && e.message) || 'The Aadhaar QR could not be read', 'err'); }
 };
 // Live in-app camera (getUserMedia). On failure, falls back to the file picker.
@@ -1214,13 +1218,100 @@ function hrSalaryBlock(e, code){
 }
 function hrSalCur_(k){ return (HR_WIZ && HR_WIZ.sal && HR_WIZ.sal[k] != null) ? HR_WIZ.sal[k] : ''; }
 
+/* ── PIN CODE MASTER (2026-12-23, sql/INDIA_PINCODE_MIGRATION.sql + _DATA_LOAD.sql; the same rules as employee-data.js):
+   State > District > City / Area ("NAME · PIN") > PIN code filled by itself; a PIN typed by hand fills the rest.
+   District and PIN code go into hr_employees.extra (district, pincode); City and State stay in their columns.
+   No SQL / not loaded = the old City / State boxes of the Dropdown Master + plain District / PIN code boxes. */
+const HR_PIN = { on: null, states: null, dist: {}, places: {}, busy: {}, last: '', timer: 0 };
+async function hrPinGet(kind, a, b){
+  const key = kind + '|' + (a || '') + '|' + (b || '');
+  if (HR_PIN.busy[key]) return HR_PIN.busy[key];
+  HR_PIN.busy[key] = (async () => {
+    try {
+      if (kind === 'states') { const r = await rpc('pin_states'); HR_PIN.states = r.states || []; HR_PIN.on = HR_PIN.states.length > 0; }
+      else if (kind === 'dist') { const r = await rpc('pin_districts', { p_state: a }); HR_PIN.dist[a] = r.districts || []; }
+      else { const r = await rpc('pin_places', { p_state: a, p_district: b }); HR_PIN.places[a + '|' + b] = r.places || []; }
+    } catch (e) {
+      if (kind === 'states') { HR_PIN.on = false; HR_PIN.states = []; } else if (kind === 'dist') HR_PIN.dist[a] = []; else HR_PIN.places[a + '|' + b] = [];
+      console.warn('[HR] PIN code master:', e.message || e);
+    } finally { delete HR_PIN.busy[key]; }
+  })();
+  return HR_PIN.busy[key];
+}
+const hrPinOnStep_ = () => HR_WIZ && HR_WIZ.steps[HR_WIZ.step].custom === 'identity' && $('mdlBody') && $('mdlBody').querySelector('.wiz');
+// read what the Identity step needs, then draw it again (only when something new came and it is still open)
+async function hrPinPrime(){
+  if (!HR_WIZ) return;
+  const st = String(hrCur('state') || '').toUpperCase(), di = String(hrCur('district') || '').toUpperCase(), need = [];
+  if (HR_PIN.states == null) need.push(hrPinGet('states'));
+  else if (HR_PIN.on && st && !HR_PIN.dist[st]) need.push(hrPinGet('dist', st));
+  else if (HR_PIN.on && st && di && !HR_PIN.places[st + '|' + di]) need.push(hrPinGet('places', st, di));
+  if (!need.length) return;
+  await Promise.all(need);
+  if (hrPinOnStep_()) { hrWizCollect(); hrWizRender(); }
+}
+function hrPinSel_(id, label, list, v, act){
+  if (v && list.indexOf(v) < 0) list = [v].concat(list);
+  return `<div class="fg"><label for="${id}">${label}</label><select id="${id}" data-iosdd-search onchange="hrPinChange('${act}',this)"><option value="">-- Select --</option>`
+    + list.map(o => '<option value="' + esc(o) + '"' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select></div>';
+}
+function hrPinOff_(label, why){ return `<div class="fg"><label>${label}</label><input disabled placeholder="${esc(why)}"></div>`; }
+function hrAddrHtml(isNew){
+  const val = k => String(hrCur(k) || '').trim().toUpperCase();
+  const st = val('state'), di = val('district'), ci = val('city'), pin = String(hrCur('pincode') || '').replace(/\D/g, '');
+  const pinBox = `<div class="fg"><label for="ef_pincode">PIN code${HR_PIN.on ? ' (fills itself; or type it to fill the rest)' : ''}</label><input id="ef_pincode" type="text" inputmode="numeric" maxlength="6" value="${esc(pin)}" placeholder="e.g., 132103" oninput="hrPinTyped(this)"></div>`;
+  if (!HR_PIN.on) {
+    const fCity = EMP_FIELDS.find(f => f[0] === 'city'), fState = EMP_FIELDS.find(f => f[0] === 'state');
+    return fieldHtml(fCity, hrCur('city'), isNew) + fieldHtml(fState, hrCur('state'), isNew)
+      + `<div class="fg"><label for="ef_district">District</label><input id="ef_district" type="text" value="${esc(di)}" placeholder="e.g., PANIPAT"></div>` + pinBox;
+  }
+  let h = hrPinSel_('ef_state', 'State', HR_PIN.states.slice(), st, 'state');
+  const dl = st ? HR_PIN.dist[st] : null;
+  h += dl ? hrPinSel_('ef_district', 'District', dl.slice(), di, 'district') : hrPinOff_('District', st ? 'Loading…' : 'Choose the State first');
+  const pl = st && di ? HR_PIN.places[st + '|' + di] : null;
+  h += pl ? hrPinSel_('ef_place', 'City / Area', pl.map(x => x.city + ' · ' + x.pin), ci ? ci + (pin ? ' · ' + pin : '') : '', 'place')
+          : hrPinOff_('City / Area', di ? 'Loading…' : 'Choose the District first');
+  return h + `<input type="hidden" id="ef_city" value="${esc(ci)}">` + pinBox;
+}
+window.hrPinChange = function(w, el){
+  hrWizCollect();
+  if (w === 'state') { HR_WIZ.p.district = ''; HR_WIZ.p.city = ''; HR_WIZ.p.pincode = ''; HR_PIN.last = ''; }
+  else if (w === 'district') { HR_WIZ.p.city = ''; HR_WIZ.p.pincode = ''; HR_PIN.last = ''; }
+  else { const m = /^(.*) · (\d{6})$/.exec(el.value || ''); HR_WIZ.p.city = m ? m[1] : ''; HR_WIZ.p.pincode = m ? m[2] : ''; HR_PIN.last = HR_WIZ.p.pincode; }
+  hrWizRender();
+};
+window.hrPinTyped = function(el){
+  const v = el.value.replace(/\D/g, '').slice(0, 6); if (v !== el.value) el.value = v;
+  if (HR_WIZ) HR_WIZ.p.pincode = v;
+  clearTimeout(HR_PIN.timer);
+  if (!HR_PIN.on || !/^\d{6}$/.test(v) || v === HR_PIN.last) return;
+  HR_PIN.timer = setTimeout(async () => {
+    HR_PIN.last = v;
+    try {
+      const r = await rpc('pin_find', { p_pin: v }); if (!HR_WIZ || HR_WIZ.p.pincode !== v) return;
+      if (!r.found || !(r.rows || []).length) return toast('PIN code ' + v + ' is not in the India Post list.', 'err');
+      const cur = { st: String(hrCur('state') || '').toUpperCase(), di: String(hrCur('district') || '').toUpperCase() };
+      const g = r.rows.find(x => x.state === cur.st && x.district === cur.di) || r.rows[0];
+      await Promise.all([hrPinGet('dist', g.state), hrPinGet('places', g.state, g.district)]);
+      if (!HR_WIZ || HR_WIZ.p.pincode !== v) return;
+      const onStep = hrPinOnStep_(); if (onStep) hrWizCollect();   // what is typed in the other boxes is kept
+      HR_WIZ.p.pincode = v; HR_WIZ.p.state = g.state; HR_WIZ.p.district = g.district;
+      if (!r.rows.some(x => x.city === String(HR_WIZ.p.city || '').toUpperCase() && x.district === g.district)) HR_WIZ.p.city = g.city;
+      if (onStep) { hrWizRender(); const i = $('ef_pincode'); if (i) { i.focus(); try { i.setSelectionRange(6, 6); } catch (e) {} } }
+    } catch (e) { console.warn('[HR] pin_find:', e.message || e); }
+  }, 350);
+};
+
 function hrStepBody(st){
   const e = HR_WIZ.e, isNew = !HR_WIZ.isEdit;
   let h = '';
   if (st.custom === 'identity') h += '<div class="hr-ph-row">' + hrPhotoBox('photo', 'Employee Photo', true) + '</div>';
   if (st.custom === 'identity' && !HR_WIZ.isEdit) h += '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0"><button type="button" class="btn sm pri" onclick="hrScanAadhaar()">📷 Scan Aadhaar QR</button><span class="muted" style="font-size:12px">Fills name, date of birth, gender and address from the card and checks UIDAI&#39;s digital signature.</span></div>'
     + (HR_WIZ.aqr ? '<div class="note" style="margin:0 0 8px">' + esc((HR_WIZ.aqr.state === 'VALID' ? '✓ UIDAI signature verified' : HR_WIZ.aqr.state === 'INVALID' ? '✗ UIDAI signature does NOT match' : '! Signature not checked') + ' · card of ' + HR_WIZ.aqr.name + ' (Aadhaar ending ' + HR_WIZ.aqr.last4 + ')') + '</div>' : '');
-  if (st.fields && st.fields.length) h += '<div class="fgrid">' + st.fields.map(f => fieldHtml(f, hrCur(f[0]), isNew)).join('') + '</div>';
+  if (st.fields && st.fields.length) {
+    const addr = st.custom === 'identity', fl = addr ? st.fields.filter(f => f[0] !== 'city' && f[0] !== 'state') : st.fields;   // City / State: the PIN block below
+    h += '<div class="fgrid">' + fl.map(f => fieldHtml(f, hrCur(f[0]), isNew)).join('') + (addr ? hrAddrHtml(isNew) : '') + '</div>';
+  }
   if (st.custom === 'identity') h += '<div class="fsec">Aadhaar Card (Front &amp; Back)</div>'
     + '<div class="hr-ph-row">' + hrPhotoBox('aadhaar_front', 'Aadhaar Front', true) + hrPhotoBox('aadhaar_back', 'Aadhaar Back', true) + '</div>';
   if (st.custom === 'job') h += '<div class="fsec">Reporting</div><div class="fgrid"><div class="fg"><label>Reporting To</label>'
@@ -1260,6 +1351,7 @@ function hrWizRender(){
     if (ec) { ec.readOnly = !!HR_WIZ.isEdit;
       if (!HR_WIZ.isEdit && !ec.dataset.noted) { ec.dataset.suggest = HR_WIZ.suggest; ec.dataset.noted = '1';
         ec.insertAdjacentHTML('afterend', '<div class="muted" style="font-size:11px;margin-top:3px">Next in series: <b class="mono">' + esc(HR_WIZ.suggest) + '</b> (editable)</div>'); } }
+    hrPinPrime();
   }
 }
 // Read the current step's fields into HR_WIZ.p (so values survive Back / Next).
@@ -1267,6 +1359,11 @@ function hrWizCollect(){
   const st = HR_WIZ.steps[HR_WIZ.step];
   (st.fields || []).forEach(([k, , type]) => { const el = $('ef_' + k); if (el) HR_WIZ.p[k] = type === 'check' ? el.checked : el.value.trim(); });
   if (st.custom === 'job') { const r = $('ef_reporting_to'); if (r) HR_WIZ.reporting_to = r.value.trim(); }
+  if (st.custom === 'identity') {
+    const d = $('ef_district'), pc = $('ef_pincode');
+    if (d) HR_WIZ.p.district = d.value.trim().toUpperCase();
+    if (pc) HR_WIZ.p.pincode = pc.value.replace(/\D/g, '').slice(0, 6);
+  }
   if (st.custom === 'nominee') hrNomCollect_();
   if (st.custom === 'salary') { HR_WIZ.sal = { from: ($('ef_from') || {}).value || '', duty: ($('ef_duty') || {}).value || '', sal: ($('ef_sal') || {}).value || '' }; }
 }
@@ -1280,7 +1377,8 @@ function hrFieldErr(f, p, isNew, keepOf){
     if (HR_WIZ && HR_WIZ.aqr && HR_WIZ.aqr.last4 && String(v).slice(-4) !== HR_WIZ.aqr.last4) return 'The last 4 digits of this Aadhaar number do not match the card QR that was scanned (' + HR_WIZ.aqr.last4 + ').';
   }
   if (type === 'pan' && !/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) return 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter, e.g. ABCDE1234F ("' + v + '").';
-  if (type === 'dd' && !ddAllowed(k, v, keepOf(k))) return label + ' "' + v + '" is not in the Dropdown Master list.';
+  // City / State picked from the India PIN code master are not in the Dropdown Master's lists: not checked against them
+  if (type === 'dd' && !(HR_PIN.on && (k === 'city' || k === 'state')) && !ddAllowed(k, v, keepOf(k))) return label + ' "' + v + '" is not in the Dropdown Master list.';
   return '';
 }
 function hrWizValidateStep(idx){
@@ -1291,6 +1389,7 @@ function hrWizValidateStep(idx){
   HR_FORM_CTX.sub = String(p.sub_department || '').trim().toUpperCase();
   for (const f of (st.fields || [])) { const err = hrFieldErr(f, p, isNew, keepOf); if (err) return err; }
   if (st.custom === 'identity') {
+    if (p.pincode && !/^\d{6}$/.test(p.pincode) && p.pincode !== String(((HR_WIZ.e || {}).extra || {}).pincode || '')) return 'PIN code must be exactly 6 digits.';
     if (isNew && !HR_PHOTOS.photo) return 'Employee Photo is required (take a live photo).';
     if (isNew && !HR_PHOTOS.aadhaar_front) return 'Aadhaar Front is required.';
     if (isNew && !HR_PHOTOS.aadhaar_back) return 'Aadhaar Back is required.';
@@ -1323,7 +1422,8 @@ async function editEmployee(code){
   HR_PHOTOS = { photo: ex.photo || '', aadhaar_front: ex.aadhaar_front || '', aadhaar_back: ex.aadhaar_back || '' };
   HR_NOMS = Array.isArray(ex.nominees) ? ex.nominees.map(n => ({ name: n.name || '', relation: n.relation || '', contact: n.contact || '', aadhaar: n.aadhaar || '' })) : [];
   const base = hrBaseSections();   // Identity / Job / Statutory & bank
-  HR_WIZ = { code: code || '', isEdit: !!code, e, suggest: e.emp_code, step: 0, p: {}, reporting_to: ex.reporting_to || '', sal: null,
+  HR_PIN.last = '';
+  HR_WIZ = { code: code || '', isEdit: !!code, e, suggest: e.emp_code, step: 0, p: { district: String(ex.district || ''), pincode: String(ex.pincode || '') }, reporting_to: ex.reporting_to || '', sal: null,
     steps: [
       { title: (base[0] && base[0].name) || 'Identity', fields: (base[0] && base[0].fields) || [], custom: 'identity' },
       { title: (base[1] && base[1].name) || 'Job', fields: (base[1] && base[1].fields) || [], custom: 'job' },
@@ -1346,7 +1446,9 @@ window.hrWizSave = async function(btn){
     const photo = await up('photo'), af = await up('aadhaar_front'), ab = await up('aadhaar_back');
     const p = Object.assign({}, HR_WIZ.p);
     p.extra = Object.assign({}, (HR_WIZ.e && HR_WIZ.e.extra) || {}, {
-      reporting_to: HR_WIZ.reporting_to || '', photo: photo, aadhaar_front: af, aadhaar_back: ab, nominees: HR_NOMS });
+      reporting_to: HR_WIZ.reporting_to || '', photo: photo, aadhaar_front: af, aadhaar_back: ab, nominees: HR_NOMS,
+      district: String(p.district || '').toUpperCase(), pincode: String(p.pincode || '') });
+    delete p.district; delete p.pincode;   // not hr_employees columns: kept in extra
     if (HR_WIZ.aqr) p.extra.aadhaar_qr = HR_WIZ.aqr;
     const isEdit = HR_WIZ.isEdit;
     if (!isEdit) {
@@ -1399,7 +1501,8 @@ async function openEmployee(code){
   const prof = '<div class="kv">' + EMP_FIELDS.filter(f => f.length > 1).map(([k, l, t, o]) =>
     '<div><span>' + l + '</span>' + (t === 'check' ? (e[k] ? 'Yes' : 'No') : t === 'date' ? (dmy(e[k]) || '—')
       : t === 'time' ? (e[k] ? String(e[k]).slice(0, 5) : '—')
-      : t === 'select' && Array.isArray(o[0]) ? esc(optLabel(o, e[k]) || '—') : esc(e[k] || '—')) + '</div>').join('') + '</div>';
+      : t === 'select' && Array.isArray(o[0]) ? esc(optLabel(o, e[k]) || '—') : esc(e[k] || '—')) + '</div>').join('')
+    + ['district', 'pincode'].map(k => '<div><span>' + (k === 'district' ? 'District' : 'PIN code') + '</span>' + esc(((e.extra || {})[k]) || '—') + '</div>').join('') + '</div>';
   const sal = '<table class="t"><thead><tr><th>From</th><th class="n">Duty Hr</th><th class="n">Salary</th><th class="n">Hourly rate*</th><th>By</th><th></th></tr></thead><tbody>'
     + (d.structures.map(s => '<tr><td>' + monthLabel(s.effective_from) + '</td><td class="n">' + fmtH(s.duty_hours) + '</td><td class="n">' + fmtM(s.monthly_salary)
       + '</td><td class="n">' + fmtM(num(s.monthly_salary) / 30 / num(s.duty_hours)) + '</td><td class="muted">' + esc(s.created_by || '') + '</td><td>'

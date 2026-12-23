@@ -9043,6 +9043,7 @@ const SARV_TABS=[
   {key:'ED_EDIT',label:'Employee Data: edit an employee',hint:'The Edit button in the Employee Data list view (name, photo, department, designation, mobile, status ... but never salary, bank or Aadhaar). The server also lets the Admin, the GM and anyone with the HR & Payroll Employees right do it; switch it OFF for one user here to stop that',def:['ADMIN_PIN','USER_GM_PIN'],lock:['ADMIN_PIN']},
   {key:'WS_DELETE',label:'Delete a bill',hint:'Delete Bill in the bill view (own PIN + reason, soft delete; its Slip No is never given again). Admin only by default',def:['ADMIN_PIN'],lock:['ADMIN_PIN']},
   {key:'WS_PAYMENT',label:'Payment (Pending / Udhar follow-up)',hint:'The Payment tab: every unpaid bill, Follow-up (new paying expected date + what the party said, with history) and Mark Paid. The follow-up employees who get the EA task are set in Task Manager › Score Master',def:'ALL',lock:['ADMIN_PIN']},
+  {key:'WS_TEMPO_BILL',label:'Tempo-Bill (waste trips)',hint:'The Tempo-Bill tab: one bill per Dharam Kanta trip of a waste vehicle (its waste bills, Tare + loaded KG vs the Kanta Gross), saved with its own number WS-TB-<FY>-0001, and the freight typed per tempo (rate per KG / fixed / none). sql/WASTE_TEMPO_BILL_MIGRATION.sql',def:['ADMIN_PIN'],lock:['ADMIN_PIN']},
   /* packing.html's tabs (2026-11-26). USER-WISE only: Users › Manage access ON / OFF per user. A user with no
      ON / OFF of their own gets the tab by their PACKING role (packing.profiles.role), as before: `pk` = that
      default ('ALL' = every role, 'NO_DE' = every role but Data Entry, or a list of Packing roles), worked out by
@@ -13749,7 +13750,7 @@ const sarvRpcMissing_=(e,fn)=>!!e&&(e.code==='PGRST202'||e.code==='42883'||(new 
 /* WHOM TO APPROVE (2026-12-02): the requester picks ONE person of the Dropdown Master list; only they (and the Admin)
    see and decide that request. → {emp,name} | {} (nobody to pick: no approver set, or a server that cannot take the
    choice yet, so it goes to all approvers as before) | null (Cancel). Throws when the list could not be read. */
-async function sarvItemReqPick_(name){
+async function sarvItemReqPick_(name,many){   // many = a Bulk Add sheet: "<n> new items are added ..."
   const r=await SB.rpc('item_req_approvers',{p_token:srsToken_()});
   if(r.error){
     if(sarvRpcMissing_(r.error,'item_req_approvers'))return {};
@@ -13765,7 +13766,7 @@ async function sarvItemReqPick_(name){
     ov.className='sarv-ov';
     ov.style.zIndex='40100';   // above the "+ Add New Item" popup
     ov.innerHTML='<div class="card" style="max-width:420px;"><div class="hd">Send for approval</div><div class="bd">'
-      +'<div style="font-size:12px;color:#334155;line-height:1.55;margin-bottom:10px;"><b>'+escText(String(name||'').toUpperCase())+'</b> is added to the Item Master only after the approver approves it.</div>'
+      +'<div style="font-size:12px;color:#334155;line-height:1.55;margin-bottom:10px;"><b>'+escText(many?String(name||''):String(name||'').toUpperCase())+'</b>'+(many?' are added to the Item Master only after the approver approves them (all in one go on the launcher).':' is added to the Item Master only after the approver approves it.')+'</div>'
       +'<div class="fg"><label>Approver <span class="req">*</span></label><select data-f="who" data-iosdd-search><option value="">Choose approver</option>'
       +list.map((a,i)=>'<option value="'+i+'">'+escText(a.name+' ('+a.emp+')')+'</option>').join('')+'</select></div>'
       +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b ok" data-f="ok" disabled>Send for Approval</button></div></div>';
@@ -21935,6 +21936,8 @@ async function loadInwardForEdit(id,no,opts){
   showToast(''+(sarvEditingInwardNo||'Record')+' is open in edit mode. Make your changes and press Update.');
   // its Original Invoice pages back into Photos / Original Invoice (in the background; SAVED ATTACHMENTS ON EDIT)
   if(sarvEditingInwardNo)sarvEditAttachLoad_('inward',sarvEditingInwardNo,!!(sarvInwUnloadActive&&sarvInwUnloadActive.approvalId));
+  // EDIT › THE SAME GATE PHOTO PREVIEW: booked against a gate entry = its photo check opens once the gate list is in (not for a challan bill: it has its own popup)
+  if(e.gate_entry_no)setTimeout(()=>{if(!sarvInwChallanBill)inwEditGateAuto_(e.id);},400);
 }
 
 async function loadOutwardForEdit(id,no,opts){
@@ -22052,6 +22055,8 @@ async function loadOutwardForEdit(id,no,opts){
   showToast(''+(sarvEditingOutwardNo||'Record')+' is open in edit mode. Make your changes and press Update.');
   // its Original Invoice pages back into Photos / Original Document (in the background; SAVED ATTACHMENTS ON EDIT)
   if(sarvEditingOutwardNo)sarvEditAttachLoad_('outward',sarvEditingOutwardNo,false);
+  // EDIT › THE SAME GATE PHOTO PREVIEW: the gate entries that took it out (sql/GATE_OUTWARD_PHOTOS_MIGRATION.sql)
+  setTimeout(()=>outEditGateAuto_(e.id,e.document_no||'',e.gate_out_no||''),500);
 }
 /* Re-links the rows now on the form to a saved lot's requirement list, matched
    on the Item Master id each row is pinned to. Rows the sheet says nothing
@@ -38377,7 +38382,16 @@ function inwFormHasData_(){
 }
 function inwGateFetchBtn_(){
   const b=byId('inwGateFetchBtn');if(!b)return;
-  const raw=byId('inwGateEntryNo')?.value||'', on=!!raw&&!sarvEditingInwardId, done=on&&raw===sarvInwGateFetched;
+  const raw=byId('inwGateEntryNo')?.value||'';
+  // EDIT OF A SAVED INWARD: the button opens the same gate photo preview again (inwEditGatePreview_)
+  if(sarvEditingInwardId){
+    const g=!!raw&&raw===String(sarvInwGate.want||'')&&![INP_PFX,CHL_PFX,INW_UL_PFX].some(p=>raw.indexOf(p)===0);
+    b.disabled=!g;b.style.opacity=g?'1':'.45';b.style.cursor=g?'pointer':'not-allowed';b.style.background='#6d28d9';b.style.color='#fff';
+    b.textContent=g?'Gate photos ▸':'Fetch Data';
+    b.title=g?'Check the photos of '+raw+' again and update Photos / Original Invoice of this Inward':'Editing a saved Inward: Fetch Data is for a new entry';
+    return;
+  }
+  const on=!!raw, done=on&&raw===sarvInwGateFetched;
   b.disabled=!on;b.style.opacity=on?'1':'.45';b.style.cursor=on?'pointer':'not-allowed';
   b.style.background=done?'#fff':'#6d28d9';b.style.color=done?'#6d28d9':'#fff';
   b.textContent=done?'✓ Fetched':'Fetch Data';
@@ -38387,7 +38401,10 @@ function inwGateFetchBtn_(){
 async function inwGateFetch_(){
   const sel=byId('inwGateEntryNo'), raw=sel?sel.value:'';
   if(!raw)return showToast('Choose a Gate Entry No. first','warn');
-  if(sarvEditingInwardId)return showToast('Editing '+escText(sarvEditingInwardNo||'a saved Inward')+': Fetch Data is for a new entry.','warn');
+  if(sarvEditingInwardId){
+    if(raw===String(sarvInwGate.want||''))return inwEditGatePreview_(false);   // the record's own gate entry: its photo check again
+    return showToast('Editing '+escText(sarvEditingInwardNo||'a saved Inward')+': Fetch Data is for a new entry.','warn');
+  }
   const special=[INP_PFX,CHL_PFX,INW_UL_PFX].some(p=>raw.indexOf(p)===0);
   if(!special){
     const r=(sarvInwGate.list||[]).find(x=>x.no===raw);
@@ -40441,6 +40458,7 @@ function gbPhCropCss_(){
 async function gbPhotoList_(r){
   let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
   if(r&&Array.isArray(r.trUids))return gbTrPhotoList_(r,tok);
+  if(r&&r.outDoc!==undefined)return gbOutPhotoList_(r,tok);   // EDIT OF A SAVED OUTWARD: its gate Out entries
   const q=await SB.rpc('gate_inward_photos',{p_token:tok,p_uid:r.uid});
   if(q.error){const m=String(q.error.message||'');const e=new Error(m);e.skip=q.error.code==='PGRST202'||q.error.code==='42883'||/gate_inward_photos|schema cache/i.test(m);throw e;}
   const d=q.data||{};if(d.success===false)throw new Error(String(d.error||'NOT_FOUND'));
@@ -40964,6 +40982,144 @@ async function inwGateFetchWiz_(r){
   sarvNavigateFromHome(w.type);
   setTimeout(()=>gbAfterOpen_(it),80);
 }
+/* EDIT OF A SAVED INWARD › THE SAME GATE PHOTO PREVIEW (2026-12-23): Print History › Edit (✎) of an Inward / Inward NB booked against a gate entry opens the SAME photo check
+   as Fetch Data (gbPhotoPreview_: every gate / Unloader / host photo, rotate, brightness / contrast, crop, replace, add, Request for Scan doc, Attach ticks) once the
+   form is loaded (asked once per edit, not for Make PDF), and the Fetch Data button reads "Gate photos ▸" during the edit to open it again. Only step 1: the Entry Type and
+   Nature stay the record's own. Continue = UPDATE the form's Photos / Original Invoice (after the saved pages have loaded): "Replace this gate entry's photos" takes off the
+   pages of that gate entry (a saved page whose name starts with "<gate no> · ", a photo carrying its gateNo) and puts the checked ones in their place, every other
+   attachment stays; "Add as extra pages" keeps everything. The record changes only when the user presses Update (the Original Invoice PDF is then built again).
+   The entry is looked up in the gate list (30 days), else read again over 120 days; an older one is said in a toast. */
+var sarvInwEditGateAsked='';
+async function inwEditGateRow_(no){
+  let r=(sarvInwGate.list||[]).find(x=>x.no===no&&x.uid);
+  if(r)return r;
+  try{
+    let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+    const q=await SB.rpc('gate_inward_list',{p_token:tok,p_store:inwGateStoreOf_(),p_days:120});
+    if(!q.error&&q.data&&q.data.success!==false)r=((q.data.rows)||[]).find(x=>x.no===no&&x.uid);
+  }catch(e){}
+  return r||null;
+}
+async function inwEditGatePreview_(auto){
+  const id=sarvEditingInwardId, no=String(sarvInwGate.want||'');
+  if(!id||!no||[INP_PFX,CHL_PFX,INW_UL_PFX].some(p=>no.indexOf(p)===0))return;
+  const r=await inwEditGateRow_(no);
+  if(String(sarvEditingInwardId||'')!==String(id))return;   // another record opened meanwhile
+  if(!r){if(!auto)showToast('Gate entry <b>'+escText(no)+'</b> could not be found in the gate list (older than 120 days, or the gate list could not be read).','warn');return;}
+  const it={no:r.no,val:r.no,uid:r.uid,kind:'GATE',nb:inwGateIsNbEntry_(r)};
+  const res=await gbPhotoPreview_(it,r);
+  if(!res||String(sarvEditingInwardId||'')!==String(id))return;
+  const files=res.files||[];
+  if(!files.length)return showToast('No photo was ticked "Attach to the Inward": Photos / Original Invoice is left as it is.');
+  // the saved pages first (they load in the background when an edit opens), so they are not put back over the update
+  try{const S=sarvEditAttach&&sarvEditAttach.inward;if(S&&S.p&&S.state==='loading')await S.p;}catch(e){}
+  if(String(sarvEditingInwardId||'')!==String(id)||!window.getPhotos||!window.putPhotos)return;
+  const cur=window.getPhotos('inward'), mine=f=>!!f&&(f.gateNo===r.no||String(f.name||'').indexOf(r.no+' · ')===0);
+  const nMine=cur.filter(mine).length, nOther=cur.length-nMine;
+  let how='replace';
+  const msg='Update Photos / Original Invoice of '+(sarvEditingInwardNo||'this Inward')+' with the '+files.length+' checked photo(s) of '+r.no+'?\n\n'
+    +'On the form now: '+nMine+' page(s) of this gate entry, '+nOther+' other page(s).';
+  if(window.IosDialog&&typeof IosDialog.choose==='function'){
+    how=await IosDialog.choose(msg,[{label:"Replace this gate entry's photos",value:'replace',bold:true},{label:'Add as extra pages',value:'add'},{label:'Cancel',value:null,cancel:true}],{title:'Gate photos'});
+  }else if(!confirm(msg+'\n\nOK = replace this gate entry\'s photos, Cancel = leave the form as it is.'))how=null;
+  if(!how)return;
+  const keep=how==='replace'?cur.filter(f=>!mine(f)):cur;
+  window.putPhotos('inward',keep.concat(files));
+  const grp=byId('inwPhotoGroup');if(grp){grp.style.outline='';grp.style.background='';}
+  showToast('Photos / Original Invoice updated: '+files.length+' checked photo(s) of '+escText(r.no)+(how==='replace'?' in place of '+nMine+' old page(s)':' added')+'. Press <b>Update</b> to save the Inward.','success');
+}
+// once per edit, when the record was booked against a gate entry (the form and its gate list are loaded first)
+function inwEditGateAuto_(id){
+  let tries=0;
+  const t=setInterval(()=>{
+    tries++;
+    if(String(sarvEditingInwardId||'')!==String(id)||tries>40){clearInterval(t);return;}
+    if(!sarvInwGate.list||sarvInwGate.busy)return;
+    clearInterval(t);
+    if(sarvInwEditGateAsked===String(id))return;
+    sarvInwEditGateAsked=String(id);
+    inwEditGatePreview_(true);
+  },300);
+}
+/* EDIT OF A SAVED OUTWARD / ISSUE › THE SAME GATE PHOTO PREVIEW (2026-12-23, sql/GATE_OUTWARD_PHOTOS_MIGRATION.sql = gate_outward_photos): the gate entries that took
+   the Outward out (Out From Store / Unit Transfer by the Store Gate Pass No. = the bill no., Out Through Approval Basis by outward_entries.gate_out_no) are shown in the same
+   photo check (gbPhotoPreview_, its list from gbOutPhotoList_), once per edit, and a "Gate photos ▸" button in the Photos / Original Document box opens it again. Continue =
+   update Photos / Original Document like the Inward (Replace this gate entry's photos / Add as extra pages); the record changes only on Update. None of the gate photos is
+   ticked "Attach" at first (the Store's own document is the bill); an edited photo is saved for Bill Check under its own gate entry (gbPhSaveEdits_, p.uid). */
+var sarvOutEditGateAsked='', sarvOutEditGate=null;   // {id, doc, go, rows}
+async function gbOutPhotoList_(r,tok){
+  const q=await SB.rpc('gate_outward_photos',{p_token:tok,p_doc_no:r.outDoc||'',p_gate_out_no:r.gateOutNo||null});
+  if(q.error){const m=String(q.error.message||'');const e=new Error(/gate_outward_photos|schema cache/i.test(m)||q.error.code==='PGRST202'||q.error.code==='42883'?'The Outward gate photos need sql/GATE_OUTWARD_PHOTOS_MIGRATION.sql (Admin).':m);if(/sql\//.test(e.message))e.skip=true;throw e;}
+  const d=q.data||{};if(d.success===false)throw new Error(String(d.error||'NOT_FOUND'));
+  const list=[], map=GB_TR_PH.OUT;
+  for(const en of (d.entries||[])){
+    const ph=en.photos||{}, ed=new Set(en.edited||[]);
+    const gn=(en.gate==='G1'?'Gate-1':'Gate-2')+' '+(en.no||'');
+    const ks=Object.keys(ph).filter(k=>sarvIsPhoto_(ph[k])).sort((a,b)=>((map[a]||['',9])[1])-((map[b]||['',9])[1]));
+    for(const k of ks){
+      const src=await sarvPhotoBytes_(ph[k]);if(!src)continue;
+      const p=gbPhMk_('outg',((map[k]||[k])[0])+' · '+gn,src,{key:'g:'+k,srcAtLoad:src,uid:en.uid,by:en.guard||''});
+      if(ed.has(p.key))p.savedEdit=true;
+      list.push(p);
+    }
+  }
+  return list;
+}
+async function outEditGateRows_(doc,go){
+  let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+  try{
+    const q=await SB.rpc('gate_outward_photos',{p_token:tok,p_doc_no:doc||'',p_gate_out_no:go||null});
+    if(q.error){const nm=q.error.code==='PGRST202'||q.error.code==='42883'||/gate_outward_photos|schema cache/i.test(q.error.message||'');return {rows:[],noMig:nm};}
+    const d=q.data||{};return {rows:d.success===false?[]:(d.entries||[])};
+  }catch(e){return {rows:[],err:true};}
+}
+function outEditGateBtn_(){
+  const grp=byId('outPhotoGroup');if(!grp)return;
+  let b=byId('outGatePhBtn');
+  const G=sarvOutEditGate, on=!!(G&&sarvEditingOutwardId&&String(G.id)===String(sarvEditingOutwardId)&&G.rows.length);
+  if(!on){if(b)b.remove();return;}
+  if(!b){b=document.createElement('button');b.type='button';b.id='outGatePhBtn';
+    b.style.cssText='margin:6px 0;padding:6px 12px;border:0;border-radius:8px;background:#6d28d9;color:#fff;font-weight:700;cursor:pointer;';
+    b.onclick=()=>outEditGatePreview_(false);grp.insertBefore(b,grp.firstChild);}
+  b.textContent='Gate photos ▸ '+G.rows.map(x=>x.no).join(', ');
+  b.title='Check the gate photos of this Outward again and update Photos / Original Document';
+}
+async function outEditGatePreview_(auto){
+  const id=sarvEditingOutwardId, G=sarvOutEditGate;
+  if(!id||!G||String(G.id)!==String(id)||!G.rows.length)return;
+  const first=G.rows[0], no=first.no;
+  const r={no,uid:first.uid,outDoc:G.doc,gateOutNo:G.go};
+  const res=await gbPhotoPreview_({no,val:no,uid:first.uid,kind:'GATE'},r);
+  if(!res||String(sarvEditingOutwardId||'')!==String(id))return;
+  const files=res.files||[];
+  if(!files.length){if(!auto)showToast('No photo was ticked "Attach": Photos / Original Document is left as it is.');return;}
+  try{const S=sarvEditAttach&&sarvEditAttach.outward;if(S&&S.p&&S.state==='loading')await S.p;}catch(e){}
+  if(String(sarvEditingOutwardId||'')!==String(id)||!window.getPhotos||!window.putPhotos)return;
+  const cur=window.getPhotos('outward'), mine=f=>!!f&&(f.gateNo===no||String(f.name||'').indexOf(no+' · ')===0);
+  const nMine=cur.filter(mine).length, nOther=cur.length-nMine;
+  let how='replace';
+  const msg='Update Photos / Original Document of '+(sarvEditingOutwardNo||'this Outward')+' with the '+files.length+' checked photo(s) of '+no+'?\n\n'
+    +'On the form now: '+nMine+' page(s) of this gate entry, '+nOther+' other page(s).';
+  if(window.IosDialog&&typeof IosDialog.choose==='function'){
+    how=await IosDialog.choose(msg,[{label:"Replace this gate entry's photos",value:'replace',bold:true},{label:'Add as extra pages',value:'add'},{label:'Cancel',value:null,cancel:true}],{title:'Gate photos'});
+  }else if(!confirm(msg+'\n\nOK = replace this gate entry\'s photos, Cancel = leave the form as it is.'))how=null;
+  if(!how)return;
+  window.putPhotos('outward',(how==='replace'?cur.filter(f=>!mine(f)):cur).concat(files));
+  const grp=byId('outPhotoGroup');if(grp){grp.style.outline='';grp.style.background='';}
+  showToast('Photos / Original Document updated: '+files.length+' checked photo(s) of '+escText(no)+(how==='replace'?' in place of '+nMine+' old page(s)':' added')+'. Press <b>Update</b> to save the Outward.','success');
+}
+// once per edit: read the gate entries of the Outward, show the button, open the check when there are photos
+async function outEditGateAuto_(id,doc,go){
+  sarvOutEditGate=null;outEditGateBtn_();
+  const q=await outEditGateRows_(doc,go);
+  if(String(sarvEditingOutwardId||'')!==String(id))return;
+  const rows=(q.rows||[]).filter(x=>x&&x.uid&&Object.keys(x.photos||{}).some(k=>sarvIsPhoto_(x.photos[k])));
+  sarvOutEditGate={id,doc,go,rows};outEditGateBtn_();
+  if(!rows.length||sarvOutEditGateAsked===String(id))return;
+  sarvOutEditGateAsked=String(id);
+  outEditGatePreview_(true);
+}
+setInterval(()=>{if(sarvOutEditGate&&String(sarvOutEditGate.id)!==String(sarvEditingOutwardId||''))outEditGateBtn_();},1500);   // the button goes with the edit
 async function gbFetchGate_(it){
   const store=GB.store||sarvStore, r=(sarvInwGate.list||[]).find(x=>x.no===it.val);
   if(!r)return showToast('<b>'+escText(it.no)+'</b> is not in the list any more. Press Refresh.','warn');
