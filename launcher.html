@@ -1940,6 +1940,8 @@ function renderHome(user){
   if (window.changeReqTile) changeReqTile();
   // Duplicate Entry Requests (launcher-dupreq.js): a repeated Store entry waiting for an Admin
   if (window.dupReqTile) dupReqTile();
+  // Outward Approvals (launcher-outwardreq.js): a Non-Returnable Store Outward waiting for this GM (or the Admin)
+  if (window.outwardReqTile) outwardReqTile();
   // Frame Approvals (launcher-framereq.js): a Design Frames change waiting for this user's approval
   if (window.frameReqTile) frameReqTile();
   appSwitchTiles();   // APP SWITCH: the tiles of switched-off apps out (keys of the session list too)
@@ -2395,8 +2397,10 @@ async function fillEmpDatalist(){
 <script src="launcher-framereq.js?v=20261207a"></script>
 <!-- Duplicate Entry Requests (launcher-dupreq.js, sql/DUPLICATE_APPROVAL_MIGRATION.sql) -->
 <script src="launcher-dupreq.js?v=20261222a"></script>
+<!-- Outward Approvals (launcher-outwardreq.js, ../sql/OUTWARD_GM_APPROVAL_MIGRATION.sql): the GM edits / rejects / approves / submits a Non-Returnable Store Outward -->
+<script src="launcher-outwardreq.js?v=20261223a"></script>
 <!-- All Approvals (launcher-approvals.js): one home button for every approval tile; after the scripts that make them -->
-<script src="launcher-approvals.js?v=20261220a"></script>
+<script src="launcher-approvals.js?v=20261223a"></script>
 <!-- Find an app (launcher-find.js): floating search bar at the bottom middle of the home screen -->
 <script src="launcher-find.js?v=20261204a"></script>
 <!-- Gestures (launcher-gestures.js): swipe (pull = refresh, up = search, left / right = wheel), draw a taught shape to open an app, the phone icon shortcuts -->

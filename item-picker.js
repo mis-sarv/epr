@@ -9,7 +9,12 @@
        there are not enough (the row's own + button is pressed)
      - a pick is written the way the old list did (value, then input + change), so applyItemAutofill / lockToMasterList / every stock and total
        check run exactly as before
-   Only Active Item Master items are offered (sarvItemCatalog). Opt out for one box: data-no-itempick. Loaded BEFORE ios-dropdown.js so that its
+   STATUS (2026-12-23): every Item Master item is listed with its status pill, Active (green) or De-Active (red, the item's is_active false);
+   a De-Active item is greyed, cannot be ticked or picked (a toast says the Admin can Activate it; the server refuses it on a new line anyway),
+   comes after the Active ones, and "Hide De-Active" leaves it out. For the ADMIN and the STORE INCHARGE (sarvCanItemStatus_) the pill is a button: Active -> De-Active asks the reason
+   (and refuses while a PR / PO is pending on the item, imPendingMsg_), both ways ask the Admin PIN, then item_set_active (the same RPC and
+   rules as Item Master › Deactivate / Activate, a revision is archived); the window stays open and the row changes at once.
+   Opt out for one box: data-no-itempick. Loaded BEFORE ios-dropdown.js so that its
    own datalist list never opens on these boxes (they get data-native-dd and lose their list= attribute the first time they are touched). */
 (function () {
   'use strict';
@@ -39,7 +44,11 @@
       '.ipk-tgl{border:1.5px solid #cbd5e1;background:#fff;color:#334155;border-radius:10px;padding:9px 12px;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}' +
       '.ipk-tgl.on{background:#2563eb;border-color:#2563eb;color:#fff}' +
       '.ipk-list{flex:1;overflow:auto;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;background:#fff}' +
-      '.ipk-row{display:grid;grid-template-columns:34px max-content minmax(0,1fr);align-items:center;column-gap:14px;padding:9px 18px;cursor:pointer;border-bottom:1px solid #f1f5f9;min-width:max-content}' +
+      '.ipk-row{display:grid;grid-template-columns:34px 78px max-content minmax(0,1fr);align-items:center;column-gap:14px;padding:9px 18px;cursor:pointer;border-bottom:1px solid #f1f5f9;min-width:max-content}' +
+      '.ipk-st{font-size:10.5px;font-weight:800;border-radius:999px;padding:2px 0;text-align:center;letter-spacing:.02em}' +
+      '.ipk-st.on{color:#166534;background:#dcfce7}.ipk-st.off{color:#b91c1c;background:#fee2e2}' +
+      'button.ipk-st{border:1px solid transparent;cursor:pointer;font-family:inherit;width:100%}button.ipk-st:hover{border-color:currentColor}' +
+      '.ipk-row.off{cursor:not-allowed;background:#fafafa}.ipk-row.off .ipk-nm{color:#94a3b8;text-decoration:line-through}.ipk-row.off .ipk-dt{color:#cbd5e1}.ipk-row.off:hover,.ipk-row.off.act{background:#fef2f2}' +
       '.ipk-row:hover,.ipk-row.act{background:#eff6ff}' +
       '.ipk-row.sel{background:#dbeafe}' +
       '.ipk-row input{width:19px;height:19px;margin:0;accent-color:#2563eb;cursor:pointer}' +
@@ -76,7 +85,7 @@
   function catalog() { try { return (typeof sarvItemCatalog !== 'undefined' && sarvItemCatalog) || []; } catch (e) { return []; } }
 
   function buildEntries() {
-    var items = catalog().filter(function (it) { return it && it.is_active !== false && String(it.name || '').trim(); });
+    var items = catalog().filter(function (it) { return it && String(it.name || '').trim(); });
     var dup = (typeof itemDuplicateNames === 'function') ? itemDuplicateNames(items) : new Set();
     var out = items.map(function (it) {
       var name = String(it.name).trim().replace(/\s+/g, ' ');
@@ -85,9 +94,10 @@
         v = good(v); if (v && !seen[v.toUpperCase()]) { seen[v.toUpperCase()] = 1; bits.push(v); }
       });
       var value = (typeof itemDropdownValue === 'function') ? itemDropdownValue(it, dup) : name;
-      return { it: it, id: String(it.id == null ? name : it.id), name: name, detail: bits.join(' · '), value: value, sh: { text: name, sub: bits.join(' '), group: '', value: name } };
+      return { it: it, id: String(it.id == null ? name : it.id), name: name, detail: bits.join(' · '), value: value, off: it.is_active === false, sh: { text: name, sub: bits.join(' '), group: '', value: name } };
     });
-    out.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.detail.localeCompare(b.detail); });
+    // Active first, then De-Active; A-Z inside each
+    out.sort(function (a, b) { return (a.off - b.off) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) || a.detail.localeCompare(b.detail); });
     return out;
   }
 
@@ -112,7 +122,7 @@
     css(); prep(input);
     var entries = buildEntries(), inForm = inEntryIds(tr, NAME_SEL[kind]);
     var cur = null; try { cur = (tr.dataset.itemId && catalog().find(function (it) { return String(it.id || '') === String(tr.dataset.itemId); })) || (typeof lookupItem === 'function' ? lookupItem(input.value) : null); } catch (e) { }
-    P = { input: input, tr: tr, kind: kind, entries: entries, inForm: inForm, picked: [], only: false, act: 0, shown: [], q: '', cur: cur, timer: 0 };
+    P = { input: input, tr: tr, kind: kind, entries: entries, inForm: inForm, picked: [], only: false, hideOff: false, act: 0, shown: [], q: '', cur: cur, timer: 0 };
     P.curId = cur ? String(cur.id == null ? cur.name : cur.id) : '';
 
     var ov = mk('div', 'ipk-ov'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
@@ -123,7 +133,8 @@
     var sbar = mk('div', 'ipk-sbar');
     var sr = mk('input', 'ipk-search'); sr.type = 'search'; sr.placeholder = 'Search item name: any word, any order'; sr.autocomplete = 'off'; sr.setAttribute('data-native-dd', ''); sr.setAttribute('data-no-itempick', ''); sr.setAttribute('data-no-gridkeys', ''); sr.setAttribute('autocapitalize', 'characters');
     var tg = mk('button', 'ipk-tgl', 'Ticked only'); tg.type = 'button';
-    sbar.appendChild(sr); sbar.appendChild(tg); card.appendChild(sbar);
+    var hd = mk('button', 'ipk-tgl', 'Hide De-Active'); hd.type = 'button'; hd.title = 'Leave the De-Active items out of the list';
+    sbar.appendChild(sr); sbar.appendChild(hd); sbar.appendChild(tg); card.appendChild(sbar);
     var list = mk('div', 'ipk-list'); card.appendChild(list);
     var foot = mk('div', 'ipk-foot');
     var hint = mk('div', 'ipk-hint', 'Click an item (or arrow down + Enter) to add it at once. Use the tick boxes only to choose several: Shift+Enter ticks, Enter adds the ticked.');
@@ -137,7 +148,9 @@
 
     function stat() {
       var n = P.picked.length;
-      cnt.textContent = n ? n + ' ticked' : entries.length + ' items';
+      var nOff = entries.filter(function (e) { return e.off; }).length;
+      cnt.textContent = n ? n + ' ticked' : (entries.length - nOff) + ' Active' + (nOff ? ' · ' + nOff + ' De-Active' : '');
+      hd.classList.toggle('on', P.hideOff); hd.style.display = nOff ? '' : 'none';
       go.textContent = n > 1 ? 'Add ' + n + ' items' : n === 1 ? 'Select this item' : 'Select';
       go.disabled = !n;
       tg.classList.toggle('on', P.only); tg.textContent = 'Ticked only' + (n ? ' (' + n + ')' : '');
@@ -148,6 +161,7 @@
       P.q = q;
       entries.forEach(function (e, ix) {
         if (P.only && P.picked.indexOf(e.id) < 0) return;
+        if (P.hideOff && e.off) return;
         var sc = 0;
         if (ws.length) {
           if (S) sc = S.score(e.sh, q, ws);
@@ -155,15 +169,20 @@
         }
         if (sc >= 0) ranked.push({ e: e, sc: sc, ix: ix });
       });
-      if (ws.length) ranked.sort(function (a, b) { return a.sc - b.sc || a.ix - b.ix; });
+      if (ws.length) ranked.sort(function (a, b) { return (a.e.off - b.e.off) || a.sc - b.sc || a.ix - b.ix; });
       var CAP = 250, rows = ranked.slice(0, CAP).map(function (r) { return r.e; });
       P.shown = rows; list.textContent = '';
       if (!rows.length) { list.appendChild(mk('div', 'ipk-msg', P.only ? 'Nothing is ticked yet.' : 'No item matches "' + sr.value + '". Try fewer or different words.')); P.act = -1; stat(); return; }
       var frag = document.createDocumentFragment();
       rows.forEach(function (e, i) {
         var on = P.picked.indexOf(e.id) >= 0;
-        var r = mk('div', 'ipk-row' + (on ? ' sel' : '') + (i === P.act ? ' act' : '')); r.setAttribute('data-i', i); r.setAttribute('role', 'option');
-        var cb = mk('input'); cb.type = 'checkbox'; cb.checked = on; cb.tabIndex = -1; r.appendChild(cb);
+        var r = mk('div', 'ipk-row' + (on ? ' sel' : '') + (i === P.act ? ' act' : '') + (e.off ? ' off' : '')); r.setAttribute('data-i', i); r.setAttribute('role', 'option');
+        if (e.off) { r.setAttribute('aria-disabled', 'true'); r.title = 'De-Active in the Item Master: it cannot be used'; }
+        var cb = mk('input'); cb.type = 'checkbox'; cb.checked = on; cb.tabIndex = -1; cb.disabled = !!e.off; r.appendChild(cb);
+        var adm = false; try { adm = (typeof sarvCanItemStatus_ === 'function' ? sarvCanItemStatus_() : (typeof isAdmin === 'function' && isAdmin())); } catch (x) { }
+        var st = mk(adm ? 'button' : 'span', 'ipk-st ' + (e.off ? 'off' : 'on'), e.off ? 'De-Active' : 'Active');
+        if (adm) { st.type = 'button'; st.setAttribute('data-tog', i); st.tabIndex = -1; st.title = e.off ? 'Make this item Active again (PIN)' : 'Make this item De-Active (reason + PIN)'; }
+        r.appendChild(st);
         var nm = mk('span', 'ipk-nm', e.name);
         if (e.id === P.curId) nm.appendChild(mk('span', 'ipk-in cur', 'this row now'));
         else if (inForm[e.id]) nm.appendChild(mk('span', 'ipk-in', 'already in this entry'));
@@ -175,11 +194,51 @@
       list.appendChild(frag); stat();
     }
     P.paint = paint;
+    function offSay(e) { try { showToast('"' + e.name + '" is De-Active in the Item Master: it cannot be used. The Admin can Activate it (Item Master › Activate).', 'warn'); } catch (x) { } }
     function toggle(i) {
-      var e = P.shown[i]; if (!e) return; var at = P.picked.indexOf(e.id);
+      var e = P.shown[i]; if (!e) return;
+      if (e.off) { offSay(e); return; }
+      var at = P.picked.indexOf(e.id);
       if (at >= 0) P.picked.splice(at, 1); else P.picked.push(e.id);
       var r = list.children[i]; if (r && r.classList.contains('ipk-row')) { var on = P.picked.indexOf(e.id) >= 0; r.classList.toggle('sel', on); r.firstChild.checked = on; }
       stat();
+    }
+    /* ADMIN: Active <-> De-Active from here (the Item Master's own rules; see the header). The window is hidden while the reason / PIN
+       boxes are open (they are drawn under it otherwise) and shown again after. */
+    async function setActive(e) {
+      if (!e || !P) return;
+      var adm = false; try { adm = (typeof sarvCanItemStatus_ === 'function' ? sarvCanItemStatus_() : (typeof isAdmin === 'function' && isAdmin())); } catch (x) { }
+      if (!adm) { try { showToast('Only the Admin or a Store Incharge can make an item Active / De-Active', 'warn'); } catch (x) { } return; }
+      var it = e.it, makeOff = !e.off, ovEl = P.ov;
+      if (it.is_active === undefined) { try { showToast('Run ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql in Supabase first (the items table has no is_active column yet).', 'warn'); } catch (x) { } return; }
+      ovEl.style.visibility = 'hidden';
+      try {
+        var reason = null;
+        if (makeOff) {
+          var pend = (typeof imPendingMsg_ === 'function') ? await imPendingMsg_(it) : '';
+          if (pend) { if (typeof sarvPendOk_ === 'function') { if (!(await sarvPendOk_(it, pend))) return; } else { showToast('"' + e.name + '" cannot be made De-Active. ' + pend, 'warn'); return; } }
+          reason = await sarvAskText_({ title: 'Make De-Active — ' + (it.item_code || e.name), message: '"' + e.name + '" will not be offered in any new entry. Its name stays reserved, saved entries and reports are not changed.',
+            label: 'Why is it made De-Active?', placeholder: 'Reason (compulsory)', okText: 'Continue', required: true, minLen: 5 });
+          if (reason == null) return;
+        }
+        var pw = (typeof sarvItemStatusPin_ === 'function') ? sarvItemStatusPin_() : { label: 'Admin PIN', title: 'Confirm with Admin PIN' };
+        var pin = await askSecret({ title: pw.title, subtitle: makeOff ? 'To make the item De-Active' : 'To make the item Active again',
+          recordInfo: (it.item_code || '') + ' · ' + e.name, label: pw.label, confirmText: makeOff ? 'Make De-Active' : 'Make Active' });
+        if (pin == null) return;
+        if (!String(pin).trim()) { showToast('The PIN cannot be empty', 'warn'); return; }
+        var r = await SB.rpc('item_set_active', { p_token: localStorage.getItem(SARV_SSO_TOKEN_KEY) || '', p_admin_pin: String(pin).trim(), p_item_id: String(it.id), p_active: !makeOff, p_reason: reason });
+        if (r.error) { showToast(/item_set_active|function|schema cache/i.test(r.error.message || '') ? 'Run ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql in Supabase first.' : 'Not saved: ' + (r.error.message || r.error), 'error'); return; }
+        var d = r.data || {};
+        if (!d.success) { showToast(d.error === 'PIN_INVALID' ? 'Incorrect PIN; nothing changed' : d.error === 'NOT_ADMIN' ? 'Only the Admin can do this (run sql/ITEM_ACTIVE_STORE_INCHARGE_MIGRATION.sql to allow the Store Incharge)' : d.error === 'NOT_ALLOWED' ? 'Only the Admin or a Store Incharge can do this' : d.error === 'REASON_REQUIRED' ? 'Write the reason (at least 5 letters)' : 'Not saved: ' + (d.error || 'unknown'), 'error'); return; }
+        try { if (typeof imRevArchive_ === 'function') await imRevArchive_(it, makeOff ? 'DEACTIVATE' : 'RESTORE', reason, [{ k: 'is_active', l: 'STATUS', o: makeOff ? 'Active' : 'Inactive', n: makeOff ? 'Inactive' : 'Active' }]); } catch (x) { }
+        it.is_active = !makeOff; e.off = makeOff;   // the same item object as sarvItemCatalog: every form sees it at once
+        if (makeOff) { var at = P.picked.indexOf(e.id); if (at >= 0) P.picked.splice(at, 1); }
+        try { var cat0 = catalog(); if (typeof refreshItemDatalist === 'function' && cat0 && cat0.length) refreshItemDatalist(cat0); } catch (x) { }
+        try { if (typeof loadItemMaster === 'function' && typeof sarvItemMasterRows !== 'undefined' && sarvItemMasterRows.length) loadItemMaster(); } catch (x) { }
+        showToast(makeOff ? '"' + e.name + '" is now De-Active: no new entry can use it' : '"' + e.name + '" is Active again');
+        if (P) P.paint();
+      } catch (err) { try { showToast('Not saved: ' + ((err && err.message) || err), 'error'); } catch (x) { } }
+      finally { if (ovEl) ovEl.style.visibility = ''; if (P && P.sr) try { P.sr.focus(); } catch (x) { } }
     }
     function mark(i) {
       var rs = list.querySelectorAll('.ipk-row'); if (!rs.length) return;
@@ -188,13 +247,16 @@
       P.act = i; rs[i].classList.add('act'); try { rs[i].scrollIntoView({ block: 'nearest' }); } catch (e) { }
     }
     list.addEventListener('click', function (ev) {
+      var tg2 = ev.target.closest('[data-tog]'); if (tg2) { ev.preventDefault(); ev.stopPropagation(); setActive(P.shown[+tg2.getAttribute('data-tog')]); return; }
       var r = ev.target.closest('.ipk-row'); if (!r) return; P.act = +r.getAttribute('data-i');
       var tick = ev.target.tagName === 'INPUT';
       if (tick || P.picked.length) { P.touched = true; toggle(P.act); return; }   // several: the tick box, or any click once a tick exists
-      var e = P.shown[P.act]; if (e) { P.picked = [e.id]; confirm(); }            // one: a click on the item adds it at once
+      var e = P.shown[P.act]; if (e && e.off) { offSay(e); return; }
+      if (e) { P.picked = [e.id]; confirm(); }            // one: a click on the item adds it at once
     });
     sr.addEventListener('input', function () { clearTimeout(P.timer); P.timer = setTimeout(function () { P.act = 0; paint(); list.scrollTop = 0; }, 50); });
     tg.addEventListener('click', function () { P.only = !P.only; P.act = 0; paint(); });
+    hd.addEventListener('click', function () { P.hideOff = !P.hideOff; P.act = 0; paint(); });
     x.addEventListener('click', function () { close(); });
     no.addEventListener('click', function () { close(); });
     clr.addEventListener('click', function () { var inp = P.input; close(); setVal(inp, ''); });
@@ -210,6 +272,7 @@
         var e = P.act >= 0 ? P.shown[P.act] : null;
         if (ev.shiftKey) { if (e) { P.touched = true; toggle(P.act); } return; }         // Shift+Enter ticks / unticks the highlighted item (several by keyboard)
         if (ev.ctrlKey || ev.metaKey || P.picked.length) { confirm(); return; }          // something is ticked: Enter adds the ticked items
+        if (e && e.off) { offSay(e); return; }
         if (e) { P.picked = [e.id]; confirm(); }                                         // nothing ticked: Enter adds the highlighted item at once
       } else if (k === 'Tab') { ev.preventDefault(); }
       ev.stopPropagation();
@@ -234,7 +297,7 @@
   function confirm() {
     if (!P || !P.picked.length) return;
     var st = P, byId = {}; st.entries.forEach(function (e) { byId[e.id] = e; });
-    var chosen = st.picked.map(function (id) { return byId[id]; }).filter(Boolean);
+    var chosen = st.picked.map(function (id) { return byId[id]; }).filter(function (e) { return e && !e.off; });
     if (!chosen.length) { close(); return; }
     close(false);
     var sel = NAME_SEL[st.kind], tr = st.tr, last = null;

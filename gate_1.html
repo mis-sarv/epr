@@ -781,8 +781,8 @@
                         </div>
                         <div id="outTrVehRow" class="grid grid-cols-2 gap-3">
                             <div>
-                                <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle No</label>
-                                <div class="relative"><input type="text" id="outTrVehicle" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" oninput="dkVehClean(this); outVehRtoPaint()" onchange="dkVehClean(this); outVehRtoPaint()" placeholder="Blank = by hand" style="text-transform:uppercase" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white"><div id="outTrVehicleList" class="gate-combo hidden"></div></div>
+                                <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle No <span id="outTrVehReq" class="normal-case font-semibold text-gray-400">(optional)</span></label>
+                                <div class="relative"><input type="text" id="outTrVehicle" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" oninput="dkVehClean(this); outVehRtoPaint(); validateOutwardForm()" onchange="dkVehClean(this); outVehRtoPaint(); validateOutwardForm()" placeholder="Blank = by hand" style="text-transform:uppercase" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white"><div id="outTrVehicleList" class="gate-combo hidden"></div></div>
                             </div>
                             <div>
                                 <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Driver / Person</label>
@@ -792,6 +792,55 @@
                         <div>
                             <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Remarks</label>
                             <input type="text" id="outTrRemarks" autocomplete="off" placeholder="Optional" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white">
+                        </div>
+                    </div>
+
+                    <!-- OUT FROM STORE › DHARAM KANTA (Weighbridge) (2026-12-23, like the Inward form's): optional toggle. When it is on, the guard
+                         picks one of the Dharam Kanta slips ALREADY SAVED (with the empty vehicle's Tare) for the Vehicle No. above, types the loaded
+                         Gross Wt and takes the slip photo (all compulsory). Kept on the entry as dk {slip, gross, tare, net} + the photo in billPhoto
+                         (dkPhotoField); the slip itself is closed (dkExitAt, via STORE_OUT). Not on the Send to Unit-X form (outStoreApplyMode). -->
+                    <div id="outDkWrap">
+                        <button type="button" id="toggleOutDkBtn" onclick="toggleOutDk()" class="ios-btn w-full py-3 px-4 bg-cyan-500/10 border border-cyan-500/25 rounded-2xl flex items-center justify-between text-cyan-800">
+                            <span class="flex items-center gap-2.5 text-xs font-extrabold uppercase tracking-wide">
+                                <span class="w-7 h-7 rounded-lg bg-cyan-600 text-white flex items-center justify-center text-xs shadow-sm">
+                                    <i class="fa-solid fa-weight-scale"></i>
+                                </span>
+                                <span>Dharam Kanta (Weighbridge)</span>
+                            </span>
+                            <span id="outDkToggleBadge" class="text-[10px] font-bold bg-cyan-600 text-white px-2.5 py-1 rounded-full">+ Add Slip</span>
+                        </button>
+                        <div id="outDkFields" class="hidden mt-2.5 p-3.5 bg-cyan-50/60 border border-cyan-200/80 rounded-2xl space-y-3 ios-spring">
+                            <div>
+                                <label for="outDkSlip" class="block text-[10px] font-bold text-cyan-800 uppercase mb-1">Dharam Kanta Slip No * <span class="normal-case font-semibold text-cyan-600">(saved, with the Tare)</span></label>
+                                <select id="outDkSlip" onchange="outDkPick()" onfocus="outDkFill()" class="w-full px-3 py-2.5 bg-white border border-cyan-200 rounded-xl text-sm font-mono font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500"></select>
+                                <p id="outDkSlipHint" class="text-[10px] font-semibold text-cyan-700 mt-1 leading-snug">Enter the Vehicle No. above first.</p>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2">
+                                <div>
+                                    <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Gross Wt (Kg) *</label>
+                                    <input type="number" step="0.01" min="0" id="outDkGross" oninput="outDkCalc(); validateOutwardForm()" inputmode="decimal" placeholder="0.00" class="w-full px-2.5 py-2.5 bg-white border border-cyan-200 rounded-xl text-xs font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Tare Wt (Kg) <i class="fa-solid fa-lock text-[9px] ml-0.5"></i></label>
+                                    <input type="number" id="outDkTare" readonly tabindex="-1" placeholder="From slip" class="w-full px-2.5 py-2.5 bg-gray-200/80 border border-cyan-200 rounded-xl text-xs font-bold text-gray-900 cursor-not-allowed select-none focus:outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] font-bold text-cyan-700 uppercase mb-1">Net Wt (Kg) <i class="fa-solid fa-lock text-[9px] ml-0.5"></i></label>
+                                    <input type="number" id="outDkNet" readonly tabindex="-1" placeholder="Auto" class="w-full px-2.5 py-2.5 bg-cyan-100/90 border border-cyan-300 rounded-xl text-xs font-extrabold text-cyan-950 cursor-not-allowed select-none focus:outline-none">
+                                </div>
+                            </div>
+                            <p class="text-[10px] font-semibold text-cyan-800/80 -mt-1">Only the Dharam Kanta slips already saved for this Vehicle No. (the empty vehicle's Tare). Type the loaded vehicle's Gross Wt from the weighbridge slip; the slip is then closed.</p>
+                            <div>
+                                <label class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Dharam Kanta Slip Photo *</label>
+                                <label class="ios-btn flex items-center justify-center gap-2 p-2.5 bg-white border-2 border-dashed border-cyan-300 rounded-xl cursor-pointer text-center">
+                                    <i class="fa-solid fa-receipt text-cyan-600 text-sm"></i>
+                                    <span id="outDkPhotoLabel" class="text-[11px] font-semibold text-cyan-800 truncate">Take the Dharam Kanta Slip Photo</span>
+                                    <input type="file" id="outDkPhoto" data-up="gate-out-store-dkslip" accept="image/*" capture="environment" class="hidden" onchange="handleCompressedUpload(this, 'outDkPhotoLabel', 'outDkPreviewImg', 'outDk', 'outDkPhotoBox').then(validateOutwardForm)">
+                                </label>
+                                <div id="outDkPhotoBox" class="hidden mt-2 rounded-xl overflow-hidden border border-cyan-200 h-24 bg-white">
+                                    <img id="outDkPreviewImg" class="gp-fit" alt="Dharam Kanta Slip">
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -1300,28 +1349,6 @@
                         <input type="text" id="visSeqNo" readonly tabindex="-1" class="w-full px-3.5 py-3 bg-emerald-50 border border-emerald-100 rounded-xl text-sm font-mono font-extrabold text-emerald-800 focus:outline-none">
                     </div>
 
-                    <!-- 1st Input: Mobile No (Strictly 10-Digit Numeric & Auto-loads previous visitor record) -->
-                    <div>
-                        <div class="flex items-center justify-between mb-1">
-                            <label class="block text-[11px] font-bold text-gray-400 uppercase">Mobile No (10-Digit Numeric) *</label>
-                            <span id="visLookupBadge" class="text-[10px] font-bold text-gray-400">Auto-fill on 10 digits</span>
-                        </div>
-                        <input type="tel" id="mobileNo" list="visitorMobileDatalist" onkeydown="restrictMobileKeydown(event)" onpaste="handleMobilePaste(event)" oninput="lookupVisitorByMobile()" inputmode="numeric" required pattern="\d{10}" minlength="10" maxlength="10" placeholder="Enter 10-digit mobile number" class="w-full px-3.5 py-3 bg-emerald-50/60 border border-emerald-200 rounded-xl text-sm font-mono font-bold tracking-wide text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
-                        <datalist id="visitorMobileDatalist"></datalist>
-                    </div>
-
-                    <!-- Visitor Name & Vehicle No -->
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Visitor Full Name *</label>
-                            <input type="text" id="visitorName" required placeholder="Enter visitor name" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
-                        </div>
-                        <div>
-                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle No</label>
-                            <input type="text" id="vehicleNo" list="gateVehicleList" autocomplete="off" placeholder="Optional" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm uppercase font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
-                        </div>
-                    </div>
-
                     <!-- Visitor Type (VISITOR TYPE in section 7): Meeting / Interview / Working; Working also asks the Firm Name (a party
                          of the list, gateCombo), and such a visitor can be booked in the ERP Inward by his Gate Entry No.
                          (sql/GATE_VISITOR_WORKING_MIGRATION.sql) -->
@@ -1344,6 +1371,28 @@
                         </div>
                     </div>
 
+                    <!-- 1st Input: Mobile No (Strictly 10-Digit Numeric & Auto-loads previous visitor record) -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase">Mobile No (10-Digit Numeric) *</label>
+                            <span id="visLookupBadge" class="text-[10px] font-bold text-gray-400">Auto-fill on 10 digits</span>
+                        </div>
+                        <input type="tel" id="mobileNo" list="visitorMobileDatalist" onkeydown="restrictMobileKeydown(event)" onpaste="handleMobilePaste(event)" oninput="lookupVisitorByMobile()" inputmode="numeric" required pattern="\d{10}" minlength="10" maxlength="10" placeholder="Enter 10-digit mobile number" class="w-full px-3.5 py-3 bg-emerald-50/60 border border-emerald-200 rounded-xl text-sm font-mono font-bold tracking-wide text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
+                        <datalist id="visitorMobileDatalist"></datalist>
+                    </div>
+
+                    <!-- Visitor Name & Vehicle No -->
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Visitor Full Name *</label>
+                            <input type="text" id="visitorName" required placeholder="Enter visitor name" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-gray-400 uppercase mb-1">Vehicle No</label>
+                            <input type="text" id="vehicleNo" list="gateVehicleList" autocomplete="off" placeholder="Optional" class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm uppercase font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
+                        </div>
+                    </div>
+
                     <!-- No. of Persons on this pass (− / + or typed), 1 to 99 -->
                     <div>
                         <label for="visPersons" class="block text-[11px] font-bold text-gray-400 uppercase mb-1">No. of Persons *</label>
@@ -1358,7 +1407,7 @@
                     <div>
                         <div class="flex items-center justify-between mb-1">
                             <label class="block text-[11px] font-bold text-gray-400 uppercase">Whom to Meet *</label>
-                            <span class="text-[10px] font-semibold text-emerald-600">Approves with his PIN</span>
+                            <span id="visHostHint" class="text-[10px] font-semibold text-emerald-600">Approves with his PIN</span>
                         </div>
                         <div class="relative">
                             <input type="text" id="hostName" autocomplete="off" required placeholder="Type to search the person..." class="w-full px-3.5 py-3 bg-gray-100/80 border border-gray-200/80 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white">
@@ -2746,6 +2795,7 @@
             inBill: null,
             inItem: null,
             inDkVehicle: null,
+            outDk: null,   // Out From Store › Dharam Kanta Slip Photo
             outPass: null,
             outItem: null,
             dispVehicle: null,
@@ -2972,6 +3022,7 @@
                 GATE_SOURCES.forEach(s => { m[s.key] = Array.isArray(d[s.key]) ? d[s.key] : []; });
                 GATE_MASTERS = m; GATE_OFFLINE = false;
                 inwApLoad(true);   // the Inward Whom to Approve list (ERP Dropdown Master) with the other lists
+                visHostListsLoad(true);   // Whom to Meet by Visitor Type (ERP Dropdown Master erp_gateVisHost_<CODE>)
                 gateLoadInactiveVehicles();   // Packing › Vehicles › Deactivate: out of the vehicle lists
                 writeLS(GATE_MASTERS_KEY, m);
                 trWinLoad(true);   // the Transfer pass window (the Admin's hours)
@@ -3908,7 +3959,7 @@
             gateCombo({ inputId: 'inPartyName', listId: 'inPartyList', options: inwardPartyOptions, emptyText: 'No such party. Use Add Party if it is new.', onPick: inwardPartyPicked });
             gateCombo({ inputId: 'dispDkSlipNo', listId: 'dispDkSlipList', options: dispDkSlipOptions, emptyText: 'No Dharam Kanta Slip with a packing slip / waste bill on its vehicle. Weigh the empty vehicle in Dharam Kanta, then make its packing slip in the ERP.', onPick: lookupDispatchDkSlip });
             gateCombo({ inputId: 'storePassSelect', listId: 'storePassList', options: storePassOptions, emptyText: "No Store Outward of today to check out. Tap the refresh button at the top if one was just made.", onPick: fetchStoreGatePassDetails });
-            gateCombo({ inputId: 'hostName', listId: 'hostNameList', options: visHostOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve a visitor.' });
+            gateCombo({ inputId: 'hostName', listId: 'hostNameList', options: visHostTypeOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve a visitor.' });
             gateCombo({ inputId: 'visFirm', listId: 'visFirmList', options: hydraSupplierOptions, emptyText: 'No such party. Use Add Party if it is new.' });
             gateCombo({ inputId: 'hydraSupplierName', listId: 'hydraSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
             { const ovb = document.getElementById('outTrVehicle'); if (ovb && ovb.form) ovb.form.addEventListener('reset', () => setTimeout(outVehRtoPaint, 0)); }
@@ -3917,7 +3968,7 @@
             gateCombo({ inputId: 'hydraApprover', listId: 'hydraApproverList', options: visHostOptions, emptyText: 'No such ERP user. Only a person with an ERP login can approve a Hydra / JCB.' });
             gateCombo({ inputId: 'smpSupplier', listId: 'smpSupplierList', options: hydraSupplierOptions, emptyText: 'No such supplier. Use Add Party if it is new.' });
             gateCombo({ inputId: 'smpPerson', listId: 'smpPersonList', options: smpEmpOptions, emptyText: 'No such employee in the Employee Master.', onPick: smpPersonPicked });
-            gateCombo({ inputId: 'outTrVehicle', listId: 'outTrVehicleList', options: vehComboOptions, free: true, emptyText: 'No such vehicle in Packing › Vehicles: type the number.', onPick: v => vehPickDriver_(v, 'outTrDriver', outVehRtoPaint) });   // Out From Store / Send to Unit
+            gateCombo({ inputId: 'outTrVehicle', listId: 'outTrVehicleList', options: vehComboOptions, free: true, emptyText: 'No such vehicle in Packing › Vehicles: type the number.', onPick: v => { vehPickDriver_(v, 'outTrDriver', outVehRtoPaint); validateOutwardForm(); } });   // Out From Store / Send to Unit
             gateCombo({ inputId: 'oaVehicle', listId: 'oaVehicleList', options: vehComboOptions, free: true, emptyText: 'No such vehicle in Packing › Vehicles: type the number.', onPick: v => vehPickDriver_(v, 'oaDriver') });   // Out Through Approval Basis
             gateCombo({ inputId: 'oaPerson', listId: 'oaPersonList', options: smpEmpOptions, free: true, emptyText: 'No such employee: type the name.' });   // Receiver / Person of an Out entry on approval basis
             const rn = document.getElementById('inRefNo'), rt = document.getElementById('inRefType');
@@ -4333,6 +4384,7 @@
                 if (stWinHours() && !OUT_STORE_TR) trWinLoad(true).then(() => { try { refreshMasterDropdowns(); } catch (e) { } });
                 try { rtoLoad(false); outVehRtoPaint(); } catch (e) { }   // RTO code list for the vehicle's State / District
                 gateFillNo(OUT_STORE_TR ? 'TRN' : 'OUT', 'outStoreOutwardNo', 'outStoreOutwardNoHint');   // Send to Unit-X has its own Transfer No. series
+                outDkReset();   // Dharam Kanta slip off, every time the form opens
                 document.getElementById('storeFetchedBox').classList.add('hidden');
                 document.getElementById('storeBillBox').classList.add('hidden');
                 document.getElementById('outItemLabel').textContent = 'Mandatory Photo';
@@ -4918,6 +4970,7 @@
             { const nl = document.getElementById('outStoreNoLabel'); if (nl) nl.textContent = tr ? 'Transfer No *' : 'Outward No *'; }
             document.getElementById('outTrTo').textContent = GATE_OTHER_UNIT + ' (' + GATE_OTHER_NAME + ')';
             document.getElementById('outTrToRow').classList.toggle('hidden', !tr);
+            { const dw = document.getElementById('outDkWrap'); if (dw) dw.classList.toggle('hidden', tr); if (tr && OUT_DK) outDkReset(); }
             /* Vehicle No / Driver / Person are asked only on Out From Store: the Send to Unit-X form has neither (the entry then reads vehicle N/A, 'Store Transfer') */
             { const vr = document.getElementById('outTrVehRow'); if (vr) vr.classList.toggle('hidden', tr); if (tr) { ['outTrVehicle', 'outTrDriver'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); } }
             document.getElementById('outStorePassNote').textContent = tr
@@ -5048,12 +5101,92 @@
             validateOutwardForm();
         }
 
+        /* OUT FROM STORE › DHARAM KANTA (Weighbridge) toggle: see the markup. OUT_DK = on. The slips offered = the Dharam Kanta slips saved for the
+           typed Vehicle No. that are still waiting (dkAwaitingDispatch: not dispatched, not exited, not expired), carry a Tare, and have NO packing
+           slip / waste bill loaded on them (those leave through Out From Dispatch / Waste). One slip = it is chosen by itself. */
+        let OUT_DK = false, OUT_DK_VEH = '';
+        function outDkPaint() {
+            document.getElementById('outDkFields').classList.toggle('hidden', !OUT_DK);
+            const badge = document.getElementById('outDkToggleBadge');
+            badge.textContent = OUT_DK ? '✓ Added' : '+ Add Slip';
+            badge.className = 'text-[10px] font-bold ' + (OUT_DK ? 'bg-emerald-500' : 'bg-cyan-600') + ' text-white px-2.5 py-1 rounded-full';
+            // Vehicle No.: optional without a Dharam Kanta slip, compulsory with one (the slip is found by it)
+            const vr = document.getElementById('outTrVehReq');
+            if (vr) { vr.textContent = OUT_DK ? '*' : '(optional)'; vr.className = OUT_DK ? 'text-red-600 font-extrabold' : 'normal-case font-semibold text-gray-400'; }
+        }
+        const outDkLoaded = d => { const ld = DK_LOADED && DK_LOADED[d.id]; return !!(ld && ld.ok && ld.n > 0); };
+        function outDkSlipsFor(veh) {
+            const k = dkVehKey(veh);
+            if (!k) return [];
+            return dkAwaitingDispatch().filter(d => dkVehKey(d.vehicle) === k && parseTareFromDkEntry(d) > 0 && !outDkLoaded(d));
+        }
+        function outDkChosen() {
+            const id = (document.getElementById('outDkSlip') || {}).value || '';
+            return id ? outDkSlipsFor(document.getElementById('outTrVehicle').value).find(d => d.id === id) || null : null;
+        }
+        function outDkCalc() {
+            const d = outDkChosen(), tare = d ? parseTareFromDkEntry(d) : 0, gross = parseFloat(document.getElementById('outDkGross').value) || 0;
+            document.getElementById('outDkTare').value = d ? tare : '';
+            document.getElementById('outDkNet').value = d && gross > 0 ? Math.round((gross - tare) * 100) / 100 : '';
+        }
+        // the slip list of the vehicle in the box (kept when it is still there; one slip = chosen by itself)
+        function outDkFill() {
+            if (!OUT_DK) return;
+            const veh = (document.getElementById('outTrVehicle').value || '').trim(), sel = document.getElementById('outDkSlip'), hint = document.getElementById('outDkSlipHint');
+            const k = dkVehKey(veh), slips = outDkSlipsFor(veh), cur = sel.value;
+            if (k !== OUT_DK_VEH) {   // a new vehicle: read whether packing slips / waste bills are loaded on its slips (then fill again)
+                OUT_DK_VEH = k;
+                const all = k ? getAllDharamKantaSlips().filter(d => dkVehKey(d.vehicle) === k && !d.deleted_at) : [];
+                if (all.length) dkLoadedRefresh(all).then(() => { if (OUT_DK && OUT_DK_VEH === k) { outDkFill(); validateOutwardForm(); } }).catch(() => { });
+            }
+            sel.innerHTML = (slips.length !== 1 ? '<option value="">' + (slips.length ? 'Choose the slip…' : '— none —') + '</option>' : '')
+                + slips.map(d => '<option value="' + esc(d.id) + '">' + esc(d.id + ' · Tare ' + parseTareFromDkEntry(d) + ' Kg · ' + gxFmt(d.inTime)) + '</option>').join('');
+            sel.value = slips.some(d => d.id === cur) ? cur : slips.length === 1 ? slips[0].id : '';
+            hint.className = 'text-[10px] font-semibold mt-1 leading-snug ' + (k && !slips.length ? 'text-red-600' : 'text-cyan-700');
+            hint.textContent = !k ? 'Enter the Vehicle No. above first.'
+                : !slips.length ? 'No saved Dharam Kanta slip (with a Tare) of ' + veh.toUpperCase() + ' is waiting. Weigh the empty vehicle at Dharam Kanta first.'
+                : slips.length + ' saved slip' + (slips.length > 1 ? 's' : '') + ' of ' + veh.toUpperCase() + '.';
+            outDkCalc();
+        }
+        function outDkPick() { outDkCalc(); validateOutwardForm(); }
+        function toggleOutDk() {
+            OUT_DK = !OUT_DK;
+            OUT_DK_VEH = '';
+            outDkPaint();
+            outDkFill();
+            validateOutwardForm();
+            if (OUT_DK) setTimeout(() => { const v = document.getElementById('outTrVehicle'); const g = document.getElementById(v && v.value ? 'outDkGross' : 'outTrVehicle'); if (g) g.focus(); }, 150);
+        }
+        function outDkReset() {
+            OUT_DK = false; OUT_DK_VEH = '';
+            ['outDkGross', 'outDkTare', 'outDkNet', 'outDkPhoto'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+            const sel = document.getElementById('outDkSlip'); if (sel) sel.innerHTML = '';
+            tempPhotos.outDk = null;
+            document.getElementById('outDkPhotoLabel').textContent = 'Take the Dharam Kanta Slip Photo';
+            document.getElementById('outDkPhotoBox').classList.add('hidden');
+            outDkPaint();
+        }
+        // what the Dharam Kanta slip still needs (empty = ready, or the toggle is off)
+        function outDkMissing() {
+            if (!OUT_DK) return '';
+            if (!(document.getElementById('outTrVehicle').value || '').trim()) return 'Enter the Vehicle No. (the Dharam Kanta slip is found by it)';
+            const d = outDkChosen();
+            if (!d) return outDkSlipsFor(document.getElementById('outTrVehicle').value).length ? 'Choose the Dharam Kanta Slip No.' : 'No saved Dharam Kanta slip for this vehicle';
+            const gross = parseFloat(document.getElementById('outDkGross').value) || 0, tare = parseTareFromDkEntry(d);
+            if (!(gross > 0)) return 'Enter the Gross Wt (Kg) of the Dharam Kanta slip';
+            if (gross < tare) return 'Gross Wt cannot be less than the Tare ' + tare + ' Kg';
+            if (!tempPhotos.outDk) return 'Take the Dharam Kanta Slip Photo';
+            return '';
+        }
+
         function validateOutwardForm() {
             const passSelected = document.getElementById('storePassSelect').value !== '';
             const hasItemPhoto = Boolean(tempPhotos.outItem);   // the gate pass = the Store Bill, fetched by itself
             const btn = document.getElementById('outwardSubmitBtn');
+            if (OUT_DK && !OUT_STORE_TR) outDkFill();
+            const dkMiss = OUT_STORE_TR ? '' : outDkMissing();
 
-            if (passSelected && hasItemPhoto) {
+            if (passSelected && hasItemPhoto && !dkMiss) {
                 btn.disabled = false;
                 btn.className = 'ios-btn w-full ' + (OUT_STORE_TR ? 'bg-purple-600 shadow-purple-500/30' : 'bg-orange-500 shadow-orange-500/30') + ' text-white font-bold py-3.5 rounded-2xl shadow-lg flex items-center justify-center gap-2 text-sm';
                 btn.innerHTML = OUT_STORE_TR ? '<i class="fa-solid fa-truck-arrow-right"></i> Send Out to ' + esc(GATE_OTHER_UNIT) : '<i class="fa-solid fa-right-from-bracket"></i> Confirm Store Exit';
@@ -5061,7 +5194,8 @@
                 btn.disabled = true;
                 btn.className = 'ios-btn w-full bg-gray-300 text-gray-500 font-bold py-3.5 rounded-2xl flex items-center justify-center gap-2 text-sm transition-all';
                 btn.innerHTML = !passSelected ? '<i class="fa-solid fa-lock"></i> Choose the Store Gate Pass No'
-                    : '<i class="fa-solid fa-lock"></i> Upload the Item Photo to ' + (OUT_STORE_TR ? 'Send' : 'Exit');
+                    : !hasItemPhoto ? '<i class="fa-solid fa-lock"></i> Upload the Item Photo to ' + (OUT_STORE_TR ? 'Send' : 'Exit')
+                    : '<i class="fa-solid fa-lock"></i> ' + esc(dkMiss);
             }
         }
 
@@ -5071,6 +5205,8 @@
             const passNo = document.getElementById('storePassSelect').value;
             const data = getStorePass(passNo);
             if (!data) return;
+            const dkMissNow = OUT_STORE_TR ? '' : outDkMissing();
+            if (dkMissNow) { validateOutwardForm(); return showIosBanner(dkMissNow, 'error'); }
             // Everything checked: now TAKE the Outward No. (a Unit Transfer takes its own Transfer No., series TRN) (and the Store Bill, if it is still on its way)
             gateSaving.OUT = true;
             let customOutwardNo, bill = null;
@@ -5109,6 +5245,15 @@
             // the same Vehicle No / Driver / Remarks boxes as the Send form
             const oval = id => (document.getElementById(id).value || '').trim();
             const oVeh = oval('outTrVehicle').toUpperCase(), oDrv = oval('outTrDriver'), oRem = oval('outTrRemarks');
+            // DHARAM KANTA slip: the saved slip of this vehicle that was chosen (read again: it may have been used meanwhile)
+            let dk = null, dkSlipE = null;
+            if (OUT_DK) {
+                dkSlipE = outDkChosen();
+                if (!dkSlipE) return showIosBanner('The chosen Dharam Kanta slip is not waiting any more (used on another phone?). Choose it again and press Confirm.', 'error');
+                const gross = Math.round((parseFloat(oval('outDkGross')) || 0) * 100) / 100, tare = parseTareFromDkEntry(dkSlipE);
+                dk = { slip: dkSlipE.id, auto: false, gross, tare, net: Math.round((gross - tare) * 100) / 100, uid: dkSlipE.uid || null };
+            }
+            const dkTxt = dk ? ' • DK Slip: ' + dk.slip + ' · Gross: ' + dk.gross + ' · Tare: ' + dk.tare + ' · Net: ' + dk.net + ' Kg' : '';
             const newOutward = {
                 id: customOutwardNo,
                 category: 'OUTWARD',
@@ -5116,11 +5261,13 @@
                 name: data.party,
                 mobile: oDrv || 'Store Exit',
                 vehicle: oVeh || 'N/A',
-                host: `Store Pass: ${passNo} | Qty: ${data.qty}${oDrv ? ' | ' + oDrv : ''}`,
-                purpose: `${data.item} • ${billNote} • Item Photo ✓${oRem ? ' • ' + oRem : ''}`,
+                host: `Store Pass: ${passNo} | Qty: ${data.qty}${oDrv ? ' | ' + oDrv : ''}${dk ? ' | DK: ' + dk.slip : ''}`,
+                purpose: `${data.item} • ${billNote} • Item Photo ✓${dkTxt}${oRem ? ' • ' + oRem : ''}`,
                 items: data.item, qty: data.qty, driver: oDrv, remarks: oRem,
                 passPhoto: bill ? bill.img : null, passPdf: bill ? bill.url : null,
                 itemPhoto: tempPhotos.outItem,
+                dk: dk || undefined, grossWeight: dk ? dk.gross : undefined,
+                billPhoto: dk ? tempPhotos.outDk : undefined, dkPhotoField: dk ? 'billPhoto' : undefined,   // the Dharam Kanta Slip Photo
                 guard: `${appSettings.guardName} (${appSettings.shiftName})`,
                 inTime: new Date().toISOString(),
                 outTime: new Date().toISOString(),
@@ -5128,12 +5275,25 @@
             };
 
             commitEntry(newOutward);
+            // the Dharam Kanta slip is used up: closed like an Exit (dkExitAt), so no other form, Packing or Waste Sale offers it again
+            if (dkSlipE) {
+                const nowIso = new Date().toISOString();
+                dkSlipE.dkExitAt = nowIso;
+                dkSlipE.dkExit = { at: nowIso, by: appSettings.guardName, via: 'STORE_OUT', outNo: customOutwardNo, passNo, gross: dk.gross, net: dk.net, remark: 'Out From Store ' + customOutwardNo };
+                dkSlipE.status = 'OUT'; dkSlipE.outTime = nowIso; dkSlipE.grossWeight = dk.gross;
+                dkSlipE.outRemarks = 'Out From Store ' + customOutwardNo + ' (' + passNo + ') · Gross ' + dk.gross + ' Kg';
+                dkSlipE.outGuard = `${appSettings.guardName} (${appSettings.shiftName})`;
+                dkSlipE.purpose = String(dkSlipE.purpose || '') + ' • Out From Store ' + customOutwardNo;
+                touchEntry(dkSlipE, false);
+                try { renderDkPending(); } catch (x) { }
+            }
             this.reset();
             fetchStoreGatePassDetails();
             tempPhotos.outPass = null;
             tempPhotos.outItem = null;
+            outDkReset();
             showView('actionMenu');
-            showIosBanner(`Store Exit ${customOutwardNo} Recorded (${passNo})`, 'success');
+            showIosBanner(`Store Exit ${customOutwardNo} Recorded (${passNo})${dk ? ' · Dharam Kanta ' + dk.slip + ' · Net ' + dk.net + ' Kg' : ''}`, 'success');
             openPassModal(newOutward.id);
         });
 
@@ -6285,7 +6445,7 @@
             form.reset();
             tempPhotos.visPerson = null;
             tempPhotos.visVehicle = null;
-            gateFillNo('VIS', 'visSeqNo', 'visSeqNoHint'); visTypesLoad(false);
+            gateFillNo('VIS', 'visSeqNo', 'visSeqNoHint'); visTypesLoad(false); visHostListsLoad(false); visHostHint();
 
             const badge = document.getElementById('visLookupBadge');
             badge.textContent = 'Auto-fill on 10 digits';
@@ -6508,6 +6668,10 @@
             const w = visTypeNeedsStore(document.getElementById('visType').value);
             document.getElementById('visFirmRow').classList.toggle('hidden', !w);
             if (!w && GATE_COMBOS.visFirm) GATE_COMBOS.visFirm.set('', true);
+            // WHOM TO MEET BY VISITOR TYPE: a person who is not in the new type's list is taken out of the box
+            const hc = GATE_COMBOS.hostName, hv = document.getElementById('hostName');
+            if (hc && hv && hv.value && !hc.match(hv.value)) hc.set('', true);
+            visHostHint();
         }
         const visTypeLine = e => e && e.visitorType ? (e.visitorTypeLabel || VIS_TYPES[e.visitorType] || e.visitorType) + (e.foc ? ' · FOC' : '') + (e.firm ? ' · ' + e.firm : '') + ' · ' : '';
 
@@ -6671,6 +6835,69 @@
                 hay: [h.emp, h.dept, h.desig].filter(Boolean).join(' '),
                 id: h.id, emp: h.emp, dept: h.dept
             }));
+        }
+
+        /* WHOM TO MEET BY VISITOR TYPE + GATE (2026-12-23): ONE table in the ERP Dropdown Master, key erp_gateVisHost (store-core.js
+           sarvVhMainHtml_): one row per person, value JSON {name, emp, gate: G1 | G2 | BOTH, types: [CODE]}. Read straight from
+           sales_dropdowns like the Inward approver list, with the masters and when the form opens (every 5 min at most), kept on the
+           phone for offline use; only the rows of THIS gate (GATE_ID) or Both are kept, as {CODE: ["NAME (EMP CODE)"]}. Older rows of
+           the per-type keys erp_gateVisHost_<CODE> ("NAME (EMP CODE)") count as Both until the ERP's next Save moves them.
+           Whom to Meet then offers ONLY that type's people; a type nobody is ticked for at this gate (or no type chosen yet) = every
+           ERP user, as before. The Emp Code finds the person's ERP login (VIS_HOSTS / gate_vis_host_). */
+        var VIS_HL;   // {at, lists:{CODE:[values]}} | null
+        const VIS_HL_KEY = 'gate1_vis_hostlists_v1', VIS_HL_PRE = 'erp_gateVisHost_';
+        function visHostLists() { if (VIS_HL === undefined) VIS_HL = readLS(VIS_HL_KEY, null); return (VIS_HL && VIS_HL.lists) || {}; }
+        async function visHostListsLoad(force) {
+            visHostLists();
+            if (!force && VIS_HL && Date.now() - new Date(VIS_HL.at).getTime() < 300000) return;
+            if (navigator.onLine === false) return;
+            try {
+                if (!gateSb) gateSb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+                const { data, error } = await gateSb.from('sales_dropdowns').select('id,key,value').like('key', 'erp_gateVisHost%').order('id');
+                if (error) return;
+                const lists = {};
+                const me = GATE_ID === 'G1' ? 'G1' : 'G2';
+                const put = (c, v) => { c = String(c || '').toUpperCase().replace(/[^A-Z0-9_]/g, ''); v = String(v || '').trim(); if (!c || !v) return; const l = lists[c] = lists[c] || []; if (l.indexOf(v) < 0) l.push(v); };
+                (data || []).forEach(r => {
+                    const k = String(r.key || '');
+                    if (k === 'erp_gateVisHost') {
+                        let o = null; try { o = JSON.parse(r.value); } catch (e) {}
+                        if (!o || !o.name || !Array.isArray(o.types)) return;
+                        if (o.gate !== 'BOTH' && o.gate !== me) return;
+                        const v = String(o.name).trim() + (o.emp ? ' (' + String(o.emp).trim() + ')' : '');
+                        o.types.forEach(c => put(c, v));
+                    } else if (k.indexOf(VIS_HL_PRE) === 0) put(k.slice(VIS_HL_PRE.length), r.value);   // older per-type list = Both
+                });
+                VIS_HL = { at: new Date().toISOString(), lists };
+                writeLS(VIS_HL_KEY, VIS_HL);
+                visHostHint();
+            } catch (e) { /* offline / no table: the last lists stay */ }
+        }
+        const visHostCode = () => String((document.getElementById('visType') || {}).value || '').toUpperCase();
+        function visHostTypeOptions() {
+            const code = visHostCode(), vals = code ? (visHostLists()[code] || []) : [];
+            if (!vals.length) return visHostOptions();
+            const users = (VIS_HOSTS && Array.isArray(VIS_HOSTS.hosts)) ? VIS_HOSTS.hosts : [];
+            const emps = GATE_MASTERS.hosts || [];
+            const parsed = vals.map(v => { const m = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(v); return { name: (m ? m[1] : v).trim(), emp: m ? m[2].trim() : '' }; });
+            const count = {};
+            parsed.forEach(p => { const k = normKey(p.name); count[k] = (count[k] || 0) + 1; });
+            return parsed.filter(p => p.name).map(p => {
+                const u = users.find(x => p.emp && normKey(x.empCode) === normKey(p.emp)) || (!p.emp ? users.find(x => normKey(x.name) === normKey(p.name)) : null);
+                const em = emps.find(x => p.emp && normKey(x.empCode) === normKey(p.emp));
+                const dept = (u && u.dept) || (em && em.dept) || '', desig = (u && u.desig) || (em && em.desig) || '';
+                return {
+                    value: count[normKey(p.name)] > 1 && p.emp ? p.name + ' (' + p.emp + ')' : p.name,
+                    sub: [desig, dept].filter(Boolean).join(' · ') + (users.length && !u ? ' · no ERP login: the Admin approves' : ''),
+                    hay: [p.emp, desig, dept].filter(Boolean).join(' '),
+                    id: u ? u.id : null, emp: p.emp || (u && u.empCode) || '', dept
+                };
+            });
+        }
+        function visHostHint() {
+            const el = document.getElementById('visHostHint'); if (!el) return;
+            const code = visHostCode(), n = code ? (visHostLists()[code] || []).length : 0;
+            el.textContent = !code ? 'Choose the Visitor Type first' : n ? n + ' for ' + (VIS_TYPES[code] || code) + ' · approves with PIN' : 'Any ERP user · approves with PIN';
         }
 
         // A decision just arrived (PENDING -> APPROVED / REJECTED): banner once. Returns true when it did.
@@ -10031,7 +10258,7 @@
             renderPassApproval(entry);
             const photoList = [];
             const add = (f, label) => { const src = photoOf(entry, f); if (src) photoList.push({ label, src }); };
-            add('billPhoto', isDispatch(entry) ? 'Dharam Kanta Photo' : 'Bill Photo'); add('itemPhoto', 'Item Photo'); add('passPhoto', entry.passPdf ? 'Store Bill' : 'Gate Pass Photo');
+            add('billPhoto', isDispatch(entry) ? 'Dharam Kanta Photo' : entry.dkPhotoField === 'billPhoto' ? 'Dharam Kanta Slip Photo' : 'Bill Photo'); add('itemPhoto', 'Item Photo'); add('passPhoto', entry.passPdf ? 'Store Bill' : 'Gate Pass Photo');
             add('visitorPhoto', entry.category === 'EMPLOYEE' ? 'Employee Photo' : 'Visitor Photo'); add('vehiclePhoto', 'Vehicle Photo');
             add('inwardPhoto', 'Hydra Inward Photo'); add('stopPhoto', 'Work Complete Photo'); add('outPhoto', isHydra(entry) ? 'Hydra at Out' : isSample(entry) ? 'Item at Return' : 'Visitor at Out');
 
@@ -10878,7 +11105,7 @@
     <!-- Between Gate-1 and Gate-2 (unit transfer, visitor moving units, vehicle cross-check): shared by both gates -->
     <script src="gate-link.js?v=20261223a"></script>
     <script src="report-style.js?v=20261217a"></script>
-    <script src="gate-reports.js?v=20261217g"></script>
+    <script src="gate-reports.js?v=20261223a"></script>
     <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>

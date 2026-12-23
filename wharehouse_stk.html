@@ -476,7 +476,7 @@
     /* Barcode Scan tab: with the Rack Barcode Convention card hidden, the scan form uses the whole row (desktop) */
     @media (min-width: 1024px) { body:not(.view-mobile) #scanFormCol.scan-wide { grid-column: span 12 / span 12; } }
   </style>
-<link rel="stylesheet" href="tw/wharehouse_stk.css?v=c6119244" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/wharehouse_stk.css?v=1137c6ed" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
 
@@ -632,6 +632,9 @@
         </button>
         <button type="button" data-tab="logs" id="navTabLogs" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
           4. Movement Audit Log
+        </button>
+        <button type="button" data-tab="brandstock" id="navTabBrandStock" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
+          6. SKU Type Stock
         </button>
         <button type="button" data-tab="admin" id="navTabAdmin" class="tab-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap transition">
           5. Rack Admin
@@ -1108,6 +1111,24 @@
       </div>
     </section>
 
+    <!-- TAB 6: SKU TYPE STOCK (Brand Master SKU Type → the warehouse stock of its SKUs: Packs / Pcs / Weight) -->
+    <section id="view-brandstock" class="tab-view hidden">
+      <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 sm:p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <h2 id="bsTitle" class="text-base sm:text-lg font-bold text-slate-900">Stock by SKU Type</h2>
+            <p id="bsSub" class="text-xs text-slate-500">Choose a Brand Master SKU Type: its SKUs' stock in the warehouse, item-wise.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="bsChange" class="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Change SKU Type</button>
+            <button type="button" id="bsExcel" class="px-3 py-1.5 rounded-full bg-[#34c759] hover:bg-[#2db34f] text-white text-xs font-semibold transition">⬇ Download Excel (.xlsx)</button>
+            <button type="button" id="bsCsv" class="px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">⬇ CSV</button>
+          </div>
+        </div>
+        <div id="bsBody"></div>
+      </div>
+    </section>
+
     <!-- TAB 5: RACK ADMIN (FLOOR/RACK MANAGER + ITEM MANAGER + DASHBOARD EDITOR + DB BACKUP) -->
     <section id="view-admin" class="tab-view hidden space-y-5">
       <!-- Admin Header & Sub-Navigation -->
@@ -1451,6 +1472,12 @@
         <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
       </svg>
       <span>Logs</span>
+    </button>
+    <button type="button" data-mobile-tab="brandstock" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-semibold text-slate-500">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 7l9-4 9 4-9 4-9-4zm0 5l9 4 9-4M3 17l9 4 9-4" />
+      </svg>
+      <span>SKU Type</span>
     </button>
     <button type="button" data-mobile-tab="admin" class="mobile-tab-btn flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl text-[10px] font-semibold text-slate-500">
       <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -3224,6 +3251,200 @@
       }
 
       /* =====================================================================
+         6. SKU TYPE STOCK (2026-12-23, no SQL)
+         The tab first asks, in a popup, which Brand Master SKU Type (SARV-FIRST / SARV-SECOND / OTHER-BRAND ... every value the Brand Master
+         holds, each with how many SKUs are in stock and their pcs) and then shows the warehouse stock of that type's SKUs as a table, one row
+         per SKU & Item: Std PCS, Packs (full), Loose Pcs, Total Pcs, Blanket Weight per pc (Brand Master BLANKET WEIGHT, Kg) and
+         Weight = Blanket Weight x Total Pcs, the racks it is in, with totals, search, column sort, Excel / CSV.
+         Link: brand_master.pk_item_id = the item's id (packing.item_list), read straight from the Brand Master (the page's token; kept 5 min,
+         and on this device for offline). An item with no Brand Master row = "Not linked to Brand Master"; a linked one without a type =
+         "(No SKU Type)". Only SKUs with stock in a rack are listed. A new column = one BS_COLS entry.
+         ===================================================================== */
+      const BS = { brands: null, byItem: {}, at: 0, type: null, q: '', sort: { k: 'sku', dir: 1 }, loading: false, err: '' };
+      const BS_CACHE = 'sarv_wh_brand_v1', BS_ALL = '__ALL__', BS_NOTYPE = '(No SKU Type)', BS_NOLINK = '(Not linked to Brand Master)';
+      const BS_COLS = [
+        { k: 'sr', l: '#', n: true },
+        { k: 'sku', l: 'SKU' },
+        { k: 'name', l: 'Item' },
+        { k: 'code', l: 'Brand Item Code' },
+        { k: 'type', l: 'SKU Type', allOnly: true },
+        { k: 'std', l: 'Std PCS / Pack', n: true },
+        { k: 'packs', l: 'Packs', n: true },
+        { k: 'loose', l: 'Loose Pcs', n: true },
+        { k: 'pcs', l: 'Total Pcs', n: true },
+        { k: 'bw', l: 'Blanket Wt / Pc (Kg)', n: true },
+        { k: 'wt', l: 'Weight (Kg)', n: true },
+        { k: 'racks', l: 'Racks' }
+      ];
+      async function bsLoadBrands(force) {
+        if (BS.loading) return;
+        if (!force && BS.brands && Date.now() - BS.at < 300000) return;
+        if (!BS.brands) { const c = lsGet(BS_CACHE, null); if (c && Array.isArray(c.rows)) bsSetBrands(c.rows, c.at); }
+        BS.loading = true; BS.err = '';
+        try {
+          const rows = [];
+          for (let from = 0; from < 20000; from += 1000) {   // read in pages of 1000 (one answer stops at 1000 rows)
+            const r = await fetch(SUPABASE_URL + '/rest/v1/brand_master?select=pk_item_id,item_code,sku,sku_type,blanket_weight,is_active&pk_item_id=not.is.null&order=pk_item_id', {
+              headers: { apikey: SUPABASE_ANON, Authorization: 'Bearer ' + SUPABASE_ANON, 'x-sarv-token': tokenOf(), Range: from + '-' + (from + 999) }
+            });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const d = await r.json();
+            rows.push(...d);
+            if (d.length < 1000) break;
+          }
+          bsSetBrands(rows, Date.now());
+          lsSet(BS_CACHE, { at: BS.at, rows });
+        } catch (e) { BS.err = (e && e.message) || String(e); }
+        finally { BS.loading = false; }
+      }
+      function bsSetBrands(rows, at) {
+        BS.brands = rows; BS.at = at || Date.now(); BS.byItem = {};
+        rows.forEach((b) => { const k = String(b.pk_item_id); if (!BS.byItem[k]) BS.byItem[k] = b; });
+      }
+      // every SKU with stock in a rack, with its Brand Master row (or none)
+      function bsRows() {
+        const pcsOf = {}, racksOf = {};
+        state.racks.forEach((r) => Object.keys(r.items || {}).forEach((sku) => {
+          const n = Number(r.items[sku]) || 0; if (n <= 0) return;
+          pcsOf[sku] = (pcsOf[sku] || 0) + n; (racksOf[sku] = racksOf[sku] || []).push(r.code);
+        }));
+        return state.catalog.filter((i) => pcsOf[i.sku] > 0).map((i) => {
+          const b = BS.byItem[String(i.id)] || null, std = Math.max(1, Number(i.stdPcs) || 1), pcs = pcsOf[i.sku];
+          const bw = b && b.blanket_weight != null && b.blanket_weight !== '' ? Number(b.blanket_weight) : null;
+          return { sku: i.sku, name: i.name || '', code: b ? (b.item_code || '') : '', type: b ? (String(b.sku_type || '').trim() || BS_NOTYPE) : BS_NOLINK,
+            std, packs: Math.floor(pcs / std), loose: pcs % std, pcs, bw: isFinite(bw) ? bw : null, wt: isFinite(bw) && bw != null ? Math.round(bw * pcs * 1000) / 1000 : null,
+            racks: (racksOf[i.sku] || []).sort().join(', '), inactive: (b && b.is_active === false) || i.active === false };
+        });
+      }
+      function bsTypes(rows) {
+        const g = {};
+        rows.forEach((x) => { const t = g[x.type] || (g[x.type] = { t: x.type, n: 0, pcs: 0, packs: 0, wt: 0, noWt: 0 }); t.n++; t.pcs += x.pcs; t.packs += x.packs; if (x.wt == null) t.noWt++; else t.wt += x.wt; });
+        // every SKU Type of the Brand Master, also one with nothing in stock now
+        (BS.brands || []).forEach((b) => { const t = String(b.sku_type || '').trim(); if (t && !g[t]) g[t] = { t, n: 0, pcs: 0, packs: 0, wt: 0, noWt: 0 }; });
+        const rank = (t) => (t === BS_NOTYPE ? 1 : t === BS_NOLINK ? 2 : 0);
+        return Object.values(g).sort((a, b) => rank(a.t) - rank(b.t) || a.t.localeCompare(b.t));
+      }
+      const bsNum = (v, d) => (v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: d == null ? 3 : d }));
+      function bsCss() {
+        if (document.getElementById('bsCss')) return;
+        const st = document.createElement('style'); st.id = 'bsCss';
+        st.textContent = '#bsOv{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center;}'
+          + '@media(min-width:700px){#bsOv{align-items:center}}'
+          + '#bsOv .bs-sh{background:#fff;color:#0f172a;width:100%;max-width:620px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px;}'
+          + '@media(min-width:700px){#bsOv .bs-sh{border-radius:18px}}'
+          + '#bsOv h3{font-size:16px;font-weight:800;margin:0 0 4px}#bsOv p{font-size:12px;color:#64748b;margin:0 0 12px}'
+          + '#bsOv .bs-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}'
+          + '#bsOv .bs-b{border:1.5px solid #e2e8f0;border-radius:14px;background:#f8fafc;padding:12px;text-align:left;cursor:pointer;font:inherit;color:inherit}'
+          + '#bsOv .bs-b:hover{border-color:#0071e3;background:#eff6ff}#bsOv .bs-b b{display:block;font-size:15px;font-weight:800}#bsOv .bs-b span{display:block;font-size:11.5px;color:#475569;margin-top:3px}'
+          + '#bsOv .bs-b.all{border-color:#0071e3;background:#eff6ff}#bsOv .bs-b.dim b{color:#64748b}#bsOv .bs-x{margin-top:12px;width:100%;padding:10px;border:0;border-radius:12px;background:#f1f5f9;font-weight:700;cursor:pointer}'
+          + 'body.ios-dark #bsOv .bs-sh{background:#1c1c1e;color:#f2f2f7}body.ios-dark #bsOv .bs-b{background:#2c2c2e;border-color:#3a3a3c}body.ios-dark #bsOv .bs-b span{color:#aeaeb2}body.ios-dark #bsOv .bs-x{background:#2c2c2e;color:#f2f2f7}'
+          + '#bsBody .bs-tw{overflow-x:auto}#bsBody table{width:100%;border-collapse:collapse;min-width:900px;font-size:13px}'
+          + '#bsBody th{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#64748b;text-align:left;padding:8px 10px;border-bottom:1px solid #e2e8f0;cursor:pointer;white-space:nowrap;user-select:none}'
+          + '#bsBody td{padding:8px 10px;border-bottom:1px solid #f1f5f9;vertical-align:top}#bsBody .n{text-align:right;white-space:nowrap}'
+          + '#bsBody tfoot td{font-weight:800;border-top:2px solid #cbd5e1;background:#f8fafc}#bsBody .bs-warn{color:#b45309;font-size:11px;font-weight:700}'
+          + '#bsBody .bs-tag{display:inline-block;font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:#fee2e2;color:#991b1b;margin-left:4px}'
+          + '#bsBody .bs-sum{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}#bsBody .bs-sum div{background:#f1f5f9;border-radius:12px;padding:8px 12px;font-size:12px;color:#475569}#bsBody .bs-sum b{display:block;font-size:16px;color:#0f172a}'
+          + '#bsBody .bs-q{width:100%;max-width:340px;padding:8px 11px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;margin-bottom:10px;background:#fff;color:#0f172a}'
+          + 'body.ios-dark #bsBody th{color:#aeaeb2;border-color:#3a3a3c}body.ios-dark #bsBody td{border-color:#2c2c2e}body.ios-dark #bsBody tfoot td,body.ios-dark #bsBody .bs-sum div{background:#2c2c2e;color:#d1d1d6}body.ios-dark #bsBody .bs-sum b{color:#f2f2f7}body.ios-dark #bsBody .bs-q{background:#2c2c2e;color:#f2f2f7;border-color:#3a3a3c}';
+        document.head.appendChild(st);
+      }
+      async function bsAsk() {
+        bsCss();
+        let ov = document.getElementById('bsOv');
+        if (ov) ov.remove();
+        ov = document.createElement('div'); ov.id = 'bsOv';
+        ov.innerHTML = '<div class="bs-sh" role="dialog" aria-modal="true"><h3>Choose the SKU Type</h3><p>From the Brand Master. The stock of its SKUs in the warehouse is shown item-wise.</p><div class="bs-g"><div style="padding:16px;color:#64748b;font-weight:700;">Reading the Brand Master…</div></div><button type="button" class="bs-x">Close</button></div>';
+        document.body.appendChild(ov);
+        ov.addEventListener('click', (e) => {
+          if (e.target === ov || e.target.classList.contains('bs-x')) { ov.remove(); if (BS.type == null) switchTab('racks'); return; }
+          const b = e.target.closest('[data-bst]'); if (!b) return;
+          BS.type = b.getAttribute('data-bst'); BS.q = ''; ov.remove(); bsRender();
+        });
+        const paint = () => {
+          if (!document.getElementById('bsOv')) return;
+          const rows = bsRows(), types = bsTypes(rows);
+          const card = (val, t, cls) => '<button type="button" class="bs-b ' + (cls || '') + '" data-bst="' + escapeHtml(val) + '"><b>' + escapeHtml(t.t) + '</b><span>' + t.n + ' SKU' + (t.n === 1 ? '' : 's') + ' in stock · ' + bsNum(t.packs, 0) + ' packs</span><span>' + bsNum(t.pcs, 0) + ' pcs' + (t.n ? ' · ' + bsNum(t.wt, 1) + ' Kg' + (t.noWt ? ' (' + t.noWt + ' without weight)' : '') : '') + '</span></button>';
+          const all = types.reduce((a, t) => ({ t: 'All SKU Types', n: a.n + t.n, pcs: a.pcs + t.pcs, packs: a.packs + t.packs, wt: a.wt + t.wt, noWt: a.noWt + t.noWt }), { t: 'All SKU Types', n: 0, pcs: 0, packs: 0, wt: 0, noWt: 0 });
+          ov.querySelector('.bs-g').innerHTML = (BS.err && !BS.brands ? '<div style="grid-column:1/-1;color:#b91c1c;font-weight:700;font-size:12.5px;">The Brand Master could not be read (' + escapeHtml(BS.err) + ').</div>' : '')
+            + types.map((t) => card(t.t, t, t.n ? '' : 'dim')).join('') + card(BS_ALL, all, 'all');
+        };
+        paint();
+        await bsLoadBrands(false);
+        paint();
+      }
+      function bsVisible() {
+        const t = BS.type, q = String(BS.q || '').toUpperCase().split(/\s+/).filter(Boolean);
+        let rows = bsRows().filter((x) => t === BS_ALL || x.type === t);
+        if (q.length) rows = rows.filter((x) => { const h = (x.sku + ' ' + x.name + ' ' + x.code + ' ' + x.type + ' ' + x.racks).toUpperCase(); return q.every((w) => h.includes(w)); });
+        const k = BS.sort.k, d = BS.sort.dir, col = BS_COLS.find((c) => c.k === k) || {};
+        rows.sort((a, b) => {
+          const va = a[k], vb = b[k];
+          if (col.n) return ((va == null ? -Infinity : va) - (vb == null ? -Infinity : vb)) * d;
+          return String(va || '').localeCompare(String(vb || ''), undefined, { numeric: true }) * d;
+        });
+        return rows;
+      }
+      function bsRender() {
+        const body = document.getElementById('bsBody'); if (!body) return;
+        bsCss();
+        if (BS.type == null) { body.innerHTML = '<div class="text-sm text-slate-500" style="padding:18px 0;">Choose a SKU Type to see its stock.</div>'; return; }
+        const rows = bsVisible(), all = BS.type === BS_ALL, cols = BS_COLS.filter((c) => !c.allOnly || all);
+        document.getElementById('bsTitle').textContent = 'Stock · ' + (all ? 'All SKU Types' : BS.type);
+        document.getElementById('bsSub').textContent = 'Warehouse stock of the SKUs whose Brand Master SKU Type is ' + (all ? 'any' : BS.type) + '. Weight = Brand Master Blanket Weight per pc x Total Pcs.';
+        const tot = rows.reduce((a, x) => ({ packs: a.packs + x.packs, loose: a.loose + x.loose, pcs: a.pcs + x.pcs, wt: a.wt + (x.wt || 0), noWt: a.noWt + (x.wt == null ? 1 : 0) }), { packs: 0, loose: 0, pcs: 0, wt: 0, noWt: 0 });
+        const arrow = (k) => (BS.sort.k === k ? (BS.sort.dir > 0 ? ' ▲' : ' ▼') : '');
+        const cell = (c, x, i) => {
+          if (c.k === 'sr') return '<td class="n">' + (i + 1) + '</td>';
+          if (c.k === 'name') return '<td>' + escapeHtml(x.name) + (x.inactive ? '<span class="bs-tag">Inactive</span>' : '') + '</td>';
+          if (c.k === 'bw') return '<td class="n">' + (x.bw == null ? '<span class="bs-warn">not in Brand Master</span>' : bsNum(x.bw)) + '</td>';
+          if (c.k === 'wt') return '<td class="n">' + (x.wt == null ? '—' : '<b>' + bsNum(x.wt, 2) + '</b>') + '</td>';
+          if (c.n) return '<td class="n">' + bsNum(x[c.k], 0) + '</td>';
+          return '<td>' + escapeHtml(x[c.k] || '') + '</td>';
+        };
+        const foot = cols.map((c) => c.k === 'sku' ? '<td>Total · ' + rows.length + ' SKU' + (rows.length === 1 ? '' : 's') + '</td>'
+          : c.k === 'packs' ? '<td class="n">' + bsNum(tot.packs, 0) + '</td>' : c.k === 'loose' ? '<td class="n">' + bsNum(tot.loose, 0) + '</td>'
+          : c.k === 'pcs' ? '<td class="n">' + bsNum(tot.pcs, 0) + '</td>' : c.k === 'wt' ? '<td class="n">' + bsNum(tot.wt, 2) + '</td>' : '<td></td>').join('');
+        body.innerHTML = '<div class="bs-sum"><div><b>' + rows.length + '</b>SKUs in stock</div><div><b>' + bsNum(tot.packs, 0) + '</b>Packs (+ ' + bsNum(tot.loose, 0) + ' loose pcs)</div>'
+          + '<div><b>' + bsNum(tot.pcs, 0) + '</b>Total Pcs</div><div><b>' + bsNum(tot.wt, 2) + ' Kg</b>Weight' + (tot.noWt ? ' · ' + tot.noWt + ' SKU(s) without Blanket Weight' : '') + '</div></div>'
+          + (BS.err && !BS.brands ? '<div class="bs-warn" style="margin-bottom:8px;">The Brand Master could not be read (' + escapeHtml(BS.err) + '): SKU Type and weight are unknown.</div>' : '')
+          + '<input type="search" class="bs-q" id="bsQ" placeholder="Search SKU, item, brand code, rack" value="' + escapeHtml(BS.q) + '" autocomplete="off">'
+          + '<div class="bs-tw"><table><thead><tr>' + cols.map((c) => '<th data-bsk="' + c.k + '" class="' + (c.n ? 'n' : '') + '" title="Sort">' + escapeHtml(c.l) + arrow(c.k) + '</th>').join('') + '</tr></thead>'
+          + '<tbody>' + (rows.length ? rows.map((x, i) => '<tr>' + cols.map((c) => cell(c, x, i)).join('') + '</tr>').join('') : '<tr><td colspan="' + cols.length + '" style="text-align:center;padding:22px;color:#64748b;">No SKU of this type has stock in the warehouse.</td></tr>') + '</tbody>'
+          + (rows.length ? '<tfoot><tr>' + foot + '</tr></tfoot>' : '') + '</table></div>';
+        const q = document.getElementById('bsQ');
+        q.addEventListener('input', () => { BS.q = q.value; const p = q.selectionStart; bsRender(); const n = document.getElementById('bsQ'); n.focus(); try { n.setSelectionRange(p, p); } catch (e) {} });
+        body.querySelectorAll('[data-bsk]').forEach((th) => th.addEventListener('click', () => {
+          const k = th.getAttribute('data-bsk'); BS.sort = BS.sort.k === k ? { k, dir: -BS.sort.dir } : { k, dir: BS_COLS.find((c) => c.k === k).n ? -1 : 1 }; bsRender();
+        }));
+      }
+      function bsExportRows() {
+        const all = BS.type === BS_ALL;
+        return bsVisible().map((x, i) => {
+          const o = { '#': i + 1, SKU: x.sku, Item: x.name, 'Brand Item Code': x.code };
+          if (all) o['SKU Type'] = x.type;
+          return Object.assign(o, { 'Std PCS / Pack': x.std, Packs: x.packs, 'Loose Pcs': x.loose, 'Total Pcs': x.pcs, 'Blanket Wt / Pc (Kg)': x.bw == null ? '' : x.bw, 'Weight (Kg)': x.wt == null ? '' : x.wt, Racks: x.racks });
+        });
+      }
+      function bsExport(xlsx) {
+        if (BS.type == null) return showNotification('Choose a SKU Type first.', 'error');
+        const rows = bsExportRows(), name = 'SKU_TYPE_STOCK_' + (BS.type === BS_ALL ? 'ALL' : BS.type).replace(/[^A-Za-z0-9-]+/g, '_') + '_' + new Date().toISOString().slice(0, 10);
+        if (xlsx && typeof XLSX !== 'undefined' && rows.length) {
+          try { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'SKU Type Stock'); XLSX.writeFile(wb, name + '.xlsx'); showNotification('Downloaded ' + name + '.xlsx', 'success'); return; }
+          catch (e) { console.error('Excel export error, CSV instead:', e); }
+        }
+        downloadCsvFromRows(rows, name + '.csv');
+      }
+      function bsOpen() {
+        if (BS.type == null) bsAsk(); else { bsRender(); bsLoadBrands(false).then(() => { if (state.activeTab === 'brandstock') bsRender(); }); }
+      }
+      document.addEventListener('DOMContentLoaded', () => {
+        const on = (id, f) => { const el = document.getElementById(id); if (el) el.addEventListener('click', f); };
+        on('bsChange', () => bsAsk());
+        on('bsExcel', () => bsExport(true));
+        on('bsCsv', () => bsExport(false));
+      });
+
+      /* =====================================================================
          MASTER NAVIGATION & RENDER ALL
          ===================================================================== */
       function switchTab(tabName) {
@@ -3254,6 +3475,7 @@
           }
         });
 
+        if (tabName === 'brandstock') bsOpen();   // 6. SKU TYPE STOCK: the SKU Type popup first
         if (tabName === 'scanner') {
           populateScannerDropdowns();
           setTimeout(() => {
@@ -3275,6 +3497,7 @@
         renderLogs();
         if (state.activeTab === 'scanner') populateScannerDropdowns();
         if (state.activeTab === 'admin') renderAdminActiveSubTab();
+        if (state.activeTab === 'brandstock') bsRender();   // the stock changed: the table follows
       }
 
       // the old "Reset Data" (overwrite everything with demo stock) is gone: the buttons now read the server again

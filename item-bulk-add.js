@@ -9,7 +9,12 @@
    SAVE: the Admin adds the rows to the Item Master at once (as his single Add does); everyone else SENDS the sheet as ONE batch
    of Item Requests to ONE approver (item_req_create_batch, sql/ITEM_BULK_ADD_MIGRATION.sql: all rows checked, nothing is sent
    while one is wrong, every wrong row is named here); the approver decides the whole batch in one go on the launcher (Item
-   Requests › the batch card, one PIN: launcher-itemreq.js). Loaded after store-core.js (uses its globals). */
+   Requests › the batch card, one PIN: launcher-itemreq.js). Loaded after store-core.js (uses its globals).
+   ITEM NAME (2026-12-23): the cell is a one-line box that WRAPS a long name (a textarea that grows, Enter never adds a line), and
+   while typing a popup lists the names ALREADY saved in the Item Master that match (Google-style: every word anywhere, any
+   order, half words, a small typing slip forgiven = ios-dropdown.js's own matcher; sarvSearchMatch when it is not there), best
+   first, each name in full (wrapped) with its category / UOM / description / make / size, Inactive marked. ↑ ↓ choose, Enter /
+   a click puts that name in the cell (the row then shows "Already in the Item Master", so a duplicate is seen at once), Esc closes. */
 (function () {
   'use strict';
   const COLS = [
@@ -113,7 +118,18 @@
       + '#ibOv .ib-ft .sp{flex:1}#ibOv .ib-err{color:#b91c1c;font-weight:700}'
       + '#ibOv .ib-cols{position:absolute;z-index:5;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.15);padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:12px;width:380px}'
       + '#ibOv .ib-cols label{display:flex;gap:6px;align-items:center;padding:3px 2px;cursor:pointer}#ibOv .ib-cols label.lk{color:#94a3b8;cursor:default}'
-      + '#ibOv .ib-tip{font-size:11px;color:#64748b;padding:6px 14px 0}';
+      + '#ibOv .ib-tip{font-size:11px;color:#64748b;padding:6px 14px 0}'
+      + '#ibOv td textarea.ib-name{display:block;width:100%;min-height:30px;border:2px solid transparent;background:transparent;padding:6px;font:inherit;font-size:12px;line-height:16px;color:#0f172a;outline:none;box-sizing:border-box;border-radius:0;resize:none;overflow:hidden;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere}'
+      + '#ibOv td textarea.ib-name:focus{border-color:#0284c7;background:#f0f9ff}#ibOv td.err textarea.ib-name{border-color:#fca5a5}'
+      + '#ibSug{position:fixed;z-index:40060;background:#fff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 14px 34px rgba(15,23,42,.22);overflow:hidden;display:flex;flex-direction:column;font-size:12px}'
+      + '#ibSug .sg-h{padding:6px 10px;background:#f0f9ff;border-bottom:1px solid #e0f2fe;color:#075985;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.02em}'
+      + '#ibSug .sg-l{overflow-y:auto;overscroll-behavior:contain}'
+      + '#ibSug .sg-i{padding:7px 10px;border-bottom:1px solid #f1f5f9;cursor:pointer}#ibSug .sg-i:last-child{border-bottom:0}'
+      + '#ibSug .sg-i.on,#ibSug .sg-i:hover{background:#e0f2fe}'
+      + '#ibSug .sg-n{font-weight:800;color:#0f172a;white-space:normal;word-break:break-word;overflow-wrap:anywhere;line-height:1.35}'
+      + '#ibSug .sg-n mark{background:#fde68a;color:inherit;padding:0 1px;border-radius:2px}'
+      + '#ibSug .sg-d{color:#64748b;font-size:11px;margin-top:2px;white-space:normal;word-break:break-word;line-height:1.3}'
+      + '#ibSug .sg-off{color:#b91c1c;font-weight:800}#ibSug .sg-e{padding:10px;color:#94a3b8}';
     document.head.appendChild(st);
   }
   function cellHtml(c, r, i, err, off) {
@@ -127,6 +143,7 @@
         + (has ? '' : '<option value="' + escText(v) + '" selected>' + escText(v) + ' (not in the list)</option>')
         + o.map(x => '<option value="' + escText(x) + '"' + (up(x) === up(v) ? ' selected' : '') + '>' + escText(x) + '</option>').join('') + '</select></td>';
     }
+    if (c.k === 'name') return '<td class="' + cls + '"' + t + '><textarea' + da + ' class="ib-name" rows="1" autocomplete="off" spellcheck="false" data-native-dd>' + escText(v) + '</textarea></td>';
     return '<td class="' + cls + '"' + t + '><input' + da + ' type="text"' + (c.t === 'num' ? ' inputmode="decimal"' : '') + (c.list ? ' list="' + c.list + '"' : '')
       + ' value="' + escText(v) + '" autocomplete="off" spellcheck="false"></td>';
   }
@@ -141,7 +158,82 @@
         + '<td class="x"><button type="button" data-del="' + i + '" title="Remove this row" aria-label="Remove row ' + (i + 1) + '">✕</button></td></tr>';
     }).join('');
     paintFoot(errs);
+    ov.querySelectorAll('textarea.ib-name').forEach(grow);
     if (act) { const el = ov.querySelector('[data-r="' + act.r + '"][data-k="' + act.k + '"]'); if (el) el.focus(); }
+  }
+  // the Item Name box grows with a long name (wrapped), so the whole name is always seen
+  function grow(el) { if (!el || el.tagName !== 'TEXTAREA') return; el.style.height = 'auto'; el.style.height = Math.max(30, el.scrollHeight) + 'px'; }
+
+  /* ── ITEM NAME: the names already in the Item Master while typing ── */
+  const SG = { el: null, hits: [], on: -1, items: null, at: 0, t: 0 };
+  function sgItems() {
+    const cat = (typeof sarvItemCatalog !== 'undefined' && Array.isArray(sarvItemCatalog)) ? sarvItemCatalog : [];
+    if (SG.items && SG.at === cat.length) return SG.items;
+    const na = v => { v = String(v == null ? '' : v).trim(); return v && !/^(NA|N\/A|-)$/i.test(v) ? v : ''; };
+    SG.items = cat.filter(it => it && it.name).map(it => ({
+      text: String(it.name), off: it.is_active === false,
+      sub: [na(it.category), na(it.uom), na(it.description), na(it.make), na(it.item_size), na(it.material_type)].filter(Boolean).join(' · '),
+      stock: it.track_stock === false
+    }));
+    SG.at = cat.length;
+    return SG.items;
+  }
+  function sgFind(q) {
+    const items = sgItems(), D = window.IosDropdown && window.IosDropdown.search;
+    if (D && D.fold && D.score) {
+      const fq = D.fold(q), ws = fq ? fq.split(' ') : [];
+      if (!ws.length) return [];
+      const out = [];
+      items.forEach((it, ix) => { const sc = D.score(it, fq, ws); if (sc >= 0) out.push({ it, sc, ix }); });
+      out.sort((a, b) => a.sc - b.sc || a.it.text.length - b.it.text.length || a.ix - b.ix);
+      return out.map(x => x.it);
+    }
+    return items.filter(it => typeof sarvSearchMatch === 'function' ? sarvSearchMatch([it.text, it.sub], q) : it.text.toUpperCase().indexOf(String(q).toUpperCase()) >= 0);
+  }
+  function sgMark(txt, q) {
+    let h = escText(txt);
+    const ws = String(q || '').toUpperCase().split(/[^A-Z0-9]+/).filter(w => w.length >= 2).sort((a, b) => b.length - a.length);
+    ws.forEach(w => { h = h.replace(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(?![^<]*>)', 'gi'), '<mark>$1</mark>'); });
+    return h;
+  }
+  function sgClose() { const p = document.getElementById('ibSug'); if (p) p.remove(); SG.el = null; SG.hits = []; SG.on = -1; }
+  function sgPlace() {
+    const p = document.getElementById('ibSug'); if (!p || !SG.el) return;
+    const r = SG.el.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth;
+    if (r.bottom < 0 || r.top > vh) return sgClose();
+    const w = Math.min(Math.max(r.width, 440), vw - 16), below = vh - r.bottom - 10, above = r.top - 10;
+    const up = below < 220 && above > below, room = Math.max(140, Math.min(360, up ? above : below));
+    p.style.width = w + 'px'; p.style.left = Math.max(8, Math.min(r.left, vw - w - 8)) + 'px';
+    p.querySelector('.sg-l').style.maxHeight = (room - 30) + 'px';
+    if (up) { p.style.top = ''; p.style.bottom = (vh - r.top + 4) + 'px'; } else { p.style.bottom = ''; p.style.top = (r.bottom + 4) + 'px'; }
+  }
+  function sgPaint() {
+    const el = SG.el; if (!el) return;
+    const q = String(el.value || '').replace(/\s+/g, ' ').trim();
+    if (q.length < 2) { const p = document.getElementById('ibSug'); if (p) p.remove(); SG.hits = []; SG.on = -1; return; }
+    const all = sgFind(q), hits = all.slice(0, 40);
+    SG.hits = hits; if (SG.on >= hits.length) SG.on = hits.length - 1;
+    let p = document.getElementById('ibSug');
+    if (!p) {
+      p = document.createElement('div'); p.id = 'ibSug'; p.setAttribute('role', 'listbox');
+      p.addEventListener('mousedown', e => { e.preventDefault(); const i = e.target.closest('[data-sg]'); if (i) sgPick(+i.dataset.sg); });
+      document.body.appendChild(p);
+    }
+    p.innerHTML = '<div class="sg-h">' + (all.length ? 'Already in the Item Master · ' + all.length + ' match' + (all.length === 1 ? '' : 'es') + (all.length > hits.length ? ' (first ' + hits.length + ' shown)' : '') : 'Not in the Item Master yet: a new name') + '</div>'
+      + '<div class="sg-l">' + (hits.length ? hits.map((it, i) => '<div class="sg-i' + (i === SG.on ? ' on' : '') + '" data-sg="' + i + '" role="option">'
+        + '<div class="sg-n">' + sgMark(it.text, q) + (it.off ? ' <span class="sg-off">· INACTIVE</span>' : '') + '</div>'
+        + (it.sub || it.stock ? '<div class="sg-d">' + escText(it.sub) + (it.stock ? (it.sub ? ' · ' : '') + 'Non-stock' : '') + '</div>' : '') + '</div>').join('')
+        : '<div class="sg-e">No saved item matches "' + escText(q) + '". Keep typing the new name.</div>') + '</div>';
+    sgPlace();
+    const on = p.querySelector('.sg-i.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  }
+  function sgOpen(el) { SG.el = el; SG.on = -1; clearTimeout(SG.t); SG.t = setTimeout(sgPaint, 60); }
+  function sgPick(i) {
+    const it = SG.hits[i], el = SG.el; if (!it || !el) return;
+    el.value = it.text; grow(el);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    sgClose(); el.focus();
+    showToast('"' + escText(it.text) + '" is already in the Item Master' + (it.off ? ' (Inactive)' : '') + ': this row cannot be added again. Change the name for a new item.', 'warn');
   }
   // only the red marks and the footer, so the cell being typed in keeps its cursor
   function paintMarks() {
@@ -188,6 +280,10 @@
     ov.addEventListener('input', e => {
       const el = e.target; if (!el.dataset || el.dataset.r == null) return;
       const r = B.rows[+el.dataset.r]; if (!r) return;
+      if (el.dataset.k === 'name') {
+        if (/[\r\n]/.test(el.value)) { const pos = el.selectionStart; el.value = el.value.replace(/[\r\n]+/g, ' '); try { el.setSelectionRange(pos, pos); } catch (x) { } }
+        grow(el); sgOpen(el);
+      }
       r[el.dataset.k] = el.value;
       delete B.srvErr[nameKey(r.name)];
       save();
@@ -204,8 +300,17 @@
     });
     ov.addEventListener('keydown', e => {
       const el = e.target;
+      const sgOn = !!document.getElementById('ibSug') && SG.el === el;
+      if (sgOn && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey && SG.hits.length) {
+        e.preventDefault(); e.stopPropagation();
+        SG.on = e.key === 'ArrowDown' ? Math.min(SG.hits.length - 1, SG.on + 1) : Math.max(-1, SG.on - 1);
+        sgPaint(); return;
+      }
+      if (sgOn && e.key === 'Enter' && SG.on >= 0) { e.preventDefault(); e.stopPropagation(); sgPick(SG.on); return; }
+      if (sgOn && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); sgClose(); return; }
       if (e.key === 'Escape' && !document.querySelector('.iosdd-pop, .iosdd-sheet')) { e.preventDefault(); close(); return; }
-      if (e.key !== 'Enter' || !el.dataset || el.dataset.r == null || el.tagName !== 'INPUT') return;
+      if (e.key === 'Enter' && sgOn) sgClose();
+      if (e.key !== 'Enter' || !el.dataset || el.dataset.r == null || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA')) return;
       e.preventDefault();
       const i = +el.dataset.r + 1;
       if (i >= B.rows.length) { addRows(1); render(); }
@@ -243,9 +348,13 @@
       if (a === 'mine') { if (typeof sarvItemReqMine_ === 'function') sarvItemReqMine_(); return; }
       if (a === 'go') return go();
     });
+    ov.addEventListener('focusin', e => { const el = e.target; if (el && el.dataset && el.dataset.k === 'name') { if (String(el.value || '').trim().length >= 2) sgOpen(el); } else sgClose(); });
+    ov.addEventListener('focusout', e => { if (e.target === SG.el) setTimeout(() => { if (document.activeElement !== SG.el) sgClose(); }, 120); });
+    ov.querySelector('.ib-wrap').addEventListener('scroll', sgPlace, { passive: true });
+    window.addEventListener('resize', sgPlace);
     setTimeout(() => { const f = ov.querySelector('[data-k="name"]'); if (f) f.focus(); }, 60);
   };
-  function close() { const ov = document.getElementById('ibOv'); if (ov) ov.remove(); }
+  function close() { sgClose(); const ov = document.getElementById('ibOv'); if (ov) ov.remove(); }
   function colsMenu(btn) {
     const ov = document.getElementById('ibOv'), old = ov.querySelector('.ib-cols');
     if (old) { old.remove(); return; }

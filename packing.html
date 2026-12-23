@@ -986,6 +986,7 @@
             <button id="tempoBillNavBtn" type="button" onclick="showTempoBillPanel()" style="display:none;">Tempo-Bill</button>
             <button id="labourNavBtn" type="button" onclick="showLabourPanel()" style="display:none;">Labour</button>
             <button id="dfuNavBtn" type="button" onclick="showDfuPanel()" style="display:none;">Dispatch Follow-Up</button>
+            <button id="bagNavBtn" type="button" onclick="showBagIssuePanel()" style="display:none;">Bag Issue</button>
             <button id="settingsNavBtn" type="button" onclick="showSettingsPanel()" style="display:none;">Settings</button>
         <button type="button" id="formNavBtn" style="display:none;" onclick="showPackingForm()">Packing</button>
         <button type="button" class="logout-btn" onclick="handleLogout()">Logout</button>
@@ -1143,11 +1144,14 @@
                 list="dl-tempo" autocomplete="off" required
                 oninput="this.value=this.value.toUpperCase(); updateWeightGate();"
                 onfocus="pkDkvLoad(false)"
+                onpointerdown="pkTpTap(event)" data-native-dd
                 onchange="onTempoChange(this)"
                 style="font-weight:600;">
             <div id="tempo-dkv-hint" style="display:none;margin-top:4px;font-size:11.5px;font-weight:600;color:#64748b;"></div>
             <!-- The vehicle's Dharam Kanta slip from the gate (PACKING DK SLIP, pkDkPaint); no slip = the Tempo No. is refused -->
             <div id="tempo-dk-box" style="display:none;margin-top:8px;"></div>
+            <!-- The card chosen in the Tempo popup: its two live photos (TEMPO CARDS, pkTpPaintBox_) -->
+            <div id="tempo-tp-box" style="display:none;margin-top:8px;"></div>
         </div>
         <div class="form-group">
             <label>Driver Name <span class="required-star">*</span></label>
@@ -1981,6 +1985,54 @@
     <div id="qm-list"></div>
 </div>
 
+<!-- BAG ISSUE panel (sql/PACKING_BAG_ISSUE_MIGRATION.sql): Store 2 Issue of bags to machine DISPATCH 1, no Issue Supervisor;
+     Bag-Stock = issued to Dispatch 1 from pk_bag_from_() minus dispatched in Packing slips (Item Type PVC BAG). -->
+<div class="container" id="bag-issue-panel" style="display:none;">
+    <div class="card">
+        <div class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="flex:1;">Bag Issue · Store 2 → Dispatch 1</span>
+            <button type="button" id="bi-tab-issue" class="bi-tab on" onclick="pkBagView_('issue')">Bag Issue</button>
+            <button type="button" id="bi-tab-stock" class="bi-tab" onclick="pkBagView_('stock')">Bag-Stock</button>
+        </div>
+        <div id="bi-msg"></div>
+        <div id="bi-issue-box">
+            <div class="order-form-grid">
+                <div class="form-group"><label>Issue No.</label><input type="text" id="bi-no" readonly placeholder="Reading…"></div>
+                <div class="form-group"><label>Date</label><input type="text" id="bi-date" readonly></div>
+                <div class="form-group"><label>Machine Name &amp; No.</label><input type="text" id="bi-machine" readonly value="DISPATCH | 1"></div>
+                <div class="form-group"><label>Receiver Emp Code</label><input type="text" id="bi-emp" readonly></div>
+                <div class="form-group"><label>Receiver Name</label><input type="text" id="bi-recv" readonly></div>
+            </div>
+            <!-- one bag at a time into the list below; Submit Issue posts the whole list as ONE Issue -->
+            <div class="bi-add">
+                <div class="bi-add-t">Add a bag</div>
+                <div class="bi-add-g">
+                    <div class="form-group"><label>Item Name <span class="required-star">*</span></label>
+                        <select id="bi-item" onchange="pkBagItemPicked_()"><option value="">— Choose the bag —</option></select></div>
+                    <div class="form-group"><label>Store Bal. Stock</label><input type="text" id="bi-stock" readonly></div>
+                    <div class="form-group"><label>Qty <span class="required-star">*</span></label>
+                        <input type="number" id="bi-qty" min="1" step="1" inputmode="numeric" placeholder="0" oninput="pkBagQtyCheck_()" onkeydown="if(event.key==='Enter'){event.preventDefault();pkBagAddLine();}"></div>
+                    <div class="form-group"><label>&nbsp;</label>
+                        <button type="button" id="bi-add-btn" onclick="pkBagAddLine()" class="bi-addbtn">＋ Add to list</button></div>
+                </div>
+                <div id="bi-qty-note" style="font-size:12px;font-weight:700;margin:2px 0 0;"></div>
+            </div>
+            <div id="bi-list" style="overflow:auto;margin:10px 0;"></div>
+            <button type="button" id="bi-submit" onclick="pkBagSubmit()" class="btn-primary"
+                style="width:100%;padding:12px;font-size:14px;font-weight:800;border:0;border-radius:10px;background:#5b21b6;color:#fff;cursor:pointer;">Submit Issue</button>
+            <div style="font-size:11.5px;color:#64748b;margin-top:8px;">No Issue Supervisor step: the Issue is saved in Store 2 at once and the stock goes out. Its Store Issue bill (PDF) is made by the ERP and appears in Print History.</div>
+        </div>
+        <div id="bi-stock-box" style="display:none;">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+                <input type="search" id="bi-q" placeholder="Search a bag…" oninput="pkBagPaintStock_()" style="flex:1;min-width:180px;padding:8px 11px;border:1px solid #cbd5e1;border-radius:9px;font-size:13px;">
+                <label style="font-size:12px;font-weight:700;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="bi-all" onchange="pkBagPaintStock_()"> Show every bag</label>
+                <button type="button" onclick="pkBagLoad_(true).then(pkBagPaint_)" style="padding:7px 12px;border:1px solid #cbd5e1;background:#fff;border-radius:9px;font-weight:700;cursor:pointer;">Refresh</button>
+            </div>
+            <div id="bi-stock-tbl" style="overflow:auto;"></div>
+        </div>
+    </div>
+</div>
+
 <!-- Shifting Entry Panel — sql/PACKING_SHIFTING_ENTRY_MIGRATION.sql
      Dropdowns: ERP › Dropdown Master (erp_pkShiftType / erp_pkShiftFrom /
      erp_pkShiftTo / erp_pkShiftItemType / erp_pkShiftingBy), filled by
@@ -2185,13 +2237,22 @@
         </div>
         <!-- Quality Rows (dynamic — one per quality, Marka is per-quality) -->
         <div style="margin-bottom:8px;">
-            <div style="font-size:12px;font-weight:700;color:#059669;margin-bottom:6px;">Quality Details <span class="required-star">*</span></div>
+            <div style="font-size:12px;font-weight:700;color:#059669;margin-bottom:6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">Quality Details <span class="required-star">*</span>
+                <!-- SKU TYPE STOCK: pick qualities from the warehouse stock (pkSkuOpen) -->
+                <button type="button" id="ord-sku-stock-btn" onclick="pkSkuOpen()" style="padding:5px 12px;border:1.5px solid #0ea5e9;background:#f0f9ff;color:#0369a1;border-radius:999px;font-size:12px;font-weight:800;cursor:pointer;">SKU Type Stock</button></div>
             <div id="ord-quality-rows"></div>
             <!-- Hidden for MTO: its Quality rows come from the Order Form order and are locked (ordMtoLock_ / ordMtoUnlock_). -->
+            <div style="display:flex;gap:8px;margin-top:4px;">
             <button type="button" id="ord-add-quality-btn" onclick="addQualityRowFromLast()"
-                style="width:100%;background:#f0fdf4;color:#166534;border:1.5px dashed #86efac;border-radius:8px;padding:8px;font-size:12px;font-weight:700;cursor:pointer;margin-top:4px;">
+                style="flex:1;background:#f0fdf4;color:#166534;border:1.5px dashed #86efac;border-radius:8px;padding:8px;font-size:12px;font-weight:700;cursor:pointer;">
                 ＋ Add Another Quality
             </button>
+            <!-- BAG ISSUE: a row Item = PVC BAG (locked), Quality = a Store bag item (Description BAG), stock = bags at Dispatch 1 -->
+            <button type="button" id="ord-add-bags-btn" onclick="pkBagAddRow()"
+                style="flex:0 0 auto;background:#f5f3ff;color:#5b21b6;border:1.5px dashed #c4b5fd;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:800;cursor:pointer;">
+                ＋ Add Bags
+            </button>
+            </div>
             <div id="ord-grand-total" style="margin-top:6px;padding:8px 12px;background:#fef3c7;border:2px solid #f59e0b;border-radius:8px;font-size:14px;font-weight:800;color:#b45309;display:none;">
                 Grand Total Qty: <span id="ord-grand-total-val">0</span>
             </div>
@@ -5796,6 +5857,402 @@ function pkDkvWake_() { var inp = document.getElementById('tempo-no'); if (!docu
 document.addEventListener('visibilitychange', pkDkvWake_);
 window.addEventListener('focus', pkDkvWake_);
 
+// ══════════════════════════════════════════════════════
+// TEMPO CARDS  (2026-12-23, ../sql/PACKING_DK_CLAIM_MIGRATION.sql: pk_dk_cards / pk_dk_claim_save / pk_dk_claim_release)
+//   A tap on the Tempo No. box of a NEW Packing Slip (not an Edit, not a Direct Sale; also after a Quick Pack draft is loaded)
+//   opens a popup of every vehicle weighed at a gate Dharam Kanta for packing, as CARDS: Vehicle No., Dharam Kanta Slip No.,
+//   Tare Wt, the vehicle photo (the gate's Dharam Kanta photo, else Packing › Vehicles), and who is loading it.
+//   Choosing a card CLAIMS that Dharam Kanta slip (pk_dk_claim_save): nobody else can choose it at the same time, and once the
+//   person's first packing slip is on it (Finish / Submit to Packing Incharge marks it firm) only that person loads further
+//   packing slips on that Dharam Kanta slip (as many as wanted). A claim with no packing slip is free again after 30 minutes.
+//   The Admin / MD / Packing Incharge are never blocked and can free a claim.
+//   The chosen card then asks two LIVE camera photos (in-page camera): Empty Tempo and Tempo No. Plate, both compulsory; they go
+//   in the slip's form data (dispatch.tempoPhotos: Approve PS shows them in its Tempo Photo check) and are kept with the claim.
+//   Typing a Tempo No. still works, but Finish then asks for the card + photos (pkTpReady_). SELF needs neither.
+//   No SQL = the popup still shows the cards and asks the photos, without the lock.
+// ══════════════════════════════════════════════════════
+var PK_TP = { rows: [], me: null, state: '', sel: null, photos: {}, tempo: '', openSlip: '', busy: false, phReq: 0, ph: {} };
+var PK_TP_KINDS = [{ k: 'EMPTY', label: 'Empty Tempo photo' }, { k: 'PLATE', label: 'Tempo No. Plate photo' }];
+function pkTpOn_() { return !(typeof _editMode !== 'undefined' && _editMode) && !(typeof PK_DIRECT !== 'undefined' && PK_DIRECT); }
+// warm the list when the Tempo box gets near (mouse over it / the form scrolled to it), at most once a minute
+document.addEventListener('pointerover', function (e) {
+    if (!e.target || e.target.id !== 'tempo-no' || !pkTpOn_() || PK_TP.loading || (PK_TP.at && Date.now() - PK_TP.at < 60000)) return;
+    PK_TP.loading = true; pkTpLoad_(true).finally(function () { PK_TP.loading = false; });
+}, true);
+function pkTpTap(ev) {
+    if (!pkTpOn_()) return;
+    if (ev && ev.button > 0) return;
+    if (ev) ev.preventDefault();   // no keyboard / list: the cards instead (Tab + typing still works)
+    pkTpOpen();
+}
+// SPEED (2026-12-23, ../sql/PACKING_DK_SPEED_MIGRATION.sql: the server list 4.1 s → 0.12 s):
+//   the popup opens AT ONCE with the last list (memory, else this device's copy pk_tp_cards_v1 of the last 10 min) and reads it again
+//   behind it; while open it refreshes by itself when a gate entry or a pick changed (change signal areas gate_appr + pkdk, asked every
+//   3 s) and every 20 s anyway; a timeout / lost answer is tried once more; the card photos come from pk_dk_card_photo (one small photo)
+//   and a 240 px copy of each is kept on the device (pk_tp_thumbs_v1), so a second open shows them at once; a tap on a card opens its
+//   photo slots straight away while the lock is asked behind it (undone if refused).
+var PK_TP_CACHE = 'pk_tp_cards_v1', PK_TP_THUMBS = 'pk_tp_thumbs_v1';
+function pkTpRpc_(fn, args) {
+    var once = function () { return sarvPublic().rpc(fn, args); };
+    var slow = function (r) { var m = String((r && r.error && (r.error.message || r.error.code)) || ''); return /statement timeout|57014|Failed to fetch|NetworkError|timed? ?out/i.test(m); };
+    return once().then(function (r) { return slow(r) ? new Promise(function (ok) { setTimeout(ok, 700); }).then(once) : r; })
+        .catch(function () { return new Promise(function (ok) { setTimeout(ok, 700); }).then(once); });
+}
+async function pkTpLoad_(quiet) {
+    try {
+        var r = await pkTpRpc_('pk_dk_cards', { p_token: pkDkToken_(), p_days: 30 });
+        if (r.error) throw r.error;
+        var d = r.data || {};
+        if (d.success === false) throw new Error(d.error || 'FAILED');
+        PK_TP.rows = d.rows || []; PK_TP.me = d.me || null; PK_TP.state = 'ok'; PK_TP.at = Date.now();
+        try { localStorage.setItem(PK_TP_CACHE, JSON.stringify({ at: PK_TP.at, rows: PK_TP.rows, me: PK_TP.me })); } catch (e) {}
+    } catch (e) {
+        if (quiet && PK_TP.state === 'ok') return;   // the live refresh keeps the last good list
+        var m = String((e && (e.message || e.details)) || e);
+        if (/pk_dk_cards|schema cache|PGRST202|42883|Could not find the function/i.test(m)) {
+            PK_TP.state = 'nomig';
+            await pkDkvLoad(true);
+            PK_TP.rows = (PK_DKV.rows || []).map(function (x) { return Object.assign({}, x, { claim: null }); });
+        } else { PK_TP.state = 'error'; PK_TP.err = m; }
+    }
+}
+function pkTpClaimTxt_(c) {
+    if (!c || !c.live) return null;
+    if (c.byMe) return { cls: 'me', t: c.firm ? 'You are loading this tempo' : 'Chosen by you' };
+    var boss = PK_TP.me && PK_TP.me.boss;
+    var t = (c.firm ? 'Loading by ' : 'Chosen by ') + (c.by || 'someone') + (c.firm ? '' : (c.freeAt ? ' · free at ' + new Date(c.freeAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''));
+    return { cls: boss ? 'boss' : 'off', t: t + (boss ? ' (you may still load)' : '') };
+}
+async function pkTpOpen(msg) {
+    var ov = document.getElementById('pk-tp-ov');
+    if (!ov) {
+        ov = document.createElement('div'); ov.id = 'pk-tp-ov';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:3500;background:rgba(15,23,42,.55);display:flex;align-items:flex-end;justify-content:center;';
+        ov.innerHTML = '<style>#pk-tp-ov .tp-sh{background:#f8fafc;width:100%;max-width:980px;max-height:92vh;border-radius:16px 16px 0 0;display:flex;flex-direction:column;overflow:hidden;}'
+            + '@media(min-width:760px){#pk-tp-ov{align-items:center}#pk-tp-ov .tp-sh{border-radius:16px;max-height:88vh}}'
+            + '#pk-tp-ov .tp-hd{display:flex;align-items:center;gap:8px;padding:12px 14px;background:#fff;border-bottom:1px solid #e2e8f0;}'
+            + '#pk-tp-ov .tp-hd b{flex:1;font-size:15px;}#pk-tp-ov .tp-q{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:9px;font-size:14px;}'
+            + '#pk-tp-ov .tp-bd{overflow:auto;padding:12px 14px 16px;}#pk-tp-ov .tp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;}'
+            + '#pk-tp-ov .tp-card{background:#fff;border:2px solid #e2e8f0;border-radius:12px;overflow:hidden;cursor:pointer;text-align:left;padding:0;font:inherit;color:inherit;display:flex;flex-direction:column;}'
+            + '#pk-tp-ov .tp-card:hover{border-color:#94a3b8}#pk-tp-ov .tp-card.sel{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.18);grid-column:1/-1;}'
+            + '#pk-tp-ov .tp-card.off{opacity:.55;cursor:not-allowed}#pk-tp-ov .tp-img{height:120px;background:#e2e8f0 center/cover no-repeat;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:12px;font-weight:700;}'
+            + '#pk-tp-ov .tp-card.sel .tp-img{height:180px}#pk-tp-ov .tp-in{padding:9px 11px;}#pk-tp-ov .tp-no{font-size:18px;font-weight:900;letter-spacing:.5px;}'
+            + '#pk-tp-ov .tp-ln{font-size:12.5px;color:#475569;margin-top:2px;}#pk-tp-ov .tp-cl{display:inline-block;margin-top:6px;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;}'
+            + '#pk-tp-ov .tp-cl.me{background:#dcfce7;color:#166534}#pk-tp-ov .tp-cl.off{background:#fee2e2;color:#991b1b}#pk-tp-ov .tp-cl.boss{background:#fef3c7;color:#92400e}'
+            + '#pk-tp-ov .tp-phs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;}#pk-tp-ov .tp-ph{border:2px dashed #cbd5e1;border-radius:10px;padding:8px;text-align:center;background:#f8fafc;}'
+            + '#pk-tp-ov .tp-ph.ok{border-style:solid;border-color:#16a34a;background:#f0fdf4}#pk-tp-ov .tp-ph img{width:100%;height:110px;object-fit:cover;border-radius:7px;display:block;margin-bottom:6px;}'
+            + '#pk-tp-ov .tp-btn{padding:9px 12px;border:0;border-radius:9px;font-weight:800;font-size:13px;cursor:pointer;background:#2563eb;color:#fff;}#pk-tp-ov .tp-btn.g{background:#e2e8f0;color:#0f172a}#pk-tp-ov .tp-btn:disabled{opacity:.45;cursor:not-allowed}'
+            + '#pk-tp-ov .tp-msg{margin-bottom:10px;padding:8px 10px;border-radius:9px;font-size:12.5px;font-weight:700;background:#fffbeb;color:#92400e;border:1px solid #fde68a;}</style>'
+            + '<div class="tp-sh" role="dialog" aria-modal="true"><div class="tp-hd"><b>Choose the Tempo · weighed at the gate Dharam Kanta</b>'
+            + '<button type="button" class="tp-btn g" data-x>✕ Close</button></div>'
+            + '<div style="padding:10px 14px 0;background:#fff;"><input type="search" class="tp-q" placeholder="Search vehicle no. / Dharam Kanta slip" autocomplete="off"></div>'
+            + '<div class="tp-bd"></div></div>';
+        document.body.appendChild(ov);
+        ov.addEventListener('click', function (e) {
+            if (e.target === ov || e.target.hasAttribute('data-x')) return pkTpClose();
+            var b = e.target.closest('[data-tp]'); if (b) return pkTpAct_(b.getAttribute('data-tp'), b.getAttribute('data-s'), b);
+        });
+        ov.querySelector('.tp-q').addEventListener('input', function () { pkTpPaint_(); });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.getElementById('pk-tp-ov') && document.getElementById('pk-tp-ov').style.display !== 'none' && !document.getElementById('pk-tp-cam')) { e.preventDefault(); pkTpClose(); } });
+    }
+    ov.style.display = 'flex';
+    try { var ti = document.getElementById('tempo-no'); if (ti) ti.blur(); setTimeout(function () { if (document.activeElement === ti) ti.blur(); }, 60); } catch (e) {}
+    PK_TP.msg = msg || '';
+    PK_TP.openSlip = PK_TP.sel ? PK_TP.sel.slip : '';
+    if (!PK_TP.rows.length) try { var cc = JSON.parse(localStorage.getItem(PK_TP_CACHE) || 'null'); if (cc && Date.now() - cc.at < 600000) { PK_TP.rows = cc.rows || []; PK_TP.me = cc.me || null; PK_TP.state = 'ok'; PK_TP.at = cc.at; } } catch (e) {}
+    pkTpThumbsLoad_();
+    if (PK_TP.rows.length) { PK_TP.stale = true; pkTpPaint_(); }
+    else ov.querySelector('.tp-bd').innerHTML = '<div style="padding:24px;text-align:center;color:#64748b;font-weight:700;">Reading the vehicles weighed at the gate…</div>';
+    await pkTpLoad_();
+    PK_TP.stale = false;
+    pkTpPaint_();
+    pkTpLive_(true);
+}
+function pkTpClose() { var ov = document.getElementById('pk-tp-ov'); if (ov) ov.style.display = 'none'; pkTpLive_(false); }
+function pkTpIsOpen_() { var ov = document.getElementById('pk-tp-ov'); return !!ov && ov.style.display !== 'none'; }
+// LIVE: while the popup is open, a change at the gate or a pick by someone else shows here within seconds
+function pkTpLive_(on) {
+    clearInterval(PK_TP.liveT); PK_TP.liveT = null;
+    if (!on) return;
+    var n = 0;
+    PK_TP.liveT = setInterval(async function () {
+        if (!pkTpIsOpen_()) return pkTpLive_(false);
+        if (document.hidden || PK_TP.busy || PK_TP.loading || document.getElementById('pk-tp-cam')) return;
+        n++;
+        var go = n % 7 === 0;   // every ~20 s anyway
+        if (!go && window.sarvChanged) { try { go = await window.sarvChanged('pk_tp', ['gate_appr', 'pkdk'], { maxAge: 20000 }); } catch (e) { go = false; } }
+        else if (!window.sarvChanged) go = n % 2 === 0;
+        if (!go) return;
+        PK_TP.loading = true;
+        var before = JSON.stringify(PK_TP.rows.map(function (x) { return [x.slip, x.claim && [x.claim.by, x.claim.firm, x.claim.live]]; }));
+        await pkTpLoad_(true);
+        PK_TP.loading = false;
+        if (JSON.stringify(PK_TP.rows.map(function (x) { return [x.slip, x.claim && [x.claim.by, x.claim.firm, x.claim.live]]; })) !== before && pkTpIsOpen_()) pkTpPaint_();
+    }, 3000);
+}
+// the device's copy of the card photos (small JPEGs), newest 60
+function pkTpThumbsLoad_() {
+    if (PK_TP.thumbsAt) return;
+    PK_TP.thumbsAt = Date.now();
+    try { var t = JSON.parse(localStorage.getItem(PK_TP_THUMBS) || '{}'); Object.keys(t).forEach(function (k) { if (PK_TP.ph[k] === undefined && t[k] && t[k].u) PK_TP.ph[k] = t[k].u; }); } catch (e) {}
+}
+function pkTpThumbSave_(slip, src) {
+    if (!src) return;
+    var put = function (u) {
+        try {
+            var t = JSON.parse(localStorage.getItem(PK_TP_THUMBS) || '{}'); t[slip] = { u: u, at: Date.now() };
+            var keys = Object.keys(t).sort(function (a, b) { return t[b].at - t[a].at; });
+            keys.slice(60).forEach(function (k) { delete t[k]; });
+            localStorage.setItem(PK_TP_THUMBS, JSON.stringify(t));
+        } catch (e) {}
+    };
+    var im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = function () {
+        try {
+            var sc = Math.min(1, 240 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas');
+            cv.width = Math.max(1, Math.round(im.naturalWidth * sc)); cv.height = Math.max(1, Math.round(im.naturalHeight * sc));
+            cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+            put(cv.toDataURL('image/jpeg', 0.7));
+        } catch (e) { /* a picture of another site: no copy */ }
+    };
+    im.src = src;
+}
+function pkTpPaint_() {
+    var ov = document.getElementById('pk-tp-ov'); if (!ov) return;
+    var e = escapeHtmlJs, q = String(ov.querySelector('.tp-q').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    var rows = PK_TP.rows.filter(function (x) { return !q || (String(x.vehicle || '') + String(x.slip || '')).toUpperCase().replace(/[^A-Z0-9]/g, '').indexOf(q) >= 0; });
+    var h = '';
+    if (PK_TP.msg) h += '<div class="tp-msg">' + e(PK_TP.msg) + '</div>';
+    if (PK_TP.stale) h += '<div style="font-size:11.5px;color:#64748b;font-weight:700;margin-bottom:6px;">Updating the list…</div>';
+    if (PK_TP.state === 'error') h += '<div class="tp-msg" style="background:#fef2f2;color:#991b1b;border-color:#fecaca;">The vehicles could not be read: ' + e(PK_TP.err || '') + ' <button type="button" class="tp-btn g" data-tp="reload">Try again</button></div>';
+    if (PK_TP.state === 'nomig') h += '<div class="tp-msg">The tempo lock is not set up on the server yet (../sql/PACKING_DK_CLAIM_MIGRATION.sql): the cards work without it.</div>';
+    h += '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;"><button type="button" class="tp-btn g" data-tp="self">SELF (party\'s own vehicle)</button>'
+        + '<span style="font-size:12px;color:#64748b;">' + rows.length + ' vehicle(s). Choose one, then take the two live photos.</span></div>';
+    if (!rows.length && PK_TP.state !== 'error') h += '<div style="padding:24px;text-align:center;color:#b45309;font-weight:700;">No vehicle is waiting at the gate Dharam Kanta for packing. Weigh the empty vehicle there first.</div>';
+    h += '<div class="tp-grid">' + rows.map(function (x) {
+        var ct = pkTpClaimTxt_(x.claim), off = ct && ct.cls === 'off', sel = PK_TP.openSlip === x.slip;
+        var ph = PK_TP.ph[x.slip];
+        var img = ph ? '<div class="tp-img" style="background-image:url(\'' + escapeHtmlAttr(ph) + '\')"></div>' : '<div class="tp-img" data-tpimg="' + e(x.slip) + '">' + (ph === '' ? 'No photo' : 'Photo…') + '</div>';
+        var body = '<div class="tp-in"><div class="tp-no">' + e(x.vehicle || '-') + '</div>'
+            + '<div class="tp-ln">Dharam Kanta <b>' + e(x.slip || '') + '</b> · ' + (x.gate === 'G1' ? 'Gate-1' : 'Gate-2') + '</div>'
+            + '<div class="tp-ln">Tare Wt <b>' + e(x.tare != null ? Number(x.tare).toLocaleString('en-IN') + ' Kg' : '-') + '</b>' + (x.inTime ? ' · ' + e(new Date(x.inTime).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) : '') + '</div>'
+            + (ct ? '<span class="tp-cl ' + ct.cls + '">' + e(ct.t) + '</span>' : '');
+        if (sel) body += pkTpPhotosHtml_(x);
+        body += '</div>';
+        return sel ? '<div class="tp-card sel">' + img + body + '</div>'
+            : '<button type="button" class="tp-card' + (off ? ' off' : '') + '" data-tp="pick" data-s="' + e(x.slip) + '"' + (off ? ' title="' + escapeHtmlAttr(ct.t) + '"' : '') + '>' + img + body + '</button>';
+    }).join('') + '</div>';
+    ov.querySelector('.tp-bd').innerHTML = h;
+    pkTpPhotos_(rows);
+}
+function pkTpPhotosHtml_(x) {
+    var e = escapeHtmlJs, all = PK_TP_KINDS.every(function (k) { return PK_TP.photos[k.k]; });
+    return '<div class="tp-phs">' + PK_TP_KINDS.map(function (k) {
+        var p = PK_TP.photos[k.k];
+        return '<div class="tp-ph' + (p ? ' ok' : '') + '">' + (p ? '<img src="' + escapeHtmlAttr(p.view || p.url) + '" alt="">' : '')
+            + '<div style="font-size:12px;font-weight:800;margin-bottom:6px;">' + e(k.label) + ' <span style="color:#dc2626">*</span></div>'
+            + '<button type="button" class="tp-btn' + (p ? ' g' : '') + '" data-tp="cam" data-s="' + e(k.k) + '">' + (p ? 'Retake' : 'Take live photo') + '</button></div>';
+    }).join('') + '</div>'
+        + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;"><button type="button" class="tp-btn" data-tp="use" data-s="' + e(x.slip) + '"' + (all ? '' : ' disabled') + '>Use this tempo</button>'
+        + '<button type="button" class="tp-btn g" data-tp="back">Choose another</button>'
+        + (x.claim && x.claim.live && (x.claim.byMe ? !x.claim.firm : (PK_TP.me && PK_TP.me.boss)) ? '<button type="button" class="tp-btn g" data-tp="free" data-s="' + e(x.slip) + '">Free this tempo</button>' : '')
+        + '</div>' + (all ? '' : '<div style="font-size:11.5px;color:#b45309;margin-top:6px;font-weight:700;">Take both live photos to use this tempo.</div>');
+}
+// the vehicle photo of each card: the gate's Dharam Kanta photo, else the Packing › Vehicles photo (read 2 at a time, kept for the page visit)
+async function pkTpPhotos_(rows) {
+    var req = ++PK_TP.phReq, todo = rows.filter(function (x) { return PK_TP.ph[x.slip] === undefined; });
+    var one = async function (x) {
+        var src = '', light = false;
+        if (!PK_TP.noPhotoFn) try {
+            var d0 = await pkTpRpc_('pk_dk_card_photo', { p_token: pkDkToken_(), p_slip: x.slip });
+            if (d0.error) { if (/pk_dk_card_photo|schema cache|PGRST202|42883/i.test(String(d0.error.message || d0.error.code))) PK_TP.noPhotoFn = true; }
+            else { light = true; src = (d0.data && d0.data.photo) || ''; }
+        } catch (e) {}
+        if (!light) try {
+            var d = await sarvPublic().rpc('pk_dk_slip_for_vehicle', { p_token: pkDkToken_(), p_vehicle: x.vehicle });
+            var sl = d && d.data && d.data.slip; if (sl && sl.vehiclePhoto) src = sl.vehiclePhoto;
+        } catch (e) {}
+        if (!src && !light) try {
+            var k = vehCleanTempo(x.vehicle), vl = await supabaseClient.from('vehicle_list').select('id, tempo_no');
+            var row = (vl.data || []).find(function (v) { return vehCleanTempo(v.tempo_no) === k; });
+            if (row) { var vp = await supabaseClient.from('vehicle_photos').select('photo').eq('vehicle_id', row.id).maybeSingle(); if (vp.data && vp.data.photo) src = vp.data.photo; }
+        } catch (e) {}
+        PK_TP.ph[x.slip] = src;
+        pkTpThumbSave_(x.slip, src);
+        var box = document.querySelector('#pk-tp-ov [data-tpimg="' + (window.CSS && CSS.escape ? CSS.escape(x.slip) : x.slip) + '"]');
+        if (box) { if (src) { box.style.backgroundImage = 'url("' + src.replace(/"/g, '%22') + '")'; box.textContent = ''; } else box.textContent = 'No photo'; }
+    };
+    for (var i = 0; i < todo.length; i += 3) {
+        if (req !== PK_TP.phReq) return;
+        await Promise.all(todo.slice(i, i + 3).map(one));
+    }
+}
+async function pkTpClaim_(slip, vehicle, firm, photos) {
+    try {
+        var r = await pkTpRpc_('pk_dk_claim_save', { p_token: pkDkToken_(), p_slip: slip, p_vehicle: vehicle, p_firm: !!firm, p_photos: photos || [] });
+        if (r.error) throw r.error;
+        return r.data || {};
+    } catch (e) {
+        var m = String((e && (e.message || e.details)) || e);
+        if (/pk_dk_claim_save|schema cache|PGRST202|42883|Could not find the function/i.test(m)) return { success: true, nomig: true };
+        return { success: false, error: 'NET', detail: m };
+    }
+}
+function pkTpTakenMsg_(d) {
+    var c = d.claim || {};
+    return 'This tempo is ' + (c.firm ? 'being loaded' : 'chosen') + ' by ' + (c.by || 'another person') + '.\n\n'
+        + (c.firm ? 'Only ' + (c.by || 'that person') + ' loads the packing slips on this Dharam Kanta slip.' : 'It is free again ' + (c.freeAt ? 'at ' + new Date(c.freeAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'in 30 minutes') + ' if no packing slip is loaded on it.')
+        + '\nThe Packing Incharge can free it.';
+}
+async function pkTpAct_(act, arg, btn) {
+    if (PK_TP.busy) return;
+    var row = function (slip) { return PK_TP.rows.find(function (x) { return x.slip === slip; }); };
+    if (act === 'reload') { await pkTpLoad_(); return pkTpPaint_(); }
+    if (act === 'back') { PK_TP.openSlip = ''; return pkTpPaint_(); }
+    if (act === 'self') { pkTpSet_(null); var t = document.getElementById('tempo-no'); t.value = VEH_SELF; t.dispatchEvent(new Event('input', { bubbles: true })); onTempoChange(t); pkTpClose(); return; }
+    if (act === 'cam') return pkTpCam_(arg);
+    if (act === 'pick') {
+        var x = row(arg); if (!x) return;
+        var ct = pkTpClaimTxt_(x.claim);
+        if (ct && ct.cls === 'off') { alert(pkTpTakenMsg_({ claim: x.claim })); return; }
+        if (!PK_TP.sel || PK_TP.sel.slip !== x.slip) PK_TP.photos = {};
+        PK_TP.openSlip = x.slip; PK_TP.pending = x;
+        pkTpPaint_();   // the photo slots open at once
+        var d = await pkTpClaim_(x.slip, x.vehicle, false, []);
+        if (!d.success) {
+            if (PK_TP.openSlip === x.slip) PK_TP.openSlip = '';
+            if (d.error === 'TAKEN') { alert(pkTpTakenMsg_(d)); await pkTpLoad_(true); return pkTpPaint_(); }
+            if (d.error === 'NOT_OPEN') { alert('The Dharam Kanta slip ' + x.slip + ' is not open any more (dispatched, exited or expired).'); await pkTpLoad_(true); return pkTpPaint_(); }
+            pkTpPaint_();
+            alert('The tempo could not be chosen: ' + (d.detail || d.error || 'unknown') + '\n\nCheck the connection and try again.'); return;
+        }
+        // the card now says "Chosen by you"
+        x.claim = Object.assign({}, x.claim || {}, { byMe: true, live: true, by: (PK_TP.me && PK_TP.me.name) || 'you', firm: !!d.firm, freeAt: d.freeAt || null });
+        if (PK_TP.openSlip === x.slip) pkTpPaint_();
+        return;
+    }
+    if (act === 'free') {
+        if (!confirm('Free tempo ' + ((row(arg) || {}).vehicle || '') + ' (' + arg + ')? Another person can then choose it.')) return;
+        try { var fr = await sarvPublic().rpc('pk_dk_claim_release', { p_token: pkDkToken_(), p_slip: arg }); if (fr.error) throw fr.error; if (fr.data && fr.data.success === false) throw new Error(fr.data.error); }
+        catch (e) { alert('Not freed: ' + (e.message || e)); return; }
+        if (PK_TP.sel && PK_TP.sel.slip === arg) pkTpSet_(null);
+        PK_TP.openSlip = ''; await pkTpLoad_(); return pkTpPaint_();
+    }
+    if (act === 'use') {
+        var y = row(arg); if (!y) return;
+        if (!PK_TP_KINDS.every(function (k) { return PK_TP.photos[k.k]; })) return;
+        PK_TP.busy = true; btn.disabled = true; btn.textContent = 'Saving the photos…';
+        // the photos into the bucket (a failed upload keeps the small data URL), then kept with the claim
+        for (var i = 0; i < PK_TP_KINDS.length; i++) {
+            var p = PK_TP.photos[PK_TP_KINDS[i].k];
+            if (p && !p.link && window.sarvPhotoUpload) { try { var l = await window.sarvPhotoUpload(p.url, 'pk-tempo'); if (l) { p.link = l; } } catch (e) {} }
+        }
+        var list = PK_TP_KINDS.map(function (k) { var p = PK_TP.photos[k.k]; return { kind: k.k, url: p.link || p.url }; });
+        var d2 = await pkTpClaim_(y.slip, y.vehicle, false, list);
+        PK_TP.busy = false;
+        if (!d2.success) {
+            btn.disabled = false; btn.textContent = 'Use this tempo';
+            if (d2.error === 'TAKEN') { alert(pkTpTakenMsg_(d2)); await pkTpLoad_(); return pkTpPaint_(); }
+            alert('Not saved: ' + (d2.detail || d2.error || 'unknown')); return;
+        }
+        pkTpSet_({ slip: y.slip, vehicle: y.vehicle, gate: y.gate, tare: y.tare }, list);
+        var t2 = document.getElementById('tempo-no');
+        t2.value = tempoFromList_(y.vehicle) || String(y.vehicle || '').toUpperCase();
+        t2.dispatchEvent(new Event('input', { bubbles: true }));
+        onTempoChange(t2);
+        pkTpClose();
+        showToast('Tempo ' + t2.value + ' chosen (Dharam Kanta ' + y.slip + ') with both photos.');
+    }
+}
+// the chosen card (null = none): kept for the slip and shown under the Tempo box
+function pkTpSet_(sel, list) {
+    PK_TP.sel = sel || null;
+    PK_TP.tempo = sel ? vehCleanTempo(sel.vehicle) : '';
+    PK_TP.saved = sel ? { dkSlip: sel.slip, vehicle: sel.vehicle, gate: sel.gate || '', tare: sel.tare == null ? null : sel.tare, at: new Date().toISOString(),
+        by: (typeof session !== 'undefined' && session && (session.fullName || session.username)) || '',
+        empty: ((list || []).find(function (x) { return x.kind === 'EMPTY'; }) || {}).url || '', plate: ((list || []).find(function (x) { return x.kind === 'PLATE'; }) || {}).url || '' } : null;
+    if (!sel) PK_TP.photos = {};
+    pkTpPaintBox_();
+}
+function pkTpPaintBox_() {
+    var box = document.getElementById('tempo-tp-box'); if (!box) return;
+    var s = PK_TP.saved;
+    if (!s) { box.style.display = 'none'; box.innerHTML = ''; return; }
+    var e = escapeHtmlJs, th = function (u, l) { return u ? '<figure style="margin:0;text-align:center;"><img src="' + escapeHtmlAttr(u) + '" alt="" style="width:92px;height:68px;object-fit:cover;border-radius:7px;border:1px solid #cbd5e1;display:block;"><figcaption style="font-size:10.5px;font-weight:700;color:#475569;">' + e(l) + '</figcaption></figure>' : ''; };
+    box.innerHTML = '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:9px;">'
+        + th(s.empty, 'Empty tempo') + th(s.plate, 'No. plate')
+        + '<div style="flex:1;min-width:140px;font-size:12px;color:#166534;font-weight:700;">Dharam Kanta ' + e(s.dkSlip) + ' · live photos taken</div>'
+        + '<button type="button" onclick="pkTpOpen()" style="padding:6px 12px;border:1px solid #86efac;background:#fff;border-radius:7px;font-weight:800;font-size:12px;cursor:pointer;">Change</button></div>';
+    box.style.display = '';
+}
+// Finish: a new slip on a real tempo needs its card (with both photos) and the lock; the first slip makes the lock firm
+async function pkTpReady_(tempoEl) {
+    var t = String((tempoEl && tempoEl.value) || '').toUpperCase().trim();
+    if (!pkTpOn_() || !t || vehCleanTempo(t) === VEH_SELF) return true;
+    var s = PK_TP.saved;
+    if (!s || vehCleanTempo(s.vehicle) !== vehCleanTempo(t) || !s.empty || !s.plate) {
+        alert('Choose tempo ' + t + ' from the Tempo cards and take its two live photos (Empty tempo, No. plate) first.');
+        pkTpOpen('Tempo ' + t + ': choose its card and take the two live photos.');
+        return false;
+    }
+    var d = await pkTpClaim_(s.dkSlip, s.vehicle, true, []);
+    if (d.success) return true;
+    if (d.error === 'TAKEN') { alert(pkTpTakenMsg_(d) + '\n\nNothing was saved.'); return false; }
+    if (d.error === 'NOT_OPEN') { alert('The Dharam Kanta slip ' + s.dkSlip + ' of ' + t + ' is not open any more. Choose the tempo again.'); pkTpSet_(null); return false; }
+    if (d.error === 'NET' && PK_TP.me && PK_TP.me.boss) return true;   // the Admin / Incharge are never blocked
+    alert('The tempo lock could not be checked: ' + (d.detail || d.error || 'unknown') + '\n\nCheck the connection and press Finish again.');
+    return false;
+}
+// the in-page LIVE camera for the two photos (rear camera; the phone's camera app where the page gets no stream)
+var _pkTpCam = { stream: null, kind: '' };
+function pkTpCam_(kind) {
+    _pkTpCam.kind = kind;
+    var lab = (PK_TP_KINDS.find(function (k) { return k.k === kind; }) || {}).label || 'Photo';
+    var m = document.createElement('div'); m.id = 'pk-tp-cam';
+    m.style.cssText = 'position:fixed;inset:0;z-index:3600;background:rgba(15,23,42,.9);display:flex;align-items:center;justify-content:center;padding:12px;';
+    m.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;overflow:hidden;">'
+        + '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #e2e8f0;"><b style="flex:1;font-size:14px;"></b>'
+        + '<button type="button" data-cx style="border:none;background:#f1f5f9;border-radius:6px;padding:5px 10px;cursor:pointer;font-weight:700;">✕</button></div>'
+        + '<div style="background:#000;"><video autoplay playsinline muted style="width:100%;max-height:62vh;display:block;"></video></div>'
+        + '<div data-msg style="font-size:12px;color:#991b1b;padding:6px 12px;display:none;"></div>'
+        + '<div style="display:flex;gap:8px;padding:10px 12px;"><button type="button" data-shot disabled style="flex:1;padding:12px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-size:15px;font-weight:800;cursor:pointer;">Capture</button></div>'
+        + '<input type="file" accept="image/*" capture="environment" data-up="pk-tempo-live" style="display:none;"></div>';
+    m.querySelector('b').textContent = lab + ' · live camera';
+    document.body.appendChild(m);
+    var v = m.querySelector('video'), shot = m.querySelector('[data-shot]'), msg = m.querySelector('[data-msg]'), fb = m.querySelector('input[type=file]');
+    var close = function () { if (_pkTpCam.stream) { _pkTpCam.stream.getTracks().forEach(function (t) { t.stop(); }); _pkTpCam.stream = null; } m.remove(); };
+    var take = function (img, w0, h0) {
+        var sc = Math.min(1, 1280 / Math.max(w0, h0)), cv = document.createElement('canvas');
+        cv.width = Math.round(w0 * sc); cv.height = Math.round(h0 * sc);
+        var g = cv.getContext('2d'); g.drawImage(img, 0, 0, cv.width, cv.height);
+        // the time on the photo (who / when), so a photo from earlier cannot pass
+        var stamp = 'LIVE · ' + lab.toUpperCase() + ' · ' + new Date().toLocaleString('en-IN');
+        g.font = 'bold ' + Math.max(14, Math.round(cv.width / 40)) + 'px sans-serif';
+        var th = Math.max(22, Math.round(cv.width / 26)); g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, cv.height - th, cv.width, th);
+        g.fillStyle = '#fff'; g.fillText(stamp, 8, cv.height - Math.round(th * 0.3));
+        PK_TP.photos[kind] = { url: cv.toDataURL('image/jpeg', 0.8), at: new Date().toISOString() };
+        close(); pkTpPaint_();
+    };
+    m.querySelector('[data-cx]').onclick = close;
+    shot.onclick = function () { if (v.videoWidth) take(v, v.videoWidth, v.videoHeight); };
+    fb.onchange = function () {
+        var f = fb.files && fb.files[0]; if (!f) return;
+        var im = new Image(); im.onload = function () { take(im, im.naturalWidth, im.naturalHeight); URL.revokeObjectURL(im.src); }; im.src = URL.createObjectURL(f);
+    };
+    (async function () {
+        try {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera stream');
+            _pkTpCam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+            v.srcObject = _pkTpCam.stream; await v.play().catch(function () {}); shot.disabled = false;
+        } catch (e) {
+            msg.innerHTML = 'The camera could not be opened inside the page (permission refused, or not on https). <button type="button" data-fb style="margin-top:6px;display:block;width:100%;padding:9px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;">Open phone camera</button>';
+            msg.style.display = '';
+            msg.querySelector('[data-fb]').onclick = function () { fb.click(); };
+        }
+    })();
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     // Init IndexedDB + Network Status
     openIDB().catch(function(e) { console.warn('IndexedDB init failed:', e); });
@@ -6398,6 +6855,7 @@ function onTempoChange(tempoInput) {
     var listed = tempoFromList_(tempoInput.value);
     if (listed && tempoInput.value !== listed) tempoInput.value = listed;
     const tempoNo = tempoInput.value.toUpperCase().trim();
+    if (PK_TP.saved && vehCleanTempo(tempoNo) !== PK_TP.tempo) pkTpSet_(null);   // TEMPO CARDS: another tempo = its card and photos go
     updateWeightGate();   // weights open only with a Tempo No. (FIELD GATES)
     if (!tempoNo) { pkDkCheck(''); return; }
 
@@ -7990,6 +8448,12 @@ async function apsTphLoad_(r, tempo) {
     var req = ++APS_TPH.req; APS_TPH.list = []; APS_TPH.seen = {}; APS_TPH.fails = [];
     apsTphBox_(false, null);
     var k = vehCleanTempo(tempo), list = [], fails = [];
+    // TEMPO CARDS: the two live photos taken when the tempo was chosen for this slip
+    var tpp = (((r.form || {}).dispatch) || {}).tempoPhotos;
+    if (tpp && vehCleanTempo(tpp.vehicle) === k) {
+        if (tpp.empty) list.push({ src: tpp.empty, label: 'Empty tempo · live photo at packing' + (tpp.by ? ' by ' + tpp.by : '') + (tpp.dkSlip ? ' · Dharam Kanta ' + tpp.dkSlip : '') });
+        if (tpp.plate) list.push({ src: tpp.plate, label: 'Tempo No. plate · live photo at packing' + (tpp.by ? ' by ' + tpp.by : '') });
+    }
     try {
         var vl = await supabaseClient.from('vehicle_list').select('id, tempo_no');
         if (vl.error) throw vl.error;
@@ -8551,6 +9015,8 @@ async function handleFinish() {
     var dkOk = PK_DIRECT;   // a Direct Sale has no tempo, so no Dharam Kanta slip
     try { if (!PK_DIRECT) dkOk = await pkDkReady_(tempoEl); } finally { pkDkChecking = false; }
     if (!dkOk) return;
+    // TEMPO CARDS: the chosen card + its two live photos + the lock (the first slip makes it firm)
+    if (!PK_DIRECT && !(await pkTpReady_(tempoEl))) return;
 
     // HTML5 required field validation
     if (!form.checkValidity()) {
@@ -8764,6 +9230,7 @@ function clearFormCompletely() {
         document.getElementById('contractor-name').value = '';
         document.getElementById('tempo-no').value = '';
         pkDkCheck('');   // the Dharam Kanta panel goes with it
+        pkTpSet_(null);  // TEMPO CARDS
         setDriverNameOptions('', '');
         document.getElementById('driver-mobile').value = '';
         document.getElementById('supervisor-name').value = '';
@@ -9199,7 +9666,8 @@ function buildFormPayload() {
             driverMobile:   document.getElementById('driver-mobile').value,
             supervisorName:   slSupervisorName_(),
             remarks:          (document.getElementById('slip-remarks') ? document.getElementById('slip-remarks').value : ''),
-            otherWeights:     pkOwRead()   // [{label, weight}] (OTHER MATERIAL WEIGHT); drafts keep half-filled rows too
+            otherWeights:     pkOwRead(),  // [{label, weight}] (OTHER MATERIAL WEIGHT); drafts keep half-filled rows too
+            tempoPhotos:      (PK_TP.saved && vehCleanTempo(PK_TP.saved.vehicle) === vehCleanTempo(document.getElementById('tempo-no').value)) ? PK_TP.saved : null   // TEMPO CARDS
         }
     };
 }
@@ -9242,6 +9710,9 @@ function populateFormFromDraft(data, draftId, draftType) {
     document.getElementById('supervisor-name').value = d.supervisorName || '';   // hidden; kept only for an edited slip
     if (document.getElementById('slip-remarks')) document.getElementById('slip-remarks').value = d.remarks || '';
     pkOwSetRows(d.otherWeights || []);   // Other Material Weight rows (OTHER MATERIAL WEIGHT)
+    // TEMPO CARDS: a draft / request that already carries its card + photos keeps them
+    if (d.tempoPhotos && d.tempoPhotos.dkSlip && vehCleanTempo(d.tempoPhotos.vehicle) === vehCleanTempo(d.tempoNo)) { PK_TP.sel = { slip: d.tempoPhotos.dkSlip, vehicle: d.tempoPhotos.vehicle, gate: d.tempoPhotos.gate, tare: d.tempoPhotos.tare }; PK_TP.tempo = vehCleanTempo(d.tempoPhotos.vehicle); PK_TP.saved = d.tempoPhotos; pkTpPaintBox_(); }
+    else pkTpSet_(null);
 
     // Rebuild item blocks from draft items
     var container = document.getElementById('items-container');
@@ -12626,6 +13097,557 @@ function showOrderForm(order) {
 }
 
 // ══════════════════════════════════════════════════════════
+// SKU TYPE STOCK  (2026-12-23, ../sql/PACKING_WH_SKU_STOCK_MIGRATION.sql: pk_wh_sku_stock)
+//   New Order › Quality Details › "SKU Type Stock": a popup first shows one button per Brand Master SKU Type (with how many
+//   SKUs are in the warehouse and their packs), then that type's warehouse stock as in Warehouse Stock › 6. SKU Type Stock
+//   (SKU, Quality, Brand Item Code, Std PCS, Packs, Loose Pcs, Total Pcs, Weight = Blanket Weight x pcs, Racks), each row with a
+//   tick: Add puts every ticked quality in the order as its own quality row (an empty row is used first; a quality already on
+//   the order is not added twice; Item = the Brand Master Master Pack Type when it is one of the Item list; Qty is typed).
+//   Every quality row shows its warehouse stock "Stock: n packs" next to the Std badge (read once when the form is used, again
+//   after 60 s). Read only. No SQL = the button says the server needs the file; the rows show no stock.
+// ══════════════════════════════════════════════════════════
+var PK_SKU = { rows: null, by: {}, at: 0, busy: null, state: '', err: '', types: [], type: null, q: '', sel: {} };
+var PK_SKU_NOTYPE = '(No SKU Type)', PK_SKU_NOLINK = '(Not linked to Brand Master)', PK_SKU_ALL = '__ALL__';
+function pkSkuLoad_(force) {
+    if (PK_SKU.busy) return PK_SKU.busy;
+    if (!force && PK_SKU.rows && Date.now() - PK_SKU.at < 60000) return Promise.resolve();
+    PK_SKU.busy = (async function () {
+        try {
+            var r = await sarvPublic().rpc('pk_wh_sku_stock', { p_token: pkDkToken_() });
+            if (r.error) throw r.error;
+            var d = r.data || {};
+            if (d.success === false) throw new Error(d.error || 'FAILED');
+            PK_SKU.rows = (d.rows || []).map(function (x) {
+                x.type = x.linked ? (x.skuType || PK_SKU_NOTYPE) : PK_SKU_NOLINK;
+                x.wt = x.bw != null && x.bw !== '' && isFinite(Number(x.bw)) ? Math.round(Number(x.bw) * Number(x.pcs) * 1000) / 1000 : null;
+                return x;
+            });
+            PK_SKU.types = d.types || [];
+            PK_SKU.by = {};
+            PK_SKU.rows.forEach(function (x) { PK_SKU.by[String(x.quality || '').trim().toUpperCase()] = x; });
+            PK_SKU.at = Date.now(); PK_SKU.state = 'ok'; PK_SKU.err = '';
+        } catch (e) {
+            var m = String((e && (e.message || e.details)) || e);
+            PK_SKU.state = /pk_wh_sku_stock|schema cache|PGRST202|42883|Could not find the function/i.test(m) ? 'nomig' : 'error';
+            PK_SKU.err = m;
+        } finally { PK_SKU.busy = null; }
+        document.querySelectorAll('#ord-quality-rows .quality-row').forEach(pkSkuRowPaint_);
+    })();
+    return PK_SKU.busy;
+}
+var pkNum_ = function (v, d) { return v == null ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: d == null ? 3 : d }); };
+function pkSkuStockTxt_(x) { return pkNum_(x.packs, 0) + ' pack' + (Number(x.packs) === 1 ? '' : 's') + (Number(x.loose) ? ' + ' + pkNum_(x.loose, 0) + ' pcs' : ''); }
+// the "Stock: n packs" badge of one quality row
+function pkSkuRowPaint_(row) {
+    if (!row || !row.querySelector) return;
+    var span = row.querySelector('.qr-wstock'); if (!span) return;
+    if (pkBagIsRow_(row)) { pkBagRowPaint_(row); return; }   // BAG ISSUE: a bag row shows the bags at Dispatch 1
+    if (!PK_SKU.rows) { if (PK_SKU.state !== 'nomig' && !PK_SKU.busy) pkSkuLoad_(false); span.innerHTML = ''; return; }
+    var q = ((row.querySelector('.qr-quality') || {}).value || '').trim().toUpperCase();
+    if (!q) { span.innerHTML = ''; return; }
+    var x = PK_SKU.by[q];
+    span.innerHTML = '<span title="Warehouse stock (Warehouse Stock app)' + (x && x.racks ? ': ' + escapeHtmlAttr(x.racks.join(', ')) : '') + '" style="display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:999px;'
+        + (x ? 'background:#dcfce7;color:#166534;">Stock: ' + escapeHtmlJs(pkSkuStockTxt_(x)) : 'background:#f1f5f9;color:#64748b;">Stock: 0') + '</span>';
+}
+function pkSkuCss_() {
+    if (document.getElementById('pkSkuCss')) return;
+    var st = document.createElement('style'); st.id = 'pkSkuCss';
+    st.textContent = '#pk-sku-ov{position:fixed;inset:0;z-index:3500;background:rgba(15,23,42,.5);display:flex;align-items:flex-end;justify-content:center;}'
+        + '@media(min-width:760px){#pk-sku-ov{align-items:center}}'
+        + '#pk-sku-ov .sk-sh{background:#fff;width:100%;max-width:1100px;max-height:92vh;display:flex;flex-direction:column;border-radius:16px 16px 0 0;overflow:hidden;}'
+        + '@media(min-width:760px){#pk-sku-ov .sk-sh{border-radius:16px;max-height:88vh}}'
+        + '#pk-sku-ov .sk-hd{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #e2e8f0;}#pk-sku-ov .sk-hd b{flex:1;font-size:15px}'
+        + '#pk-sku-ov .sk-bd{overflow:auto;padding:12px 14px;flex:1}#pk-sku-ov .sk-ft{display:flex;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid #e2e8f0;background:#f8fafc;flex-wrap:wrap}'
+        + '#pk-sku-ov .sk-btn{padding:9px 14px;border:0;border-radius:9px;font-weight:800;font-size:13px;cursor:pointer;background:#2563eb;color:#fff}#pk-sku-ov .sk-btn.g{background:#e2e8f0;color:#0f172a}#pk-sku-ov .sk-btn:disabled{opacity:.45;cursor:not-allowed}'
+        + '#pk-sku-ov .sk-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}'
+        + '#pk-sku-ov .sk-t{border:1.5px solid #e2e8f0;border-radius:12px;background:#f8fafc;padding:12px;text-align:left;cursor:pointer;font:inherit;color:inherit}#pk-sku-ov .sk-t:hover{border-color:#0ea5e9;background:#f0f9ff}'
+        + '#pk-sku-ov .sk-t b{display:block;font-size:15px}#pk-sku-ov .sk-t span{display:block;font-size:11.5px;color:#475569;margin-top:3px}#pk-sku-ov .sk-t.dim b{color:#94a3b8}#pk-sku-ov .sk-t.all{border-color:#0ea5e9;background:#f0f9ff}'
+        + '#pk-sku-ov table{width:100%;border-collapse:collapse;min-width:860px;font-size:12.5px}#pk-sku-ov th{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;text-align:left;padding:7px 8px;border-bottom:1px solid #e2e8f0;position:sticky;top:0;background:#fff;white-space:nowrap}'
+        + '#pk-sku-ov td{padding:7px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top}#pk-sku-ov .n{text-align:right;white-space:nowrap}#pk-sku-ov tr.on td{background:#eff6ff}#pk-sku-ov tr.had td{opacity:.55}'
+        + '#pk-sku-ov tfoot td{font-weight:800;border-top:2px solid #cbd5e1;background:#f8fafc}#pk-sku-ov .sk-q{width:100%;max-width:360px;padding:8px 11px;border:1px solid #cbd5e1;border-radius:9px;font-size:13px;margin-bottom:8px}'
+        + '#pk-sku-ov .sk-msg{margin-bottom:10px;padding:8px 10px;border-radius:9px;font-size:12.5px;font-weight:700;background:#fffbeb;color:#92400e;border:1px solid #fde68a}';
+    document.head.appendChild(st);
+}
+async function pkSkuOpen() {
+    var addBtn = document.getElementById('ord-add-quality-btn');
+    if (addBtn && addBtn.style.display === 'none') { alert('This order\'s qualities come from the Order Form (MTO) and are locked.'); return; }
+    pkSkuCss_();
+    var ov = document.getElementById('pk-sku-ov');
+    if (!ov) {
+        ov = document.createElement('div'); ov.id = 'pk-sku-ov';
+        ov.innerHTML = '<div class="sk-sh" role="dialog" aria-modal="true"><div class="sk-hd"><b id="sk-title">SKU Type Stock</b><button type="button" class="sk-btn g" data-sk="close">✕ Close</button></div><div class="sk-bd" id="sk-bd"></div><div class="sk-ft" id="sk-ft"></div></div>';
+        document.body.appendChild(ov);
+        ov.addEventListener('click', function (e) {
+            if (e.target === ov) return pkSkuClose_();
+            var b = e.target.closest('[data-sk]'); if (!b) return;
+            var a = b.getAttribute('data-sk');
+            if (a === 'close') return pkSkuClose_();
+            if (a === 'type') { PK_SKU.type = b.getAttribute('data-v'); PK_SKU.q = ''; return pkSkuPaint_(); }
+            if (a === 'back') { PK_SKU.type = null; return pkSkuPaint_(); }
+            if (a === 'reload') { return pkSkuLoad_(true).then(pkSkuPaint_); }
+            if (a === 'all') { pkSkuVisible_().forEach(function (x) { if (!pkSkuOnOrder_(x)) PK_SKU.sel[x.quality] = true; }); return pkSkuPaint_(); }
+            if (a === 'none') { PK_SKU.sel = {}; return pkSkuPaint_(); }
+            if (a === 'add') return pkSkuAdd_();
+        });
+        ov.addEventListener('change', function (e) {
+            var c = e.target.closest('input[data-skq]'); if (!c) return;
+            var q = c.getAttribute('data-skq');
+            if (c.checked) PK_SKU.sel[q] = true; else delete PK_SKU.sel[q];
+            var tr = c.closest('tr'); if (tr) tr.classList.toggle('on', c.checked);
+            pkSkuFoot_();
+        });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.getElementById('pk-sku-ov') && document.getElementById('pk-sku-ov').style.display !== 'none') { e.preventDefault(); pkSkuClose_(); } });
+    }
+    ov.style.display = 'flex';
+    PK_SKU.type = null; PK_SKU.sel = {}; PK_SKU.q = '';
+    if (!PK_SKU.rows) document.getElementById('sk-bd').innerHTML = '<div style="padding:24px;text-align:center;color:#64748b;font-weight:700;">Reading the warehouse stock…</div>';
+    else pkSkuPaint_();
+    await pkSkuLoad_(true);
+    pkSkuPaint_();
+}
+function pkSkuClose_() { var ov = document.getElementById('pk-sku-ov'); if (ov) ov.style.display = 'none'; }
+function pkSkuOnOrder_(x) {
+    var q = String(x.quality || '').trim().toUpperCase(), on = false;
+    document.querySelectorAll('#ord-quality-rows .qr-quality').forEach(function (i) { if (String(i.value || '').trim().toUpperCase() === q) on = true; });
+    return on;
+}
+function pkSkuVisible_() {
+    var t = PK_SKU.type, words = String(PK_SKU.q || '').toUpperCase().split(/\s+/).filter(Boolean);
+    return (PK_SKU.rows || []).filter(function (x) {
+        if (t !== PK_SKU_ALL && x.type !== t) return false;
+        if (!words.length) return true;
+        var h = [x.sku, x.quality, x.code, x.type, (x.racks || []).join(' ')].join(' ').toUpperCase();
+        return words.every(function (w) { return h.indexOf(w) >= 0; });
+    });
+}
+function pkSkuPaint_() {
+    var bd = document.getElementById('sk-bd'), ft = document.getElementById('sk-ft'), ttl = document.getElementById('sk-title'); if (!bd) return;
+    var e = escapeHtmlJs;
+    if (PK_SKU.state === 'nomig') { bd.innerHTML = '<div class="sk-msg">The warehouse stock needs ../sql/PACKING_WH_SKU_STOCK_MIGRATION.sql on the server (Admin).</div>'; ft.innerHTML = ''; return; }
+    if (!PK_SKU.rows) { bd.innerHTML = '<div class="sk-msg">The warehouse stock could not be read: ' + e(PK_SKU.err || '') + ' <button type="button" class="sk-btn g" data-sk="reload">Try again</button></div>'; ft.innerHTML = ''; return; }
+    if (PK_SKU.type == null) {
+        ttl.textContent = 'SKU Type Stock · choose the SKU Type';
+        var g = {};
+        PK_SKU.rows.forEach(function (x) { var t = g[x.type] || (g[x.type] = { t: x.type, n: 0, packs: 0, pcs: 0 }); t.n++; t.packs += Number(x.packs) || 0; t.pcs += Number(x.pcs) || 0; });
+        (PK_SKU.types || []).forEach(function (t) { if (!g[t]) g[t] = { t: t, n: 0, packs: 0, pcs: 0 }; });
+        var rank = function (t) { return t === PK_SKU_NOTYPE ? 1 : t === PK_SKU_NOLINK ? 2 : 0; };
+        var list = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return rank(a.t) - rank(b.t) || a.t.localeCompare(b.t); });
+        var all = list.reduce(function (a, t) { return { n: a.n + t.n, packs: a.packs + t.packs, pcs: a.pcs + t.pcs }; }, { n: 0, packs: 0, pcs: 0 });
+        var card = function (v, t, cls) { return '<button type="button" class="sk-t ' + (cls || '') + '" data-sk="type" data-v="' + escapeHtmlAttr(v) + '"><b>' + e(t.t) + '</b><span>' + t.n + ' SKU' + (t.n === 1 ? '' : 's') + ' in stock</span><span>' + pkNum_(t.packs, 0) + ' packs · ' + pkNum_(t.pcs, 0) + ' pcs</span></button>'; };
+        bd.innerHTML = '<div style="font-size:12.5px;color:#64748b;margin-bottom:10px;">From the Brand Master. The warehouse stock of the type opens next; tick the qualities to put in this order.</div>'
+            + '<div class="sk-g">' + list.map(function (t) { return card(t.t, t, t.n ? '' : 'dim'); }).join('') + card(PK_SKU_ALL, { t: 'All SKU Types', n: all.n, packs: all.packs, pcs: all.pcs }, 'all') + '</div>';
+        ft.innerHTML = '<span style="font-size:11.5px;color:#64748b;">Stock as on ' + e(new Date(PK_SKU.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })) + '</span>';
+        return;
+    }
+    var all2 = PK_SKU.type === PK_SKU_ALL, rows = pkSkuVisible_();
+    ttl.textContent = 'SKU Type Stock · ' + (all2 ? 'All SKU Types' : PK_SKU.type);
+    var tot = rows.reduce(function (a, x) { return { packs: a.packs + (Number(x.packs) || 0), loose: a.loose + (Number(x.loose) || 0), pcs: a.pcs + (Number(x.pcs) || 0), wt: a.wt + (x.wt || 0) }; }, { packs: 0, loose: 0, pcs: 0, wt: 0 });
+    var focusQ = document.activeElement && document.activeElement.id === 'sk-q', pos = focusQ ? document.activeElement.selectionStart : 0;
+    bd.innerHTML = '<input type="search" class="sk-q" id="sk-q" placeholder="Search SKU, quality, brand code, rack" value="' + escapeHtmlAttr(PK_SKU.q) + '" autocomplete="off">'
+        + '<div style="overflow-x:auto;"><table><thead><tr><th></th><th>SKU</th><th>Quality</th><th>Brand Item Code</th>' + (all2 ? '<th>SKU Type</th>' : '')
+        + '<th class="n">Std PCS</th><th class="n">Packs</th><th class="n">Loose Pcs</th><th class="n">Total Pcs</th><th class="n">Weight (Kg)</th><th>Racks</th></tr></thead><tbody>'
+        + (rows.length ? rows.map(function (x) {
+            var had = pkSkuOnOrder_(x), on = !!PK_SKU.sel[x.quality];
+            return '<tr class="' + (on ? 'on' : '') + (had ? ' had' : '') + '"><td><input type="checkbox" data-skq="' + escapeHtmlAttr(x.quality) + '"' + (on ? ' checked' : '') + (had ? ' disabled title="Already on this order"' : '') + '></td>'
+                + '<td>' + e(x.sku || '') + '</td><td><b>' + e(x.quality || '') + '</b>' + (had ? ' <span style="font-size:10px;font-weight:800;color:#64748b;">on the order</span>' : '') + (x.active === false ? ' <span style="font-size:10px;font-weight:800;color:#991b1b;">Inactive</span>' : '') + '</td>'
+                + '<td>' + e(x.code || '') + '</td>' + (all2 ? '<td>' + e(x.type) + '</td>' : '')
+                + '<td class="n">' + pkNum_(x.std, 0) + '</td><td class="n"><b>' + pkNum_(x.packs, 0) + '</b></td><td class="n">' + pkNum_(x.loose, 0) + '</td><td class="n">' + pkNum_(x.pcs, 0) + '</td>'
+                + '<td class="n">' + (x.wt == null ? '<span style="color:#b45309;font-size:11px;">no Blanket Wt</span>' : pkNum_(x.wt, 2)) + '</td><td>' + e((x.racks || []).join(', ')) + '</td></tr>';
+        }).join('') : '<tr><td colspan="' + (all2 ? 11 : 10) + '" style="text-align:center;padding:22px;color:#64748b;">No SKU of this type has stock in the warehouse.</td></tr>')
+        + '</tbody>' + (rows.length ? '<tfoot><tr><td></td><td colspan="' + (all2 ? 4 : 3) + '">Total · ' + rows.length + ' SKU' + (rows.length === 1 ? '' : 's') + '</td><td></td><td class="n">' + pkNum_(tot.packs, 0) + '</td><td class="n">' + pkNum_(tot.loose, 0) + '</td><td class="n">' + pkNum_(tot.pcs, 0) + '</td><td class="n">' + pkNum_(tot.wt, 2) + '</td><td></td></tr></tfoot>' : '') + '</table></div>';
+    var q = document.getElementById('sk-q');
+    q.addEventListener('input', function () { PK_SKU.q = q.value; pkSkuPaint_(); });
+    if (focusQ) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} }
+    pkSkuFoot_();
+}
+function pkSkuFoot_() {
+    var ft = document.getElementById('sk-ft'); if (!ft || PK_SKU.type == null) return;
+    var n = Object.keys(PK_SKU.sel).length;
+    ft.innerHTML = '<button type="button" class="sk-btn g" data-sk="back">‹ SKU Types</button><button type="button" class="sk-btn g" data-sk="all">Tick all shown</button><button type="button" class="sk-btn g" data-sk="none">Clear</button>'
+        + '<span style="flex:1"></span><button type="button" class="sk-btn" data-sk="add"' + (n ? '' : ' disabled') + '>Add ' + n + ' qualit' + (n === 1 ? 'y' : 'ies') + ' to the order</button>';
+}
+// the ticked qualities into the order: an empty row first, then new rows; one already on the order is skipped
+function pkSkuAdd_() {
+    var pick = (PK_SKU.rows || []).filter(function (x) { return PK_SKU.sel[x.quality]; });
+    if (!pick.length) return;
+    var added = 0, skipped = [];
+    pick.forEach(function (x) {
+        if (pkSkuOnOrder_(x)) { skipped.push(x.quality); return; }
+        var item = '', pt = String(x.packType || '').trim().toUpperCase();
+        (PACK_ITEM_TYPES || []).forEach(function (t) { if (!item && String(t).trim().toUpperCase() === pt) item = t; });
+        var empty = null;
+        document.querySelectorAll('#ord-quality-rows .quality-row').forEach(function (row) {
+            if (empty || row.classList.contains('qr-mto-locked')) return;
+            var qv = (row.querySelector('.qr-quality') || {}).value || '', qty = (row.querySelector('.qr-qty') || {}).value || '';
+            if (!qv.trim() && !qty) empty = row;
+        });
+        var row = empty;
+        if (row) {
+            var qi = row.querySelector('.qr-quality'); qi.value = String(x.quality).toUpperCase();
+            var sel = row.querySelector('.qr-item'); if (sel && item && !sel.value) sel.value = item;
+            onQualityRowChange(qi, row.id);
+        } else {
+            row = addQualityRow(String(x.quality).toUpperCase(), item, '', '');
+            onQualityRowChange(row.querySelector('.qr-quality'), row.id);
+        }
+        added++;
+    });
+    updateOrderNoPreview(); updateOrdGrandTotal();
+    pkSkuClose_();
+    var first = null;
+    document.querySelectorAll('#ord-quality-rows .quality-row').forEach(function (row) { if (!first && pick.some(function (x) { return String(x.quality).toUpperCase() === ((row.querySelector('.qr-quality') || {}).value || '').trim().toUpperCase(); }) && !((row.querySelector('.qr-qty') || {}).value)) first = row; });
+    if (first) { try { first.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} var qq = first.querySelector('.qr-qty'); if (qq) setTimeout(function () { qq.focus(); }, 300); }
+    showToast(added + ' qualit' + (added === 1 ? 'y' : 'ies') + ' added to the order: type the Qty' + (skipped.length ? ' · already on the order: ' + skipped.join(', ') : ''));
+}
+
+// ══════════════════════════════════════════════════════════
+// BAG ISSUE (2026-12-23, sql/PACKING_BAG_ISSUE_MIGRATION.sql)
+// Tab Bag Issue: a Store 2 ISSUE of a bag (Item Master Description exactly BAG) to machine DISPATCH 1,
+// posted at once by pk_bag_issue_save (no Issue Supervisor; the ERP's Issue PDF worker makes its bill),
+// receiver = the logged-in user. Bag-Stock: per bag, issued to Dispatch 1 from pk_bag_from_() (24-12-2026),
+// dispatched (Packing slips, Item Type PVC BAG, Quality = the bag's name) and the balance = issued − dispatched.
+// New Order › + Add Bags: a row with Item = PVC BAG locked and Quality = a bag from the same list; its badge
+// shows the bag balance at Dispatch 1. Such a row is not a Brand Master quality (ordUnlistedQuality_ skips it).
+// ══════════════════════════════════════════════════════════
+var PK_BAG = { rows: null, by: {}, me: null, nextNo: '', from: '', at: 0, busy: null, state: '', err: '', view: 'issue', key: '', saving: false, list: null, pending: false };
+function pkBagErr_(m) {
+    m = String(m || '');
+    var map = { NO_SESSION: 'Your login has ended. Log in again from the launcher.', SESSION_REVOKED: 'Your login has ended. Log in again from the launcher.',
+        NO_EMP_CODE: 'Your login has no Emp Code, so it cannot be the receiver. Ask the Admin to set it (Admin Panel › Users).',
+        NOT_A_BAG: 'This item is not a bag (its Item Master Description is not BAG).', ITEM_INACTIVE: 'This bag is De-Active in the Item Master.',
+        BAD_QTY: 'Type a whole number of bags (1 or more).', STOCK_SHORT: 'Store 2 does not have that many of this bag.' };
+    for (var k in map) if (m.indexOf(k) >= 0) return map[k];
+    if (/pk_bag_|schema cache|PGRST202|42883|Could not find the function/i.test(m)) return 'The Bag Issue is not set up on the server yet (run sql/PACKING_BAG_ISSUE_MIGRATION.sql).';
+    return m;
+}
+function pkBagLoad_(force) {
+    if (PK_BAG.busy) return PK_BAG.busy;
+    if (!force && PK_BAG.rows && Date.now() - PK_BAG.at < 60000) return Promise.resolve();
+    PK_BAG.busy = (async function () {
+        try {
+            var r = await sarvPublic().rpc('pk_bag_list', { p_token: pkDkToken_() });
+            if (r.error) throw r.error;
+            var d = r.data || {};
+            if (d.success === false) throw new Error(d.error || 'FAILED');
+            PK_BAG.rows = d.rows || []; PK_BAG.me = d.me || {}; PK_BAG.nextNo = d.nextNo || ''; PK_BAG.from = d.from || '';
+            PK_BAG.by = {};
+            PK_BAG.rows.forEach(function (x) { PK_BAG.by[String(x.name || '').trim().toUpperCase()] = x; });
+            PK_BAG.at = Date.now(); PK_BAG.state = 'ok'; PK_BAG.err = '';
+            pkBagDatalist_();
+        } catch (e) {
+            var m = String((e && (e.message || e.details)) || e);
+            PK_BAG.state = /pk_bag_|schema cache|PGRST202|42883|Could not find the function/i.test(m) ? 'nomig' : 'error';
+            PK_BAG.err = pkBagErr_(m);
+        } finally { PK_BAG.busy = null; }
+        document.querySelectorAll('#ord-quality-rows .quality-row').forEach(pkSkuRowPaint_);
+    })();
+    return PK_BAG.busy;
+}
+function pkBagDatalist_() {
+    var dl = document.getElementById('dl-pk-bags');
+    if (!dl) { dl = document.createElement('datalist'); dl.id = 'dl-pk-bags'; document.body.appendChild(dl); }
+    dl.innerHTML = (PK_BAG.rows || []).map(function (x) {
+        return '<option value="' + escapeHtmlAttr(x.name) + '" label="' + escapeHtmlAttr('Bags at Dispatch 1: ' + pkNum_(x.balance, 0)) + '"></option>';
+    }).join('');
+}
+function pkBagFmtDate_(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''));
+    return m ? m[3] + '-' + m[2] + '-' + m[1] : String(v || '');
+}
+function pkBagToday_() { var d = new Date(); return ('0' + d.getDate()).slice(-2) + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + d.getFullYear(); }
+async function showBagIssuePanel() {
+    if (!pkTabOn_('PK_TAB_BAGISSUE')) { alert('Bag Issue is not switched ON for you. Ask the Admin.'); return; }
+    hideAllPanels();
+    document.getElementById('bag-issue-panel').style.display = 'block';
+    updateNavButtons('bag-issue-panel');
+    if (slipSyncInterval) { clearInterval(slipSyncInterval); slipSyncInterval = null; }
+    stopAutoSaveDraft();
+    pkBagCss_();
+    pkBagView_(PK_BAG.view || 'issue');
+    pkBagPaint_();
+    await pkBagLoad_(true);
+    pkBagPaint_();
+}
+function pkBagCss_() {
+    if (document.getElementById('pkBagCss')) return;
+    var st = document.createElement('style'); st.id = 'pkBagCss';
+    st.textContent = '#bag-issue-panel .bi-tab{padding:6px 14px;border:1.5px solid #c4b5fd;background:#fff;color:#5b21b6;border-radius:999px;font-weight:800;font-size:12.5px;cursor:pointer}'
+        + '#bag-issue-panel .bi-tab.on{background:#5b21b6;color:#fff;border-color:#5b21b6}'
+        + '#bag-issue-panel input[readonly]{background:#f1f5f9;color:#0f172a;font-weight:700}'
+        + '#bi-stock-tbl table{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}#bi-stock-tbl th{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;text-align:left;padding:7px 8px;border-bottom:1px solid #e2e8f0;background:#fff;position:sticky;top:0;white-space:nowrap}'
+        + '#bi-stock-tbl td{padding:7px 8px;border-bottom:1px solid #f1f5f9}#bi-stock-tbl .n{text-align:right;white-space:nowrap}#bi-stock-tbl tfoot td{font-weight:800;border-top:2px solid #cbd5e1;background:#f8fafc}'
+        + '#bi-msg .bi-m{margin:6px 0 10px;padding:9px 11px;border-radius:9px;font-size:12.5px;font-weight:700}#bi-msg .bi-m.w{background:#fffbeb;color:#92400e;border:1px solid #fde68a}#bi-msg .bi-m.ok{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}'
+        + '.quality-row.qr-bag{border-left:4px solid #8b5cf6;background:#faf5ff}'
+        + '#bag-issue-panel .bi-add{border:1.5px solid #ddd6fe;background:#faf5ff;border-radius:12px;padding:10px 12px;margin-top:6px}#bag-issue-panel .bi-add-t{font-size:12px;font-weight:800;color:#5b21b6;text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}'
+        + '#bag-issue-panel .bi-add-g{display:grid;grid-template-columns:minmax(220px,2fr) minmax(120px,1fr) minmax(90px,.8fr) auto;gap:10px;align-items:end}@media(max-width:700px){#bag-issue-panel .bi-add-g{grid-template-columns:1fr 1fr}}'
+        + '#bag-issue-panel .bi-add-g .form-group{margin:0}#bag-issue-panel .bi-addbtn{width:100%;padding:10px 14px;border:0;border-radius:9px;background:#7c3aed;color:#fff;font-weight:800;font-size:13px;cursor:pointer;white-space:nowrap}'
+        + '#bi-list .bi-empty{padding:12px;border:1.5px dashed #ddd6fe;border-radius:10px;color:#64748b;font-size:12.5px;text-align:center}'
+        + '#bi-list .bi-tbl{width:100%;border-collapse:collapse;font-size:13px;min-width:620px}#bi-list th{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;text-align:left;padding:7px 8px;border-bottom:1px solid #e2e8f0;white-space:nowrap}'
+        + '#bi-list td{padding:6px 8px;border-bottom:1px solid #f1f5f9;vertical-align:middle}#bi-list .n{text-align:right;white-space:nowrap}#bi-list .bi-sub{font-size:11px;color:#64748b}#bi-list tr.short td{background:#fef2f2}'
+        + '#bi-list input{width:84px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;text-align:right;font-weight:700}#bi-list tfoot td{font-weight:800;border-top:2px solid #cbd5e1;background:#f8fafc}'
+        + '#bi-list .bi-del{padding:4px 9px;border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:7px;font-weight:800;cursor:pointer}#bi-list .bi-del:disabled{opacity:.4;cursor:not-allowed}';
+    document.head.appendChild(st);
+}
+function pkBagView_(v) {
+    PK_BAG.view = v === 'stock' ? 'stock' : 'issue';
+    var a = document.getElementById('bi-issue-box'), b = document.getElementById('bi-stock-box');
+    if (a) a.style.display = PK_BAG.view === 'issue' ? '' : 'none';
+    if (b) b.style.display = PK_BAG.view === 'stock' ? '' : 'none';
+    var t1 = document.getElementById('bi-tab-issue'), t2 = document.getElementById('bi-tab-stock');
+    if (t1) t1.classList.toggle('on', PK_BAG.view === 'issue');
+    if (t2) t2.classList.toggle('on', PK_BAG.view === 'stock');
+    if (PK_BAG.view === 'stock') pkBagPaintStock_();
+}
+function pkBagMsg_(html, cls) { var el = document.getElementById('bi-msg'); if (el) el.innerHTML = html ? '<div class="bi-m ' + (cls || 'w') + '">' + html + '</div>' : ''; }
+function pkBagPaint_() {
+    var set = function (id, v) { var el = document.getElementById(id); if (el) el.value = v; };
+    if (PK_BAG.state === 'nomig' || PK_BAG.state === 'error') pkBagMsg_(escapeHtmlJs(PK_BAG.err), 'w');
+    else if (!PK_BAG.rows) pkBagMsg_('Reading the bags of Store 2…', 'w');
+    else if (!PK_BAG.lastOk) pkBagMsg_('', '');
+    var me = PK_BAG.me || {};
+    set('bi-no', PK_BAG.nextNo ? PK_BAG.nextNo + '  (next)' : '');
+    set('bi-date', pkBagToday_() + '  (today)');
+    set('bi-machine', 'DISPATCH | 1');
+    set('bi-emp', me.emp || (PK_BAG.rows ? 'NO EMP CODE ON YOUR LOGIN' : ''));
+    set('bi-recv', [me.name, me.designation].filter(Boolean).join(' · '));
+    var sel = document.getElementById('bi-item');
+    if (sel) {
+        var cur = sel.value;
+        sel.innerHTML = '<option value="">— Choose the bag —</option>' + (PK_BAG.rows || []).map(function (x) {
+            return '<option value="' + escapeHtmlAttr(x.id) + '"' + (x.id === cur ? ' selected' : '') + '>' + escapeHtmlJs(x.name)
+                + (x.trackStock === false ? ' (no stock kept)' : ' · Store ' + pkNum_(x.stock, 0) + ' ' + escapeHtmlJs(x.uom || '')) + '</option>';
+        }).join('');
+        sel.setAttribute('data-iosdd-search', '1');
+    }
+    pkBagItemPicked_();
+    pkBagPaintList_();
+    if (PK_BAG.view === 'stock') pkBagPaintStock_();
+}
+function pkBagCur_() { var sel = document.getElementById('bi-item'); var id = sel ? sel.value : ''; return pkBagRowOf_(id); }
+function pkBagRowOf_(id) { return (PK_BAG.rows || []).filter(function (x) { return x.id === id; })[0] || null; }
+// the list of bags to issue (kept on this device until it is issued, so a reload does not lose it)
+var PK_BAG_LIST_KEY = 'pk_bag_list_v1';
+function pkBagListSave_() { try { localStorage.setItem(PK_BAG_LIST_KEY, JSON.stringify({ list: PK_BAG.list, key: PK_BAG.key, pending: !!PK_BAG.pending })); } catch (e) {} }
+function pkBagListLoad_() {
+    if (PK_BAG.list) return;
+    PK_BAG.list = [];
+    try { var o = JSON.parse(localStorage.getItem(PK_BAG_LIST_KEY) || 'null'); if (o && Array.isArray(o.list)) { PK_BAG.list = o.list.filter(function (l) { return l && l.id && Number(l.qty) > 0; }); PK_BAG.key = o.key || ''; PK_BAG.pending = !!o.pending; } } catch (e) {}
+}
+function pkBagInList_(id) { var l = (PK_BAG.list || []).filter(function (y) { return y.id === id; })[0]; return l ? Number(l.qty) || 0 : 0; }
+function pkBagItemPicked_() {
+    var x = pkBagCur_(), st = document.getElementById('bi-stock');
+    if (st) st.value = !x ? '' : (x.trackStock === false ? 'No stock kept for this item' : pkNum_(x.stock, 0) + ' ' + (x.uom || '') + (pkBagInList_(x.id) ? '  (' + pkNum_(pkBagInList_(x.id), 0) + ' already in the list)' : ''));
+    pkBagQtyCheck_();
+}
+function pkBagQtyCheck_() {
+    var x = pkBagCur_(), note = document.getElementById('bi-qty-note'), q = Number((document.getElementById('bi-qty') || {}).value || 0);
+    if (!note) return;
+    if (!x) { note.textContent = ''; return; }
+    var had = pkBagInList_(x.id), all = had + (q > 0 ? q : 0);
+    var txt = 'Bags at Dispatch 1 now: ' + pkNum_(x.balance, 0) + ' (issued ' + pkNum_(x.issued, 0) + ' − dispatched ' + pkNum_(x.dispatched, 0) + ')';
+    if (q > 0 && x.trackStock !== false && all > Number(x.stock || 0)) { note.style.color = '#b91c1c'; note.textContent = 'Store 2 has only ' + pkNum_(x.stock, 0) + (had ? ' (' + pkNum_(had, 0) + ' already in the list)' : '') + '. ' + txt; }
+    else { note.style.color = '#5b21b6'; note.textContent = txt; }
+}
+function pkBagPendingSay_() { alert('The last Submit Issue got no answer from the server, so the list is kept as it was.\n\nPress Submit Issue again: the Issue is saved only once.'); }
+// ＋ Add to list: the bag + qty of the "Add a bag" line go into the list (the same bag again = its qty added)
+function pkBagAddLine() {
+    if (PK_BAG.pending) { pkBagPendingSay_(); return; }
+    var x = pkBagCur_(), qEl = document.getElementById('bi-qty'), q = Number(qEl ? qEl.value : 0);
+    if (!x) { alert('Choose the bag (Item Name).'); var s0 = document.getElementById('bi-item'); if (s0) s0.focus(); return false; }
+    if (!(q > 0) || q !== Math.floor(q)) { alert('Type the Qty: a whole number of bags.'); if (qEl) qEl.focus(); return false; }
+    var had = pkBagInList_(x.id);
+    if (x.trackStock !== false && had + q > Number(x.stock || 0)) { alert('Store 2 has only ' + pkNum_(x.stock, 0) + ' ' + (x.uom || '') + ' of ' + x.name + (had ? ' (' + pkNum_(had, 0) + ' already in the list)' : '') + '.'); if (qEl) qEl.focus(); return false; }
+    pkBagListLoad_();
+    if ((PK_BAG.list || []).length >= 50 && !had) { alert('At most 50 bags in one Issue.'); return false; }
+    var l = PK_BAG.list.filter(function (y) { return y.id === x.id; })[0];
+    if (l) l.qty = had + q; else PK_BAG.list.push({ id: x.id, qty: q });
+    PK_BAG.key = ''; pkBagListSave_();
+    if (qEl) qEl.value = '';
+    var sel = document.getElementById('bi-item'); if (sel) sel.value = '';
+    pkBagItemPicked_(); pkBagPaintList_();
+    if (sel) setTimeout(function () { sel.focus(); }, 30);
+    return true;
+}
+function pkBagLineQty_(i, v) {
+    if (PK_BAG.pending) { pkBagPendingSay_(); pkBagPaintList_(); return; }
+    var l = PK_BAG.list[i]; if (!l) return;
+    var q = Math.floor(Number(v) || 0), x = pkBagRowOf_(l.id);
+    if (q <= 0) { pkBagPaintList_(); return; }
+    if (x && x.trackStock !== false && q > Number(x.stock || 0)) { alert('Store 2 has only ' + pkNum_(x.stock, 0) + ' of ' + x.name + '.'); pkBagPaintList_(); return; }
+    l.qty = q; PK_BAG.key = ''; pkBagListSave_(); pkBagPaintList_();
+}
+function pkBagLineDel_(i) {
+    if (PK_BAG.pending) { pkBagPendingSay_(); return; }
+    PK_BAG.list.splice(i, 1); PK_BAG.key = ''; pkBagListSave_(); pkBagPaintList_(); pkBagItemPicked_();
+}
+function pkBagListClear() {
+    if (PK_BAG.pending) { pkBagPendingSay_(); return; }
+    if (!PK_BAG.list.length || !confirm('Remove every bag from the list?')) return;
+    PK_BAG.list = []; PK_BAG.key = ''; pkBagListSave_(); pkBagPaintList_(); pkBagItemPicked_();
+}
+function pkBagPaintList_() {
+    pkBagListLoad_();
+    var box = document.getElementById('bi-list'), btn = document.getElementById('bi-submit');
+    var L = PK_BAG.list, tot = 0;
+    if (btn && !PK_BAG.saving) btn.textContent = L.length ? 'Submit Issue · ' + L.length + ' bag' + (L.length === 1 ? '' : 's') : 'Submit Issue';
+    if (!box) return;
+    if (!L.length) { box.innerHTML = '<div class="bi-empty">No bag in the list yet. Choose a bag, type the Qty and press ＋ Add to list (or Enter).</div>'; return; }
+    var body = L.map(function (l, i) {
+        var x = pkBagRowOf_(l.id) || { name: '(this bag is not in the list any more)', uom: '', stock: null, balance: 0, trackStock: true };
+        var q = Number(l.qty) || 0; tot += q;
+        var short = x.trackStock !== false && x.stock != null && q > Number(x.stock || 0);
+        return '<tr' + (short ? ' class="short"' : '') + '><td class="n">' + (i + 1) + '</td>'
+            + '<td><b>' + escapeHtmlJs(x.name) + '</b><div class="bi-sub">' + escapeHtmlJs([x.code, x.uom].filter(Boolean).join(' · ')) + '</div></td>'
+            + '<td class="n">' + (x.trackStock === false ? '—' : pkNum_(x.stock, 0)) + '</td>'
+            + '<td class="n"><input type="number" min="1" step="1" inputmode="numeric" value="' + escapeHtmlAttr(String(q)) + '" onchange="pkBagLineQty_(' + i + ', this.value)"' + (PK_BAG.pending ? ' disabled' : '') + '></td>'
+            + '<td class="n">' + (x.trackStock === false ? '—' : pkNum_(Number(x.stock || 0) - q, 0)) + '</td>'
+            + '<td class="n">' + pkNum_(Number(x.balance || 0) + q, 0) + '</td>'
+            + '<td class="n"><button type="button" class="bi-del" title="Remove" onclick="pkBagLineDel_(' + i + ')"' + (PK_BAG.pending ? ' disabled' : '') + '>✕</button></td></tr>';
+    }).join('');
+    box.innerHTML = (PK_BAG.pending ? '<div class="bi-m w" style="margin:0 0 8px;padding:8px 10px;border-radius:9px;font-size:12.5px;font-weight:700;background:#fffbeb;color:#92400e;border:1px solid #fde68a;">The last Submit got no answer. Press Submit Issue again to finish it (it is saved only once).</div>' : '')
+        + '<table class="bi-tbl"><thead><tr><th class="n">#</th><th>Bag item</th><th class="n">Store 2 stock</th><th class="n">Qty</th><th class="n">Store after</th><th class="n">At Dispatch 1 after</th><th></th></tr></thead><tbody>' + body
+        + '</tbody><tfoot><tr><td></td><td>Total · ' + L.length + ' bag' + (L.length === 1 ? '' : 's') + '</td><td></td><td class="n">' + pkNum_(tot, 0) + '</td><td></td><td></td>'
+        + '<td class="n"><button type="button" class="bi-del" title="Remove all" onclick="pkBagListClear()"' + (PK_BAG.pending ? ' disabled' : '') + '>Clear</button></td></tr></tfoot></table>';
+}
+async function pkBagSubmit() {
+    if (PK_BAG.saving) return;
+    if (PK_BAG.state === 'nomig') { alert(PK_BAG.err); return; }
+    pkBagListLoad_();
+    // a bag chosen with a Qty but not added yet is added first
+    var sel = document.getElementById('bi-item'), qEl = document.getElementById('bi-qty');
+    if (!PK_BAG.pending && sel && sel.value && qEl && qEl.value) { if (!pkBagAddLine()) return; }
+    var L = PK_BAG.list;
+    if (!L.length) { alert('Add at least one bag to the list (Item Name + Qty, then ＋ Add to list).'); return; }
+    for (var i = 0; i < L.length; i++) {
+        var x = pkBagRowOf_(L[i].id);
+        if (!x) { alert('Line ' + (i + 1) + ': this bag is not in the Store list any more. Remove it.'); return; }
+        if (x.trackStock !== false && Number(L[i].qty) > Number(x.stock || 0)) { alert('Line ' + (i + 1) + ': Store 2 has only ' + pkNum_(x.stock, 0) + ' of ' + x.name + '.'); return; }
+    }
+    var me = PK_BAG.me || {};
+    if (!me.emp) { alert(pkBagErr_('NO_EMP_CODE')); return; }
+    var tot = L.reduce(function (a, l) { return a + Number(l.qty || 0); }, 0);
+    if (!confirm('Issue these ' + L.length + ' bag' + (L.length === 1 ? '' : 's') + ' (' + tot + ' in all) from Store 2 to DISPATCH 1?\n\n'
+        + L.map(function (l, i) { var x = pkBagRowOf_(l.id) || {}; return (i + 1) + '. ' + (x.name || '') + ' × ' + l.qty + ' ' + (x.uom || ''); }).join('\n')
+        + '\n\nReceiver: ' + (me.name || '') + ' (' + me.emp + ')\nThe Store stock goes out now.')) return;
+    if (!PK_BAG.key) PK_BAG.key = 'bag-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
+    pkBagListSave_();
+    var btn = document.getElementById('bi-submit');
+    PK_BAG.saving = true; if (btn) { btn.disabled = true; btn.textContent = 'Saving the Issue…'; }
+    var answered = false;
+    try {
+        var r = await sarvPublic().rpc('pk_bag_issue_save', { p_token: pkDkToken_(), p_key: PK_BAG.key, p_items: L.map(function (l) { return { itemId: l.id, qty: Number(l.qty) }; }) });
+        // a lost connection comes back as an error too ("Failed to fetch", "AbortError"): that one got NO answer
+        if (r.error) { answered = !/fetch|network|abort|load failed|timeout|timed out/i.test(String(r.error.message || '') + ' ' + String(r.error.name || '')); throw r.error; }
+        answered = true;
+        var d = r.data || {};
+        if (d.success === false) {
+            if (d.error === 'STOCK_SHORT' && d.short && d.short[0]) throw new Error('Store 2 has only ' + pkNum_(d.short[0].stock, 0) + ' of ' + d.short[0].name + '.');
+            throw new Error((d.error || 'FAILED') + (d.item ? ': ' + d.item : ''));
+        }
+        PK_BAG.key = ''; PK_BAG.pending = false; PK_BAG.list = []; pkBagListSave_();
+        PK_BAG.lastOk = true;
+        var lines = (d.lines || []).map(function (l) { return escapeHtmlJs(l.item) + ' × ' + escapeHtmlJs(String(l.qty)); }).join(', ');
+        pkBagMsg_('Issue <b>' + escapeHtmlJs(d.docNo || '') + '</b> saved' + (d.already ? ' (it was already saved)' : '') + (lines ? ': ' + lines : '')
+            + ' to DISPATCH 1. Store stock is out; the Issue bill PDF is made by the ERP (Print History).', 'ok');
+        showToast('Issue ' + (d.docNo || '') + ' saved');
+        await pkBagLoad_(true);
+        pkBagPaint_();
+        setTimeout(function () { PK_BAG.lastOk = false; }, 15000);
+    } catch (e) {
+        var m = pkBagErr_(e && (e.message || e.details) || e);
+        if (answered) { PK_BAG.pending = false; PK_BAG.key = ''; }   // the server refused it: nothing was saved
+        else PK_BAG.pending = true;                                  // no answer: keep the key, so pressing Submit again cannot make a second Issue
+        pkBagListSave_();
+        alert('The Issue was not saved:\n\n' + m + (answered ? '' : '\n\nNo answer from the server: press Submit Issue again (it is saved only once).'));
+    } finally {
+        PK_BAG.saving = false; if (btn) { btn.disabled = false; }
+        pkBagPaintList_();
+    }
+}
+function pkBagPaintStock_() {
+    var box = document.getElementById('bi-stock-tbl'); if (!box) return;
+    if (!PK_BAG.rows) { box.innerHTML = '<div style="padding:10px;color:#64748b;">' + escapeHtmlJs(PK_BAG.err || 'Reading…') + '</div>'; return; }
+    var q = String((document.getElementById('bi-q') || {}).value || '').trim().toUpperCase().split(/\s+/).filter(Boolean);
+    var all = !!(document.getElementById('bi-all') || {}).checked;
+    var rows = PK_BAG.rows.filter(function (x) {
+        if (!all && !Number(x.issued) && !Number(x.dispatched)) return false;
+        var hay = (x.name + ' ' + (x.code || '') + ' ' + (x.category || '')).toUpperCase();
+        return q.every(function (w) { return hay.indexOf(w) >= 0; });
+    });
+    var tI = 0, tD = 0, tB = 0;
+    var body = rows.map(function (x) {
+        tI += Number(x.issued || 0); tD += Number(x.dispatched || 0); tB += Number(x.balance || 0);
+        var bal = Number(x.balance || 0);
+        return '<tr><td><b>' + escapeHtmlJs(x.name) + '</b><div style="font-size:11px;color:#64748b;">' + escapeHtmlJs([x.code, x.uom].filter(Boolean).join(' · ')) + '</div></td>'
+            + '<td class="n">' + (x.trackStock === false ? '—' : pkNum_(x.stock, 0)) + '</td>'
+            + '<td class="n">' + pkNum_(x.issued, 0) + (x.issues ? '<div style="font-size:11px;color:#64748b;">' + x.issues + ' issue' + (x.issues === 1 ? '' : 's') + '</div>' : '') + '</td>'
+            + '<td class="n">' + pkNum_(x.dispatched, 0) + (x.slips ? '<div style="font-size:11px;color:#64748b;">' + x.slips + ' slip' + (x.slips === 1 ? '' : 's') + '</div>' : '') + '</td>'
+            + '<td class="n" style="font-weight:800;color:' + (bal > 0 ? '#166534' : bal < 0 ? '#b91c1c' : '#64748b') + ';">' + pkNum_(bal, 0) + '</td></tr>';
+    }).join('');
+    box.innerHTML = '<div style="font-size:12px;color:#475569;margin-bottom:6px;">Issued to DISPATCH 1 and dispatched in Packing slips (Item Type PVC BAG) from <b>' + escapeHtmlJs(pkBagFmtDate_(PK_BAG.from)) + '</b>. Balance = Issued − Dispatched.</div>'
+        + (rows.length ? '<table><thead><tr><th>Bag item</th><th class="n">Store 2 stock</th><th class="n">Issued</th><th class="n">Dispatched</th><th class="n">Balance at Dispatch 1</th></tr></thead><tbody>' + body
+            + '</tbody><tfoot><tr><td>Total · ' + rows.length + ' bag' + (rows.length === 1 ? '' : 's') + '</td><td></td><td class="n">' + pkNum_(tI, 0) + '</td><td class="n">' + pkNum_(tD, 0) + '</td><td class="n">' + pkNum_(tB, 0) + '</td></tr></tfoot></table>'
+           : '<div style="padding:12px;color:#64748b;">' + (all ? 'No bag matches.' : 'No bag issued to Dispatch 1 or dispatched yet. Tick "Show every bag" to see all.') + '</div>');
+}
+// ── New Order › + Add Bags ──
+function pkBagIsRow_(row) {
+    if (!row || !row.querySelector) return false;
+    if (row.dataset.bag === '1') return true;
+    var it = row.querySelector('.qr-item'), lk = row.querySelector('.qr-item-locked');
+    var item = (it && it.value) || (lk && lk.value) || '';
+    var q = ((row.querySelector('.qr-quality') || {}).value || '').trim().toUpperCase();
+    if (q && isPvcPackType(item) && PK_BAG.rows && PK_BAG.by[q] && !row.getAttribute('data-pvc-src')) { pkBagMarkRow_(row); return true; }
+    // an order opened for Edit can hold bag rows before the bag list is read: read it (every row is painted again after)
+    if (q && isPvcPackType(item) && !PK_BAG.rows && !PK_BAG.busy && PK_BAG.state !== 'nomig' && !brandMap.has(q)) pkBagLoad_(false);
+    return false;
+}
+function pkBagMarkRow_(row) {
+    if (!row || row.dataset.bagDone === '1') return;
+    row.dataset.bag = '1'; row.dataset.bagDone = '1';
+    row.classList.add('qr-bag');
+    var pvc = qrPvcItemName();
+    var it = row.querySelector('.qr-item');
+    if (it) {
+        if (![].some.call(it.options, function (o) { return o.value === pvc; })) { var o = document.createElement('option'); o.value = pvc; o.textContent = pvc; it.appendChild(o); }
+        it.value = pvc; it.disabled = true; it.title = 'Bag row: Item is PVC BAG';
+    }
+    if (!row.querySelector('.qr-item-locked')) { var h = document.createElement('input'); h.type = 'hidden'; h.className = 'qr-item-locked'; h.value = pvc; (it && it.parentNode || row).appendChild(h); }
+    var qi = row.querySelector('.qr-quality');
+    if (qi) { qi.setAttribute('list', 'dl-pk-bags'); qi.placeholder = 'Bag item from the Store…'; }
+    var lab = row.querySelector('.qr-head label'); if (lab) lab.textContent = 'Bag Item *';
+    var pb = row.querySelector('.btn-pvc-quality'); if (pb) pb.style.visibility = 'hidden';
+    var sd = row.querySelector('.qr-stdpcs'); if (sd) sd.innerHTML = '';
+    var qq = row.querySelector('.qr-qty'); if (qq) qq.addEventListener('input', function () { pkBagRowPaint_(row); });   // amber when the Qty passes the balance
+}
+function pkBagRowPaint_(row) {
+    var span = row.querySelector('.qr-wstock'); if (!span) return;
+    var sd = row.querySelector('.qr-stdpcs'); if (sd) sd.innerHTML = '';
+    var q = ((row.querySelector('.qr-quality') || {}).value || '').trim().toUpperCase();
+    if (!PK_BAG.rows) { span.innerHTML = PK_BAG.state === 'nomig' || PK_BAG.state === 'error' ? '<span style="margin-left:6px;font-size:10.5px;font-weight:800;color:#b91c1c;">' + escapeHtmlJs(PK_BAG.err) + '</span>' : ''; if (!PK_BAG.busy && PK_BAG.state !== 'nomig') pkBagLoad_(false); return; }
+    if (!q) { span.innerHTML = ''; return; }
+    var x = PK_BAG.by[q];
+    if (!x) { span.innerHTML = '<span style="display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:999px;background:#fee2e2;color:#b91c1c;">Not a Store bag: pick from the list</span>'; return; }
+    var bal = Number(x.balance || 0), want = parseInt((row.querySelector('.qr-qty') || {}).value, 10) || 0;
+    span.innerHTML = '<span title="' + escapeHtmlAttr('Issued to Dispatch 1: ' + pkNum_(x.issued, 0) + ' · Dispatched: ' + pkNum_(x.dispatched, 0) + ' (from ' + pkBagFmtDate_(PK_BAG.from) + ')') + '" style="display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:999px;'
+        + (bal <= 0 || want > bal ? 'background:#fef3c7;color:#92400e;' : 'background:#ede9fe;color:#5b21b6;') + '">Bags at Dispatch 1: ' + escapeHtmlJs(pkNum_(bal, 0)) + '</span>';
+}
+async function pkBagAddRow() {
+    var addBtn = document.getElementById('ord-add-quality-btn');
+    if (addBtn && addBtn.style.display === 'none') { alert('This order\'s qualities come from the Order Form (MTO) and are locked.'); return; }
+    pkBagCss_();
+    var empty = null;
+    document.querySelectorAll('#ord-quality-rows .quality-row').forEach(function (r) {
+        if (!empty && !((r.querySelector('.qr-quality') || {}).value || '').trim() && !((r.querySelector('.qr-qty') || {}).value) && !r.classList.contains('qr-mto-locked')) empty = r;
+    });
+    var div = empty || addQualityRow('', qrPvcItemName(), '', '');
+    pkBagMarkRow_(div);
+    if (!empty) { updateOrderNoPreview(); updateOrdGrandTotal(); }
+    pkBagRowPaint_(div);
+    var qi = div.querySelector('.qr-quality'); if (qi) setTimeout(function () { qi.focus(); }, 50);
+    if (!PK_BAG.rows) { await pkBagLoad_(false); pkBagRowPaint_(div); if (PK_BAG.state === 'nomig') showToast(PK_BAG.err); }
+}
+
+// ══════════════════════════════════════════════════════════
 // MULTI-QUALITY ROW SYSTEM
 // ══════════════════════════════════════════════════════════
 var qualityRowCounter = 0;
@@ -12653,6 +13675,7 @@ function addQualityRow(quality, item, qty, privateMarka, orderNoArg, statusArg, 
             // Std pcs of the chosen quality sits right after the label
             '<div class="qr-head"><label>Quality *</label>' +
                 '<span class="qr-stdpcs">' + (stdPcsVal ? qrStdBadge(stdPcsVal) : '') + '</span>' +
+                '<span class="qr-wstock"></span>' +   // SKU TYPE STOCK: the warehouse packs of this quality
             '</div>' +
             '<input type="text" class="qr-quality" placeholder="Quality..." list="dl-brand-order" autocomplete="off"' + lockAttrs + ' ' +
             'value="' + escapeHtmlJs(quality || '') + '" oninput="this.value=this.value.toUpperCase();qrShowStdLive(this, \'' + id + '\')" ' +
@@ -12715,6 +13738,7 @@ function addQualityRow(quality, item, qty, privateMarka, orderNoArg, statusArg, 
     }
 
     container.appendChild(div);
+    pkSkuRowPaint_(div);   // SKU TYPE STOCK
     return div;
 }
 
@@ -12732,6 +13756,7 @@ function qrShowStdLive(input, rowId) {
     var q = (input.value || '').trim().toUpperCase();
     if (q && brandMap.has(q)) span.innerHTML = qrStdBadge(brandMap.get(q));
     else span.innerHTML = '';
+    pkSkuRowPaint_(row);    // SKU TYPE STOCK
     qrSyncPvcRows(rowId);   // Std pcs may have changed
 }
 
@@ -12842,6 +13867,8 @@ function onQualityRowChange(input, rowId) {
     var row = document.getElementById(rowId);
     var stdPcsSpan = row ? row.querySelector('.qr-stdpcs') : null;
 
+    pkSkuRowPaint_(row);   // SKU TYPE STOCK
+    if (pkBagIsRow_(row)) return;   // BAG ISSUE: a bag row is no Brand Master quality (no Std pcs, no Add-to-list note)
     if (!qualityName) {
         if (stdPcsSpan) stdPcsSpan.innerHTML = '';
         return;
@@ -13038,6 +14065,8 @@ function ordMtoLock_(lockHeader) {
     });
     var addBtn = document.getElementById('ord-add-quality-btn');
     if (addBtn) addBtn.style.display = 'none';
+    var bagBtn = document.getElementById('ord-add-bags-btn');
+    if (bagBtn) bagBtn.style.display = 'none';
 }
 function ordMtoUnlock_() {
     ORD_MTO_HEADER_IDS.forEach(function(id) {
@@ -13047,6 +14076,8 @@ function ordMtoUnlock_() {
     });
     var addBtn = document.getElementById('ord-add-quality-btn');
     if (addBtn) addBtn.style.display = '';
+    var bagBtn = document.getElementById('ord-add-bags-btn');
+    if (bagBtn) bagBtn.style.display = '';
 }
 
 async function handleSaveOrder() {
@@ -13240,6 +14271,8 @@ async function ordUnlistedQuality_(rows) {
     for (var i = 0; i < rows.length; i++) {
         var name = String(rows[i].quality || '').trim().toUpperCase();
         if (brandMap.has(name) || had.has(name)) continue;
+        // BAG ISSUE: a PVC BAG row whose Quality is a Store bag (Description BAG) is not a Brand Master quality
+        if (isPvcPackType(rows[i].item)) { if (!PK_BAG.rows) await pkBagLoad_(false); if (PK_BAG.by[name]) continue; }
         var res = await supabaseClient.from('item_list').select('quality, std_pcs').ilike('quality', name.replace(/[\\%_]/g, '\\$&'));
         if (res.error) return { name: name, msg: 'Quality row ' + (i + 1) + ': could not check "' + name + '" in the Quality list. Check the internet and try again.' };
         var found = (res.data || []).filter(function(r) { return String(r.quality || '').trim().toUpperCase() === name; })[0];
@@ -20514,7 +21547,7 @@ async function dfuSaveSettings() {
 function hideAllPanels() {
     ['packing-slip-form','verification-panel','order-panel',
      'vehicle-panel','pack-orders-panel','pdf-repair-panel','reports-panel','settings-panel',
-     'party-master-panel','quality-master-panel','shifting-panel','freight-panel','labour-panel','dfu-panel','tempo-bill-panel','approve-ps-panel'
+     'party-master-panel','quality-master-panel','shifting-panel','freight-panel','labour-panel','dfu-panel','tempo-bill-panel','approve-ps-panel','bag-issue-panel'
     ].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -20546,6 +21579,7 @@ var PK_TABS = [
     { key: 'PK_TAB_TEMPOBILL', btn: 'tempoBillNavBtn',  panel: 'tempo-bill-panel',   show: 'showTempoBillPanel',   def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_LABOUR',    btn: 'labourNavBtn',     panel: 'labour-panel',       show: 'showLabourPanel',      def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_DFU',       btn: 'dfuNavBtn',        panel: 'dfu-panel',          show: 'showDfuPanel',         def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
+    { key: 'PK_TAB_BAGISSUE',  btn: 'bagNavBtn',        panel: 'bag-issue-panel',    show: 'showBagIssuePanel',    def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_SETTINGS',  btn: 'settingsNavBtn',   panel: 'settings-panel',     show: 'showSettingsPanel',    def: ['ADMIN', 'MD'] }   // MD: view only (SETTINGS VIEW ONLY)
 ];
 function pkTabOn_(key) {

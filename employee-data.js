@@ -26,7 +26,7 @@
     if (d.success === false) { var e = new Error(d.error || d.message || 'ERROR'); e.code = d.error; throw e; }
     return d;
   }
-  var ERR = { NOT_ALLOWED: 'You do not have the Employee Data right. Ask the Admin (Users › Manage access › Employee Data).', NO_SESSION: 'Your login has expired: log in again.', WRONG_PIN: 'Wrong PIN.', TOO_MANY_ATTEMPTS: 'Too many wrong PINs: wait 15 minutes.', BAD_DATA: 'The settings could not be saved.', EDIT_NOT_ALLOWED: 'Only HR, the Admin and the GM can edit an employee.', NOT_FOUND: 'That employee was not found.', BAD_MOBILE: 'Mobile must be exactly 10 digits.', NAME_REQUIRED: 'Name is required.', BAD_DATE: 'A date is not valid.', BAD_STATUS: 'Status must be ACTIVE, IN-ACTIVE, HOLD or LEFT.' };
+  var ERR = { NOT_ALLOWED: 'You do not have the Employee Data right. Ask the Admin (Users › Manage access › Employee Data).', NO_SESSION: 'Your login has expired: log in again.', WRONG_PIN: 'Wrong PIN.', TOO_MANY_ATTEMPTS: 'Too many wrong PINs: wait 15 minutes.', BAD_DATA: 'The settings could not be saved.', EDIT_NOT_ALLOWED: 'Only HR, the Admin and the GM can edit an employee.', NOT_FOUND: 'That employee was not found.', BAD_MOBILE: 'Mobile must be exactly 10 digits.', NAME_REQUIRED: 'Name is required.', BAD_PIN: 'PIN code must be exactly 6 digits.', BAD_DATE: 'A date is not valid.', BAD_STATUS: 'Status must be ACTIVE, IN-ACTIVE, HOLD or LEFT.' };
   function errText(e) {
     if (e && e.message === 'NOSQL') return 'The Employee Data server part is not set up: run sql/EMPLOYEE_DATA_MIGRATION.sql in the Supabase SQL Editor.';
     var c = (e && e.code) || ''; if (/^NO_PERMISSION/.test(c)) return 'The HR & Payroll right for this is missing (' + c.replace('NO_PERMISSION:', '') + ').';
@@ -283,6 +283,92 @@
       if (p.length >= 3) { if ((!d || p[0] === d) && (!s || p[1] === s)) out.push(p[2]); } else if (p.length === 2) { if (!s || p[0] === s) out.push(p[1]); } else if (p.length === 1) out.push(p[0]); });
     return Array.from(new Set(out.filter(Boolean)));
   }
+  /* ── PIN CODE MASTER (sql/INDIA_PINCODE_MIGRATION.sql + _DATA_LOAD.sql): State > District > City / Area > PIN code.
+     The lists come from public.india_pincodes through the token-checked pin_* functions; District and PIN code are
+     kept in hr_employees.extra (district, pincode), City / State in their own columns. No SQL / not loaded yet =
+     the old State / City boxes of the HR Dropdown Master. */
+  var PIN = { on: null, states: null, dist: {}, places: {}, busy: {}, last: '' };
+  async function pinGet(kind, a, b) {
+    var key = kind + '|' + (a || '') + '|' + (b || '');
+    if (PIN.busy[key]) return PIN.busy[key];
+    PIN.busy[key] = (async function () {
+      try {
+        if (kind === 'states') { var r = await rpc('pin_states'); PIN.states = r.states || []; PIN.on = PIN.states.length > 0; }
+        else if (kind === 'dist') { var d = await rpc('pin_districts', { p_state: a }); PIN.dist[a] = d.districts || []; }
+        else { var p = await rpc('pin_places', { p_state: a, p_district: b }); PIN.places[a + '|' + b] = p.places || []; }
+      } catch (e) { if (kind === 'states') { PIN.on = false; PIN.states = []; } else if (kind === 'dist') PIN.dist[a] = []; else PIN.places[a + '|' + b] = []; console.warn('[Employee Data] PIN code master:', e.message || e); }
+      finally { delete PIN.busy[key]; }
+    })();
+    return PIN.busy[key];
+  }
+  /* read what the form needs, then draw the Identity step again (only when something new came and it is still on screen) */
+  async function pinPrime() {
+    if (!A) return;
+    var need = [];
+    if (PIN.states == null) need.push(pinGet('states'));
+    else if (PIN.on && A.p.state && !PIN.dist[A.p.state]) need.push(pinGet('dist', A.p.state));
+    else if (PIN.on && A.p.state && A.p.district && !PIN.places[A.p.state + '|' + A.p.district]) need.push(pinGet('places', A.p.state, A.p.district));
+    if (!need.length) return;
+    await Promise.all(need);
+    if (pinOnForm_()) { collect(); repaintForm(); }
+  }
+  /* the address boxes are on screen: the Identity step of the five-step form, or the short edit form (A.edit) */
+  function pinOnForm_() { return !!(A && $('f_state') && (A.edit || STEPS[A.step].id === 'id')); }
+  function pinSel(id, k, label, list, v, extra) {
+    if (v && list.indexOf(v) < 0) list = [v].concat(list);
+    return '<div class="fg"><label for="' + id + '">' + esc(label) + '</label><select class="inp" id="' + id + '"' + (k ? ' data-k="' + k + '"' : '') + ' data-pin="' + (extra || k) + '" data-iosdd-search><option value="">-- Select --</option>'
+      + list.map(function (x) { return '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></div>';
+  }
+  function addrHtml() {
+    var p = A.p, st = p.state || '', di = p.district || '';
+    if (!PIN.on) {   // no PIN code master (yet): the old boxes + plain District / PIN code
+      return inp('city', 'City', { type: 'dd' }) + inp('state', 'State', { type: 'dd' }) + inp('district', 'District') + inp('pincode', 'PIN code', { mode: 'numeric', len: 6, ph: '6 digits' });
+    }
+    var h = pinSel('f_state', 'state', 'State', PIN.states.slice(), st);
+    var dl = st ? PIN.dist[st] : null;
+    h += dl ? pinSel('f_district', 'district', 'District', dl.slice(), di)
+      : '<div class="fg"><label>District</label><input class="inp" disabled placeholder="' + (st ? 'Loading…' : 'Choose the State first') + '"></div>';
+    var pl = st && di ? PIN.places[st + '|' + di] : null, cur = p.city ? p.city + (p.pincode ? ' · ' + p.pincode : '') : '';
+    if (pl) {
+      var opts = pl.map(function (x) { return x.city + ' · ' + x.pin; });
+      h += pinSel('f_place', '', 'City / Area', opts, cur, 'place');
+    } else h += '<div class="fg"><label>City / Area</label><input class="inp" disabled placeholder="' + (di ? 'Loading…' : 'Choose the District first') + '"></div>';
+    h += inp('pincode', 'PIN code (fills itself; or type it to fill the rest)', { mode: 'numeric', len: 6, ph: '6 digits' });
+    return h;
+  }
+  /* a PIN code typed by hand: State / District / City from the master (the first, main office when the PIN has several) */
+  var pinTimer = 0;
+  function pinTyped(v) {
+    clearTimeout(pinTimer);
+    if (!PIN.on || !/^\d{6}$/.test(v) || v === PIN.last) return;
+    pinTimer = setTimeout(async function () {
+      PIN.last = v;
+      try {
+        var r = await rpc('pin_find', { p_pin: v }); if (!A || A.p.pincode !== v) return;
+        if (!r.found || !(r.rows || []).length) return toast('PIN code ' + v + ' is not in the India Post list.', true);
+        var rows = r.rows, f = rows[0], same = rows.filter(function (x) { return x.state === A.p.state && x.district === A.p.district; })[0], g = same || f;
+        await Promise.all([pinGet('dist', g.state), pinGet('places', g.state, g.district)]);
+        if (!A || A.p.pincode !== v) return;
+        var onForm = pinOnForm_();
+        if (onForm) collect();   // what is typed in the other boxes first, so the redraw keeps it and the State box does not undo the PIN
+        A.p.pincode = v; A.p.state = g.state; A.p.district = g.district;
+        if (!rows.some(function (x) { return x.city === A.p.city && x.district === g.district; })) A.p.city = g.city;
+        if (onForm) { repaintForm(); var i = $('f_pincode'); if (i) { i.focus(); try { i.setSelectionRange(6, 6); } catch (e) { } } }
+      } catch (e) { console.warn('[Employee Data] pin_find:', e.message || e); }
+    }, 350);
+  }
+  function pinChange(t) {
+    collect();
+    var w = t.dataset.pin;
+    if (w === 'state') { A.p.district = ''; A.p.city = ''; A.p.pincode = ''; PIN.last = ''; }
+    else if (w === 'district') { A.p.city = ''; A.p.pincode = ''; PIN.last = ''; }
+    else if (w === 'place') {
+      var m = /^(.*) · (\d{6})$/.exec(t.value || '');
+      A.p.city = m ? m[1] : ''; A.p.pincode = m ? m[2] : ''; PIN.last = A.p.pincode;
+    }
+    repaintForm(); pinPrime();
+  }
+
   function nextCode() {
     var best = null;
     S.rows.forEach(function (e) { var m = /^(.*?)(\d+)$/.exec(String(e.emp_code || '')); if (m && (!best || +m[2] > +best[2])) best = m; });
@@ -320,7 +406,7 @@
         + '<div class="aqrow"><button type="button" class="btn sm primary" data-act="aqr">📷 Scan Aadhaar QR</button><span>Fills name, date of birth, gender and address from the card and checks UIDAI&#39;s digital signature.</span></div>'
         + '<div class="fgrid">' + inp('emp_code', 'Emp. Code', { req: 1, ro: !!A.isEdit }) + inp('name', 'Name', { req: 1 }) + inp('father_name', 'Father name') + inp('gender', 'Gender', { type: 'select', opts: [['', ''], 'MALE', 'FEMALE', 'OTHER'] })
         + inp('religion', 'Religion', { type: 'dd', req: 1 }) + inp('dob', 'Date of birth', { type: 'date' }) + inp('mobile', 'Mobile', { type: 'text', mode: 'numeric', len: 10, req: 1, ph: '10 digits' })
-        + inp('aadhaar', 'Aadhaar', { type: 'text', mode: 'numeric', len: 12, req: 1, ph: '12 digits' }) + inp('pan', 'PAN', { len: 10, req: 1, ph: 'ABCDE1234F' }) + inp('address', 'Address') + inp('city', 'City', { type: 'dd' }) + inp('state', 'State', { type: 'dd' }) + '</div><div id="aqHint" class="aqhint">' + aqHintHtml() + '</div>'
+        + inp('aadhaar', 'Aadhaar', { type: 'text', mode: 'numeric', len: 12, req: 1, ph: '12 digits' }) + inp('pan', 'PAN', { len: 10, req: 1, ph: 'ABCDE1234F' }) + inp('address', 'Address') + addrHtml() + '</div><div id="aqHint" class="aqhint">' + aqHintHtml() + '</div>'
         + '<div class="fsec">Aadhaar card (front and back)</div>' + phBox('aadhaar_front', 'Aadhaar front', 'environment') + phBox('aadhaar_back', 'Aadhaar back', 'environment');
     } else if (id === 'job') {
       var emps = S.rows.filter(function (x) { return x.emp_code !== A.p.emp_code; });
@@ -351,7 +437,7 @@
   function collect() {
     var st = A.edit ? 'edit' : STEPS[A.step].id;
     document.querySelectorAll('#sbody [data-k]').forEach(function (el) {
-      var k = el.dataset.k; A.p[k] = el.type === 'checkbox' ? el.checked : (['name', 'father_name', 'address', 'pan', 'ifsc', 'bank_name', 'lwf_id', 'uan', 'esic_no', 'remarks', 'emp_code'].indexOf(k) >= 0 ? up(el.value.trim()) : el.value.trim());
+      var k = el.dataset.k; A.p[k] = el.type === 'checkbox' ? el.checked : (['name', 'father_name', 'address', 'pan', 'ifsc', 'bank_name', 'lwf_id', 'uan', 'esic_no', 'remarks', 'emp_code', 'district'].indexOf(k) >= 0 ? up(el.value.trim()) : k === 'pincode' ? el.value.replace(/\D/g, '').slice(0, 6) : el.value.trim());
     });
     if (st === 'job') { var r = $('f_rep'); if (r) A.reporting_to = r.value; }
     if (st === 'nom') document.querySelectorAll('#sbody .nom').forEach(function (row) { var i = +row.dataset.i; if (A.noms[i]) row.querySelectorAll('[data-n]').forEach(function (el) { A.noms[i][el.dataset.n] = el.dataset.n === 'name' ? up(el.value.trim()) : el.value.trim(); }); });
@@ -367,6 +453,7 @@
       if (!e && ch('mobile') && !/^\d{10}$/.test(p.mobile || '')) e = 'Mobile must be exactly 10 digits.';
       if (!e && ch('aadhaar')) { var ac2 = AT().check(p.aadhaar || ''); if (!ac2.ok) e = ac2.error; }
       if (!e && A.aqr && A.aqr.last4 && String(p.aadhaar).slice(-4) !== A.aqr.last4) e = 'The last 4 digits of this Aadhaar number do not match the card QR that was scanned (' + A.aqr.last4 + ').';
+      if (!e && ch('pincode') && p.pincode && !/^\d{6}$/.test(p.pincode)) e = 'PIN code must be exactly 6 digits.';
       if (!e && ch('pan') && !/^[A-Z]{5}\d{4}[A-Z]$/.test(p.pan || '')) e = 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter (ABCDE1234F).';
     } else if (id === 'id') {
       e = must('emp_code', 'Emp. Code') || must('name', 'Name') || must('religion', 'Religion');
@@ -374,6 +461,7 @@
       if (!e) { var ac = AT().check(p.aadhaar || ''); if (!ac.ok) e = ac.error; }
       if (!e && A.aqr && A.aqr.last4 && String(p.aadhaar).slice(-4) !== A.aqr.last4) e = 'The last 4 digits of this Aadhaar number do not match the card QR that was scanned (' + A.aqr.last4 + '). Scan the right card or correct the number.';
       if (!e && !/^[A-Z]{5}\d{4}[A-Z]$/.test(p.pan || '')) e = 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter (ABCDE1234F).';
+      if (!e && p.pincode && !/^\d{6}$/.test(p.pincode)) e = 'PIN code must be exactly 6 digits.';
       if (!e && S.rows.some(function (r) { return up(r.emp_code) === up(p.emp_code); })) e = 'Emp. Code ' + p.emp_code + ' already belongs to ' + S.rows.filter(function (r) { return up(r.emp_code) === up(p.emp_code); })[0].name + '. Type another code.';
       if (!e && !A.photos.photo) e = 'Employee photo is required (take a live photo).';
       if (!e && !A.photos.aadhaar_front) e = 'Aadhaar front is required.';
@@ -405,6 +493,7 @@
     setBody('<div class="steps">' + STEPS.map(function (s, i) { return '<i class="' + (i < A.step ? 'd' : i === A.step ? 'c' : '') + '"></i>'; }).join('') + '</div><div style="font-weight:800;color:var(--label2)">Step ' + (A.step + 1) + ' of ' + STEPS.length + ' · ' + esc(st.title) + '</div>' + stepBody(st.id));
     var last = A.step === STEPS.length - 1;
     setFoot((A.step ? '<button type="button" class="btn soft" data-act="aback">← Back</button>' : '') + (A.isEdit && A.step < STEPS.length - 1 ? '<button type="button" class="btn soft" data-act="asave">Save now</button>' : '') + (last ? '<button type="button" class="btn primary" data-act="asave" style="flex:1">' + (A.isEdit ? 'Save changes' : 'Save employee') + '</button>' : '<button type="button" class="btn primary" data-act="anext" style="flex:1">Next →</button>'));
+    if (st.id === 'id') pinPrime();
   }
   /* ── Aadhaar: number check + QR scan (aadhaar-tools.js) ── */
   function AT() { return window.AadhaarTools || { check: function () { return { ok: true }; }, mobileMatches: function () { return null; } }; }
@@ -447,9 +536,11 @@
     var pick = await aqSheet(html, [{ t: 'Cancel' }, { t: 'Fill the form', cls: 'primary', dis: !!mism || v.state === 'INVALID' }]);
     if (pick !== 1) return;
     collect();
-    var st = ddList('state'), stM = st.filter(function (x) { return up(x) === up(p.state); })[0], ct = ddList('city'), ctM = ct.filter(function (x) { return up(x) === up(p.city); })[0];
+    var st = PIN.on ? PIN.states : ddList('state'), stM = st.filter(function (x) { return up(x) === up(String(p.state || '').replace(/^THE\s+/i, '')); })[0], ct = ddList('city'), ctM = ct.filter(function (x) { return up(x) === up(p.city); })[0];
     A.p.name = p.name || A.p.name; if (p.dob) A.p.dob = p.dob; if (p.gender) A.p.gender = p.gender; if (p.address) A.p.address = p.address;
-    if (stM) A.p.state = stM; if (ctM) A.p.city = ctM; else if (!ct.length && p.city) A.p.city = p.city;
+    if (stM) A.p.state = stM; if (ctM) A.p.city = ctM; else if ((PIN.on || !ct.length) && p.city) A.p.city = p.city;
+    if (p.district) A.p.district = up(p.district);
+    if (/^\d{6}$/.test(p.pincode || '')) { A.p.pincode = p.pincode; PIN.last = ''; if (PIN.on) pinTyped(p.pincode); }
     if (p.kind === 'XML' && p.aadhaar && !A.p.aadhaar) A.p.aadhaar = p.aadhaar;
     A.aqr = { state: v.state, kind: p.kind, last4: p.last4, name: p.name, dob: p.dob || '', last4mobile: p.last4mobile || '', by: v.by || '', at: new Date().toISOString(), scannedBy: S.me.name || '' };
     repaintForm(); toast(v.state === 'VALID' ? 'Filled from the Aadhaar QR (signature verified)' : 'Filled from the Aadhaar QR');
@@ -517,7 +608,8 @@
       var up1 = async function (key) { var v = A.photos[key]; if (!v) return ''; if (window.sarvIsPhotoLink && window.sarvIsPhotoLink(v)) return v; var l = window.sarvPhotoUpload ? await window.sarvPhotoUpload(v, 'hr-employee') : null; return l || v; };
       var ph = await up1('photo'), af = await up1('aadhaar_front'), ab = await up1('aadhaar_back');
       var p = Object.assign({}, A.p); p.emp_code = up(p.emp_code);
-      p.extra = Object.assign({}, A.extra || {}, { reporting_to: A.reporting_to || '', photo: ph, aadhaar_front: af, aadhaar_back: ab, nominees: A.noms });
+      p.extra = Object.assign({}, A.extra || {}, { reporting_to: A.reporting_to || '', photo: ph, aadhaar_front: af, aadhaar_back: ab, nominees: A.noms, district: p.district || '', pincode: p.pincode || '' });
+      delete p.district; delete p.pincode;   // not hr_employees columns: kept in extra
       if (A.aqr) p.extra.aadhaar_qr = A.aqr;
       var st = (A.sal.duty !== '' && A.sal.duty != null) ? { effective_from: A.sal.from, duty_hours: A.sal.duty, monthly_salary: A.sal.sal } : null;
       var r = await rpc('hr_save_employee', { p_emp: p, p_structure: st });
@@ -529,7 +621,7 @@
 
   /* ── 6b. EDIT AN EMPLOYEE (HR / Admin / GM: the server checks it again in ed_save) ──
      Only the details shown in this app are edited here; salary, bank, Aadhaar, PF / ESI and nominees stay in HR & Payroll. */
-  var EDIT_KEYS = ['name', 'father_name', 'gender', 'religion', 'dob', 'mobile', 'city', 'state', 'address', 'status', 'doj', 'doe', 'department', 'sub_department', 'designation', 'unit', 'emp_category', 'emp_type', 'lwf_id', 'shift_from', 'shift_to'];
+  var EDIT_KEYS = ['name', 'father_name', 'gender', 'religion', 'dob', 'mobile', 'city', 'state', 'district', 'pincode', 'address', 'status', 'doj', 'doe', 'department', 'sub_department', 'designation', 'unit', 'emp_category', 'emp_type', 'lwf_id', 'shift_from', 'shift_to'];
   var FULL_KEYS = ['emp_code', 'name', 'father_name', 'gender', 'religion', 'dob', 'mobile', 'aadhaar', 'pan', 'address', 'city', 'state', 'status', 'doj', 'doe', 'department', 'sub_department', 'designation', 'unit', 'lwf_id', 'salary_class', 'emp_category', 'emp_type', 'shift_from', 'shift_to', 'pf_flag', 'esi_flag', 'welfare_flag', 'uan', 'esic_no', 'bank_name', 'bank_ac', 'ifsc', 'remarks'];
   /* EDIT = the SAME five steps as a new employee, filled from the HR & Payroll record (hr_employee_detail) and saved by hr_save_employee, so every HR rule and right is the same.
      A login without the HR Employees right cannot read that record: it gets the shorter form below (ed_save). */
@@ -540,6 +632,7 @@
     var ex = (e.extra && typeof e.extra === 'object') ? e.extra : {}, p = {};
     FULL_KEYS.forEach(function (k) { var v = e[k]; p[k] = (k === 'pf_flag' || k === 'esi_flag' || k === 'welfare_flag') ? !!v : (v == null ? '' : String(v)); });
     ['dob', 'doj', 'doe'].forEach(function (k) { p[k] = p[k].slice(0, 10); }); ['shift_from', 'shift_to'].forEach(function (k) { p[k] = p[k].slice(0, 5); });
+    p.district = String(ex.district || ''); p.pincode = String(ex.pincode || '');
     var cur = '', best = null; (d.structures || []).forEach(function (x) { if (!best || String(x.effective_from) > String(best.effective_from)) best = x; });
     if (best) cur = '₹' + Number(best.monthly_salary || 0).toLocaleString('en-IN') + ' for ' + best.duty_hours + ' hrs / day from ' + String(best.effective_from).slice(0, 7);
     A = { isEdit: true, code: p.emp_code, step: 0, p: p, orig: clone(p), extra: ex, curSal: cur,
@@ -566,18 +659,20 @@
       + phBox('photo', 'Employee photo', 'user', true)
       + '<div class="fgrid">' + inp('name', 'Name', { req: 1 }) + inp('father_name', 'Father name') + inp('gender', 'Gender', { type: 'select', opts: [['', ''], 'MALE', 'FEMALE', 'OTHER'] })
       + inp('religion', 'Religion', { type: 'dd' }) + inp('dob', 'Date of birth', { type: 'date' }) + inp('mobile', 'Mobile', { type: 'text', mode: 'numeric', len: 10, ph: '10 digits' })
-      + inp('address', 'Address') + inp('city', 'City', { type: 'dd' }) + inp('state', 'State', { type: 'dd' }) + '</div>'
+      + inp('address', 'Address') + addrHtml() + '</div>'
       + '<div class="fsec">Job</div><div class="fgrid">' + inp('status', 'Status', { type: 'select', opts: ['ACTIVE', 'IN-ACTIVE', 'HOLD', 'LEFT'] }) + inp('doj', 'Date of joining', { type: 'date' }) + inp('doe', 'Date of exit', { type: 'date' })
       + inp('department', 'Department', { type: 'dd' }) + inp('sub_department', 'Sub department', { type: 'dd', list: subOpts(A.p.department) }) + inp('designation', 'Designation', { type: 'dd', list: desigOpts(A.p.department, A.p.sub_department) })
       + inp('unit', 'Unit', { type: 'dd', list: ['UNIT-1', 'UNIT-2'] }) + inp('lwf_id', 'LWF ID') + inp('emp_category', 'Casual / On roll', { type: 'select', opts: [['ON ROLL', 'On Roll'], ['CASUAL', 'Casual']] })
       + inp('emp_type', 'Type', { type: 'select', opts: [['COMPANY', 'Company'], ['CONTRACTOR', 'Contractor']] }) + inp('shift_from', 'Shift from', { type: 'time' }) + inp('shift_to', 'Shift to', { type: 'time' }) + '</div>');
     setFoot('<button type="button" class="btn primary" data-act="esave" style="flex:1">Save changes</button>');
+    pinPrime();
   }
   async function saveEdit() {
     collect();
     var p = A.p, e = '';
     if (!String(p.name || '').trim()) e = 'Name is required.';
     else if (p.mobile && !/^\d{10}$/.test(p.mobile)) e = 'Mobile must be exactly 10 digits.';
+    else if (p.pincode && p.pincode !== A.orig.pincode && !/^\d{6}$/.test(p.pincode)) e = 'PIN code must be exactly 6 digits.';
     ['department', 'sub_department', 'designation'].forEach(function (k) {
       if (e || !p[k] || p[k] === A.orig[k]) return; var l = k === 'department' ? ddList(k) : k === 'sub_department' ? subOpts(p.department) : desigOpts(p.department, p.sub_department);
       if (l.length && l.indexOf(p[k]) < 0) e = k.replace('_', ' ') + ' "' + p[k] + '" is not in the Dropdown Master list.';
@@ -749,6 +844,7 @@
   document.addEventListener('input', function (e) {
     var t = e.target;
     if ((t.id === 'f_aadhaar' || t.id === 'f_mobile') && A && !A.edit) { A.p[t.id.slice(2)] = t.value.trim(); paintAqHint(); }
+    else if (t.id === 'f_pincode' && A) { var pv = t.value.replace(/\D/g, '').slice(0, 6); if (pv !== t.value) t.value = pv; A.p.pincode = pv; pinTyped(pv); }
     else if (t.id === 'sq') { S.sq = t.value; clearTimeout(qTimer); qTimer = setTimeout(paintSearch, 120); }
     else if (t.id === 'lvq') { S.lf.q = t.value; S.lf.n = 120; clearTimeout(qTimer); qTimer = setTimeout(function () { paintList(false); }, 150); }
     else if (t.dataset && t.dataset.e && E) {
@@ -764,6 +860,7 @@
   document.addEventListener('change', function (e) {
     var t = e.target;
     if (t.id === 'fDept') { S.lf.dept = t.value; S.lf.n = 120; paintList(false); } else if (t.id === 'fSub') { S.lf.sub = t.value; S.lf.n = 120; paintList(false); } else if (t.id === 'fDes') { S.lf.des = t.value; S.lf.n = 120; paintList(false); }
+    else if (t.dataset && t.dataset.pin && A) pinChange(t);
     else if (t.dataset && t.dataset.dd === 'department' && A) { collect(); A.p.sub_department = ''; A.p.designation = ''; repaintForm(); }
     else if (t.dataset && t.dataset.dd === 'sub_department' && A) { collect(); A.p.designation = ''; repaintForm(); }
     else if (t.id === 'edTpl' && E) { E.tid = t.value; paintEd(); }

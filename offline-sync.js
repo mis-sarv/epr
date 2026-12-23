@@ -1476,6 +1476,53 @@
   window.sarvPinClose = { refresh: schedule, off: function () { try { localStorage.setItem('sarv_pinclose', '0'); } catch (e) { } hide(); }, on: function () { try { localStorage.removeItem('sarv_pinclose'); } catch (e) { } } };
 })();
 
+/* ═══ CALCULATOR ON F10 (2026-12-22) ═══
+   F10 on any page opens / closes the floating calculator (calc-pop.js, loaded on first use; an ERP panel's F10 opens it in the TOP
+   window so it floats over the whole ERP). Plain F10 only (Shift+F10 / Ctrl / Alt keep their own meaning); the browser's own F10
+   (menu bar) is blocked on purpose. Off: localStorage sarv_calc = 0. Console: sarvCalc.toggle() once loaded. */
+(function () {
+  'use strict';
+  if (window.__sarvCalcKey) return;
+  window.__sarvCalcKey = true;
+  try { if (localStorage.getItem('sarv_calc') === '0') return; } catch (e) { }
+  var src = '';
+  try { src = (document.currentScript && document.currentScript.src) || ''; } catch (e) { }
+  var base = src.replace(/[^\/]*(\?.*)?$/, '');
+  function host() { try { if (window.top !== window && window.top.document && window.top.__sarvCalcKey) return window.top; } catch (e) { } return window; }
+  function toggle() {
+    var w = host();
+    try {
+      if (w.sarvCalc) { w.sarvCalc.toggle(); return; }
+      if (w.__sarvCalcLoading) return;
+      w.__sarvCalcLoading = true;
+      var s = w.document.createElement('script');
+      s.src = (base || '') + 'calc-pop.js?v=20261222c';
+      s.onload = function () { w.__sarvCalcLoading = false; try { w.sarvCalc && w.sarvCalc.toggle(); } catch (e) { } };
+      s.onerror = function () { w.__sarvCalcLoading = false; };
+      (w.document.head || w.document.documentElement).appendChild(s);
+    } catch (e) { }
+  }
+  function onKey(e) {
+    if ((e.key === 'F10' || e.keyCode === 121) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault(); e.stopPropagation(); toggle();
+    }
+  }
+  document.addEventListener('keydown', onKey, true);
+  /* (2026-12-23) a frame this page writes itself (srcdoc / about:blank: the Store entry preview, the Tempo-Bill viewer, a print view)
+     has no offline-sync.js of its own, so F10 was dead while the cursor was inside it: such a same-origin frame gets the same key
+     handler when it loads. A frame that runs its own offline-sync.js (an app page) is left alone (it would toggle twice). */
+  function hookFrame(fr) {
+    try {
+      var w = fr.contentWindow, d = fr.contentDocument;
+      if (!w || !d || w.__sarvCalcKey || d.__sarvCalcHook) return;
+      d.__sarvCalcHook = true; d.addEventListener('keydown', onKey, true);
+    } catch (e) { }   // another origin: not ours to touch
+  }
+  document.addEventListener('load', function (e) { var t = e.target; if (t && t.tagName === 'IFRAME') hookFrame(t); }, true);
+  document.addEventListener('DOMContentLoaded', function () { [].forEach.call(document.getElementsByTagName('iframe'), hookFrame); });
+  window.sarvCalcToggle = toggle;
+})();
+
 /* ═══ APP SWITCH (2026-11-28) ═══
    ERP › Admin Panel › App Switch turns a whole app OFF / ON (app_settings 'app_off' = {KEY: {off, at, by, reason,
    jobs}}, written by app_switch_set in sql/APP_SWITCH_MIGRATION.sql with the Admin PIN; that RPC also pauses the

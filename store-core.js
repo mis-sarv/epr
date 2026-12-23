@@ -914,6 +914,161 @@ setTimeout(()=>{sarvDupRefresh_().catch(()=>{});},6000);
 setInterval(()=>{if(window.sarvChgTick)sarvChgTick('erp:dup',['dup'],sarvDupWorker_);else sarvDupWorker_();},(window.sarvSyncMs?sarvSyncMs('dup',20000):20000));
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sarvDupWorker_();});
 
+/* ══ OUTWARD · GM APPROVAL  (../sql/OUTWARD_GM_APPROVAL_MIGRATION.sql, 2026-12-23) ══════════════════════════
+   A NEW Store OUTWARD whose Nature of Dispatch is NON-RETURNABLE is not saved at Submit: after the preview the Store picks
+   ONE GM (an active login with the GM role), gives its own PIN, and the finished entry (head, lines, PDF data, photos, sign)
+   is kept on the server under a TOKEN No. (OWT-0001) until the GM decides on launcher.html (launcher-outwardreq.js:
+   Edit the items / Reject with remarks / Approve / Submit). The Gate Entry Board shows it ("Outward · GM approval"):
+   Rejected = Confirm or Edit Revised (sarvOwrLoadIntoForm_: back in this form, Submit sends it again under the same token),
+   Approved = Final Submit (own PIN, saved with its Outward No.), Saved = the PDF link + Confirm. The PDF of a saved one is made
+   by any open ERP (sarvOwrWorker_). Not for an ISSUE, an edit of a saved Outward, a Transfer or a repeat entry (that one goes
+   to the Admin first, DUPLICATE APPROVAL). No SQL = saved at Submit as before (said in a toast). */
+var sarvOwr={noMig:false,replaces:null,busy:false};
+const OWR_ERR={APPROVER_NOT_GM:'The chosen person is not an active GM any more.',TOO_MANY_PHOTOS:'At most 20 photos can be sent.',PHOTO_INVALID:'One of the photos is too big or not a photo. Remove it and attach it again.',
+  NO_SESSION:'Your login has ended: log in again.',NOT_ALLOWED:'You are not allowed to do that.',WRONG_PIN:'Incorrect PIN',TOO_MANY_ATTEMPTS:'Too many wrong PINs. Wait 15 minutes.',
+  NOT_APPROVED:'It is not approved (any more).',NOT_REJECTED:'It is not rejected any more.',NOT_CONFIRMABLE:'Nothing to confirm on it now.'};
+async function owrRpc_(fn,args){
+  let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+  const r=await SB.rpc(fn,Object.assign({p_token:tok},args||{}));
+  if(r.error){
+    if(r.error.code==='PGRST202'||r.error.code==='42883'){sarvOwr.noMig=true;const e=new Error('NO_MIGRATION');e.code='NO_MIGRATION';throw e;}
+    throw r.error;
+  }
+  const d=r.data||{};
+  if(d.success===false){const e=sarvSaveFail_(OWR_ERR[d.error]||(d.error==='SAVE_FAILED'?'Not saved: '+(d.detail||''):'Not done: '+d.error));e.code=d.error;e.data=d;throw e;}
+  return d;
+}
+// the entry on the form needs the GM: a NEW Outward (not an Issue / edit) with Nature of Dispatch NON-RETURNABLE
+function sarvOwrNeeded_(){
+  if(sarvEditingOutwardId)return false;
+  if(String(pVal('outEntryTypeSelect')||'OUTWARD').toUpperCase()!=='OUTWARD')return false;
+  return /^\s*non[\s-]*returnable\s*$/i.test(pVal('outNatureOfDispatch')||'');
+}
+// the GM picker: {id,name} | 'NOMIG' (no SQL: save as before) | null (cancelled / nobody to choose)
+async function sarvOwrChooseGm_(){
+  let list;
+  try{list=(await owrRpc_('owr_approvers',{})).rows||[];}
+  catch(e){
+    if(e.code==='NO_MIGRATION'){showToast('GM approval for Non-Returnable is not set up on the server (../sql/OUTWARD_GM_APPROVAL_MIGRATION.sql): saved at once as before.','warn');return 'NOMIG';}
+    showToast('The GM list could not be read ('+escText(e.message||e)+'). Nothing was saved.','error');return null;
+  }
+  if(!list.length){alert('A NON-RETURNABLE Outward needs a GM\'s approval, but no active login has the GM role.\n\nAsk the Admin (Admin Panel › Users / Employee Roles). Nothing was saved.');return null;}
+  return await new Promise(resolve=>{
+    const ov=document.createElement('div');ov.className='sarv-ov';
+    ov.innerHTML='<div class="card" style="max-width:440px;"><div class="hd">Send for GM approval</div><div class="bd">'
+      +'<div style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.45;">A <b>Non-Returnable</b> Outward is saved only after a GM approves it. It goes now under a temporary <b>Token No.</b>; the GM can change the items, reject, approve (you then do the Final Submit from the <b>Gate Entry Board</b>) or submit it at once.</div>'
+      +'<div class="err" data-f="err"></div>'
+      +'<div class="fg"><label>Whom to approve <span class="req">*</span></label><select data-f="gm"><option value="">-- Choose the GM --</option>'
+      +list.map(u=>'<option value="'+escText(u.id)+'">'+escText(u.name)+(u.emp?' ('+escText(u.emp)+')':'')+(u.designation?' · '+escText(u.designation):'')+'</option>').join('')+'</select></div>'
+      +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b ok" data-f="ok">Continue</button></div></div>';
+    document.body.appendChild(ov);
+    const f=k=>ov.querySelector('[data-f="'+k+'"]');
+    const done=v=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
+    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null);}};
+    document.addEventListener('keydown',onKey,true);
+    f('cancel').onclick=()=>done(null);
+    f('ok').onclick=()=>{
+      const id=f('gm').value;if(!id){const er=f('err');er.textContent='Choose the GM who approves it';er.style.display='block';return;}
+      const u=list.find(x=>String(x.id)===id)||{};done({id,name:u.name||''});
+    };
+    setTimeout(()=>f('gm').focus(),50);
+  });
+}
+// what the form holds, so Edit Revised can put it back
+function sarvOwrForm_(){
+  const k=['outDate','outNatureOfDispatch','outPartyName','outLocation','outTargetReturnDate','outGatePassNo','outTransport','outLotNo','outRemarks','outReceiverEmpCode','outReceiverName','outDesignation','outDepartment'];
+  const o={};k.forEach(id=>{o[id]=pVal(id)||'';});return o;
+}
+async function sarvOwrSend_(o){
+  const rows=o.rows.map((r,i)=>Object.assign({},r,{itemId:(o.lines[i]&&o.lines[i].item_id)||r.itemId||'',qtyUom:r.qtyUom||(o.lines[i]&&o.lines[i].uom)||''}));
+  const res=await owrRpc_('owr_create',{
+    p_req:{store:sarvStore,approverUid:o.gm.id,party:o.head.party_name||'',date:o.head.outward_date||'',replacesId:sarvOwr.replaces?sarvOwr.replaces.id:null,
+      items:dupItemsText_('OUTWARD',rows),
+      payload:{key:sarvUuid_(),prefix:o.prefix,head:o.head,lines:o.lines,rows,d:Object.assign({},o.d,{store:sarvStore}),form:sarvOwrForm_(),after:{bp:SARV_BP.pending||{}}}},
+    p_photos:dupPhotos_('outward'),p_sign:{name:o.sign.name||'',dataUrl:o.sign.dataUrl||''}});
+  sarvOwr.replaces=null;
+  showToast((res.resent?'Sent again to ':'Sent to ')+'<b>'+escText(res.approver||o.gm.name||'the GM')+'</b> for approval under Token No. <b>'+escText(res.tokenNo||'')+'</b>. Follow it on the <b>Gate Entry Board</b> (Outward · GM approval).','success');
+  return res;
+}
+// a direct save of a form that came from a rejected request (Nature changed away from Non-Returnable): that request is closed
+async function sarvOwrCloseReplaced_(){
+  const r=sarvOwr.replaces;sarvOwr.replaces=null;
+  if(r)try{await owrRpc_('owr_ack_save',{p_id:r.id});}catch(e){console.warn('[SARV] Rejected request '+r.token+' not closed:',e.message||e);}
+}
+// Edit Revised (Gate Entry Board): the rejected request back in the Outward form of its store
+async function sarvOwrLoadIntoForm_(id){
+  let d;
+  try{d=await owrRpc_('owr_get',{p_id:id,p_photos:true});}catch(e){return showToast('Could not load it: '+escText(e.message||e),'error');}
+  const r=d.request||{},f=d.form||{},rows=d.rows||[];
+  if(r.status!=='REJECTED')return showToast(escText(r.tokenNo||'')+' is not rejected any more.','warn');
+  if((r.store||'STORE 2')!==sarvStore&&window.sarvSetStore)window.sarvSetStore(r.store||'STORE 2');
+  if(sarvEditingOutwardId)return showToast('Finish or cancel the edit that is open first.','warn');
+  activatePanel('outwardPanel');
+  sarvOutwardTypePinned=true;
+  clearOutwardForm();
+  const et=byId('outEntryTypeSelect');if(et&&et.value!=='OUTWARD'){et.value='OUTWARD';et.dispatchEvent(new Event('change',{bubbles:true}));}
+  const set=(k,v)=>{const el=byId(k);if(el){el.value=v??'';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}};
+  ['outDate','outNatureOfDispatch','outPartyName','outLocation','outTargetReturnDate','outGatePassNo','outTransport','outLotNo','outRemarks','outReceiverEmpCode'].forEach(k=>{if(f[k]!==undefined)set(k,f[k]);});
+  setOutReceiverField('outReceiverName',f.outReceiverName);
+  setOutReceiverField('outDesignation',f.outDesignation);
+  setOutReceiverField('outDepartment',f.outDepartment);
+  const tb=byId('outwardItemTableBody');if(tb)tb.innerHTML='';
+  rows.forEach(x=>{
+    addOutwardItemRow();
+    const tr=tb&&tb.lastElementChild;if(!tr)return;
+    if(x.itemId)tr.dataset.itemId=x.itemId;
+    const sr=(q,v)=>{const el=tr.querySelector(q);if(el)el.value=v??'';};
+    sr('.out-item-name',x.itemName);sr('.out-item-desc',x.itemDesc);sr('.out-item-make',x.make);sr('.out-item-cat',x.category||'General');
+    sr('.out-machine-name',x.machineName);sr('.out-machine-no',x.machineNo);
+    sr('.out-qty',pNum(x.qty));sr('.out-qty-uom',x.qtyUom);sr('.out-weight',pNum(x.weight));sr('.out-wunit',x.wUnit);
+    if(x.narration){const n=tr.querySelector('.out-item-narr');if(n)n.value=x.narration;}
+  });
+  if(!rows.length)addOutwardItemRow();
+  updateOutTotals();
+  if(window.putPhotos)window.putPhotos('outward',(d.photos||[]).map(x=>({name:x.name||'',type:'image/jpeg',dataUrl:x.dataUrl})));
+  sarvOwr.replaces={id:r.id,token:r.tokenNo};
+  showToast('Loaded <b>'+escText(r.tokenNo||'')+'</b> (rejected by '+escText(r.decidedBy||'the GM')+': '+escText(r.reason||'')+'). Correct it and press Submit: it goes to the GM again under the same Token No.','warn');
+}
+window.sarvOwrLoadIntoForm_=sarvOwrLoadIntoForm_;
+// the PDF of a saved one, by whichever ERP is open (one desk per entry)
+async function sarvOwrBuild_(id){
+  const j=(await owrRpc_('owr_pdf_claim',{p_id:id})).job||{},p=j.payload||{},a=p.after||{},no=j.docNo;
+  try{
+    await dupBpFlush_('OUT',j.recId,a.bp);
+    const d=Object.assign({},p.d||{},{store:j.store||'STORE 2',outwardNo:no});
+    const images=(j.photos||[]).filter(x=>sarvIsPhoto_?sarvIsPhoto_(x.dataUrl):String(x.dataUrl||'').startsWith('data:image')).map(x=>({name:x.name||'DOCUMENT PHOTO',type:'image/jpeg',dataUrl:x.dataUrl}));
+    for(const im of images){try{if(!String(im.dataUrl).startsWith('data:'))im.dataUrl=await sarvPhotoBytes_(im.dataUrl);}catch(e){}}
+    const g=j.sign||{};
+    const res=await generateStorePdfs('OUTWARD',d,p.rows||[],j.recId,null,
+      {images:images.filter(x=>String(x.dataUrl||'').startsWith('data:image')),sign:(g.name||g.dataUrl)?{name:g.name||'',dataUrl:g.dataUrl||null}:null,background:true});
+    const ok=!!(res.SINGLE&&res.SINGLE.blob)||!!(res.TWO_PAGE&&res.TWO_PAGE.blob);
+    if(sarvStorePdfJobs[no])await sarvStorePdfJobs[no].catch(()=>0);
+    await owrRpc_('owr_pdf_done',{p_id:id,p_ok:ok,p_error:ok?'':'The PDF builder failed'});
+    showToast('GM-approved Outward <b>'+escText(no)+'</b> ('+escText(j.tokenNo||'')+'): its PDF is made.');
+  }catch(e){
+    try{await owrRpc_('owr_pdf_done',{p_id:id,p_ok:false,p_error:String(e.message||e)});}catch(x){}
+    throw e;
+  }
+}
+async function sarvOwrWorker_(){
+  if(sarvOwr.busy||sarvOwr.noMig||!SB_READY||document.visibilityState!=='visible')return;
+  if(Object.keys(sarvSaveLocks).length||!jspdfNativeReady_())return;
+  let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+  if(!tok)return;
+  sarvOwr.busy=true;
+  try{
+    const q=await owrRpc_('owr_pdf_queue',{});
+    for(const id of (q.ids||[])){
+      if(Object.keys(sarvSaveLocks).length)break;
+      try{await sarvOwrBuild_(id);}catch(e){if(e.code!=='NOT_CLAIMABLE')console.warn('[SARV] GM-approved Outward '+id+' PDF failed:',e.message||e);}
+    }
+  }catch(e){if(e.code!=='NO_MIGRATION')console.warn('[SARV] GM approval PDF queue skipped:',e.message||e);}
+  finally{sarvOwr.busy=false;}
+}
+window.sarvOwrWorker_=sarvOwrWorker_;
+setInterval(()=>{if(window.sarvChgTick)sarvChgTick('erp:owr',['owr'],sarvOwrWorker_);else sarvOwrWorker_();},(window.sarvSyncMs?sarvSyncMs('dup',20000):20000));
+setTimeout(()=>{sarvOwrWorker_();},9000);
+
 /* ══ ISSUE RETURN (sql/ISSUE_RETURN_MIGRATION.sql) ══════════════════════
    Store 1 / Store 2 › Issue Return: material ISSUED from a store that comes
    back unused. The popup lists the store's Issues of the last SIR_DAYS days
@@ -5770,7 +5925,13 @@ function inwardDocOverrides(rows){
      PO number), so an Admin edit — where the picker is deliberately never
      re-ticked — is judged the same as a fresh entry. */
   const poBased=inwardPoRefList_(rows).length>0;
+  /* FOC (2026-12-23, the user's decision): on an entry submitted as FOC (FOC / Challan popup → FOC, or an edit that stays FOC)
+     a row worth 0 is free of cost: its 0 rate is no "rate ≠ PO rate", and nothing about it (rate, qty / weight excess, an item
+     not on the PO) is a reason to ask the MD. A row of the same entry that DOES carry a rate is judged as always. */
+  let focEntry=false;
+  try{focEntry=inwFocActive_();}catch(e){}
   (rows||[]).forEach(r=>{
+    try{if(focEntry&&inwFocZero_(r))return;}catch(e){}
     const p=docStripParts_(r);
     /* PO Excess Allowed % (Item Master, default 5). On a PO line, received at
        the PO's own rate, an excess up to that % of the ordered qty / weight
@@ -9067,6 +9228,7 @@ const SARV_TABS=[
   {key:'PK_TAB_TEMPOBILL',label:'Tempo-Bill',hint:'Tempo-Bill per Dharam Kanta trip. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_LABOUR',label:'Labour',hint:'Loading Contractor labour sheets. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_DFU',label:'Dispatch Follow-Up',hint:'Dispatch follow-up workflow. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
+  {key:'PK_TAB_BAGISSUE',label:'Bag Issue',hint:'Issue bags (Item Master Description = BAG) from Store 2 to machine Dispatch 1, no Issue Supervisor; Bag-Stock at Dispatch 1. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_SETTINGS',label:'Settings',hint:'Packing Settings (the MD sees it view only; saves are Admin-only on the server). Default: Admin, MD',def:'ALL',pk:['ADMIN','MD']},
   /* fms.html's rights inside the FMS View. Server-checked (fms_perms_ in
      sql/FMS_MIGRATION.sql); defaults MUST match fms_perm_default_() there.
@@ -16331,9 +16493,10 @@ window.imBulkDeactivate=async function(){
   for(const it of picked){
     if(it.is_active===false){skipped.push({name:it.name,why:'already Inactive'});continue;}
     const pend=await imPendingMsg_(it);
-    if(pend){skipped.push({name:it.name,why:/could not be read/.test(pend)?'pending list not readable':'PR / PO pending'});continue;}
+    if(pend)it.__pend=1; else delete it.__pend;   // PR / PO pending: made Inactive too (the Admin's decision), named in the message
     todo.push(it);
   }
+  const pendN=todo.filter(it=>it.__pend).length;
   const skTxt=skipped.length?'\n\nSkipped ('+skipped.length+'): '+skipped.slice(0,5).map(x=>x.name+' - '+x.why).join('; ')+(skipped.length>5?' …':''):'';
   if(!todo.length)return showToast('Nothing to deactivate.'+skTxt.replace(/\n/g,' '),'warn');
   const stock=todo.filter(it=>{const r=sarvItemMasterRows.find(x=>x.it.id===it.id);return r&&Math.abs(Number(r.bal)||0)>0.0001;});
@@ -16341,7 +16504,8 @@ window.imBulkDeactivate=async function(){
   const reason=await sarvAskText_({title:'Make '+todo.length+' item(s) Inactive',
     message:imBulkNames_(todo.map(it=>({it_code:it.item_code,name:it.name})))+'\n\nThey will not be offered in any new entry. Names stay reserved, saved entries and reports are not changed.'
       +(hid?'\n'+hid+' of them are hidden by the current search / filter.':'')
-      +(stock.length?'\n'+stock.length+' of them still have a stock balance.':'')+skTxt,
+      +(stock.length?'\n'+stock.length+' of them still have a stock balance.':'')
+      +(pendN?'\n'+pendN+' of them still have a PR / PO pending (or it could not be read): they are made Inactive too; the Store can Activate one again at the Inward Submit.':'')+skTxt,
     label:'Why are they made Inactive? (one reason for all)',placeholder:'Reason (compulsory)',okText:'Continue',required:true,minLen:5});
   if(reason==null)return;
   const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:'To make '+todo.length+' item(s) Inactive',recordInfo:todo.length+' ticked item(s)',label:'Admin PIN',confirmText:'Make Inactive'});
@@ -16437,20 +16601,41 @@ async function imPendingMsg_(it){
   const docs=(b.docs||[]).slice(0,8).map(d=>d.type+' '+d.no).join(', ');
   return 'A PR / PO is still pending on it ('+docs+((b.docs||[]).length>8?' …':'')+'): finish or cancel those first.';
 }
+/* WHO may make an item Active / De-Active (2026-12-23, sql/ITEM_ACTIVE_STORE_INCHARGE_MIGRATION.sql): the Admin (Admin PIN or own PIN) and the
+   STORE INCHARGE (own PIN). The server's item_set_active checks the same; Item Master's button and the Item Name pick window ask this. */
+function sarvCanItemStatus_(){try{return isAdmin()||sarvRoles_().indexOf('USER_IC_PIN')>=0;}catch(e){return false;}}
+window.sarvCanItemStatus_=sarvCanItemStatus_;
+// the PIN box words: the Admin may use the Admin PIN, the Store Incharge his own
+function sarvItemStatusPin_(){return isAdmin()?{label:'Admin PIN (or your own PIN)',title:'Confirm with the Admin PIN'}:{label:'Your own PIN',title:'Confirm with your own PIN'};}
+window.sarvItemStatusPin_=sarvItemStatusPin_;
+// a Yes / No question that waits (IosDialog.choose; the browser's confirm where it is not loaded)
+async function sarvAskYes_(msg,yes){
+  try{if(window.IosDialog&&window.IosDialog.choose){const v=await window.IosDialog.choose(msg,[{label:yes||'Yes',value:1,bold:true},{label:'Cancel',value:0,cancel:true}]);return v===1;}}catch(e){}
+  return confirm(msg);
+}
+window.sarvAskYes_=sarvAskYes_;
+/* PR / PO PENDING (2026-12-23, the user's decision): the ADMIN may make an item De-Active although a PR / PO is still pending on it (asked once);
+   the Store then Activates it at the Inward's Submit when the material comes (sarvInwInactiveGate_). A Store Incharge is still stopped. */
+async function sarvPendOk_(it,pend){
+  if(!pend)return true;
+  if(!isAdmin()){showToast('"'+it.name+'" cannot be made Inactive. '+pend+' (only the Admin may make it Inactive anyway)','warn');return false;}
+  return await sarvAskYes_('"'+it.name+'": '+pend+'\n\nMake it De-Active anyway? A new entry cannot use it; when its material comes, the Store Incharge / Admin can Activate it again right at the Inward Submit.','Make De-Active anyway');
+}
+window.sarvPendOk_=sarvPendOk_;
 function imActionHtml_(it){
-  const canE=sarvCan('EDIT'),canD=sarvCan('DELETE'),adm=isAdmin();
+  const canE=sarvCan('EDIT'),canD=sarvCan('DELETE'),adm=sarvCanItemStatus_();
   const off=it.is_active===false;
   const b=(bg,bd,col,fn,title,txt)=>'<button type="button" onclick="'+fn+'(\''+it.id+'\')" style="background:'+bg+';border:1px solid '+bd+';color:'+col+';border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;margin:0 3px 3px 0;" title="'+escText(title)+'">'+txt+'</button>';
   const h=[];
   if(canE)h.push(b('#eff6ff','#93c5fd','#1d4ed8','editMasterItem','Edit '+(it.item_code||'')+' : change the item details; its Revision History opens under the form','✎ Edit'));
   if(adm)h.push(off
-    ?b('#f0fdf4','#86efac','#166534','imToggleActive','Make this item Active again (Admin + PIN)','Act.')
-    :b('#fffbeb','#fcd34d','#b45309','imToggleActive','Make this item Inactive: it is not used in any new entry from then on (Admin + PIN)','Deact.'));
+    ?b('#f0fdf4','#86efac','#166534','imToggleActive','Make this item Active again (Admin / Store Incharge + PIN)','Act.')
+    :b('#fffbeb','#fcd34d','#b45309','imToggleActive','Make this item Inactive: it is not used in any new entry from then on (Admin / Store Incharge + PIN)','Deact.'));
   if(canD)h.push(b('#fef2f2','#fca5a5','#dc2626','deleteMasterItem','Delete','✕'));
   return h.length?h.join(''):'<span style="color:#cbd5e1;">—</span>';
 }
 window.imToggleActive=async function(id){
-  if(!isAdmin())return showToast('Only the Admin can make an item Active / Inactive','warn');
+  if(!sarvCanItemStatus_())return showToast('Only the Admin or a Store Incharge can make an item Active / Inactive','warn');
   const row=sarvItemMasterRows.find(x=>x.it.id===id),it=row&&row.it;
   if(!it)return showToast('Item data not found. Please refresh the list.','warn');
   if(!SB_READY)return showToast('Please configure Supabase','warn');
@@ -16459,17 +16644,18 @@ window.imToggleActive=async function(id){
   let reason=null;
   if(makeOff){
     const pend=await imPendingMsg_(it);
-    if(pend)return showToast('"'+it.name+'" cannot be made Inactive. '+pend,'warn');
+    if(!await sarvPendOk_(it,pend))return;
     if(Math.abs(Number(row.bal)||0)>0.0001&&!confirm('"'+it.name+'" still has a stock balance of '+row.bal+' '+(it.uom||'')+'.\n\nAfter it is made Inactive it cannot be issued or received in new entries.\n\nContinue?'))return;
     reason=await sarvAskText_({title:'Make Inactive — '+(it.item_code||it.name),
       message:'"'+it.name+'" will not be offered in any new entry. Its name stays reserved, saved entries and reports are not changed.',
       label:'Why is it made Inactive?',placeholder:'Reason (compulsory)',okText:'Continue',required:true,minLen:5});
     if(reason==null)return;
   }
-  const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:makeOff?'To make the item Inactive':'To make the item Active again',
-    recordInfo:(it.item_code||'')+' · '+it.name,label:'Admin PIN',confirmText:makeOff?'Make Inactive':'Make Active'});
+  const pw=sarvItemStatusPin_();
+  const pin=await askSecret({title:pw.title,subtitle:makeOff?'To make the item Inactive':'To make the item Active again',
+    recordInfo:(it.item_code||'')+' · '+it.name,label:pw.label,confirmText:makeOff?'Make Inactive':'Make Active'});
   if(pin==null)return;
-  if(!String(pin).trim())return showToast('The Admin PIN cannot be empty','warn');
+  if(!String(pin).trim())return showToast('The PIN cannot be empty','warn');
   try{
     const r=await SB.rpc('item_set_active',{p_token:localStorage.getItem(SARV_SSO_TOKEN_KEY)||'',p_admin_pin:String(pin).trim(),p_item_id:String(id),p_active:!makeOff,p_reason:reason});
     if(r.error){
@@ -16478,7 +16664,7 @@ window.imToggleActive=async function(id){
     }
     const d=r.data||{};
     if(!d.success){
-      return showToast(d.error==='PIN_INVALID'?'Incorrect Admin PIN; nothing changed':d.error==='NOT_ADMIN'?'Only the Admin can do this'
+      return showToast(d.error==='PIN_INVALID'?'Incorrect PIN; nothing changed':d.error==='NOT_ADMIN'?'Only the Admin can do this (run sql/ITEM_ACTIVE_STORE_INCHARGE_MIGRATION.sql to allow the Store Incharge)':d.error==='NOT_ALLOWED'?'Only the Admin or a Store Incharge can do this'
         :d.error==='REASON_REQUIRED'?'Write the reason (at least 5 letters)':'Not saved: '+(d.error||'unknown'),'error');
     }
     await imRevArchive_(it,makeOff?'DEACTIVATE':'RESTORE',reason,[{k:'is_active',l:'STATUS',o:makeOff?'Active':'Inactive',n:makeOff?'Inactive':'Active'}]);
@@ -17957,6 +18143,182 @@ function sarvDdApplyAll_(){
 }
 window.sarvDropdownsApply=sarvDdApplyAll_;
 
+/* ── GATES › WHOM TO MEET BY VISITOR TYPE + GATE (2026-12-23) ──────────
+   ONE Dropdown Master list for every Visitor Type of both gates, key erp_gateVisHost, kept in its own table on screen:
+   one row per person (from the Employee Master), a Gate column (Gate-1 / Gate-2 / Both) and a tick for each Visitor
+   Type. Each row is one sales_dropdowns row whose value is JSON {v:1, name, emp, gate:'G1'|'G2'|'BOTH', types:[CODE]}.
+   gate_2.html / gate_1.html / gate-common/gate.html read it and offer, in New Visitor Pass › Whom to Meet, only the
+   people ticked for the chosen type at THAT gate (nobody ticked for a type at a gate = every ERP user, as before).
+   The same person may be in two rows only with different gates (e.g. Meeting at Gate-1, Working at Gate-2).
+   The types are the Admin's own list (gate System Settings › Visitor Types), read with gate_vtypes_get (any ERP session)
+   and kept on this device (sarv_gate_vtypes_v1); a NEW visitor type is a new column by itself.
+   OLDER rows of the per-type lists (keys erp_gateVisHost_<CODE>, made earlier the same day) are shown in the table as
+   Both gates and are moved into it (and deleted) by the next Save; the gates read them as Both until then. */
+const SARV_VH_KEY='erp_gateVisHost', SARV_VISHOST_PRE='erp_gateVisHost_';
+const SARV_VH_GATES=[['G1','Gate-1'],['G2','Gate-2'],['BOTH','Both']];
+(function(){
+  const at=SARV_DROPDOWNS.findIndex(d=>d.key==='erp_gate2InwApprover');
+  if(at<0||SARV_DROPDOWNS.some(d=>d.key===SARV_VH_KEY))return;
+  SARV_DROPDOWNS.splice(at+1,0,{key:SARV_VH_KEY,visHost:true,def:[],
+    label:'Visitor › Whom to Meet (Visitor Type + Gate)',
+    hint:'Gate-1 / Gate-2 › Visitor › New Visitor Pass › Whom to Meet. One row per person: choose the Gate (Gate-1, Gate-2 or Both) and tick the Visitor Types for which the gate offers this person. At a gate, a Visitor Type that nobody is ticked for offers every ERP user. The person approves the visitor on the launcher (Gate Approvals) with their own PIN, so they need an ERP login with the same Emp Code (without one, the Admin approves). A new Visitor Type (gate System Settings) appears here as a new column by itself.',
+    where:'gate_1.html / gate_2.html › Visitor › New Visitor Pass › Whom to Meet'});
+})();
+function sarvVisHostCached_(){
+  try{const l=JSON.parse(localStorage.getItem('sarv_gate_vtypes_v1')||'null');if(Array.isArray(l)&&l.length)return l;}catch(e){}
+  return [{code:'MEETING',label:'Meeting'},{code:'INTERVIEW',label:'Interview'},{code:'WORKING',label:'Working'}];
+}
+let sarvVisHostAt_=0;
+async function sarvVisHostRefresh_(){
+  if(Date.now()-sarvVisHostAt_<300000||!SB_READY)return;
+  sarvVisHostAt_=Date.now();
+  try{
+    const r=await SB.rpc('gate_vtypes_get',{p_token:srsToken_()});
+    const types=r&&r.data&&r.data.success&&Array.isArray(r.data.types)?r.data.types:null;
+    if(!types||!types.length)return;
+    const was=JSON.stringify(sarvVisHostCached_().map(t=>[t.code,t.label]));
+    try{localStorage.setItem('sarv_gate_vtypes_v1',JSON.stringify(types.map(t=>({code:t.code,label:t.label}))));}catch(e){}
+    if(was===JSON.stringify(types.map(t=>[t.code,t.label])))return;
+    if(sarvDdPick===SARV_VH_KEY&&byId('dropdownMasterSub')&&byId('dropdownMasterSub').style.display!=='none')sarvDdRender_();
+  }catch(e){}
+}
+const sarvVhCode_=c=>String(c||'').toUpperCase().replace(/[^A-Z0-9_]/g,'');
+// one saved value → a row; a plain "NAME (EMP CODE)" of an older per-type list → a Both-gates row of that type
+function sarvVhParse_(value,legacyCode){
+  if(legacyCode){
+    const m=/^(.*?)\s*\(([^()]+)\)\s*$/.exec(String(value||''));
+    return {name:(m?m[1]:String(value||'')).trim(),emp:m?m[2].trim():'',gate:'BOTH',types:[legacyCode]};
+  }
+  try{const o=JSON.parse(value);if(o&&o.name)return {name:String(o.name).trim(),emp:String(o.emp||'').trim(),gate:['G1','G2','BOTH'].includes(o.gate)?o.gate:'BOTH',types:Array.isArray(o.types)?o.types.map(sarvVhCode_).filter(Boolean):[]};}catch(e){}
+  return null;
+}
+const SARV_VH={draft:null,dirty:false,q:'',busy:false};
+function sarvVhSaved_(){
+  const out=[],key=r=>(r.emp?'E:'+r.emp.toUpperCase():'N:'+r.name.toUpperCase())+'|'+r.gate;
+  const byKey={};
+  sarvDdRows.forEach(r=>{
+    let row=null;
+    if(r.key===SARV_VH_KEY)row=sarvVhParse_(r.value);
+    else if(String(r.key).indexOf(SARV_VISHOST_PRE)===0)row=sarvVhParse_(r.value,sarvVhCode_(String(r.key).slice(SARV_VISHOST_PRE.length)));
+    if(!row||!row.name)return;
+    const k=key(row);
+    if(byKey[k]){row.types.forEach(t=>{if(byKey[k].types.indexOf(t)<0)byKey[k].types.push(t);});return;}
+    byKey[k]=row;out.push(row);
+  });
+  return out;
+}
+const sarvVhLegacyRows_=()=>sarvDdRows.filter(r=>String(r.key).indexOf(SARV_VISHOST_PRE)===0);
+function sarvVhDraft_(){if(!SARV_VH.draft||!SARV_VH.dirty){SARV_VH.draft=sarvVhSaved_().map(r=>Object.assign({},r,{types:r.types.slice()}));SARV_VH.dirty=false;}return SARV_VH.draft;}
+function sarvVhMainHtml_(admin){
+  const types=sarvVisHostCached_(), rows=sarvVhDraft_(), legacy=sarvVhLegacyRows_().length;
+  const dis=admin?'':' disabled';
+  let h='<style>.vh-t{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff}.vh-t th,.vh-t td{border:1px solid #e2e8f0;padding:6px 8px;vertical-align:middle}'
+    +'.vh-t th{background:#f1f5f9;font-size:11px;font-weight:800;color:#334155;text-transform:uppercase;white-space:nowrap;position:sticky;top:0;z-index:1}'
+    +'.vh-t td.c{text-align:center}.vh-t tr.dup td{background:#fef2f2}.vh-wrap{overflow:auto;max-height:62vh;border:1px solid #e2e8f0;border-radius:10px;margin-top:10px}'
+    +'.vh-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.vh-emp{max-height:220px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;background:#fff;margin-top:6px}'
+    +'.vh-emp button{display:block;width:100%;text-align:left;padding:7px 10px;border:0;border-bottom:1px solid #f1f5f9;background:#fff;cursor:pointer;font-size:12.5px}.vh-emp button:hover{background:#eff6ff}</style>';
+  if(legacy)h+='<div class="dd-hint" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">'+legacy+' row(s) of the older per-type lists are shown below as <b>Both</b> gates. <b>Save</b> moves them into this table.</div>';
+  if(admin){
+    h+='<div class="dd-add" style="flex-direction:column;align-items:stretch;gap:4px;">'
+      +'<div style="font-size:12px;font-weight:700;color:#334155;">Add a person from the Employee Master</div>'
+      +'<input type="text" id="vh_q" class="form-control" placeholder="Search name / Emp Code / designation / department…" autocomplete="off" value="'+escText(SARV_VH.q)+'" oninput="sarvVhQ(this.value)">'
+      +'<div id="vh_emp" class="vh-emp"'+(SARV_VH.q.trim()?'':' style="display:none"')+'>'+sarvVhEmpHtml_()+'</div></div>';
+  }
+  // the same person twice is allowed only for different gates (Gate-1 + Gate-2); Both + anything else = a clash
+  const clash=new Set();
+  rows.forEach((r,i)=>rows.forEach((o,j)=>{if(i<j&&(r.emp&&o.emp?r.emp.toUpperCase()===o.emp.toUpperCase():r.name.toUpperCase()===o.name.toUpperCase())&&(r.gate===o.gate||r.gate==='BOTH'||o.gate==='BOTH')){clash.add(i);clash.add(j);}}));
+  h+='<div class="vh-wrap"><table class="vh-t"><thead><tr><th>#</th><th style="text-align:left">Person</th><th>Gate</th>'
+    +types.map(t=>'<th title="'+escText(t.code)+'">'+escText(t.label||t.code)+'</th>').join('')+'<th>All</th>'+(admin?'<th></th>':'')+'</tr></thead><tbody>';
+  if(!rows.length)h+='<tr><td colspan="'+(types.length+5)+'" style="text-align:center;color:#94a3b8;padding:18px;">Nobody yet: every Visitor Type offers every ERP user at both gates.</td></tr>';
+  rows.forEach((r,i)=>{
+    const all=types.length&&types.every(t=>r.types.indexOf(sarvVhCode_(t.code))>=0);
+    h+='<tr'+(clash.has(i)?' class="dup" title="The same person twice: use Gate-1 in one row and Gate-2 in the other, or one row with Both"':'')+'><td class="c">'+(i+1)+'</td>'
+      +'<td><b>'+escText(r.name)+'</b>'+(r.emp?' <span style="color:#64748b">('+escText(r.emp)+')</span>':'')+'</td>'
+      +'<td class="c"><select class="form-control" style="min-width:92px;padding:3px 6px;height:auto;font-size:12px;"'+dis+' onchange="sarvVhSet('+i+',this.value)">'
+      +SARV_VH_GATES.map(g=>'<option value="'+g[0]+'"'+(r.gate===g[0]?' selected':'')+'>'+g[1]+'</option>').join('')+'</select></td>'
+      +types.map(t=>{const c=sarvVhCode_(t.code);return '<td class="c"><input type="checkbox"'+(r.types.indexOf(c)>=0?' checked':'')+dis+' onchange="sarvVhTick('+i+',\''+c+'\',this.checked)"></td>';}).join('')
+      +'<td class="c"><input type="checkbox"'+(all?' checked':'')+dis+' onchange="sarvVhAll('+i+',this.checked)" title="Every Visitor Type"></td>'
+      +(admin?'<td class="c"><button type="button" class="btn btn-sm" style="color:#dc2626" onclick="sarvVhRemove('+i+')" title="Take this person out">✕</button></td>':'')+'</tr>';
+  });
+  h+='</tbody></table></div>';
+  // per gate + type: how many the gate will offer (0 = every ERP user)
+  const cnt=g=>types.map(t=>{const c=sarvVhCode_(t.code);const n=rows.filter(r=>(r.gate===g||r.gate==='BOTH')&&r.types.indexOf(c)>=0).length;return escText(t.label||t.code)+': '+(n||'any ERP user');}).join(' · ');
+  h+='<div class="dd-where" style="margin-top:8px;"><b>Gate-1</b> offers: '+cnt('G1')+'<br><b>Gate-2</b> offers: '+cnt('G2')+'</div>';
+  if(admin)h+='<div class="vh-bar"><button type="button" class="btn btn-primary" onclick="sarvVhSave()"'+(SARV_VH.dirty||legacy?'':' disabled')+'>'+(SARV_VH.busy?'Saving…':'Save')+'</button>'
+    +(SARV_VH.dirty?'<button type="button" class="btn" onclick="sarvVhReset()">Undo changes</button><span style="color:#b45309;font-size:12px;font-weight:700;">Not saved yet</span>':'<span style="color:#64748b;font-size:12px;">'+rows.length+' person(s) in the table</span>')+'</div>';
+  return h;
+}
+function sarvVhEmpHtml_(){
+  const all=(typeof sarvEmployeeCatalog!=='undefined'&&Array.isArray(sarvEmployeeCatalog))?sarvEmployeeCatalog:[];
+  if(!all.length){
+    if(!sarvDdEmpBusy&&SB_READY){sarvDdEmpBusy=true;fetchAllRows('employees','*','emp_code').then(r=>{sarvDdEmpBusy=false;if(r&&r.length){refreshEmployeeDatalist(r);const b=byId('vh_emp');if(b)b.innerHTML=sarvVhEmpHtml_();}}).catch(()=>{sarvDdEmpBusy=false;});}
+    return '<div style="padding:10px;color:#94a3b8;font-size:12px;">'+(sarvDdEmpBusy?'Loading the Employee Master…':'The Employee Master is empty.')+'</div>';
+  }
+  const q=SARV_VH.q.trim();if(!q)return '';
+  const hits=all.filter(e=>e&&e.person_name&&e.is_active!==false&&sarvSearchMatch([e.person_name,e.emp_code,e.designation,e.department],q)).slice(0,60);
+  if(!hits.length)return '<div style="padding:10px;color:#94a3b8;font-size:12px;">No employee matches.</div>';
+  return hits.map(e=>'<button type="button" onclick="sarvVhAdd(\''+escText(String(e.emp_code||'').replace(/['\\]/g,''))+'\',\''+escText(String(e.person_name||'').replace(/['\\]/g,''))+'\')"><b>'+escText(e.person_name)+'</b> <span style="color:#64748b">('+escText(e.emp_code||'')+') · '+escText([e.designation,e.department].filter(Boolean).join(' · '))+'</span></button>').join('');
+}
+const sarvVhRedraw_=()=>{if(sarvDdPick===SARV_VH_KEY)sarvDdRender_();};
+window.sarvVhQ=function(v){SARV_VH.q=String(v||'');const b=byId('vh_emp');if(b){b.style.display=SARV_VH.q.trim()?'':'none';b.innerHTML=sarvVhEmpHtml_();}};
+window.sarvVhAdd=function(emp,name){
+  const rows=sarvVhDraft_();
+  const same=rows.filter(r=>emp?String(r.emp).toUpperCase()===String(emp).toUpperCase():r.name.toUpperCase()===String(name).toUpperCase());
+  let gate='BOTH';
+  if(same.length){
+    if(same.some(r=>r.gate==='BOTH')||same.length>=2)return showToast(escText(name)+' is already in the table for both gates. Tick the types in that row.','warn');
+    gate=same[0].gate==='G1'?'G2':'G1';
+  }
+  rows.push({name:String(name||'').trim(),emp:String(emp||'').trim(),gate,types:[]});
+  SARV_VH.dirty=true;SARV_VH.q='';sarvVhRedraw_();
+  showToast(escText(name)+' added'+(same.length?' for '+(gate==='G1'?'Gate-1':'Gate-2'):'')+': tick the Visitor Types and press Save');
+};
+window.sarvVhSet=function(i,g){const r=sarvVhDraft_()[i];if(!r)return;r.gate=g;SARV_VH.dirty=true;sarvVhRedraw_();};
+window.sarvVhTick=function(i,c,on){const r=sarvVhDraft_()[i];if(!r)return;r.types=r.types.filter(x=>x!==c);if(on)r.types.push(c);SARV_VH.dirty=true;sarvVhRedraw_();};
+window.sarvVhAll=function(i,on){const r=sarvVhDraft_()[i];if(!r)return;r.types=on?sarvVisHostCached_().map(t=>sarvVhCode_(t.code)):[];SARV_VH.dirty=true;sarvVhRedraw_();};
+window.sarvVhRemove=function(i){const rows=sarvVhDraft_();if(!rows[i])return;rows.splice(i,1);SARV_VH.dirty=true;sarvVhRedraw_();};
+window.sarvVhReset=function(){SARV_VH.draft=null;SARV_VH.dirty=false;sarvVhRedraw_();};
+window.sarvVhSave=async function(){
+  if(SARV_VH.busy||!sarvDdGuard_())return;
+  const rows=sarvVhDraft_();
+  for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){
+    const a=rows[i],b=rows[j];
+    if((a.emp&&b.emp?a.emp.toUpperCase()===b.emp.toUpperCase():a.name.toUpperCase()===b.name.toUpperCase())&&(a.gate===b.gate||a.gate==='BOTH'||b.gate==='BOTH'))
+      return showToast(escText(a.name)+' is in two rows for the same gate. Use Gate-1 in one row and Gate-2 in the other, or keep one row with Both.','warn');
+  }
+  const keep=rows.filter(r=>r.types.length);
+  const dropped=rows.length-keep.length;
+  if(dropped&&!confirm(dropped+' person(s) have no Visitor Type ticked and will not be saved. Continue?'))return;
+  SARV_VH.busy=true;sarvVhRedraw_();
+  try{
+    /* ONLY THE DIFFERENCE is written (2026-12-23): sales_dropdowns is unique on key + value, so a row that did not change must
+       not be inserted again (the first version re-inserted every row and an unchanged one, e.g. ANKUR (1532), refused the whole
+       Save with "This value is already in this dropdown"). The table's rows are read LIVE first (another Admin may have saved);
+       new / changed values are inserted, then the rows no longer wanted (and the older per-type rows) are deleted. */
+    const want=[...new Set(keep.map(r=>JSON.stringify({v:1,name:r.name,emp:r.emp,gate:r.gate,types:r.types})))];
+    const live=await SB.from(SARV_DD_TABLE).select('id,key,value').like('key',SARV_VH_KEY+'%');
+    if(live.error)throw live.error;
+    const curRows=(live.data||[]).filter(r=>r.key===SARV_VH_KEY), legacy=(live.data||[]).filter(r=>String(r.key).indexOf(SARV_VISHOST_PRE)===0);
+    const have=new Set(curRows.map(r=>String(r.value).trim()));
+    const add=want.filter(v=>!have.has(v));
+    const del=curRows.filter(r=>want.indexOf(String(r.value).trim())<0).map(r=>r.id).concat(legacy.map(r=>r.id));
+    // new rows first, then the old ones go: a failure in the middle leaves a row twice (the gates take it once), never a lost list
+    if(add.length){const {error}=await SB.from(SARV_DD_TABLE).insert(add.map(v=>({key:SARV_VH_KEY,value:v})));if(error)throw error;}
+    if(del.length){const {error}=await SB.from(SARV_DD_TABLE).delete().in('id',del);if(error)throw error;}
+    SARV_VH.draft=null;SARV_VH.dirty=false;
+    await sarvLoadDropdowns_(true);
+    showToast('Whom to Meet saved: '+keep.length+' person(s)'+(add.length||del.length?' ('+add.length+' added / changed, '+del.length+' removed)':', nothing changed')+'. The gates use it within 5 minutes (or when the form is opened again).');
+  }catch(e){
+    const m=String((e&&(e.message||e))||'');
+    if(/duplicate key|unique/i.test(m)){
+      // another Admin saved the same row a moment ago: read the table again and show it
+      await sarvLoadDropdowns_(true);SARV_VH.draft=null;SARV_VH.dirty=false;
+      showToast('Someone saved this table a moment ago. It is shown again as saved now: make your change again and press Save.','warn');
+    }else if(typeof sarvDdTableMissing_==='function'&&sarvDdTableMissing_(e))return;
+    else showToast('Not saved: '+escText(m),'error');
+  }finally{SARV_VH.busy=false;sarvVhRedraw_();}
+};
+
 /* ── load ─────────────────────────────────────────────────────────── */
 async function sarvLoadDropdowns_(force){
   if(!SB_READY)return sarvDdRows;
@@ -18320,6 +18682,7 @@ function sarvDdMainHtml_(){
 
   // Store checklists: their own builder and table (a row is JSON, not a word).
   if(d.storeChecklist){h+=sarvChkMainHtml_(admin);return h;}
+  if(d.visHost){h+=sarvVhMainHtml_(admin);return h;}   // GATES › WHOM TO MEET: its own table (Visitor Type + Gate)
 
   // Employee-based lists (empPick): picked from the Employee Master, never typed (a typo would match nobody)
   if(d.empPick){
@@ -18404,6 +18767,7 @@ function sarvDdMainHtml_(){
 
 function sarvDdRender_(){
   if(!byId('dropdownMasterSub'))return;
+  try{sarvVisHostRefresh_();}catch(e){}   // GATES › WHOM TO MEET BY VISITOR TYPE: one list per Visitor Type
   sarvDdCmbHide_();   // the value box it belongs to is about to be replaced
   // The screen opens for everyone (read-only), but only the Admin can change it.
   const locked=byId('dd_lockedNotice');if(locked)locked.style.display=isAdmin()?'none':'block';
@@ -18821,6 +19185,8 @@ function itLeSaved_(l){
   saved.diff=diff;
   return saved;
 }
+// Nature of Inward / Dispatch as the forms show it (an inward Return is stored as "Repaired")
+function itNature_(v){const s=String(v||'').trim();return s==='Repaired'?'Return (Repaired)':s;}
 async function buildItemLedger(){
   const wantItem=itLeVal('itLeItem').toLowerCase();
   const wantCat=itLeVal('itLeCategory');
@@ -18834,8 +19200,8 @@ async function buildItemLedger(){
   // The ledger of the store in use (Store 1 / Store 2): its lines carry the store.
   await sarvCheckStoreCol_();
   const [inRows,outRows]=await Promise.all([
-    fetchAllRows('inward_lines','qty,uom,'+sarvItemStampCol_()+'items(id,name,description,category,uom),inward_entries(document_no,entry_type,receiving_date,supplier_name,created_at)','id',sarvStoreQ),
-    fetchAllRows('outward_lines','qty,uom,'+sarvItemStampCol_()+'items(id,name,description,category,uom),outward_entries(document_no,entry_type,outward_date,party_name,receiver_name,created_at)','id',sarvStoreQ)
+    fetchAllRows('inward_lines','qty,uom,'+sarvItemStampCol_()+'items(id,name,description,category,uom),inward_entries(document_no,entry_type,receiving_date,supplier_name,nature_of_inward,created_at)','id',sarvStoreQ),
+    fetchAllRows('outward_lines','qty,uom,'+sarvItemStampCol_()+'items(id,name,description,category,uom),outward_entries(document_no,entry_type,outward_date,party_name,receiver_name,nature_of_dispatch,created_at)','id',sarvStoreQ)
   ]);
 
   const moves=[],NS=sarvNoStockIds_();   // Stock = No items have no ledger
@@ -18843,14 +19209,14 @@ async function buildItemLedger(){
     const e=l.inward_entries,it=l.items;
     if(!e||!it||NS.has(String(it.id)))return;
     moves.push({itemId:it.id,item:it,dir:'In',date:e.receiving_date||(e.created_at||'').slice(0,10),
-      party:e.supplier_name||'-',doc:e.document_no||'',entryType:e.entry_type||'INWARD',
+      party:e.supplier_name||'-',doc:e.document_no||'',entryType:e.entry_type||'INWARD',nature:itNature_(e.nature_of_inward),
       qty:pNum(l.qty),uom:l.uom||itemLineField_(l,'uom'),saved:itLeSaved_(l)});
   });
   (outRows||[]).forEach(l=>{
     const e=l.outward_entries,it=l.items;
     if(!e||!it||NS.has(String(it.id)))return;
     moves.push({itemId:it.id,item:it,dir:'Out',date:e.outward_date||(e.created_at||'').slice(0,10),
-      party:e.party_name||e.receiver_name||'-',doc:e.document_no||'',entryType:e.entry_type||'OUTWARD',
+      party:e.party_name||e.receiver_name||'-',doc:e.document_no||'',entryType:e.entry_type||'OUTWARD',nature:itNature_(e.nature_of_dispatch),
       qty:pNum(l.qty),uom:l.uom||itemLineField_(l,'uom'),saved:itLeSaved_(l)});
   });
 
@@ -18938,20 +19304,127 @@ function setItemLedgerExportsEnabled(on){
   ['itLeCsvBtn','itLePdfBtn'].forEach(id=>{const b=byId(id);if(b){b.disabled=!on;b.style.opacity=on?'1':'.5';b.style.cursor=on?'pointer':'not-allowed'}});
 }
 
+/* ITEM TRACKER › COLUMN SORT + FILTER (2026-12-23): every column heading of the ledger sorts (click: up, down, back to the date order) and
+   has a ▾ filter (tick the values to keep, a search box, every value with its count). ONE view for every item table: the same sort and
+   filters apply to each item, an item with no row left is not shown, and the CSV / PDF follow the view. The Balance of a row is always the
+   running balance worked out in date order over ALL the item's movements (so a filter never changes a stock figure); the Total line counts
+   the rows shown and says so while a column filter is on. A new column = one IT_COLS entry (+ its cell in the row). */
+const IT_COLS=[
+  {k:'date',l:'Date',w:'10%',val:r=>fmtDate_(r.date),sv:r=>r.date||''},
+  {k:'doc',l:'Inward / Outward No.',w:'17%',val:r=>r.doc||'—'},
+  {k:'party',l:'Supplier / Party',w:'20%',val:r=>r.party||'-'},
+  {k:'nature',l:'Nature of Inward / Outward',w:'14%',val:r=>r.nature||'—'},
+  {k:'dir',l:'Type',w:'7%',al:'center',val:r=>r.dir},
+  {k:'uom',l:'UOM',w:'7%',al:'center',val:r=>r.uom||'—'},
+  {k:'qty',l:'Qty',w:'11%',al:'right',num:1,val:r=>(r.dir==='In'?'+':'−')+nNum_(r.qty),sv:r=>r.dir==='In'?r.qty:-r.qty},
+  {k:'balance',l:'Balance',w:'11%',al:'right',num:1,val:r=>nNum_(r.balance),sv:r=>r.balance}
+];
+const IT_V={sort:null,f:{}};   // sort {k, dir 1 / -1}; f[k] = Set of kept values
+const itColOf_=k=>IT_COLS.find(c=>c.k===k);
+function itFilterOn_(){return Object.keys(IT_V.f).some(k=>IT_V.f[k]);}
+function itViewRows_(g){
+  let rows=g.rows.filter(r=>IT_COLS.every(c=>!IT_V.f[c.k]||IT_V.f[c.k].has(c.val(r))));
+  const s=IT_V.sort;
+  if(s){
+    const c=itColOf_(s.k),get=c.sv||c.val;
+    rows=rows.map((r,i)=>({r,i})).sort((a,b)=>{
+      const x=get(a.r),y=get(b.r);
+      const d=c.num?(x-y):String(x).localeCompare(String(y),undefined,{numeric:true,sensitivity:'base'});
+      return (d||a.i-b.i)*(d?s.dir:1);
+    }).map(o=>o.r);
+  }
+  return rows;
+}
+// the ledger as the screen shows it: each item with its rows after the column filters / sort, and the totals of those rows
+function itView_(){
+  const on=itFilterOn_();
+  return sarvItemLedger.map(g=>{
+    const rows=itViewRows_(g);
+    const tIn=rows.reduce((s,r)=>s+(r.dir==='In'?r.qty:0),0),tOut=rows.reduce((s,r)=>s+(r.dir==='Out'?r.qty:0),0);
+    return {g,rows,tIn,tOut};
+  }).filter(v=>!on||v.rows.length);
+}
+function itFilterText_(){
+  const bits=Object.keys(IT_V.f).filter(k=>IT_V.f[k]).map(k=>itColOf_(k).l+': '+[...IT_V.f[k]].join(', '));
+  if(IT_V.sort)bits.push('Sorted by '+itColOf_(IT_V.sort.k).l+(IT_V.sort.dir>0?' (A-Z / low-high)':' (Z-A / high-low)'));
+  return bits.join('  |  ');
+}
+function itCss_(){
+  if(byId('itColCss'))return;
+  const st=document.createElement('style');st.id='itColCss';
+  st.textContent='.it-th{display:flex;align-items:center;gap:4px}.it-th .it-sort{cursor:pointer;flex:1;user-select:none}.it-th .it-sort:hover{text-decoration:underline}'
+    +'.it-th .it-fb{border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:4px;font-size:10px;line-height:1;padding:3px 5px;cursor:pointer}.it-th .it-fb.on{background:#facc15;color:#0f172a}'
+    +'#itFpop{position:fixed;z-index:100005;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 14px 34px rgba(15,23,42,.22);width:280px;padding:10px;font-size:12px;color:#0f172a}'
+    +'#itFpop .hd{font-weight:800;margin-bottom:6px}#itFpop input[type=search]{width:100%;box-sizing:border-box;height:30px;border:1px solid #cbd5e1;border-radius:7px;padding:0 8px;font-size:12px;margin-bottom:6px}'
+    +'#itFpop .ls{max-height:260px;overflow:auto;border:1px solid #e2e8f0;border-radius:7px;padding:4px}#itFpop label{display:flex;gap:6px;align-items:center;padding:3px 4px;cursor:pointer;border-radius:5px}#itFpop label:hover{background:#f1f5f9}'
+    +'#itFpop label .n{margin-left:auto;color:#94a3b8;font-size:11px}#itFpop .ft{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}#itFpop .ft button{height:28px;padding:0 10px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;font-size:11.5px;font-weight:700;cursor:pointer}'
+    +'#itFpop .ft .ok{background:#0d5c53;border-color:#0d5c53;color:#fff;margin-left:auto}';
+  document.head.appendChild(st);
+}
+window.itSort_=function(k){
+  const s=IT_V.sort;
+  IT_V.sort=!s||s.k!==k?{k,dir:1}:s.dir>0?{k,dir:-1}:null;
+  renderItemLedger();
+};
+window.itFilterOpen_=function(k,btn){
+  itCss_();
+  const old=byId('itFpop');if(old){const same=old.dataset.k===k;old.remove();if(same)return;}
+  const c=itColOf_(k),cnt=new Map();
+  sarvItemLedger.forEach(g=>g.rows.forEach(r=>{const v=c.val(r);cnt.set(v,(cnt.get(v)||0)+1);}));
+  const sv=c.sv||c.val,firstRow=new Map();
+  sarvItemLedger.forEach(g=>g.rows.forEach(r=>{const v=c.val(r);if(!firstRow.has(v))firstRow.set(v,sv(r));}));
+  const vals=[...cnt.keys()].sort((a,b)=>c.num?(firstRow.get(a)-firstRow.get(b)):k==='date'?String(firstRow.get(a)).localeCompare(String(firstRow.get(b))):String(a).localeCompare(String(b),undefined,{numeric:true,sensitivity:'base'}));
+  const keep=IT_V.f[k]?new Set(IT_V.f[k]):new Set(vals);
+  const pop=document.createElement('div');pop.id='itFpop';pop.dataset.k=k;
+  pop.innerHTML='<div class="hd">Filter: '+escText(c.l)+'</div><input type="search" placeholder="Search…" aria-label="Search the values"><div class="ls"></div>'
+    +'<div class="ft"><button type="button" data-a="all">Select all</button><button type="button" data-a="none">Clear</button><button type="button" data-a="reset">Remove filter</button><button type="button" class="ok" data-a="ok">Apply</button></div>';
+  document.body.appendChild(pop);
+  const ls=pop.querySelector('.ls'),q=pop.querySelector('input');
+  const shownVals=()=>{const t=q.value.trim();return t?vals.filter(v=>sarvSearchMatch(v,t)):vals;};
+  const paint=()=>{ls.innerHTML=shownVals().map(v=>'<label><input type="checkbox" data-v="'+escText(v)+'"'+(keep.has(v)?' checked':'')+'><span>'+escText(v)+'</span><span class="n">'+cnt.get(v)+'</span></label>').join('')||'<div style="padding:8px;color:#94a3b8">No value</div>';};
+  paint();
+  q.addEventListener('input',paint);
+  ls.addEventListener('change',e=>{const v=e.target.getAttribute('data-v');if(v==null)return;if(e.target.checked)keep.add(v);else keep.delete(v);});
+  const close=()=>{pop.remove();document.removeEventListener('mousedown',outside,true);};
+  const outside=e=>{if(!pop.contains(e.target)&&e.target!==btn&&!btn.contains(e.target))close();};
+  setTimeout(()=>document.addEventListener('mousedown',outside,true),0);
+  pop.addEventListener('click',e=>{
+    const a=e.target.getAttribute&&e.target.getAttribute('data-a');if(!a)return;
+    if(a==='all'){shownVals().forEach(v=>keep.add(v));paint();return;}
+    if(a==='none'){shownVals().forEach(v=>keep.delete(v));paint();return;}
+    if(a==='reset'){delete IT_V.f[k];close();renderItemLedger();return;}
+    // Apply with a search typed and nothing of it ticked = keep the search results
+    let set=new Set(keep);
+    if(q.value.trim()&&!shownVals().some(v=>keep.has(v)))set=new Set(shownVals());
+    if(set.size===vals.length)delete IT_V.f[k];else IT_V.f[k]=set;
+    close();renderItemLedger();
+  });
+  q.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();pop.querySelector('[data-a="ok"]').click();}else if(e.key==='Escape'){e.preventDefault();close();}});
+  const r=btn.getBoundingClientRect();
+  pop.style.top=Math.min(window.innerHeight-pop.offsetHeight-8,r.bottom+4)+'px';
+  pop.style.left=Math.max(8,Math.min(window.innerWidth-288,r.right-280))+'px';
+  setTimeout(()=>q.focus(),20);
+};
+window.itViewClear_=function(){IT_V.sort=null;IT_V.f={};renderItemLedger();};
 function renderItemLedger(){
   const host=byId('itLeResults');if(!host)return;
+  itCss_();
   const set=(id,v)=>{const e=byId(id);if(e)e.textContent=v};
-  const txns=sarvItemLedger.reduce((s,g)=>s+g.rows.length,0);
-  const tIn=sarvItemLedger.reduce((s,g)=>s+g.totalIn,0);
-  const tOut=sarvItemLedger.reduce((s,g)=>s+g.totalOut,0);
-  set('itLeItemCount',sarvItemLedger.length);
+  const view=itView_(),fOn=itFilterOn_();
+  const txns=view.reduce((s,v)=>s+v.rows.length,0);
+  const tIn=view.reduce((s,v)=>s+v.tIn,0);
+  const tOut=view.reduce((s,v)=>s+v.tOut,0);
+  set('itLeItemCount',view.length);
   set('itLeTxnCount',txns);
   set('itLeTotalIn',nNum_(tIn));
   set('itLeTotalOut',nNum_(tOut));
   set('itLeNet',nNum_(tIn-tOut));
-  setItemLedgerExportsEnabled(!!txns||!!sarvItemLedger.length);
-  if(!sarvItemLedger.length){
-    host.innerHTML='<div style="text-align:center;padding:36px 16px;color:#94a3b8;font-size:12px;">No movements match this filter.</div>';
+  setItemLedgerExportsEnabled(!!txns||!!view.length);
+  const viewBar=(fOn||IT_V.sort)?'<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#ecfeff;border:1px solid #a5f3fc;border-radius:7px;padding:7px 12px;margin-bottom:12px;font-size:11px;color:#155e75;font-weight:600;">'
+    +'<span style="flex:1;min-width:200px;">'+escText(itFilterText_())+(fOn?' · Totals count the rows shown; the Balance is still the item\'s running balance.':'')+'</span>'
+    +'<button type="button" onclick="itViewClear_()" style="height:26px;padding:0 10px;border-radius:6px;border:1px solid #67e8f9;background:#fff;color:#0e7490;font-weight:800;font-size:11px;cursor:pointer;">Clear column filters &amp; sort</button></div>':'';
+  if(!view.length){
+    host.innerHTML=viewBar+'<div style="text-align:center;padding:36px 16px;color:#94a3b8;font-size:12px;">'+(sarvItemLedger.length?'No row matches the column filters.':'No movements match this filter.')+'</div>';
     return;
   }
   const th='padding:6px 7px;background:#0d5c53;color:#fff;font-size:10px;font-weight:800;text-align:left;white-space:nowrap;';
@@ -18962,7 +19435,14 @@ function renderItemLedger(){
     ? '<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:7px;padding:8px 12px;margin-bottom:12px;font-size:11px;color:#92400e;font-weight:600;">'
       +'A party filter is applied: the Balance is the net of movements with <b>'+escText(itLeVal('itLeSupplier'))+'</b> only, not the item\'s total stock.</div>'
     : '';
-  host.innerHTML=partyNote+sarvItemLedger.map(g=>{
+  const headRow='<tr>'+IT_COLS.map(c=>{
+    const s=IT_V.sort&&IT_V.sort.k===c.k?(IT_V.sort.dir>0?' ▲':' ▼'):'';
+    return '<th style="'+th+'width:'+c.w+';"><div class="it-th" style="justify-content:'+(c.al==='right'?'flex-end':c.al==='center'?'center':'flex-start')+'">'
+      +'<span class="it-sort" onclick="itSort_(\''+c.k+'\')" title="Sort by '+escText(c.l)+'" style="flex:'+(c.al?'0 1 auto':'1')+'">'+escText(c.l)+s+'</span>'
+      +'<button type="button" class="it-fb'+(IT_V.f[c.k]?' on':'')+'" onclick="itFilterOpen_(\''+c.k+'\',this)" title="Filter '+escText(c.l)+'" aria-label="Filter '+escText(c.l)+'">▾</button></div></th>';
+  }).join('')+'</tr>';
+  host.innerHTML=viewBar+partyNote+view.map(v=>{
+    const g=v.g;
     const head='<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;background:#eff6ff;border:1px solid #bfdbfe;border-bottom:none;border-radius:8px 8px 0 0;padding:8px 12px;">'
       +'<b style="font-size:13px;color:#0f172a;">'+escText(g.item.name||'—')+'</b>'
       +(g.item.description?'<span style="font-size:11px;color:#475569;">'+escText(g.item.description)+'</span>':'')
@@ -18971,15 +19451,17 @@ function renderItemLedger(){
       +'<span style="margin-left:auto;font-size:11px;color:#166534;font-weight:800;">Closing: '+nNum_(g.closing)+' '+escText(g.uom)+'</span>'
       +'</div>';
     const openRow='<tr style="background:#fffbeb;">'
-      +'<td style="'+td+'font-weight:700;color:#92400e;" colspan="6">Opening Balance</td>'
+      +'<td style="'+td+'font-weight:700;color:#92400e;" colspan="'+(IT_COLS.length-1)+'">Opening Balance</td>'
       +'<td style="'+td+'text-align:right;font-weight:800;color:#92400e;">'+nNum_(g.opening)+'</td></tr>';
-    const body=g.rows.map(r=>{
+    const body=v.rows.map(r=>{
       const isIn=r.dir==='In',c=isIn?'#166534':'#b91c1c',bg=isIn?'#dcfce7':'#fee2e2';
       return '<tr>'
         +'<td style="'+td+'white-space:nowrap;">'+escText(fmtDate_(r.date))+'</td>'
         +'<td style="'+td+'color:#1d4ed8;font-weight:700;white-space:nowrap;">'+itemLedgerDocCell_(r.doc)
         +((r.saved&&r.saved.diff&&r.saved.diff.length)?'<div style="font-size:9px;font-weight:700;color:#7c3aed;white-space:normal;" title="The item has been changed since this entry was saved">as saved: '+r.saved.diff.map(d=>escText(d.l+' '+(d.v||'(empty)'))).join(' · ')+'</div>':'')+'</td>'
         +'<td style="'+td+'">'+escText(r.party||'-')+'</td>'
+        +'<td style="'+td+'">'+(r.nature?'<span style="font-size:10.5px;font-weight:700;color:#334155;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:4px;padding:1px 6px;">'+escText(r.nature)+'</span>':'<span style="color:#cbd5e1">—</span>')
+        +(r.entryType&&!/^(INWARD|OUTWARD)$/.test(r.entryType)?'<div style="font-size:9px;color:#64748b;margin-top:2px;">'+escText(r.entryType)+'</div>':'')+'</td>'
         +'<td style="'+td+'text-align:center;"><span style="background:'+bg+';color:'+c+';border-radius:4px;padding:1px 8px;font-size:10px;font-weight:800;">'+escText(r.dir)+'</span></td>'
         +'<td style="'+td+'text-align:center;color:#64748b;">'+escText(r.uom||'')+'</td>'
         +'<td style="'+td+'text-align:right;font-weight:700;color:'+c+';">'+(isIn?'+':'−')+nNum_(r.qty)+'</td>'
@@ -18987,16 +19469,12 @@ function renderItemLedger(){
         +'</tr>';
     }).join('');
     const foot='<tr style="background:#f1f5f9;">'
-      +'<td style="'+td+'font-weight:800;" colspan="4">Total &nbsp; In: <span style="color:#166534;">'+nNum_(g.totalIn)+'</span> &nbsp;·&nbsp; Out: <span style="color:#b91c1c;">'+nNum_(g.totalOut)+'</span></td>'
+      +'<td style="'+td+'font-weight:800;" colspan="5">'+(fOn?'Total of the rows shown':'Total')+' &nbsp; In: <span style="color:#166534;">'+nNum_(v.tIn)+'</span> &nbsp;·&nbsp; Out: <span style="color:#b91c1c;">'+nNum_(v.tOut)+'</span></td>'
       +'<td style="'+td+'"></td><td style="'+td+'"></td>'
-      +'<td style="'+td+'text-align:right;font-weight:900;color:#0f172a;">'+nNum_(g.closing)+'</td></tr>';
+      +'<td style="'+td+'text-align:right;font-weight:900;color:#0f172a;" title="The closing balance of the item">'+nNum_(g.closing)+'</td></tr>';
     return '<div style="margin-bottom:16px;">'+head
       +'<div class="table-container" style="max-height:none;border:1px solid #bfdbfe;border-top:none;border-radius:0 0 8px 8px;">'
-      +'<table style="width:100%;border-collapse:collapse;"><thead><tr>'
-      +'<th style="'+th+'width:11%;">Date</th><th style="'+th+'width:19%;">Inward / Outward No.</th>'
-      +'<th style="'+th+'width:23%;">Supplier / Party</th><th style="'+th+'width:9%;text-align:center;">Type</th>'
-      +'<th style="'+th+'width:8%;text-align:center;">UOM</th><th style="'+th+'width:13%;text-align:right;">Qty</th>'
-      +'<th style="'+th+'width:13%;text-align:right;">Balance</th></tr></thead>'
+      +'<table style="width:100%;border-collapse:collapse;"><thead>'+headRow+'</thead>'
       +'<tbody>'+openRow+body+foot+'</tbody></table></div></div>';
   }).join('');
 }
@@ -19009,6 +19487,7 @@ function itemLedgerFilterText(){
   if(itLeVal('itLeSupplier'))bits.push('Party: '+itLeVal('itLeSupplier'));
   const f=itLeVal('itLeFrom'),t=itLeVal('itLeTo');
   if(f||t)bits.push('Period: '+(f?fmtDate_(f):'Start')+' to '+(t?fmtDate_(t):'Today'));
+  const cv=typeof itFilterText_==='function'?itFilterText_():'';if(cv)bits.push(cv);
   return bits.length?bits.join('  |  '):'All items · All parties · Full history';
 }
 
@@ -19020,14 +19499,14 @@ function exportItemLedgerCsv(){
   out.push([itemLedgerFilterText()].map(esc).join(','));
   out.push(['Printed On: '+pStamp()].map(esc).join(','));
   out.push('');
-  sarvItemLedger.forEach(g=>{
+  itView_().forEach(v=>{const g=v.g;
     out.push([('ITEM: '+(g.item.name||'')),('Description: '+(g.item.description||'')),('Category: '+(g.item.category||'')),('UOM: '+(g.uom||''))].map(esc).join(','));
-    out.push(['Date','Inward / Outward No.','Supplier / Party','Item Name','Description','Category','UOM','Type','Qty','Balance'].map(esc).join(','));
-    out.push(['','','','','','','','Opening Balance','',g.opening].map(esc).join(','));
-    g.rows.forEach(r=>{const sv=r.saved||{};out.push([fmtDate_(r.date),r.doc||'',r.party||'-',sv.name||g.item.name||'',sv.description!=null?sv.description:(g.item.description||''),sv.category!=null?sv.category:(g.item.category||''),r.uom||'',r.dir,(r.dir==='In'?r.qty:-r.qty),r.balance].map(esc).join(','));});
-    out.push(['','','','','','','','Total In',g.totalIn,''].map(esc).join(','));
-    out.push(['','','','','','','','Total Out',g.totalOut,''].map(esc).join(','));
-    out.push(['','','','','','','','Closing Balance','',g.closing].map(esc).join(','));
+    out.push(['Date','Inward / Outward No.','Supplier / Party','Nature of Inward / Outward','Entry Type','Item Name','Description','Category','UOM','Type','Qty','Balance'].map(esc).join(','));
+    out.push(['','','','','','','','','','Opening Balance','',g.opening].map(esc).join(','));
+    v.rows.forEach(r=>{const sv=r.saved||{};out.push([fmtDate_(r.date),r.doc||'',r.party||'-',r.nature||'',r.entryType||'',sv.name||g.item.name||'',sv.description!=null?sv.description:(g.item.description||''),sv.category!=null?sv.category:(g.item.category||''),r.uom||'',r.dir,(r.dir==='In'?r.qty:-r.qty),r.balance].map(esc).join(','));});
+    out.push(['','','','','','','','','','Total In'+(itFilterOn_()?' (rows shown)':''),v.tIn,''].map(esc).join(','));
+    out.push(['','','','','','','','','','Total Out'+(itFilterOn_()?' (rows shown)':''),v.tOut,''].map(esc).join(','));
+    out.push(['','','','','','','','','','Closing Balance','',g.closing].map(esc).join(','));
     out.push('');
   });
   // BOM so Excel opens UTF-8 (₹, —) correctly instead of mojibake.
@@ -20837,7 +21316,7 @@ async function exportItemLedgerPdf(){
   y+=4;
 
   const TEAL=[13,92,83];
-  sarvItemLedger.forEach((g,gi)=>{
+  itView_().forEach((v,gi)=>{const g=v.g;
     if(y>pageH-45){doc.addPage();y=M;}
     doc.setFont(undefined,'bold');doc.setFontSize(9.5);
     doc.text(String(g.item.name||'—'),M,y+4);
@@ -20846,23 +21325,23 @@ async function exportItemLedgerPdf(){
     if(meta)doc.text(meta,M,y+8.5);
     doc.setTextColor(0,0,0);
     y+=meta?10.5:6;
-    const body=[[{content:'Opening Balance',colSpan:5,styles:{fontStyle:'bold',halign:'right',fillColor:[255,251,235]}},
+    const body=[[{content:'Opening Balance',colSpan:6,styles:{fontStyle:'bold',halign:'right',fillColor:[255,251,235]}},
                  {content:nNum_(g.opening),styles:{fontStyle:'bold',halign:'right',fillColor:[255,251,235]}}]];
-    g.rows.forEach(r=>body.push([fmtDate_(r.date),r.doc||'',r.party||'-',r.dir,
+    v.rows.forEach(r=>body.push([fmtDate_(r.date),r.doc||'',r.party||'-',r.nature||'',r.dir,
       (r.dir==='In'?'+':'-')+nNum_(r.qty),nNum_(r.balance)]));
-    body.push([{content:'Total In: '+nNum_(g.totalIn)+'   ·   Total Out: '+nNum_(g.totalOut)+'   ·   Closing Balance',colSpan:5,styles:{fontStyle:'bold',halign:'right',fillColor:[241,245,249]}},
+    body.push([{content:(itFilterOn_()?'Rows shown · ':'')+'Total In: '+nNum_(v.tIn)+'   ·   Total Out: '+nNum_(v.tOut)+'   ·   Closing Balance',colSpan:6,styles:{fontStyle:'bold',halign:'right',fillColor:[241,245,249]}},
                {content:nNum_(g.closing),styles:{fontStyle:'bold',halign:'right',fillColor:[241,245,249]}}]);
     doc.autoTable({
-      head:[['Date','Inward / Outward No.','Supplier / Party','Type','Qty','Balance']],
+      head:[['Date','Inward / Outward No.','Supplier / Party','Nature','Type','Qty','Balance']],
       body,startY:y,margin:{left:M,right:M,top:M},tableWidth:W,
       styles:{fontSize:7,cellPadding:1.4,overflow:'linebreak',textColor:[0,0,0],lineColor:[203,213,225],lineWidth:0.15,valign:'middle'},
       headStyles:{fillColor:TEAL,textColor:[255,255,255],fontStyle:'bold',halign:'center',lineWidth:0.15},
-      columnStyles:{0:{cellWidth:20},1:{cellWidth:34},3:{cellWidth:13,halign:'center'},4:{cellWidth:22,halign:'right'},5:{cellWidth:24,halign:'right',fontStyle:'bold'}},
+      columnStyles:{0:{cellWidth:18},1:{cellWidth:32},3:{cellWidth:26},4:{cellWidth:11,halign:'center'},5:{cellWidth:20,halign:'right'},6:{cellWidth:22,halign:'right',fontStyle:'bold'}},
       theme:'grid',
       didParseCell:h=>{
         if(h.section!=='body'||h.row.index===0||h.row.index===body.length-1)return;
-        if(h.column.index===3||h.column.index===4){
-          const isIn=String(body[h.row.index][3])==='In';
+        if(h.column.index===4||h.column.index===5){
+          const isIn=String(body[h.row.index][4])==='In';
           h.cell.styles.textColor=isIn?[22,101,52]:[185,28,28];
           h.cell.styles.fontStyle='bold';
         }
@@ -22361,7 +22840,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   add2('itLeClearBtn',()=>{
     ['itLeItem','itLeSupplier','itLeFrom','itLeTo'].forEach(id=>{const e=byId(id);if(e)e.value='';});
     const c=byId('itLeCategory');if(c)c.value='';
-    sarvItemLedger=[];
+    sarvItemLedger=[];IT_V.sort=null;IT_V.f={};
     setItemLedgerExportsEnabled(false);
     ['itLeItemCount','itLeTxnCount','itLeTotalIn','itLeTotalOut','itLeNet'].forEach(id=>{const e=byId(id);if(e)e.textContent='0'});
     const host=byId('itLeResults');
@@ -23356,8 +23835,8 @@ window.addEventListener('DOMContentLoaded',()=>{
      '<div class="meta"><div class="col"><table>'+
        '<tr><td class="lbl">Inward No:</td><td><strong>'+pEsc(d.inwardNo||d.document_no||'-')+'</strong></td></tr>'+
        '<tr><td class="lbl">Receiving Date:</td><td>'+fmtDate_(d.receivingDate)+'</td></tr>'+
-        (d.supplierIsPerson?'<tr><td class="lbl">Person Name:</td><td><strong>'+pEsc(d.supplier||d.supplierName||d.supplier_name||'-')+'</strong></td></tr>'+
-          '<tr><td class="lbl">Actual Supplier Name:</td><td>'+pEsc(d.actualSupplier||'-')+'</td></tr>'
+        (d.supplierIsPerson?'<tr><td class="lbl">'+inwSupPdfLbl_(d.supplierPersonKind)[0]+'</td><td><strong>'+pEsc(d.supplier||d.supplierName||d.supplier_name||'-')+'</strong></td></tr>'+
+          '<tr><td class="lbl">'+inwSupPdfLbl_(d.supplierPersonKind)[1]+'</td><td>'+pEsc(d.actualSupplier||'-')+'</td></tr>'
          :'<tr><td class="lbl">Supplier Name:</td><td><strong>'+pEsc(d.supplier||d.supplierName||d.supplier_name||'-')+'</strong></td></tr>'+
           '<tr><td class="lbl">Party State:</td><td>'+pEsc(d.state||d.partyState||'-')+'</td></tr>')+
        machineBg+
@@ -23747,7 +24226,7 @@ window.addEventListener('DOMContentLoaded',()=>{
      leftPairs.push(['Receiving Date:',fmtDate_(d.receivingDate)]);
      if(!trNature){
        /* SUPPLIER ⇄ PERSON NAME: a bill saved in the name of the person who is paid prints Person Name: + Actual Supplier Name: (in the place of Party State:) */
-       if(d.supplierIsPerson){leftPairs.push(['Person Name:',d.supplier||'-']);leftPairs.push(['Actual Supplier Name:',d.actualSupplier||'-']);}
+       if(d.supplierIsPerson){const pl=inwSupPdfLbl_(d.supplierPersonKind);leftPairs.push([pl[0],d.supplier||'-']);leftPairs.push([pl[1],d.actualSupplier||'-']);}
        else{leftPairs.push(['Supplier Name:',d.supplier||'-']);leftPairs.push(['Party State:',d.state||'-']);}}
      if(d.machineName)leftPairs.push(['Machine:',d.machineName]);
      inwUnloadRows_(d,'left').forEach(p=>leftPairs.push(p));
@@ -27164,7 +27643,7 @@ let PR_TEAL=[13,92,83];
    const grossWeight=pNum(pVal('calcGrossWeight')), freightRate=pNum(pVal('calcFreightRate'));
    const freightAmt=grossWeight*freightRate;
    const costOnYarn=netWeight>0?Math.round(freightAmt/netWeight*100)/100:0;   // 2 decimals, as the Cost on Yarn row uses it
-   return {inwardNo:no,entryType:pVal('entryTypeSelect'),receivingDate:pVal('receivingDate'),supplier:pVal('supplierName'),state:pVal('partyState'),supplierIsPerson:!!sarvSupPerson.on,actualSupplier:sarvSupPerson.on?String(sarvSupPerson.prev||''):'',
+   return {inwardNo:no,entryType:pVal('entryTypeSelect'),receivingDate:pVal('receivingDate'),supplier:pVal('supplierName'),state:pVal('partyState'),supplierIsPerson:!!sarvSupPerson.on,supplierPersonKind:sarvSupPerson.on?(sarvSupPerson.kind||'PERSON'):'',actualSupplier:sarvSupPerson.on?String(sarvSupPerson.prev||''):'',
      // Not getSelectedPoNos() alone — that is empty on every Admin edit, which
      // is what used to print "PO Reference: -". See inwardPoRefList_.
      poNum:inwardPoRefList_(rows).join(', '),
@@ -27491,6 +27970,8 @@ let PR_TEAL=[13,92,83];
      return showToast('First tick the box beside FINAL AMOUNT: match the entry with the ORIGINAL copy and confirm with your PIN.','warn');
    }
    // FOC ENTRY: an item total of 0 = FOC (no bill) / Challan (bill later) / go back. Asked before the invoice fields.
+   // DE-ACTIVE ITEM ON THE ENTRY (2026-12-23): Activated here by the Admin / Store Incharge (own PIN), else nothing is saved
+   if(!await sarvInwInactiveGate_(rowDataInward()))return;
    if(!await inwFocGate_())return;
    // RETURN EXPENSE ROWS: a Return with no expense row has no bill (Invoice No. / Date / photo not asked); with one, the repairer's bill is
    if(!validateRequiredFields((inwFocActive_()||inwRetNoBill_()?[]:[{id:'invoiceNumber',label:'Invoice Number'},{id:'invoiceDate',label:'Invoice Date'}]).concat([{id:'supplierName',label:'Supplier Name'}])))return;
@@ -27981,8 +28462,14 @@ let PR_TEAL=[13,92,83];
        '','Send');
      if(!issSup)return;
    }
+   // OUTWARD · GM APPROVAL: a NEW Non-Returnable Outward goes to the GM chosen here (a repeat entry goes to the Admin first)
+   let owrGm=null;
+   if(!issSup&&!sarvDupHit&&sarvOwrNeeded_()){
+     owrGm=await sarvOwrChooseGm_();
+     if(owrGm==='NOMIG')owrGm=null;else if(!owrGm)return;
+   }
    // The submitter's own PIN, every time — it is also what signs the PDF. Cancel = nothing saved.
-   const outSign=await sarvSubmitPinGate_(outEditId?('Update '+outEditNo):issSup?'Send Issue for approval':('Submit '+(pVal('outEntryTypeSelect')||'Outward')));
+   const outSign=await sarvSubmitPinGate_(outEditId?('Update '+outEditNo):issSup?'Send Issue for approval':owrGm?('Send to '+owrGm.name+' for approval'):('Submit '+(pVal('outEntryTypeSelect')||'Outward')));
    if(!outSign)return;
    if(issSup)return sarvDupHit?sarvDupSendIssue_(rows,outSign,issSup):issSendForApproval_(rows,outSign,issSup);
    sarvPendingStoreSign=outSign;
@@ -28010,9 +28497,15 @@ let PR_TEAL=[13,92,83];
          party:head.party_name,date:head.outward_date,after:{bp:SARV_BP.pending||{}}});
        sarvOutwardTypePinned=true;clearOutwardForm();return;
      }
+     if(owrGm){   // OUTWARD · GM APPROVAL: kept under a Token No. until the GM decides; nothing saved in the Store yet
+       if(msgEl)msgEl.textContent='Sending to '+(owrGm.name||'the GM')+'…';
+       await sarvOwrSend_({gm:owrGm,rows,prefix,head,lines:ls,d:collectOutwardData('(Auto on approval)'),sign:outSign});
+       sarvOutwardTypePinned=true;clearOutwardForm();return;
+     }
      const saved=await sarvAtomicSave_('store_outward_save','OUT',outEditId,prefix,head,ls);
      const h={data:saved.row}, no=saved.no;
      if(!outEditId)await sarvBpFlush_('OUT',h.data.id);   // BY-PASS: the waiver of this Submit is written off against this record
+     if(!outEditId&&sarvOwr.replaces)await sarvOwrCloseReplaced_();   // a rejected GM request saved another way: closed
      if(msgEl)msgEl.textContent='Generating PDF…';
      const d=collectOutwardData(no),pdfs=await generateStorePdfs('OUTWARD',d,rows,h.data.id,'outPhotoGalleryInput',{isEdit:!!outEditId});
      {const b=pdfs.SINGLE?.blob||pdfs.TWO_PAGE?.blob;showSarvPdfPreview(b,pdfs.SINGLE?.name||storePdfFilename_('OUTWARD',d,'SINGLE'),b?'':(pdfs.SINGLE?.html||pdfs.TWO_PAGE?.html||''),
@@ -28434,6 +28927,7 @@ async function saveRequirementWithPdf(){
  }
  function clearOutwardForm(forEdit){
    sarvOutGateChosen=null;
+   if(typeof sarvOwr!=='undefined')sarvOwr.replaces=null;
    sarvSaveKeyDrop_('OUT');
    sarvEditingOutwardId=null;sarvEditingOutwardNo='';
    // A cleared form is no longer a supervisor-approved Issue, nor a rejected one being corrected.
@@ -38797,29 +39291,115 @@ function inwGatePhotosRender_(){
       +'<span style="position:absolute;left:0;right:0;bottom:0;background:rgba(15,23,42,.72);color:#fff;font-size:8.5px;font-weight:700;padding:1px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+escText(p.label.replace(/^(Gate|Unloader|Host) · /,''))+'</span></button>').join('')
     +'</div>';
 }
-// Full screen: one photo at a time, its label, n of N; ← → / swipe / the side buttons move, Esc or a tap outside closes
+/* PHOTO ZOOM (2026-12-23): one helper for the gate photo viewers (the Store entry form's "Photos of this delivery" viewer below and the Gate
+   Entry Board / Fetch Data photo check, gbPhotoPreview_). Mouse wheel (or Ctrl + wheel / trackpad pinch) zooms at the pointer, 1x to 8x; a
+   zoomed photo is moved by dragging; double-click / double-tap = 1x <-> 2.5x at that point; two fingers pinch on a touch screen; the caller
+   hooks + / - / 0 to zoomBy / reset. Only a CSS transform on the <img> (origin 0 0): the picture itself, its size on the page and every edit
+   / crop of it stay untouched; reset() before measuring the picture (crop). opt.onZoom(z) tells the caller, e.g. to hide a "Zoom" label; opt.off() = true while it must not zoom (the crop frame is open). */
+function sarvPhZoom_(stage,img,opt){
+  opt=opt||{};
+  const Z={z:1,x:0,y:0,MIN:1,MAX:8,moved:false,lastTap:0};
+  const apply=()=>{
+    if(Z.z<=1.001){Z.z=1;Z.x=0;Z.y=0;}
+    img.style.transformOrigin='0 0';
+    img.style.transform=Z.z===1?'':'translate('+Z.x+'px,'+Z.y+'px) scale('+Z.z+')';
+    img.style.cursor=Z.z>1?'grab':'zoom-in';
+    img.style.touchAction=Z.z>1?'none':'pan-y';
+    if(opt.onZoom)try{opt.onZoom(Z.z);}catch(e){}
+  };
+  // keep the point (cx, cy) of the screen where it is while the scale goes to nz
+  const zoomAt=(nz,cx,cy)=>{
+    nz=Math.max(Z.MIN,Math.min(Z.MAX,nz));
+    const r=img.getBoundingClientRect(),lx=r.left-Z.x,ly=r.top-Z.y;   // where the picture sits without the transform
+    if(cx==null){cx=r.left+r.width/2;cy=r.top+r.height/2;}
+    const k=nz/Z.z;
+    Z.x=(cx-lx)-k*(cx-lx-Z.x);Z.y=(cy-ly)-k*(cy-ly-Z.y);Z.z=nz;apply();
+  };
+  stage.addEventListener('wheel',e=>{
+    if(!img.src||img.style.display==='none'||(opt.off&&opt.off()))return;
+    e.preventDefault();
+    const f=Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*(e.ctrlKey?0.012:0.0022));
+    zoomAt(Z.z*f,e.clientX,e.clientY);
+  },{passive:false});
+  // drag (mouse, pen, one finger when zoomed) and pinch (two fingers)
+  const pts=new Map();let drag=null,pinch=null;
+  img.addEventListener('pointerdown',e=>{
+    if(opt.off&&opt.off())return;
+    pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pts.size===2){
+      const [a,b]=[...pts.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:Z.z};drag=null;Z.moved=true;
+    }else if(Z.z>1){drag={sx:e.clientX,sy:e.clientY,x:Z.x,y:Z.y};Z.moved=false;img.style.cursor='grabbing';e.preventDefault();}
+    else Z.moved=false;
+    try{img.setPointerCapture(e.pointerId);}catch(x){}
+  });
+  img.addEventListener('pointermove',e=>{
+    if(!pts.has(e.pointerId))return;
+    pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pinch&&pts.size>=2){
+      const [a,b]=[...pts.values()],d=Math.hypot(a.x-b.x,a.y-b.y)||1;
+      zoomAt(pinch.z*d/pinch.d,(a.x+b.x)/2,(a.y+b.y)/2);e.preventDefault();return;
+    }
+    if(drag){const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;if(Math.abs(dx)+Math.abs(dy)>3)Z.moved=true;Z.x=drag.x+dx;Z.y=drag.y+dy;apply();e.preventDefault();}
+  });
+  const end=e=>{
+    pts.delete(e.pointerId);
+    if(pts.size<2)pinch=null;
+    if(!pts.size){
+      if(drag){drag=null;apply();}
+      // a double tap on a touch screen (a mouse has dblclick below)
+      if(e.pointerType==='touch'&&!Z.moved){const t=Date.now();if(t-Z.lastTap<320){Z.lastTap=0;toggle(e.clientX,e.clientY);}else Z.lastTap=t;}
+    }
+  };
+  img.addEventListener('pointerup',end);img.addEventListener('pointercancel',end);
+  const toggle=(cx,cy)=>{if(Z.z>1){Z.z=1;apply();}else zoomAt(2.5,cx,cy);};
+  img.addEventListener('dblclick',e=>{if(opt.off&&opt.off())return;e.preventDefault();toggle(e.clientX,e.clientY);});
+  img.draggable=false;
+  apply();
+  return {
+    reset(){Z.z=1;apply();},
+    zoomBy(f){zoomAt(Z.z*f);},
+    toggle(){toggle();},
+    z(){return Z.z;},
+    // true right after a drag / pinch, so a click that ends one is not taken as a click
+    moved(){return Z.moved;}
+  };
+}
+// Full screen: one photo at a time, its label, n of N; ← → / swipe / the side buttons move, Esc or a tap outside closes;
+// mouse wheel / pinch / double-click zoom, drag moves a zoomed photo, + / - / 0 (sarvPhZoom_)
 function inwGatePhotoView_(start){
   const list=sarvInwGatePh.list;if(!list.length)return;
   let i=Math.max(0,Math.min(list.length-1,start|0));
   const ov=document.createElement('div');
-  ov.style.cssText='position:fixed;inset:0;z-index:100001;background:rgba(2,6,23,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;';
-  ov.innerHTML='<div style="position:absolute;top:10px;left:14px;right:70px;color:#e2e8f0;font-size:13px;font-weight:700;" data-cap></div>'
-    +'<button type="button" data-x style="position:absolute;top:8px;right:12px;height:34px;padding:0 14px;border:0;border-radius:17px;background:#dc2626;color:#fff;font-weight:800;cursor:pointer;">✕ Close</button>'
-    +'<img data-img alt="" style="max-width:94vw;max-height:84vh;object-fit:contain;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.5);background:#fff;">'
-    +'<button type="button" data-p style="position:absolute;left:10px;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:20px;cursor:pointer;">‹</button>'
-    +'<button type="button" data-n style="position:absolute;right:10px;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:20px;cursor:pointer;">›</button>';
+  ov.style.cssText='position:fixed;inset:0;z-index:100001;background:rgba(2,6,23,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;';
+  ov.innerHTML='<div style="position:absolute;top:10px;left:14px;right:70px;color:#e2e8f0;font-size:13px;font-weight:700;z-index:2;pointer-events:none;" data-cap></div>'
+    +'<button type="button" data-x style="position:absolute;top:8px;right:12px;height:34px;padding:0 14px;border:0;border-radius:17px;background:#dc2626;color:#fff;font-weight:800;cursor:pointer;z-index:2;">✕ Close</button>'
+    +'<div style="position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:2;display:flex;gap:6px;align-items:center;background:rgba(15,23,42,.75);padding:5px 8px;border-radius:20px;color:#e2e8f0;font-size:12px;font-weight:700;">'
+    +'<button type="button" data-zo title="Zoom out (− or mouse wheel)" style="width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:17px;cursor:pointer;">−</button>'
+    +'<span data-zp style="min-width:46px;text-align:center;">100%</span>'
+    +'<button type="button" data-zi title="Zoom in (+ or mouse wheel)" style="width:30px;height:30px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:17px;cursor:pointer;">+</button>'
+    +'<button type="button" data-z0 title="Fit (0)" style="height:30px;padding:0 10px;border-radius:15px;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Fit</button></div>'
+    +'<img data-img alt="" style="max-width:94vw;max-height:84vh;object-fit:contain;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.5);background:#fff;user-select:none;">'
+    +'<button type="button" data-p style="position:absolute;left:10px;top:0;bottom:0;margin:auto 0;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:20px;cursor:pointer;z-index:2;">‹</button>'
+    +'<button type="button" data-n style="position:absolute;right:10px;top:0;bottom:0;margin:auto 0;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:20px;cursor:pointer;z-index:2;">›</button>';
   document.body.appendChild(ov);
   const img=ov.querySelector('[data-img]'), cap=ov.querySelector('[data-cap]');
-  const show=()=>{img.src=list[i].src;cap.textContent=(i+1)+' of '+list.length+' · '+list[i].label;
+  const ZM=sarvPhZoom_(ov,img,{onZoom:z=>{const p=ov.querySelector('[data-zp]');if(p)p.textContent=Math.round(z*100)+'%';}});
+  const show=()=>{ZM.reset();img.src=list[i].src;cap.textContent=(i+1)+' of '+list.length+' · '+list[i].label;
     ov.querySelector('[data-p]').style.visibility=i>0?'visible':'hidden';ov.querySelector('[data-n]').style.visibility=i<list.length-1?'visible':'hidden';};
   const go=d=>{const j=i+d;if(j>=0&&j<list.length){i=j;show();}};
   const close=()=>{document.removeEventListener('keydown',key,true);ov.remove();};
-  const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}else if(e.key==='ArrowLeft'){e.preventDefault();go(-1);}else if(e.key==='ArrowRight'){e.preventDefault();go(1);}};
+  const key=e=>{
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(ZM.z()>1)ZM.reset();else close();}
+    else if(e.key==='ArrowLeft'){e.preventDefault();go(-1);}else if(e.key==='ArrowRight'){e.preventDefault();go(1);}
+    else if(e.key==='+'||e.key==='='){e.preventDefault();ZM.zoomBy(1.25);}else if(e.key==='-'||e.key==='_'){e.preventDefault();ZM.zoomBy(1/1.25);}else if(e.key==='0'){e.preventDefault();ZM.reset();}
+  };
   document.addEventListener('keydown',key,true);
   ov.addEventListener('click',e=>{if(e.target===ov)close();});
   ov.querySelector('[data-x]').onclick=close;ov.querySelector('[data-p]').onclick=()=>go(-1);ov.querySelector('[data-n]').onclick=()=>go(1);
-  let x0=null;ov.addEventListener('touchstart',e=>{x0=e.touches[0].clientX;},{passive:true});
-  ov.addEventListener('touchend',e=>{if(x0==null)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>50)go(dx<0?1:-1);});
+  ov.querySelector('[data-zi]').onclick=()=>ZM.zoomBy(1.25);ov.querySelector('[data-zo]').onclick=()=>ZM.zoomBy(1/1.25);ov.querySelector('[data-z0]').onclick=()=>ZM.reset();
+  // swipe = the next / previous photo, only while the photo is NOT zoomed (then one finger moves it) and never at the end of a pinch
+  let x0=null;ov.addEventListener('touchstart',e=>{x0=e.touches.length===1&&ZM.z()<=1?e.touches[0].clientX:null;},{passive:true});
+  ov.addEventListener('touchend',e=>{if(x0==null||e.touches.length||ZM.z()>1)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>50)go(dx<0?1:-1);});
   show();
 }
 function inwGateReset_(){
@@ -39803,7 +40383,7 @@ function inwChallanAskInvoice_(r){
    never given again, so it cannot be restored); the cancelled ones are listed by inp_cancelled_list (sql/GATE_BOARD_INP_CANCELLED_MIGRATION.sql).
    ═══════════════════════════════════════════════════════════════════════ */
 const GB_POLL_MS=(window.sarvSyncMs?sarvSyncMs('gate_board',15000):15000);   // SYNC SPEED, default 15 s
-let GB={store:'',items:[],timer:null,busy:false,sig:'',q:'',cx:[],cxNoMig:false,cxp:[],oa:[],oaNoMig:false,tr:[],trNote:''};
+let GB={store:'',items:[],timer:null,busy:false,sig:'',q:'',cx:[],cxNoMig:false,cxp:[],oa:[],oaNoMig:false,tr:[],trNote:'',owr:[]};
 const GB_COLS=[
   /* the columns follow the WORKFLOW: gate entry waiting for its approver / Unloader (2026-12-17) -> ready for the Store entry -> Unloading bill (payable unloading, booked as Inward NB) -> Store Inward No. (Final Submit pending) -> Challan bill; Cancelled last */
   {k:'WAIT',t:'Waiting at the gate',   c:'#64748b', hint:'Approver or Unloader not done yet'},
@@ -39812,6 +40392,7 @@ const GB_COLS=[
   {k:'RET', t:'Pending Return',        c:'#ea580c', hint:'Repair Returns from the gate (Nature = Return)'},
   {k:'UL',  t:'Unloading bill',        c:'#0891b2', hint:'Payable unloading, booked as Inward NB'},
   {k:'INP', t:'Store Inward No.',      c:'#2563eb', hint:'Submitted, waiting / approved'},
+  {k:'OWR', t:'Outward · GM approval', c:'#b45309', hint:'Non-Returnable Outwards sent to the GM: Edit Revised / Final Submit / Confirm'},
   {k:'OA',  t:'Out · Approved at the gate',c:'#0d9488', hint:'Approved gate Out entries: make the Store Outward'},
   {k:'TR',  t:'Transfers · arriving',c:'#0284c7', hint:'Store Inter-Transfers the OTHER store sent to this store, not received yet (each with its pipeline)'},
   {k:'CHL', t:'Challan · Bill pending',c:'#dc2626', hint:'Add the Original Invoice'},
@@ -39886,6 +40467,7 @@ function gbEnsure_(){
   byId('gbCols').addEventListener('click',e=>{
     const b=e.target.closest('.gb-fetch');if(b)return gbFetch_(b.getAttribute('data-v'));
     const tp=e.target.closest('.gb-trph');if(tp)return gbTrPhotos_(tp.getAttribute('data-v'));
+    const ow=e.target.closest('.gb-owr');if(ow)return gbOwrAct_(ow.getAttribute('data-act'),ow.getAttribute('data-id'));
     const fo=e.target.closest('.gb-foc');if(fo)return gbAdjustFoc_(fo.getAttribute('data-id'));
     const cp=e.target.closest('.gb-cxp');if(cp)return gbCancelInp_(cp.getAttribute('data-id'));
     const c=e.target.closest('.gb-cx');if(c)return gbCancel_(c.getAttribute('data-uid'));
@@ -39950,9 +40532,10 @@ async function gbLoad_(force,manual){
       GB.cxp=pr.error||!pr.data||pr.data.success===false?[]:(pr.data.rows||[]);
     }catch(e){GB.cxp=GB.cxp||[];}
     await gbLoadOa_();   // OUT THROUGH APPROVAL BASIS: approved gate Out entries of this store
+    await gbLoadOwr_();  // OUTWARD · GM APPROVAL: the Non-Returnable Outwards sent to the GM
     await gbLoadTr_();   // STORE INTER-TRANSFERS whose workflow is not complete
     GB.items=gbItems_();
-    const sig=GB.items.map(i=>i.col+'|'+i.val+'|'+i.pill+'|'+i.fetchable).join('~');
+    const sig=GB.items.map(i=>i.col+'|'+i.val+'|'+i.pill+'|'+i.fetchable+'|'+(i.btns||'').length).join('~');
     if(force||sig!==GB.sig){GB.sig=sig;gbRender_();}
     if(manual)showToast('Gate entries read again');
   }catch(e){byId('gbMsg').innerHTML=msg('color:#991b1b;',escText(e.message||e));}
@@ -40017,9 +40600,10 @@ function gbItems_(){
   });
   gbOaItems_(store,out);
   gbTrItems_(store,out);
+  gbOwrItems_(store,out);
   if(sarvNbOff_())for(let i=out.length-1;i>=0;i--){const o=out[i];if(o.nb||(o.kind==='CX'&&/(^|-)NB-/i.test(o.no||''))||(o.kind==='CXP'&&/NB/.test((o.lines||[])[0]||'')))out.splice(i,1);}   // NB SWITCH: the NB cards (Inward NB, NB challan / Store Inward No., Unloading bill) are not offered while the Inward (NB) screen is hidden
   out.forEach(i=>{
-    if(i.kind==='OA'||i.kind==='TR')return;   // set by gbOaItems_ / gbTrItems_
+    if(i.kind==='OA'||i.kind==='TR'||i.kind==='OWR')return;   // set by gbOaItems_ / gbTrItems_ / gbOwrItems_
     if(i.kind==='CX'||i.kind==='CXP'){i.allowed=false;i.fetchable=false;i.why='';i.hay=[i.no,i.title,i.lines.join(' '),i.remarks,'cancelled'];return;}   // CX = gate entry (Restore), CXP = Store Inward No. (no restore)
     i.allowed=i.nb?canNb:canIn;
     i.fetchable=i.allowed&&i.col!=='WAIT';
@@ -40052,6 +40636,7 @@ function gbCard_(i,c){
     +(i.kind==='CX'||i.kind==='CXP'?'<div class="gb-why"><b>Remarks:</b> '+escText(i.remarks||'-')+'</div>':'')
     +'<div class="gb-act">'+(i.fetchable?'<button type="button" class="gb-fetch" data-v="'+escText(i.val)+'">'+escText(i.btn||'Fetch Data ▸')+'</button>'
       :i.why?'<span class="gb-note">'+escText(i.why)+'</span>':'')
+    +(i.btns||'')
     +(i.kind==='TR'&&i.trUids&&i.trUids.length?'<button type="button" class="gb-foc gb-trph" data-v="'+escText(i.val)+'" title="The gate photos of this Transfer (sending and receiving gate): look, rotate, crop, replace. Edits are saved.">Photos</button>':'')
     +(i.canFoc&&isAdmin()?'<button type="button" class="gb-foc" data-id="'+escText(String(i.cid))+'" title="No bill will come: close this challan entry as FOC (Admin, with a reason + your PIN)">Adjust as FOC</button>':'')
     +(i.canCancel&&isAdmin()?'<button type="button" class="gb-cx" data-uid="'+escText(i.uid)+'" title="Cancel this gate entry (Admin, with remarks + PIN)">Cancel</button>':'')
@@ -40209,6 +40794,70 @@ function gbOaItems_(store,out){
     i.hay=[i.no,i.title,i.lines.join(' '),i.pill,'out approval gate outward'];
   });
 }
+/* ── OUTWARD · GM APPROVAL on the board (2026-12-23, ../sql/OUTWARD_GM_APPROVAL_MIGRATION.sql) ──
+   Every Non-Returnable Outward of this store sent to a GM and not confirmed yet: Waiting (who has it), Rejected (the GM's remarks: Confirm closes it,
+   Edit Revised opens it in the Outward form to correct and send again under the same Token No.), Approved (Final Submit: own PIN, saved with its
+   Outward No.) and Saved (the Outward No., the PDF link once made, Confirm takes it off). The GM's item changes are listed on the card. */
+async function gbLoadOwr_(){
+  try{const d=await owrRpc_('owr_board',{p_store:GB.store||sarvStore});GB.owr=d.rows||[];}
+  catch(e){GB.owr=[];}
+}
+function gbOwrEdits_(r){
+  const out=[];
+  (r.editLog||[]).forEach(e=>(e.changes||[]).forEach(c=>out.push((c.item||'-')+': '+(c.removed?'removed':'Qty '+c.oldQty+' → '+c.newQty+(String(c.oldWeight)!==String(c.newWeight)?', Wt '+c.oldWeight+' → '+c.newWeight:'')))));
+  return out.length?'GM changed: '+out.join('; '):'';
+}
+function gbOwrItems_(store,out){
+  const can=sarvStoreTabVisible(store,'HOME_OUT');
+  const B=(act,id,txt,cls)=>'<button type="button" class="'+(cls||'gb-fetch')+' gb-owr" data-act="'+act+'" data-id="'+escText(String(id))+'">'+escText(txt)+'</button>';
+  (GB.owr||[]).forEach(r=>{
+    const st=r.status, lines=[r.items||'',(r.nature||'')+(r.receiver?' · Receiver '+r.receiver:''),'Sent by '+(r.requestedBy||'-')+' · '+inwGateDmyT_(r.requestedAt)+(r.revNo?' · revised '+r.revNo+'x':'')];
+    const ed=gbOwrEdits_(r);if(ed)lines.push(ed);
+    let pill='',cls='wait',btns='';
+    if(st==='PENDING'){pill='Waiting for GM '+(r.approver||'-');if(r.error)lines.push('Last try not saved: '+r.error);}
+    else if(st==='REJECTED'){pill='Rejected by '+(r.decidedBy||'-')+': '+(r.reason||'');cls='bad';
+      if(can)btns=B('revise',r.id,'Edit Revised ▸')+B('ack',r.id,'Confirm','gb-restore');}
+    else if(st==='APPROVED'){pill='Approved by '+(r.decidedBy||'-')+' · '+inwGateDmyT_(r.decidedAt);cls='ok';
+      if(r.error)lines.push('Last try not saved: '+r.error);
+      if(can)btns=B('final',r.id,'Final Submit ▸');}
+    else if(st==='SAVED'){pill='Saved · '+(r.docNo||'')+' (by '+(r.savedBy||'-')+')';cls='ok';
+      btns=(r.pdfUrl?'<a class="gb-restore" href="'+escText(r.pdfUrl)+'" target="_blank" rel="noopener" style="text-decoration:none;padding:5px 10px;border-radius:6px;font-size:11.5px;font-weight:800;">Open PDF</a>'
+        :'<span class="gb-note">'+(r.pdf==='FAILED'?'PDF failed: Make PDF from Print History':'PDF being made…')+'</span>')+(can?B('ack',r.id,'Confirm','gb-restore'):'');}
+    out.push({kind:'OWR',col:'OWR',val:'owr:'+r.id,nb:false,no:(r.docNo?r.docNo+' · ':'')+(r.tokenNo||''),title:r.party||'-',lines:lines.filter(Boolean),
+      pill,pillCls:cls,tag:st==='SAVED'?'':'TOKEN',btns,allowed:can,fetchable:false,why:can?'':'No Material Outward right in '+sarvStoreLabel(store),
+      hay:[r.tokenNo,r.docNo,r.party,r.items,r.approver,r.requestedBy,pill,'gm approval non-returnable outward token']});
+  });
+}
+async function gbOwrAct_(act,id){
+  const r=(GB.owr||[]).find(x=>String(x.id)===String(id));if(!r)return;
+  if(act==='revise'){
+    if(sarvEditingOutwardId)return showToast('Outward '+escText(sarvEditingOutwardNo||'')+' is open for edit. Finish or cancel the edit first.','warn');
+    const store=GB.store||sarvStore;
+    gbClose_();
+    if(sarvStore!==store&&window.sarvSetStore)window.sarvSetStore(store);
+    if(window.erpShellMarkLeaf&&GB_MOD[store])window.erpShellMarkLeaf(GB_MOD[store],'Material Outward');
+    sarvNavigateFromHome('OUT');
+    setTimeout(()=>sarvOwrLoadIntoForm_(r.id),150);
+    return;
+  }
+  if(act==='ack'){
+    if(!confirm(r.status==='REJECTED'?('Close '+r.tokenNo+'? It was rejected: it is not saved and leaves the board.'):('Confirm '+(r.docNo||r.tokenNo)+'? It leaves the board.')))return;
+    try{await owrRpc_('owr_ack_save',{p_id:r.id});showToast('Confirmed: '+escText(r.docNo||r.tokenNo||''));}
+    catch(e){return showToast(escText(e.message||e),'warn');}
+    GB.sig='';return gbLoad_(true);
+  }
+  if(act==='final'){
+    const pin=await askSecret({title:'Final Submit',subtitle:'Save '+r.tokenNo+' with its Outward No. (approved by '+(r.decidedBy||'the GM')+')',recordInfo:(r.party||'')+' · '+(r.items||''),label:'Your PIN',confirmText:'Final Submit'});
+    if(pin==null||!String(pin).trim())return;
+    try{
+      const d=await owrRpc_('owr_final_save',{p_pin:String(pin).trim(),p_id:r.id});
+      showToast(escText(r.tokenNo)+' saved as Outward <b>'+escText(d.docNo||'')+'</b>. The PDF is being made.','success');
+    }catch(e){return showToast(e.code==='SAVE_FAILED'?('Not saved: '+escText((e.data&&e.data.detail)||'')):escText(e.message||e),'error');}
+    GB.sig='';await gbLoad_(true);
+    sarvOwrWorker_().then(()=>{GB.sig='';gbLoad_(true);}).catch(()=>{});
+  }
+}
+
 /* ── TRANSFERS · INCOMPLETE on the board (2026-12-20) ──
    Every Store Inter-Transfer (Outward, Nature = Transfer, note "Inter-Transfer ...") of the last 60 days that has NOT been received yet, in either direction:
    TO RECEIVE = sent by the other store to this one; SENT BY THIS STORE = waiting for the other store to receive it. Each card shows where the workflow stands from the SAME
@@ -40372,7 +41021,7 @@ function gbPhCss_(){
    +'#gbPhOv .ph-ttl{font-size:15px;font-weight:800;}#gbPhOv .ph-sub{font-size:11.5px;color:#94a3b8;}'
    +'#gbPhOv .ph-cnt{margin-left:auto;font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:999px;background:#1e293b;}#gbPhOv .ph-cnt.ok{background:#14532d;color:#bbf7d0;}'
    +'#gbPhOv .ph-x{padding:7px 14px;border:0;border-radius:8px;background:#7f1d1d;color:#fff;font-weight:800;cursor:pointer;}'
-   +'#gbPhOv .ph-stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:auto;padding:8px;}'
+   +'#gbPhOv .ph-stage{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:8px;}'
    +'#gbPhOv .ph-img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.5);}'
    +'#gbPhOv .ph-img.zoom{max-width:none;max-height:none;width:auto;cursor:zoom-out;}#gbPhOv .ph-img:not(.zoom){cursor:zoom-in;}'
    +'#gbPhOv .ph-nav{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:22px;cursor:pointer;z-index:2;}'
@@ -40683,14 +41332,16 @@ function gbPhotoPreview_(it,r,vopt){
         +'<span class="ph-rg">Brightness <input type="range" min="-60" max="60" value="0" data-br></span><span class="ph-rg">Contrast <input type="range" min="-60" max="60" value="0" data-ct></span>'
         +'<button type="button" class="ph-b" data-ap>Apply</button><button type="button" class="ph-b" data-rs>Reset</button><button type="button" class="ph-b" data-orig title="Put the gate\'s own photo back (the saved edit is removed)" style="display:none">↺ Original</button>'
         +'<label class="ph-b">Replace<input type="file" accept="image/*" data-rep></label><button type="button" class="ph-b" data-scan title="Ask a Scanner App user to scan the paper documents of this entry" style="border-color:#0d9488;color:#5eead4">Request for Scan doc</button><label class="ph-b">＋ Add more attachments<input type="file" accept="image/*" multiple data-add></label>'
-        +'<button type="button" class="ph-b" data-rm style="display:none">Remove</button><button type="button" class="ph-b" data-zm>Zoom</button>'
+        +'<button type="button" class="ph-b" data-rm style="display:none">Remove</button><button type="button" class="ph-b" data-zm title="Zoom: mouse wheel at the pointer, double-click, + / - / 0, two fingers on a touch screen; drag moves a zoomed photo">Zoom</button>'
         +'<label class="ph-inc"><input type="checkbox" data-inc> Attach to the Inward (Photos / Original Invoice)</label></div>'
       +'<div data-scst style="display:none;padding:6px 14px;background:#0f2a2e;border-top:1px solid #134e4a;font-size:12.5px;color:#99f6e4"></div>'
       +'<div class="ph-strip" data-strip></div>'
       +'<div class="ph-ft"><span class="ph-hint" data-hint></span><button type="button" class="ph-go" data-go disabled>Continue ▸</button></div>';
     document.body.appendChild(ov);
     const $=s=>ov.querySelector(s);
-    const S={i:0,zoom:false,timer:null,busy:false};
+    const S={i:0,zoom:false,timer:null,busy:false,zid:null};
+    // PHOTO ZOOM (sarvPhZoom_): wheel at the pointer, drag to move, double-click / pinch, + / - / 0; back to the fit when another photo shows
+    const ZM=sarvPhZoom_($('[data-stage]'),$('[data-img]'),{off:()=>!!CR,onZoom:z=>{const b=$('[data-zm]');if(b)b.textContent=z>1?Math.round(z*100)+'% · Fit':'Zoom';}});
     let dirty=false;
     const cur=()=>list[S.i];
     const SC={reqs:[],imported:new Set(),timer:null,busy:false};
@@ -40714,7 +41365,7 @@ function gbPhotoPreview_(it,r,vopt){
       $('[data-p]').disabled=S.i<=0;$('[data-n]').disabled=S.i>=list.length-1;
       $('[data-tools]').style.visibility=p?'visible':'hidden';
       if(!p){img.style.display='none';$('[data-msg]').textContent='No photo was saved for this gate entry.';$('[data-cap]').innerHTML='&nbsp;';paintStrip();upd();return;}
-      $('[data-msg]').textContent='';img.style.display='';img.src=p.src;img.classList.toggle('zoom',S.zoom);
+      $('[data-msg]').textContent='';img.style.display='';if(S.zid!==p.id){S.zid=p.id;ZM.reset();}img.src=p.src;img.classList.remove('zoom');
       img.style.filter=(p.pend.br||p.pend.ct)?'brightness('+(1+p.pend.br/100)+') contrast('+(1+p.pend.ct/100)+')':'';
       $('[data-br]').value=p.pend.br;$('[data-ct]').value=p.pend.ct;
       const svd=p.key&&p.savedEdit&&(!(p.edited||p.replaced)||p.savedSrc===p.src), sving=p.key&&(p.edited||p.replaced)&&p.savedSrc!==p.src;
@@ -40747,7 +41398,7 @@ function gbPhotoPreview_(it,r,vopt){
     const cropStart=async()=>{
       const p=cur();if(!p||S.busy||CR)return;
       await commit();
-      if(S.zoom){S.zoom=false;show();}
+      if(ZM.z()>1)ZM.reset();   // the crop frame is measured on the picture as it fits the screen
       const img=$('[data-img]'),stage=$('[data-stage]');
       if(!img.naturalWidth){await new Promise(r0=>{img.onload=()=>r0();setTimeout(r0,1500);});}
       gbPhCropCss_();
@@ -40809,7 +41460,10 @@ function gbPhotoPreview_(it,r,vopt){
     const go=async j=>{if(S.busy||j<0||j>=list.length)return;cropEnd();await commit();S.i=j;show();};
     const onKey=e=>{
       if(CR){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cropEnd();}else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();const b=CR.layer.querySelector('[data-cok]');if(b)b.click();}return;}
-      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();}
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(ZM.z()>1)ZM.reset();else cancel();}
+      else if(!/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName||'')&&(e.key==='+'||e.key==='=')){e.preventDefault();ZM.zoomBy(1.25);}
+      else if(!/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName||'')&&(e.key==='-'||e.key==='_')){e.preventDefault();ZM.zoomBy(1/1.25);}
+      else if(!/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName||'')&&e.key==='0'){e.preventDefault();ZM.reset();}
       else if(e.key==='ArrowLeft'&&!/INPUT/.test((e.target||{}).tagName||'')){e.preventDefault();go(S.i-1);}
       else if(e.key==='ArrowRight'&&!/INPUT/.test((e.target||{}).tagName||'')){e.preventDefault();go(S.i+1);}
     };
@@ -40817,7 +41471,7 @@ function gbPhotoPreview_(it,r,vopt){
     document.addEventListener('keydown',onKey,true);
     $('[data-x]').onclick=cancel;
     $('[data-p]').onclick=()=>go(S.i-1);$('[data-n]').onclick=()=>go(S.i+1);
-    $('[data-img]').onclick=()=>{S.zoom=!S.zoom;show();};$('[data-zm]').onclick=()=>{S.zoom=!S.zoom;show();};
+    $('[data-zm]').onclick=()=>ZM.toggle();
     $('[data-rl]').onclick=async()=>{const p=cur();if(!p||S.busy)return;await bakeOne(p,-1);show();};
     $('[data-rr]').onclick=async()=>{const p=cur();if(!p||S.busy)return;await bakeOne(p,1);show();};
     $('[data-crop]').onclick=()=>cropStart();
@@ -43553,41 +44207,53 @@ async function imhLoad_(force){
    The company pays the PERSON who bought / brought the material, not the shop it came from, so the Store bill must be saved in that person's name.
    Next to "Supplier Name" a button ⇄ Person Name appears when, and only when, there is exactly one such person:
      - a Field Boy PR is ticked in PR Number: the person = the PR's Purchaser (the Field Boy's name);
-     - a gate SAMPLE & OTHER entry is chosen (Gate Entry No.): the person = that entry's Person Name.
+     - a gate SAMPLE & OTHER entry is chosen (Gate Entry No.): the person = that entry's Person Name;
+     - a gate VISITOR entry is chosen (2026-12-23): Firm Name (the Supplier Name it fills) ⇄ its Whom to Meet (kind HOST: the button,
+       the label, the note and the bill say "Whom to Meet" / "Firm Name"; supplier_person.kind = 'HOST');
+     - a gate HYDRA / JCB entry is chosen (2026-12-23): Supplier ⇄ its Approver (the only person the entry carries; kind APPROVER).
    It never appears with a PO ticked (a PO's supplier is fixed) or on an edit of a saved Inward. Switched on, Supplier Name = the person (locked, orange note
    under the box) and the bill is saved with that name as its Supplier Name; ⇄ Supplier puts the old supplier back. The Supplier Master check of the box
    skips it (read-only), the gate entry's party is never overwritten by it, and the Field Boy rounds guard of the database accepts the Field Boy's own name.
    ═══════════════════════════════════════════════════════════════════════ */
-let sarvSupPerson={on:false,prev:'',prevRO:false,name:''};
+let sarvSupPerson={on:false,prev:'',prevRO:false,name:'',kind:''};
+// the words of the switch: a Visitor entry (HOST) = Whom to Meet ⇄ Firm Name, a Hydra / JCB (APPROVER) = Approver ⇄ Supplier, else Person Name ⇄ Supplier
+const inwSupWords_=k=>k==='HOST'?{who:'Whom to Meet',sup:'Firm Name'}:k==='APPROVER'?{who:'Approver',sup:'Supplier'}:{who:'Person Name',sup:'Supplier'};
+// the two lines the bill prints (the name it is saved in, the supplier / firm it came from)
+const inwSupPdfLbl_=k=>k==='HOST'?['Whom to Meet:','Firm Name:']:k==='APPROVER'?['Approver:','Actual Supplier Name:']:['Person Name:','Actual Supplier Name:'];
 // the one person this entry can be paid to: {name, src} | null (none, several, a PO ticked, an edit)
 function inwSupPersonCand_(){
   if(sarvEditingInwardId)return null;
   if(getSelectedPoNos().length)return null;
   const names=new Map();
-  const add=(n,src)=>{n=String(n||'').replace(/\s+/g,' ').trim().toUpperCase();if(n&&!names.has(n))names.set(n,src);};
+  const add=(n,src,kind)=>{n=String(n||'').replace(/\s+/g,' ').trim().toUpperCase();if(n&&!names.has(n))names.set(n,{src,kind:kind||'PERSON'});};
   getSelectedPrNos().forEach(no=>{const p=lookupPr_(no);if(p&&prIsFieldBoy_(p))add(p.purchaser_name,'Field Boy of PR '+no);});
   const v=(typeof inwGateVal_==='function')?inwGateVal_():'';
   const r=v&&(sarvInwGate.list||[]).find(x=>x.no===v);
   if(r&&inwGateIsSmp_(r))add(r.person,'Person of Sample / Other entry '+r.no);
-  return names.size===1?{name:[...names.keys()][0],src:[...names.values()][0]}:null;
+  if(r&&r.kind==='VISITOR')add(r.host,'Whom to Meet of Visitor entry '+r.no,'HOST');
+  if(r&&inwGateIsHyd_(r))add(r.approver,'Approver of Hydra / JCB entry '+r.no,'APPROVER');
+  if(names.size!==1)return null;
+  const [nm,o]=[...names.entries()][0];
+  return {name:nm,src:o.src,kind:o.kind};
 }
 function inwSupPersonUi_(cand){
   const btn=byId('inwSupPersonBtn'),lbl=byId('inwSupLbl'),el=byId('supplierName');if(!btn||!el)return;
   let note=byId('inwSupPersonNote');
+  const wd=inwSupWords_(sarvSupPerson.on?sarvSupPerson.kind:(cand&&cand.kind));
   btn.style.display=cand?'inline-block':'none';
-  btn.textContent=sarvSupPerson.on?'\u21C4 Supplier':'\u21C4 Person Name';
-  btn.title=sarvSupPerson.on?'Back to the Supplier Name':'Save this bill in the name of the person who is to be paid: '+(cand?cand.name:'');
-  if(lbl)lbl.textContent=sarvSupPerson.on?'Person Name (paid to)':'Supplier Name';
+  btn.textContent=sarvSupPerson.on?'\u21C4 '+wd.sup:'\u21C4 '+wd.who;
+  btn.title=sarvSupPerson.on?'Back to the '+wd.sup:'Save this bill in the name of the '+wd.who+': '+(cand?cand.name:'');
+  if(lbl)lbl.textContent=sarvSupPerson.on?wd.who+' (paid to)':'Supplier Name';
   if(sarvSupPerson.on){
     if(!note){note=document.createElement('div');note.id='inwSupPersonNote';note.style.cssText='font-size:11px;font-weight:700;margin-top:4px;color:#b45309;';el.insertAdjacentElement('afterend',note);}
-    note.textContent='The Store bill is saved in the name of '+(cand?cand.name:sarvSupPerson.name)+' (the person who is to be paid'+(cand?' · '+cand.src:'')+'). The bill prints Person Name and Actual Supplier Name: '+(sarvSupPerson.prev||'-')+'.';
+    note.textContent='The Store bill is saved in the name of '+(cand?cand.name:sarvSupPerson.name)+' (the '+wd.who+(cand?' · '+cand.src:'')+'). The bill prints '+wd.who+' and '+inwSupPdfLbl_(sarvSupPerson.kind)[1].replace(':','')+': '+(sarvSupPerson.prev||'-')+'.';
   }else if(note)note.remove();
 }
 function inwSupPersonOn_(cand){
   const el=byId('supplierName');if(!el||!cand)return;
   if(!sarvSupPerson.on){sarvSupPerson.prev=el.value;sarvSupPerson.prevRO=!!el.readOnly;}
-  sarvSupPerson.on=true;sarvSupPerson.name=cand.name;
-  el.value=cand.name;el.readOnly=true;el.dataset.personMode='1';el.style.background='#fff7ed';el.style.cursor='not-allowed';el.title='Person Name: the bill is saved in the name of the person who is to be paid';
+  sarvSupPerson.on=true;sarvSupPerson.name=cand.name;sarvSupPerson.kind=cand.kind||'PERSON';
+  el.value=cand.name;el.readOnly=true;el.dataset.personMode='1';el.style.background='#fff7ed';el.style.cursor='not-allowed';el.title=inwSupWords_(sarvSupPerson.kind).who+': the bill is saved in this name';
   ['input','change'].forEach(t=>el.dispatchEvent(new Event(t,{bubbles:true})));
 }
 function inwSupPersonOff_(restore){
@@ -43598,27 +44264,27 @@ function inwSupPersonOff_(restore){
     el.style.background=el.readOnly?'#f1f5f9':'';el.style.cursor=el.readOnly?'not-allowed':'';el.title='';
     if(restore!==false)['input','change'].forEach(t=>el.dispatchEvent(new Event(t,{bubbles:true})));
   }
-  sarvSupPerson={on:false,prev:'',prevRO:false,name:'',rec:false};
+  sarvSupPerson={on:false,prev:'',prevRO:false,name:'',rec:false,kind:''};
 }
 function inwSupPersonToggle_(){
   const cand=inwSupPersonCand_();
   if(sarvSupPerson.on){inwSupPersonOff_(true);inwSupPersonUi_(cand);return;}
-  if(!cand){showToast('There is no Person Name for this entry: tick the PR of a Field Boy or choose a Sample / Other gate entry (not with a PO).','warn');return;}
-  if(!String(byId('supplierName')?.value||'').trim()){highlightRequiredField('supplierName');showToast('Choose the Supplier Name first: it is printed on the bill as the Actual Supplier Name.','warn');return;}
+  if(!cand){showToast('There is no Person Name for this entry: tick the PR of a Field Boy, or choose a Sample / Other, Visitor or Hydra / JCB gate entry (not with a PO).','warn');return;}
+  if(!String(byId('supplierName')?.value||'').trim()){highlightRequiredField('supplierName');showToast(cand.kind==='HOST'?'The Firm Name is empty: fetch the Visitor entry again (its Firm Name fills Supplier Name), it is printed on the bill as the Firm Name.':'Choose the Supplier Name first: it is printed on the bill as the Actual Supplier Name.','warn');return;}
   inwSupPersonOn_(cand);inwSupPersonUi_(cand);
 }
 // the header columns: inward_entries.supplier_person {on, actual} (null on an entry that was in a person's name and no longer is)
 function inwSupPersonHead_(){
-  if(sarvSupPerson.on)return {supplier_person:{on:true,actual:String(sarvSupPerson.prev||'').trim(),at:new Date().toISOString()}};
+  if(sarvSupPerson.on)return {supplier_person:{on:true,actual:String(sarvSupPerson.prev||'').trim(),kind:sarvSupPerson.kind||'PERSON',at:new Date().toISOString()}};
   return sarvSupPerson.rec?{supplier_person:null}:{};
 }
 // a saved Inward opened for edit / Make PDF: its person state comes back from the record
 function inwSupPersonApplyRecord_(e){
   const sp=e&&e.supplier_person;
-  sarvSupPerson={on:false,prev:'',prevRO:false,name:'',rec:false};
+  sarvSupPerson={on:false,prev:'',prevRO:false,name:'',rec:false,kind:''};
   const el=byId('supplierName');
   if(sp&&sp.on){
-    sarvSupPerson={on:true,prev:String(sp.actual||''),prevRO:false,name:String(e.supplier_name||'').toUpperCase(),rec:true};
+    sarvSupPerson={on:true,prev:String(sp.actual||''),prevRO:false,name:String(e.supplier_name||'').toUpperCase(),rec:true,kind:(sp.kind==='HOST'||sp.kind==='APPROVER')?sp.kind:'PERSON'};
     if(el){el.readOnly=true;el.dataset.personMode='1';el.style.background='#fff7ed';el.style.cursor='not-allowed';}
   }else if(el&&el.dataset.personMode){delete el.dataset.personMode;}
   inwSupPersonUi_(null);
@@ -43983,3 +44649,54 @@ function inwDebitLoad_(e){   // Edit / Make PDF: the record's own note comes bac
   sarvInwDebitLoaded=(e&&e.debit_note&&typeof e.debit_note==='object'&&Array.isArray(e.debit_note.lines)&&e.debit_note.lines.length)?e.debit_note:null;
   sarvInwDebit=sarvInwDebitLoaded?JSON.parse(JSON.stringify(sarvInwDebitLoaded)):null;inwDebitPaint_();
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   INWARD SUBMIT · DE-ACTIVE ITEMS  (2026-12-23)
+   An item can be De-Active while a PR / PO still carries it (the Admin's choice, sarvPendOk_), and the server refuses a new line of a
+   De-Active item (ITEM_INACTIVE). So at Inward / Inward NB Submit the rows are checked first: a De-Active item (Item Master status, the
+   row's own item id, else its exact name) is named in a popup. The Admin / Store Incharge (sarvCanItemStatus_) can Activate them there
+   with ONE PIN (the same item_set_active, a revision archived) and the Submit carries on; anyone else is told to ask them and nothing
+   is saved. A line kept from a saved entry (an edit) is not asked: the server lets an edit keep its items.
+   ═══════════════════════════════════════════════════════════════════════ */
+function sarvInwInactiveOf_(rows){
+  const cat=(typeof sarvItemCatalog!=='undefined'&&Array.isArray(sarvItemCatalog))?sarvItemCatalog:[];
+  const out=[],seen={};
+  (rows||[]).forEach(r=>{
+    if(!r||r.savedLine)return;
+    let it=r.itemId?cat.find(x=>String(x.id)===String(r.itemId)):null;
+    if(!it){const nm=String(r.name||'').trim().toUpperCase();const same=cat.filter(x=>String(x.name||'').trim().toUpperCase()===nm);if(same.length===1)it=same[0];}
+    if(it&&it.is_active===false&&!seen[it.id]){seen[it.id]=1;out.push(it);}
+  });
+  return out;
+}
+async function sarvInwInactiveGate_(rows){
+  const off=sarvInwInactiveOf_(rows);
+  if(!off.length)return true;
+  const names=off.map(it=>'• '+it.name+(it.item_code?' ('+it.item_code+')':'')).join('\n');
+  if(!sarvCanItemStatus_()){
+    try{if(window.IosDialog&&window.IosDialog.alert)await window.IosDialog.alert('These items are De-Active in the Item Master:\n'+names+'\n\nAsk the Admin or a Store Incharge to Activate them (Item Master › Act.). Nothing was saved.');else alert('De-Active items:\n'+names);}catch(e){}
+    return false;
+  }
+  if(!await sarvAskYes_('These items are De-Active in the Item Master:\n'+names+'\n\nActivate '+(off.length>1?'them':'it')+' now and continue the Submit?','Activate & continue'))return false;
+  const pw=sarvItemStatusPin_();
+  const pin=await askSecret({title:pw.title,subtitle:'To make '+off.length+' item(s) Active again',recordInfo:off.map(it=>it.name).join(', '),label:pw.label,confirmText:'Activate'});
+  if(pin==null)return false;
+  if(!String(pin).trim()){showToast('The PIN cannot be empty','warn');return false;}
+  for(const it of off){
+    try{
+      const r=await SB.rpc('item_set_active',{p_token:localStorage.getItem(SARV_SSO_TOKEN_KEY)||'',p_admin_pin:String(pin).trim(),p_item_id:String(it.id),p_active:true,p_reason:null});
+      if(r.error){showToast((/item_set_active|function|schema cache/i.test(r.error.message||'')?'Run ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql in Supabase first.':'Not activated: '+escText(r.error.message||r.error))+' Nothing was saved.','error');return false;}
+      const d=r.data||{};
+      if(!d.success){
+        showToast((d.error==='PIN_INVALID'?'Incorrect PIN':d.error==='NOT_ADMIN'?'Only the Admin can do this (run sql/ITEM_ACTIVE_STORE_INCHARGE_MIGRATION.sql to allow the Store Incharge)':d.error==='NOT_ALLOWED'?'Only the Admin or a Store Incharge can do this':'Not activated: '+(d.error||'unknown'))+'. Nothing was saved.','error');
+        return false;
+      }
+      it.is_active=true;
+      try{await imRevArchive_(it,'RESTORE','Activated at the Inward Submit',[{k:'is_active',l:'STATUS',o:'Inactive',n:'Active'}]);}catch(e){}
+    }catch(e){showToast('Not activated: '+escText((e&&e.message)||e)+'. Nothing was saved.','error');return false;}
+  }
+  try{refreshItemDatalist(sarvItemCatalog);}catch(e){}
+  showToast(off.length+' item(s) Active again: '+escText(off.map(it=>it.name).join(', ')));
+  return true;
+}
+window.sarvInwInactiveGate_=sarvInwInactiveGate_;

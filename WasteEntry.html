@@ -76,7 +76,7 @@
             @page { size: auto; margin: 10mm; }
         }
     </style>
-<link rel="stylesheet" href="tw/WasteEntry.css?v=7bf9fc19" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/WasteEntry.css?v=7b49b64e" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans min-h-screen pb-12 relative overflow-x-hidden">
 
@@ -195,6 +195,13 @@
                             <option value="PCS">PCS</option>
                             <option value="LTR">LTR</option>
                         </select>
+                    </div>
+                    <!-- GROSS WEIGHT: only for a PCS / LTR item (a KG item weighs its qty). Compulsory, so the gate's
+                         Dharam Kanta check counts this weight and shows no false difference (items[].grossWt). -->
+                    <div id="grossWtBox" class="hidden">
+                        <label for="grossWt" class="block text-sm font-medium text-slate-700 mb-1">Gross Weight (Kg) <span class="text-red-600">*</span></label>
+                        <input type="number" id="grossWt" min="0" step="any" inputmode="decimal" class="w-full px-3 py-2 border border-amber-300 bg-amber-50 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none text-right" placeholder="Kg on the kanta">
+                        <p class="text-[11px] text-amber-700 mt-1">Total weight of this item (Kg), for the Dharam Kanta.</p>
                     </div>
                     <div>
                         <label for="baseRate" class="block text-sm font-medium text-slate-700 mb-1">Rate (Basic)</label>
@@ -725,6 +732,8 @@
 
         const formatMoney = (amount) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 }).format(Number(amount) || 0);
         const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+        // GROSS WEIGHT of a PCS / LTR line (a KG line weighs its qty): shown after the qty everywhere
+        const gwTxt = i => (i && Number(i.grossWt) > 0 && String(i.uom || i.type || 'KG').toUpperCase() !== 'KG') ? ' · Gross ' + fmtQty(i.grossWt) + ' Kg' : '';
         const fmtQty = n => { const v = Number(n) || 0; return Number.isInteger(v) ? String(v) : v.toFixed(3).replace(/0+$/, ''); };
 
         // ── Server calls ────────────────────────────────────────────────────
@@ -734,7 +743,7 @@
             PARTY_NOT_IN_LIST:'This party is not in the Party list', ITEM_NOT_IN_LIST:'An item is not in the Item list',
             UNIT_REQUIRED:'Choose the Unit', BAD_DATE:'The date is not valid', PHOTO_REQUIRED:'The Gate Pass photo is missing',
             PHOTO_TOO_BIG:'The Gate Pass photo is too big', NO_ITEMS:'Add at least one item', TOO_MANY_ITEMS:'At most 60 items in one bill',
-            BAD_QTY:'Quantity must be more than 0', BAD_RATE:'A rate is not valid', BAD_GST:'GST % is not valid', BAD_UOM:'Type must be KG, PCS or LTR',
+            BAD_QTY:'Quantity must be more than 0', BAD_RATE:'A rate is not valid', BAD_GST:'GST % is not valid', BAD_UOM:'Type must be KG, PCS or LTR', GROSS_WT_REQUIRED:'Gross Weight (Kg) is required for every PCS / LTR item',
             BAD_NUMBER:'A number is not valid', BAD_PENDING:'Previous Pending is not valid', NAME_REQUIRED:'Write the name first',
             REASON_REQUIRED:'Write the reason first', WRONG_PIN:'Incorrect PIN', NOT_ALLOWED:'Not allowed for you: ask the Admin to switch this Waste Sale button ON (Admin Panel)',
             NOT_FOUND:'This bill is not there any more', BAD_DATA:'The data is not valid', SESSION_CHECK_FAILED:'The login could not be checked. Try again.',
@@ -1000,7 +1009,7 @@
             tbody.innerHTML = items.map((item, index) => `
                 <tr class="hover:bg-slate-50 transition-colors">
                     <td class="px-4 py-3 font-medium text-slate-800">${esc(item.name)}</td>
-                    <td class="px-4 py-3 text-right">${esc(fmtQty(item.qty))}</td>
+                    <td class="px-4 py-3 text-right">${esc(fmtQty(item.qty))}${gwTxt(item) ? '<div class="text-[11px] text-amber-700 font-medium">Gross ' + esc(fmtQty(item.grossWt)) + ' Kg</div>' : ''}</td>
                     <td class="px-4 py-3 text-center text-xs"><span class="bg-indigo-100 text-indigo-800 px-2 py-1 rounded font-medium">${esc(item.type)}</span></td>
                     <td class="px-4 py-3 text-right">₹${esc(item.baseRate)}</td>
                     <td class="px-4 py-3 text-right text-slate-600">${formatMoney(item.calculations.baseAmount)}</td>
@@ -1051,6 +1060,15 @@
             if (el.tagName === 'SELECT' && el.id !== 'dkVehicle') el.addEventListener('change', () => { if (el.id === 'gstPercent') updateLivePreview(); saveDraft(); });
         });
 
+        // --- Gross Weight box: only while the Type is not KG ---
+        function grossWtSync() {
+            const show = $('itemType').value !== 'KG';
+            $('grossWtBox').classList.toggle('hidden', !show);
+            if (!show) $('grossWt').value = '';
+        }
+        $('itemType').addEventListener('change', grossWtSync);
+        grossWtSync();
+
         // --- Add item ---
         $('addItemBtn').addEventListener('click', () => {
             const itemNameEl = $('itemName');
@@ -1059,13 +1077,16 @@
             if (!validateAgainstMaster('itemName', masterItems, ITEM_MSG)) return;
             if (!inputs.qty.value || parseFloat(inputs.qty.value) <= 0) return showMessage("Please enter a valid Quantity.");
             if (parseFloat(inputs.baseRate.value) < 0 || parseFloat(inputs.gstRate.value) < 0) return showMessage("A rate cannot be less than 0.");
+            const gw = parseFloat($('grossWt').value);
+            if (itemTypeEl.value !== 'KG' && !(gw > 0)) { $('grossWt').focus(); return showMessage("Enter the Gross Weight (Kg) of this " + itemTypeEl.value + " item: the Dharam Kanta counts it, so no false difference shows at the gate."); }
             const calculations = calculateItemData(inputs.qty.value, inputs.baseRate.value, inputs.gstRate.value, inputs.gstPercent.value);
             items.push({
                 name: itemNameEl.value, qty: parseFloat(inputs.qty.value), type: itemTypeEl.value,
                 baseRate: parseFloat(inputs.baseRate.value) || 0, gstRate: parseFloat(inputs.gstRate.value) || 0,
-                gstPercent: parseFloat(inputs.gstPercent.value) || 0, calculations
+                gstPercent: parseFloat(inputs.gstPercent.value) || 0, calculations,
+                grossWt: itemTypeEl.value !== 'KG' ? Math.round(gw * 1000) / 1000 : undefined
             });
-            itemNameEl.value = ''; inputs.qty.value = ''; inputs.baseRate.value = ''; inputs.gstRate.value = '';
+            itemNameEl.value = ''; inputs.qty.value = ''; $('grossWt').value = ''; inputs.baseRate.value = ''; inputs.gstRate.value = '';
             updateLivePreview(); renderItemsTable(); updateSummary(); saveDraft();
             itemNameEl.focus();
         });
@@ -1129,11 +1150,12 @@
         function setVehicle(v) { const sel = $('dkVehicle'); sel.dataset.want = v || ''; sel.value = ''; paintVehicles(); }
 
         // A form item → the line the server takes.
-        const cleanLine = i => ({ name: i.name, qty: i.qty, uom: i.type || i.uom, baseRate: i.baseRate, gstRate: i.gstRate, gstPercent: i.gstPercent });
+        const cleanLine = i => Object.assign({ name: i.name, qty: i.qty, uom: i.type || i.uom, baseRate: i.baseRate, gstRate: i.gstRate, gstPercent: i.gstPercent },
+            String(i.type || i.uom || 'KG').toUpperCase() !== 'KG' && Number(i.grossWt) > 0 ? { grossWt: Number(i.grossWt) } : {});
         // A line (form or server) → the amounts the reports / print need.
         function lineOf(i) {
             const c = i.calculations || i;
-            return { name: i.name, qty: i.qty, uom: i.uom || i.type, baseRate: i.baseRate, gstRate: i.gstRate, gstPercent: i.gstPercent,
+            return { name: i.name, qty: i.qty, uom: i.uom || i.type, grossWt: i.grossWt, baseRate: i.baseRate, gstRate: i.gstRate, gstPercent: i.gstPercent,
                 baseAmount: c.baseAmount, taxableAmount: c.taxableAmount, gstAmount: c.gstAmount, tcsAmount: c.tcsAmount, amountWithTcs: c.amountWithTcs };
         }
 
@@ -1157,6 +1179,8 @@
             const bad = items.find(i => !masterItems.some(m => m.toUpperCase() === String(i.name).toUpperCase()));
             if (bad) return showMessage('Item "' + bad.name + '" is not in the Item list any more. Remove it or add it again.');
             if (parseFloat(summary.prevPending.value) < 0) return showMessage("Previous Pending cannot be less than 0.");
+            const noGw = items.find(i => String(i.type || i.uom || 'KG').toUpperCase() !== 'KG' && !(Number(i.grossWt) > 0));
+            if (noGw) return showMessage('Item "' + noGw.name + '" (' + (noGw.type || noGw.uom) + ') has no Gross Weight (Kg). Remove it and add it again with its Gross Weight.');
 
             const pending = parseFloat(summary.prevPending.value) || 0;
             // PENDING / PAID / UDHAR (+ the expected date for UDHAR): the popup answers, Cancel = not submitted
@@ -1211,7 +1235,7 @@
             if (items.length && !confirm('The form has data. Replace it with the bill of ' + b.party + '?')) return;
             $('partyName').value = b.party; $('unit').value = b.unit; $('entryType').value = b.entryType || ''; nbEntryType(); $('date').value = b.date;
             $('remarks').value = b.remarks || ''; summary.prevPending.value = String(b.pending || 0);
-            items = (b.items || []).map(l => ({ name: l.name, qty: l.qty, type: l.uom, baseRate: l.baseRate, gstRate: l.gstRate, gstPercent: l.gstPercent,
+            items = (b.items || []).map(l => ({ name: l.name, qty: l.qty, type: l.uom, grossWt: l.grossWt, baseRate: l.baseRate, gstRate: l.gstRate, gstPercent: l.gstPercent,
                 calculations: calculateItemData(l.qty, l.baseRate, l.gstRate, l.gstPercent) }));
             setPhoto(b.photo || null);
             setVehicle(b.noVehicle ? NO_VEH : (b.dkSlip || ''));
@@ -1330,7 +1354,7 @@
             text += `Slip No: ${b.slipNo || 'N/A'}${b.entryType === 'NB' ? ' (NB)' : ''}\nParty: ${b.party || 'Customer'}\nDate: ${dmy(b.date)}\n${b.dkSlip || b.noVehicle ? 'Vehicle: ' + vehTxt(b) + '\n' : ''}\n`;
             text += `*Items Added:*\n`;
             b.items.map(lineOf).forEach((item, index) => {
-                text += `${index + 1}. ${item.name} (${fmtQty(item.qty)} ${item.uom}) - ${formatMoney(item.amountWithTcs)}\n`;
+                text += `${index + 1}. ${item.name} (${fmtQty(item.qty)} ${item.uom}${gwTxt(item)}) - ${formatMoney(item.amountWithTcs)}\n`;
             });
             text += `\n*Bank Transfer:* ${formatMoney(b.bank)}\n`;
             text += `*Cash Amount:* ${formatMoney(b.cash)}\n`;
@@ -1345,7 +1369,7 @@
                 <tr class="border-b border-slate-300 text-sm">
                     <td class="py-1">${index + 1}</td>
                     <td class="py-1 font-medium">${esc(item.name)}</td>
-                    <td class="py-1 text-right">${esc(fmtQty(item.qty))} ${esc(item.uom)}</td>
+                    <td class="py-1 text-right">${esc(fmtQty(item.qty))} ${esc(item.uom)}${gwTxt(item) ? '<br><span style="font-size:10px">Gross ' + esc(fmtQty(item.grossWt)) + ' Kg</span>' : ''}</td>
                     <td class="py-1 text-right">₹${esc(item.baseRate)}</td>
                     <td class="py-1 text-right">${esc(item.gstPercent)}%</td>
                     <td class="py-1 text-right">${formatMoney(item.amountWithTcs)}</td>
@@ -1395,7 +1419,7 @@
         // --- Clear form ---
         function clearForm() {
             $('partyName').value = ''; $('unit').value = ''; $('entryType').value = ''; nbEntryType(); $('date').value = localToday(); $('remarks').value = ''; setVehicle(''); paintNextNo();
-            $('itemName').value = ''; $('itemType').value = 'KG';
+            $('itemName').value = ''; $('itemType').value = 'KG'; $('grossWt').value = ''; grossWtSync();
             inputs.qty.value = ''; inputs.baseRate.value = ''; inputs.gstRate.value = ''; inputs.gstPercent.value = '0';
             summary.prevPending.value = '0';
             items = [];
@@ -1553,7 +1577,7 @@
             $('viewRemarks').textContent = b.remarks || 'N/A';
             $('viewBy').textContent = (b.byName ? 'Saved by ' + b.byName : '') + (b.createdAt ? ' · ' + dmy(String(b.createdAt).slice(0, 10)) + ' ' + hms(b.createdAt) : '');
             $('viewItems').innerHTML = (b.items || []).map(lineOf).map((i, n) => `
-                <tr><td class="px-3 py-2">${n + 1}</td><td class="px-3 py-2 font-medium">${esc(i.name)}</td><td class="px-3 py-2 text-right">${esc(fmtQty(i.qty))} ${esc(i.uom)}</td>
+                <tr><td class="px-3 py-2">${n + 1}</td><td class="px-3 py-2 font-medium">${esc(i.name)}</td><td class="px-3 py-2 text-right">${esc(fmtQty(i.qty))} ${esc(i.uom)}${gwTxt(i) ? '<div class="text-[11px] text-amber-700">Gross ' + esc(fmtQty(i.grossWt)) + ' Kg</div>' : ''}</td>
                 <td class="px-3 py-2 text-right">₹${esc(i.baseRate)}</td><td class="px-3 py-2 text-right">₹${esc(i.gstRate)}</td><td class="px-3 py-2 text-right">${esc(i.gstPercent)}%</td>
                 <td class="px-3 py-2 text-right font-medium">${formatMoney(i.amountWithTcs)}</td></tr>`).join('');
             $('viewBaseAmt').textContent = formatMoney(b.base);
