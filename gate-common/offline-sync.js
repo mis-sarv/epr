@@ -1418,11 +1418,24 @@
       (w.document.head || w.document.documentElement).appendChild(s);
     } catch (e) { }
   }
-  document.addEventListener('keydown', function (e) {
+  function onKey(e) {
     if ((e.key === 'F10' || e.keyCode === 121) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
       e.preventDefault(); e.stopPropagation(); toggle();
     }
-  }, true);
+  }
+  document.addEventListener('keydown', onKey, true);
+  /* (2026-12-23) a frame this page writes itself (srcdoc / about:blank: the Store entry preview, the Tempo-Bill viewer, a print view)
+     has no offline-sync.js of its own, so F10 was dead while the cursor was inside it: such a same-origin frame gets the same key
+     handler when it loads. A frame that runs its own offline-sync.js (an app page) is left alone (it would toggle twice). */
+  function hookFrame(fr) {
+    try {
+      var w = fr.contentWindow, d = fr.contentDocument;
+      if (!w || !d || w.__sarvCalcKey || d.__sarvCalcHook) return;
+      d.__sarvCalcHook = true; d.addEventListener('keydown', onKey, true);
+    } catch (e) { }   // another origin: not ours to touch
+  }
+  document.addEventListener('load', function (e) { var t = e.target; if (t && t.tagName === 'IFRAME') hookFrame(t); }, true);
+  document.addEventListener('DOMContentLoaded', function () { [].forEach.call(document.getElementsByTagName('iframe'), hookFrame); });
   window.sarvCalcToggle = toggle;
 })();
 

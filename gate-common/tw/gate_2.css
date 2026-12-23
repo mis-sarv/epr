@@ -1,4 +1,4 @@
-/* Built by make-tw.js from gate_2.html (Tailwind 3.4.17). Do not edit: change the page and run node make-tw.js */
+/* Built by make-tw.js rules from gate-common/gate.html (Tailwind 3.4.17). Do not edit. */
 *, ::before, ::after {
   --tw-border-spacing-x: 0;
   --tw-border-spacing-y: 0;
@@ -1196,6 +1196,8 @@ video {
 }.border-sky-200 {
   --tw-border-opacity: 1;
   border-color: rgb(186 230 253 / var(--tw-border-opacity, 1));
+}.border-sky-200\/80 {
+  border-color: rgb(186 230 253 / 0.8);
 }.border-sky-300 {
   --tw-border-opacity: 1;
   border-color: rgb(125 211 252 / var(--tw-border-opacity, 1));
@@ -1480,9 +1482,14 @@ video {
   background-color: rgb(240 249 255 / var(--tw-bg-opacity, 1));
 }.bg-sky-50\/40 {
   background-color: rgb(240 249 255 / 0.4);
+}.bg-sky-50\/70 {
+  background-color: rgb(240 249 255 / 0.7);
 }.bg-sky-600 {
   --tw-bg-opacity: 1;
   background-color: rgb(2 132 199 / var(--tw-bg-opacity, 1));
+}.bg-sky-700 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(3 105 161 / var(--tw-bg-opacity, 1));
 }.bg-slate-500\/10 {
   background-color: rgb(100 116 139 / 0.1);
 }.bg-slate-600 {
@@ -1977,12 +1984,22 @@ video {
 }.text-rose-900 {
   --tw-text-opacity: 1;
   color: rgb(136 19 55 / var(--tw-text-opacity, 1));
+}.text-sky-600 {
+  --tw-text-opacity: 1;
+  color: rgb(2 132 199 / var(--tw-text-opacity, 1));
 }.text-sky-700 {
   --tw-text-opacity: 1;
   color: rgb(3 105 161 / var(--tw-text-opacity, 1));
 }.text-sky-800 {
   --tw-text-opacity: 1;
   color: rgb(7 89 133 / var(--tw-text-opacity, 1));
+}.text-sky-800\/80 {
+  color: rgb(7 89 133 / 0.8);
+}.text-sky-900 {
+  --tw-text-opacity: 1;
+  color: rgb(12 74 110 / var(--tw-text-opacity, 1));
+}.text-sky-900\/80 {
+  color: rgb(12 74 110 / 0.8);
 }.text-slate-700\/80 {
   color: rgb(51 65 85 / 0.8);
 }.text-slate-800 {
@@ -2107,12 +2124,6 @@ video {
 }.outline-none {
   outline: 2px solid transparent;
   outline-offset: 2px;
-}.outline {
-  outline-style: solid;
-}.ring {
-  --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
-  --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color);
-  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000);
 }.ring-2 {
   --tw-ring-offset-shadow: var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
   --tw-ring-shadow: var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);
@@ -2308,4 +2319,4 @@ video {
   }
 }
 /* not Tailwind (known to tw-guard.js) */
-.\!box,.\!h,.\!items,.\!list,.\!m,.\!me,.\!p,.\!row,.\!text,.\!touch,.\!w,.-ms-overflow-style,.-webkit-backdrop-filter\:blur,.align,.align-items,.backdrop,.backdrop-filter\:blur,.basis,.bg,.bg-,.border-,.border-bottom,.border-bottom-color,.border-bottom-left-radius,.border-bottom-right-radius,.border-box,.border-color,.border-left,.border-radius,.border-right,.border-top,.border-top-left-radius,.border-top-right-radius,.bottom,.bottom-right,.box,.box-shadow,.box-sizing,.box-sizing\:border-box,.break,.caret,.clear,.col,.columns,.content,.cursor,.display\:block,.display\:flex,.display\:inline-block,.display\:inline-flex,.ease,.end,.fill,.fill-mode,.font,.font-family,.font-size,.font-weight,.from,.from-to,.gap,.h,.hyphens,.items,.justify-content,.left,.list,.list-only,.m,.max-w-\[calc,.mb,.me,.ms,.mt,.mx,.my,.my-requests\.html,.object,.object-fit,.opacity,.opacity-0\/\.test,.order,.order-form\.html,.origin,.overflow,.overflow-x,.overflow-y,.overflow\:hidden,.overflow\:visible,.p,.pb,.pb-\[max,.pe,.pl,.place,.position\:absolute,.position\:fixed,.position\:relative,.pr,.ps,.pt,.pt-\[max,.px,.py,.right,.row,.saturate,.scale,.scroll,.scroll-behavior,.select,.self,.shadow-2xs,.shadow-\[0_4px_20px_rgba,.shadow-\[0_8px_30px_rgba,.shadow-xs,.size,.snap,.sr,.stacked,.start,.start-up,.stroke,.stroke-linecap,.stroke-linejoin,.stroke-width,.text,.text-,.text-align,.text-like,.text-transform,.text-transform\:uppercase,.to,.top,.top-left,.top-level,.top-most,.top-right,.touch,.touch-down,.transform\:rotate,.transform\:scale,.transform\:translate,.transition\:opacity,.transition\:transform,.via,.w,.word-break\:break-word,.z,.z-index{}
+.\!box,.\!h,.\!items,.\!list,.\!m,.\!me,.\!p,.\!row,.\!text,.\!touch,.\!w,.-ms-overflow-style,.-webkit-backdrop-filter\:blur,.align,.align-items,.backdrop,.backdrop-filter\:blur,.basis,.bg,.bg-,.border-,.border-bottom,.border-bottom-color,.border-bottom-left-radius,.border-bottom-right-radius,.border-box,.border-color,.border-left,.border-radius,.border-right,.border-top,.border-top-left-radius,.border-top-right-radius,.bottom,.box,.box-shadow,.box-sizing,.box-sizing\:border-box,.break,.caret,.clear,.col,.columns,.content,.cursor,.display\:block,.display\:flex,.display\:inline-block,.ease,.end,.fill,.fill-mode,.font,.font-family,.font-size,.font-weight,.from,.from-to,.gap,.h,.items,.justify-content,.left,.list,.list-only,.m,.max-w-\[calc,.mb,.me,.ms,.mt,.mx,.my,.my-requests\.html,.object,.object-fit,.opacity,.opacity-0\/\.test,.order,.order-form\.html,.overflow,.overflow-x,.overflow-y,.overflow\:hidden,.overflow\:visible,.p,.pb,.pb-\[max,.pe,.pl,.place,.position\:absolute,.position\:fixed,.position\:relative,.pr,.ps,.pt,.pt-\[max,.px,.py,.right,.row,.saturate,.scale,.scroll,.scroll-behavior,.select,.self,.shadow-2xs,.shadow-\[0_4px_20px_rgba,.shadow-\[0_8px_30px_rgba,.shadow-xs,.size,.snap,.sr,.stacked,.start,.start-up,.stroke,.stroke-linecap,.stroke-linejoin,.stroke-width,.text,.text-,.text-align,.text-like,.text-transform,.text-transform\:uppercase,.to,.top,.top-left,.top-level,.top-most,.top-right,.touch,.touch-down,.transform\:rotate,.transform\:scale,.transform\:translate,.transition\:opacity,.transition\:transform,.via,.w,.word-break\:break-word,.z,.z-index{}
