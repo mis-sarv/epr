@@ -601,8 +601,21 @@
   /* idx / top: where this visit stands in its own ERP steps (history.state.i) and the furthest step reached, so the tab
      strip's ‹ › (Back / Forward, like Chrome) know when there is somewhere to go. top is kept for this browser tab only
      (sessionStorage erp_nav_top), so a reload keeps Forward working. */
+  /* ══ TAB COPIES (2026-12-24, the user's decision) ══════════════════════════════════════════════════════════════════════════
+     One page has ONE Inward form, ONE Outward form …, shared by every tab of that type. So a SECOND tab of the same entry type
+     (an edit open in one, a new entry in another) is a COPY of the ERP inside the tab strip: index.html?embed=1#/<screen> in an
+     iframe (a separate page = its own form, its own data, nothing shared but the login). Opened when the page's own form is
+     busy (an edit open, or data typed: store-core.js › sarvFormBusy_) and the same form is asked for again (sidebar / Print
+     History › ✎ Edit; the user chooses New tab / Go to the open one), or by a tab's right-click "New tab of this screen".
+     EMBED = this page IS such a copy: no tab strip, no browser history steps (the top window's Back stays the ERP's), its
+     screen title goes to the parent (postMessage erp-embed-screen), ?edit=<kind>|<id>|<no> opens that record for edit once
+     the login is in place, and no leave-page question. Copies are not kept over a reload of the ERP (max FRAME_MAX at once). */
+  const EMBED = (() => { try { return window.parent !== window && new URLSearchParams(location.search).has('embed'); } catch (e) { return false; } })();
+  const EMBED_EDIT = (() => { try { return EMBED ? (new URLSearchParams(location.search).get('edit') || '') : ''; } catch (e) { return ''; } })();
+  if (EMBED) { window.__ERP_EMBED = true; window.__SARV_NO_LEAVE_ASK = true; try { document.documentElement.classList.add('erp-embed'); } catch (e) {} }
+  const FRAME_MAX = 4;
   const NAV = { quiet: 0, restoring: false, ready: false, pending: null, lastLeaf: null, opened: false, idx: 0, top: 0 };
-  function navTopSave() { try { sessionStorage.setItem('erp_nav_top', String(NAV.top)); } catch (e) {} }
+  function navTopSave() { if (EMBED) return; try { sessionStorage.setItem('erp_nav_top', String(NAV.top)); } catch (e) {} }
   function navNavPaint() {
     const b = byId_('erpTabBack'), f = byId_('erpTabFwd');
     if (b) b.disabled = !(NAV.idx > 0);
@@ -646,7 +659,39 @@
   const navSame = (a, b) => !!a && !!b && a.m === b.m && (a.l || null) === (b.l || null)
                             && (a.sub || null) === (b.sub || null) && (a.ptab || null) === (b.ptab || null);
   const navCur = () => (history.state && history.state.erp) || null;
+  // EMBED: the screen this copy shows, as its parent's tab title ("Edit <no>" while a record is open for edit)
+  function embedTitle() {
+    const st = NAV.lastLeaf; let t = '';
+    try { t = st ? (shellUp() ? 'Home' : tabTitle(st)) : 'Home'; } catch (e) { t = 'ERP'; }
+    try {
+      const ed = (typeof sarvEditingInwardNo !== 'undefined' && sarvEditingInwardNo) || (typeof sarvEditingOutwardNo !== 'undefined' && sarvEditingOutwardNo) || '';
+      if (ed) t = 'Edit ' + ed + ' · ' + t;
+    } catch (e) {}
+    return t;
+  }
+  let embedLast = '';
+  function embedTell() {
+    if (!EMBED) return;
+    const t = embedTitle(); if (t === embedLast) return; embedLast = t;
+    try { window.parent.postMessage({ type: 'erp-embed-screen', title: t }, location.origin); } catch (e) {}
+  }
+  if (EMBED) setInterval(embedTell, 1500);   // an edit saved / cancelled changes the title too
   function navPush(st) {
+    if (EMBED) {
+      if (!st || NAV.quiet) return;
+      if (!NAV.ready) {
+        NAV.ready = true;
+        if (EMBED_EDIT && typeof window.editStoreRecord === 'function') {
+          const p = EMBED_EDIT.split('|'); NAV.pending = null;
+          // the item / supplier lists first (the form fills from them), 15 s at most
+          const lists = Promise.race([Promise.resolve(window.sarvMastersP).catch(() => {}), new Promise(r => setTimeout(r, 15000))]);
+          lists.then(() => { try { window.editStoreRecord(p[0], p[1], p.slice(2).join('|')); } catch (e) { console.warn('[ERP] tab copy edit:', e.message || e); } });
+        } else if (NAV.pending && !navSame(NAV.pending, st)) { const pp = NAV.pending; NAV.pending = null; setTimeout(() => navOpen(pp, true), 0); }
+        else NAV.pending = null;
+      }
+      setTimeout(embedTell, 0);
+      return;
+    }
     // The tab strip follows every real step, a Back / Forward replay included.
     if (st && !NAV.quiet) { try { tabsNote(st); } catch (e) { console.warn('[ERP] tab strip not updated:', e.message || e); } }
     if (!st || NAV.restoring || NAV.quiet) return;
@@ -677,6 +722,7 @@
     if (gate && gate.style.display !== 'none') { NAV.pending = st; return; }   // not logged in yet
     const mod = MODULES.find(m => m.key === st.m);
     NAV.restoring = !push;
+    NAV.inOpen = (NAV.inOpen || 0) + 1;
     try {
       NAV.quiet++;
       try { if (typeof window.sarvGoHome === 'function') window.sarvGoHome(); } finally { NAV.quiet--; }
@@ -690,7 +736,7 @@
         const b = document.querySelector('#fullPurchasePanel .nav-link[data-tab="' + st.ptab + '"]');
         if (b && b.style.display !== 'none') b.click();
       }
-    } finally { NAV.restoring = false; }
+    } finally { NAV.restoring = false; NAV.inOpen--; }
   }
   window.addEventListener('popstate', e => {
     const st = (e.state && e.state.erp) || navParse(location.hash);
@@ -817,8 +863,59 @@
     if (!list && !TAB_DUP) { try { list = read(localStorage.getItem('erp_tabs_v1:' + uid)); } catch (e) {} }
     TABS.list = (list || []).filter(t => t && t.id && t.key && t.route && t.route.m).slice(0, TABS.max);
   }
+  /* ── tab copies (see TAB COPIES above): one iframe per copy in #erpFrameHost, under the strip, over the page ── */
+  const FR = { host: null };
+  const frameActive = () => { const t = TABS.list.find(x => x.id === TABS.active); return !!(t && t.frame && FR.host && FR.host.style.display !== 'none'); };
+  function framesHide() { if (FR.host) FR.host.style.display = 'none'; }
+  function framesShow(t) {
+    if (!FR.host) {
+      FR.host = document.createElement('div'); FR.host.id = 'erpFrameHost';
+      FR.host.style.cssText = 'position:fixed;top:var(--erp-tabs-h,0px);left:0;right:0;bottom:0;z-index:902;background:#fff;display:none;';
+      document.body.appendChild(FR.host);
+    }
+    if (!t.el || !t.el.isConnected) {
+      t.el = document.createElement('iframe');
+      t.el.setAttribute('title', t.title || 'ERP tab');
+      t.el.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:#fff;';
+      t.el.src = t.src;
+      FR.host.appendChild(t.el);
+    }
+    Array.prototype.forEach.call(FR.host.children, f => { f.style.display = f === t.el ? 'block' : 'none'; });
+    FR.host.style.display = 'block';
+    try { t.el.focus(); } catch (e) {}
+  }
+  // a new tab copy of screen st (optional: {edit:'kind|id|no', title})
+  function tabsOpenFrame(st, o) {
+    o = o || {};
+    if (EMBED) return false;
+    tabsLoad();
+    if (TABS.list.filter(x => x.frame).length >= FRAME_MAX) {
+      if (typeof showToast === 'function') showToast('At most ' + FRAME_MAX + ' extra copies can be open at once. Close one (✕ on its tab) first.', 'warn');
+      return false;
+    }
+    const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const qs = '?embed=1' + (o.edit ? '&edit=' + encodeURIComponent(o.edit) : '');
+    const t = { id, key: 'frame:' + id, frame: true, route: Object.assign({}, st || {}), title: o.title || ((st && st.m ? tabTitle(st) : 'ERP') + ' (new)'),
+                src: location.pathname + qs + (st && st.m ? navUrl(st) : '#/') };
+    const at = TABS.list.findIndex(x => x.id === TABS.active);
+    TABS.list.splice(at >= 0 ? at + 1 : TABS.list.length, 0, t);
+    TABS.warm.add(id);
+    TABS.active = id;
+    framesShow(t); tabsRender();
+    return true;
+  }
+  window.erpShellOpenFrame = (st, o) => tabsOpenFrame(st, o);
+  window.erpShellEmbed = EMBED;
+  // a copy tells its screen title
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin) return;
+    const d = e.data || {};
+    if (d.type !== 'erp-embed-screen') return;
+    const t = TABS.list.find(x => x.frame && x.el && x.el.contentWindow === e.source); if (!t) return;
+    t.title = String(d.title || t.title).slice(0, 120); tabsRender();
+  });
   function tabsSave() {
-    const s = JSON.stringify({ list: TABS.list.map(t => ({ id: t.id, key: t.key, route: t.route, title: t.title, sub: t.sub || '' })) });
+    const s = JSON.stringify({ list: TABS.list.filter(t => !t.frame).map(t => ({ id: t.id, key: t.key, route: t.route, title: t.title, sub: t.sub || '' })) });
     try { sessionStorage.setItem('erp_tabs_v1:' + TABS.uid, s); } catch (e) {}
     try { localStorage.setItem('erp_tabs_v1:' + TABS.uid, s); } catch (e) {}
   }
@@ -829,7 +926,7 @@
      form; what is typed here stays here. */
   function tabsDuplicate(id) {
     const t = TABS.list.find(x => x.id === id); if (!t) return;
-    const url = location.pathname + '?dup=1' + navUrl(t.route);
+    const url = location.pathname + '?dup=1' + navUrl(t.route || {});
     let w = null;
     try { w = window.open(url, '_blank'); } catch (e) { w = null; }
     if (w) { try { w.opener = null; } catch (e) {} return; }
@@ -838,7 +935,8 @@
   }
   function tabsCloseRight(id) {
     const i = TABS.list.findIndex(x => x.id === id); if (i < 0) return;
-    TABS.list.splice(i + 1).forEach(t => TABS.warm.delete(t.id));
+    TABS.list.splice(i + 1).forEach(t => { TABS.warm.delete(t.id); if (t.frame) { try { if (t.el) t.el.remove(); } catch (e) {} } });
+    if (!TABS.list.some(x => x.frame && x.id === TABS.active)) framesHide();
     if (TABS.active && !TABS.list.some(x => x.id === TABS.active)) tabsActivate(id);
     tabsSave(); tabsRender();
   }
@@ -847,7 +945,8 @@
     const p = byId_('erpTabPop'); if (!p) return;
     const i = TABS.list.findIndex(t => t.id === id);
     p.innerHTML =
-        '<button type="button" class="erp-tab-pop-item" data-tabdup="' + esc(id) + '">&#10697;&nbsp; Duplicate in new browser tab</button>'
+        (TABS.list[i] && !TABS.list[i].frame && TABS.list[i].route && TABS.list[i].route.m ? '<button type="button" class="erp-tab-pop-item" data-tabcopy="' + esc(id) + '">&#43;&nbsp; New tab of this screen (a separate form)</button>' : '')
+      + '<button type="button" class="erp-tab-pop-item" data-tabdup="' + esc(id) + '">&#10697;&nbsp; Duplicate in new browser tab</button>'
       + '<div class="erp-tab-pop-sep"></div>'
       + '<button type="button" class="erp-tab-pop-item" data-tabclose="' + esc(id) + '">Close tab</button>'
       + '<button type="button" class="erp-tab-pop-item" data-tabmenu="others" data-for="' + esc(id) + '"' + (TABS.list.length > 1 ? '' : ' disabled') + '>Close other tabs</button>'
@@ -882,6 +981,7 @@
   function tabsNote(st) {
     if (TABS.busy) return;
     tabsLoad();
+    framesHide();   // a screen of the page itself is on show now
     const now = tabNow(st);
     if (!now) { TABS.active = null; tabsRender(); return; }
     let t = TABS.list.find(x => x.key === now.key);
@@ -891,7 +991,8 @@
       TABS.list.splice(at >= 0 ? at + 1 : TABS.list.length, 0, t);
       // Too many: the oldest tab that is not this one goes.
       while (TABS.list.length > TABS.max) {
-        const drop = TABS.list.findIndex(x => x.id !== t.id);
+        const drop = TABS.list.findIndex(x => x.id !== t.id && !x.frame);   // a tab copy is closed only by its own ✕
+        if (drop < 0) break;
         TABS.warm.delete(TABS.list[drop].id); TABS.list.splice(drop, 1);
       }
     }
@@ -912,7 +1013,11 @@
      an earlier visit): opened the normal way through its leaf. */
   function tabsActivate(id) {
     const t = TABS.list.find(x => x.id === id); if (!t) return;
-    if (TABS.active === id && !shellUp()) return;
+    if (t.frame) { TABS.active = id; framesShow(t); tabsRender(); return; }   // a tab copy: its own page, shown as it was
+    const fa = frameActive();
+    framesHide();
+    if (TABS.active === id && !shellUp() && !fa) return;
+    if (TABS.active === id && !shellUp() && fa) { tabsRender(); return; }
     const lf = leafOf(t.route), mod = MODULES.find(x => x.key === t.route.m);
     if (!mod || !moduleVisible(mod) || (lf && !leafVisible(lf))) {   // no longer allowed for this role
       tabsClose(id, true);
@@ -953,6 +1058,21 @@
      neighbour takes over, or Home when it was the last. */
   function tabsClose(id, quietly) {
     const i = TABS.list.findIndex(x => x.id === id); if (i < 0) return;
+    const ft = TABS.list[i];
+    if (ft.frame) {
+      if (!quietly && !window.confirm('Close "' + ft.title + '"?\n\nAnything not saved in this tab is lost.')) return;
+      const wasOn = TABS.active === id && frameActive();
+      try { if (ft.el) ft.el.remove(); } catch (e) {}
+      TABS.list.splice(i, 1); TABS.warm.delete(id);
+      if (TABS.active === id) TABS.active = null;
+      if (!TABS.list.some(x => x.frame)) framesHide();
+      tabsRender();
+      if (!wasOn) return;
+      framesHide();
+      const nx = TABS.list[i] || TABS.list[i - 1];
+      if (nx) tabsActivate(nx.id); else if (typeof window.sarvGoHome === 'function') window.sarvGoHome();
+      return;
+    }
     const wasActive = TABS.active === id && !shellUp();
     TABS.list.splice(i, 1); TABS.warm.delete(id);
     if (TABS.active === id) TABS.active = null;
@@ -963,6 +1083,8 @@
     else if (typeof window.sarvGoHome === 'function') window.sarvGoHome();
   }
   function tabsCloseOthers(id) {
+    TABS.list.filter(x => x.frame && x.id !== id).forEach(x => { try { if (x.el) x.el.remove(); } catch (e) {} });
+    if (!TABS.list.some(x => x.frame && x.id === id)) framesHide();
     TABS.list = TABS.list.filter(x => x.id === id);
     [...TABS.warm].forEach(w => { if (w !== id) TABS.warm.delete(w); });
     tabsSave(); tabsRender();
@@ -988,7 +1110,9 @@
     bar.addEventListener('click', e => {
       const nv = e.target.closest('[data-tabnav]');
       if (nv) { tabsPopHide(); if (!nv.disabled) { if (nv.dataset.tabnav === 'back') history.back(); else history.forward(); } return; }
-      if (e.target.closest('[data-tabhome]')) { if (typeof window.sarvGoHome === 'function') window.sarvGoHome(); return; }
+      if (e.target.closest('[data-tabhome]')) { framesHide(); TABS.active = null; if (typeof window.sarvGoHome === 'function') window.sarvGoHome(); tabsRender(); return; }
+      const cp = e.target.closest('[data-tabcopy]');
+      if (cp) { e.stopPropagation(); tabsPopHide(); const tt = TABS.list.find(x => x.id === cp.dataset.tabcopy); if (tt) tabsOpenFrame(tt.route); return; }
       const d = e.target.closest('[data-tabdup]');
       if (d) { e.stopPropagation(); tabsPopHide(); tabsDuplicate(d.dataset.tabdup); return; }
       const x = e.target.closest('[data-tabclose]');
@@ -1052,12 +1176,14 @@
   function tabsRender() {
     const box = byId_('erpTabList'); if (!box) return;
     tabsLoad();
-    const homeOn = shellUp() || !TABS.active;
+    const fa = frameActive();
+    const homeOn = !fa && (shellUp() || !TABS.active);
     const home = TABS.el && TABS.el.querySelector('.erp-tab-home');
     if (home) home.classList.toggle('active', homeOn);
     box.innerHTML = TABS.list.map(t => {
-      const on = t.id === TABS.active && !homeOn;
-      return '<div class="erp-tab' + (on ? ' active' : '') + (TABS.warm.has(t.id) ? '' : ' cold') + '" role="tab" aria-selected="' + on + '" data-tabid="' + esc(t.id) + '" title="' + esc(t.title) + (TABS.warm.has(t.id) ? '' : ' (opens fresh)') + '\nRight-click: more · Ctrl+click: duplicate in new browser tab">'
+      const on = t.id === TABS.active && !homeOn && (fa ? !!t.frame : !t.frame);
+      return '<div class="erp-tab' + (on ? ' active' : '') + (t.frame ? ' copy' : '') + (TABS.warm.has(t.id) ? '' : ' cold') + '" role="tab" aria-selected="' + on + '" data-tabid="' + esc(t.id) + '" title="' + esc(t.title) + (TABS.warm.has(t.id) ? '' : ' (opens fresh)') + '\nRight-click: more · Ctrl+click: duplicate in new browser tab">'
+           + (t.frame ? '<span class="erp-tab-cp" title="A separate copy of the form: its data stays in this tab">&#10697;</span>' : '')
            + '<span class="erp-tab-t">' + esc(t.title) + '</span>'
            + '<button type="button" class="erp-tab-x" data-tabclose="' + esc(t.id) + '" title="Close tab" aria-label="Close ' + esc(t.title) + '">&#10005;</button></div>';
     }).join('');
@@ -1069,7 +1195,33 @@
      step once it has really happened: a Dashboard / Coming Soon page shown
      in the shell, or a screen that opened straight away. A screen that waits
      on a gate is recorded when it opens (sarvNavigateFromHome wrapper). */
+  // the forms a second tab copy is offered for (store-core.js › sarvFormBusy_ knows them)
+  const FORM_GO = { IN: 1, IN_NB: 1, OUT: 1, ISSUE: 1 };
+  async function selectBusyAsk(modKey, leafLabel, leaf, why) {
+    const mod = MODULES.find(m => m.key === modKey);
+    const name = leaf.label + (mod && mod.store ? ' · ' + mod.label : '');
+    const msg = name + '\n\nThe form already in use: ' + why + '.\n\nOpen a NEW tab with its own empty form (the open one stays as it is), or go to the open one?';
+    let c = null;
+    if (window.IosDialog && IosDialog.choose) c = await IosDialog.choose(msg, [{ label: 'New tab', value: 'new', bold: true }, { label: 'Go to the open one', value: 'go' }, { label: 'Cancel', value: '', cancel: true }], { title: 'Open ' + leaf.label });
+    else c = window.confirm(msg + '\n\nOK = New tab, Cancel = go to the open one') ? 'new' : 'go';
+    if (c === 'new') { tabsOpenFrame({ m: modKey, l: leafLabel || null }); return; }
+    if (c !== 'go') return;
+    const panel = (leaf.go === 'OUT' || leaf.go === 'ISSUE') ? 'outwardPanel' : 'inwardPanel';
+    const open = TABS.list.find(x => !x.frame && x.key === panel);
+    if (open && TABS.warm.has(open.id)) tabsActivate(open.id);
+    else { NAV.skipBusy = true; try { select(modKey, leafLabel); } finally { NAV.skipBusy = false; } }
+  }
   function select(modKey, leafLabel) {
+    /* TAB COPIES: the same form asked for again while the page's own one is busy (an edit open / data typed): ask New tab or
+       Go to it. Never for a replay / cold tab / address (navOpen), inside a copy, or after the answer "Go to it". */
+    if (!EMBED && !NAV.inOpen && !NAV.skipBusy && !NAV.restoring) {
+      const mod0 = MODULES.find(m => m.key === modKey);
+      const lf0 = mod0 && leafLabel ? (mod0.children || []).find(l => l.label === leafLabel) : null;
+      if (lf0 && FORM_GO[lf0.go] && typeof window.sarvFormBusy_ === 'function') {
+        let why = ''; try { why = window.sarvFormBusy_(lf0.go) || ''; } catch (e) { why = ''; }
+        if (why) { selectBusyAsk(modKey, leafLabel, lf0, why); return; }
+      }
+    }
     const st = { m: modKey, l: leafLabel || null };
     NAV.lastLeaf = st; NAV.opened = false;
     NAV.quiet++;
@@ -1925,7 +2077,7 @@
       return;
     }
     build();
-    tabsBuild();   // the open-screens tab strip along the top
+    if (!EMBED) tabsBuild();   // the open-screens tab strip along the top (a tab copy has none: its parent's strip shows it)
     htInit();      // each screen's title in the header line
     /* Opened with a screen in the address (a reload, or a link someone sent):
        remembered BEFORE anything below can show the shell, and opened once the

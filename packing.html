@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224b"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261224l"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
@@ -951,6 +951,7 @@
 <!-- sarv-qr.js: the 40 mm QR under Prepared By on the Original / Duplicate Copy, scanned at Gate-2 -->
 <script src="sarv-qr.js?v=20261123a"></script>
 <script src="quality-fields.js?v=20261208b"></script>
+<script src="packing-slip-style.js?v=20261224a"></script>
 </head>
 <body>
 <!-- The login screen has been REMOVED from here.
@@ -1825,6 +1826,8 @@
             <button type="button" id="aps-tab-DONE" onclick="apsTab('DONE')">Done</button>
         </div>
         <div id="aps-note"></div>
+        <!-- TEMPO PHOTO CHECK SETTING (apsCfgPaint_): optional by default; an Admin makes it compulsory for every approver -->
+        <div id="aps-cfg" style="display:none;margin:-2px 0 10px;"></div>
         <input type="text" id="aps-q" placeholder="Search PSR / party / tempo / slip no / made by" oninput="apsPaint()"
             style="width:100%;padding:9px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;margin-bottom:10px;box-sizing:border-box;">
         <div id="aps-list"><p style="text-align:center;color:var(--text-muted);">Loading...</p></div>
@@ -2586,7 +2589,10 @@ var SARV_SSO_KEY = 'sarv_sso_token';
 var SARV_APP_KEY = 'HOME_PACKING';
 window.__SARV_SSO = null;
 
-SARV_GATE.boot({
+// PDF SETTINGS PREVIEW HELPER (pkSlipPreviewStart_): inside the ERP's PDF Settings frame the app itself is not opened
+if (/^#slip-preview/.test(location.hash) && window.parent !== window) {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', pkSlipPreviewStart_); else pkSlipPreviewStart_();
+} else SARV_GATE.boot({
     url: SUPABASE_URL, key: SUPABASE_ANON_KEY, client: supabaseClient,
     app: SARV_APP_KEY, label: 'Packing & Dispatch',
     needAuth: true, accountKey: 'pk_profile_id'
@@ -4044,13 +4050,21 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
     // (a Direct Sale has no Delivery Address of its own), and not again as the Remarks line.
     var isDirectSale = String(header.saleType || '').toUpperCase() === 'DIRECT' || String(header.partyName || '').trim().toUpperCase() === (typeof PK_DS_NAME !== 'undefined' ? PK_DS_NAME : 'DIRECT SALE');
     var deliveryTxt = isDirectSale ? (String(dispatch.remarks || '').trim() || String(header.thirdPartyName || '')) : (header.thirdPartyName || '');
-    var L = pkPdfLayout_(layout);   // CUSTOM PDF: every layout choice; the defaults are the normal slip
+    /* PDF SETTINGS › PACKING SLIP (2026-12-24, packing-slip-style.js): the company's saved slip settings (page options +
+       every element's look / place, app_settings 'pk_slip_layout'). layout._cfg = a draft from the ERP's preview;
+       a Custom PDF layout (any other object) keeps its own page options and takes only the element looks. */
+    var PKS = window.PkSlipStyle || null;
+    var STY = (layout && layout._cfg !== undefined) ? (layout._cfg || {}) : await pkSlipCfgGet_();
+    var custom = !!(layout && layout._cfg === undefined);
+    var L = pkPdfLayout_(custom ? layout : (PKS ? PKS.layout(STY) : {}));   // CUSTOM PDF: every layout choice; the defaults are the normal slip
 
     // 9 quality columns per page (all copies): 10 ran past the printer's margin
     var MAX_COLS = L.maxCols;          // default 9
     var MAX_ROWS_PER_COL = L.maxRows;  // default 30
-    var COMPANY_NAME = 'SARV INDIA HOME FURNISHING';
+    var COMPANY_NAME = PKS ? escapeHtmlJs(PKS.text(STY, 'coName', 'SARV INDIA HOME FURNISHING')) : 'SARV INDIA HOME FURNISHING';
     var COMPANY_ADDR = 'Sanoli Road, 11K.M Stone, Near Kurar Village Trun,<br>V.P.O Jalalpur-1, Distt. Panipat- 132103 (Haryana)';
+    if (PKS && PKS.elOf(STY, 'coAddr').txt) COMPANY_ADDR = PKS.elOf(STY, 'coAddr').txt.split('|').map(function (x) { return escapeHtmlJs(x.trim()); }).join('<br>');
+    var SLIP_TITLE = PKS ? escapeHtmlJs(PKS.text(STY, 'slipNo', 'PACKING SLIP')) : 'PACKING SLIP';
     var COMPANY_URL  = 'https://www.sarvindia.com';
     var LOGO_B64 = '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';
 
@@ -4164,7 +4178,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         '.pdf-page:last-child { border-bottom: none !important; }',
         'hr { display: none !important; }',
         'body { border: none !important; outline: none !important; }'
-    ].join('\n') + pkPdfLayoutCss_(L);
+    ].join('\n') + pkPdfLayoutCss_(L) + (PKS ? PKS.css(STY) : '');
 
     // ── Build item tables (shared across all copies) ──
     var itemTablesHtml = '';
@@ -4243,7 +4257,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         '<div class="co-header"><div class="co-left">' + logoHtml +
             '<div><div class="co-name">' + displayName + '</div><div class="co-addr">' + displayAddr + '</div></div>' +
         // Triplicate only (billing set): the Gate Pass No. of the gate's Dispatch Packing Slip under the timestamp
-        '</div><div class="slip-badge"><div class="slip-no">PACKING SLIP — ' + escapeHtmlJs(slipNo) + '</div><div class="slip-ts">' + ts + '</div>' + (L.reprint ? '<div class="slip-ts" style="color:#b91c1c;font-weight:800;">' + escapeHtmlJs(L.reprint) + '</div>' : '') +
+        '</div><div class="slip-badge"><div class="slip-no">' + SLIP_TITLE + ' — ' + escapeHtmlJs(slipNo) + '</div><div class="slip-ts">' + ts + '</div>' + (L.reprint ? '<div class="slip-ts" style="color:#b91c1c;font-weight:800;">' + escapeHtmlJs(L.reprint) + '</div>' : '') +
             (billing && String(billing.gatePassNo || '').trim() ? '<div class="slip-gp">GATE PASS NO.: ' + escapeHtmlJs(String(billing.gatePassNo).trim()) + '</div>' : '') + '</div></div>';
     var coHeadOnlyHtml = companyHeaderHtml;   // CUSTOM PDF: the company band alone (repeat on later pages)
     if (L.show.info) companyHeaderHtml += buildInfoGrid(header, dispatch, slipNo, deliveryTxt, items);
@@ -4292,7 +4306,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         });
         typeLinesHtml = '<div>Packs: ' + typePacksLine + '</div><div>Pcs: ' + typePcsLine + '</div><div>Wt(Kg): ' + typeWtLine + '</div>' +
             pkOwPdfLines_(otherW, tot.wt + pvc.wt);   // Other Material (Kg) + Net Weight, only when the slip has them
-        typeBarHtml = '<div style="margin-top:3px;border:1.5px solid #000;padding:4px 8px;font-size:10px;font-weight:600;line-height:1.6;">' +
+        typeBarHtml = '<div class="pk-type-box" style="margin-top:3px;border:1.5px solid #000;padding:4px 8px;font-size:10px;font-weight:600;line-height:1.6;">' +
             typeLinesHtml + '</div>';
     }
     var remarksHtml = remarksText ? '<div class="remarks-hl">Remarks: ' + escapeHtmlJs(remarksText) + '</div>' : '';
@@ -4305,7 +4319,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
     var billingHtml = '';
     if (billing) {
         var invNo = String(billing.invoiceNo || '').trim();
-        billingHtml = '<div style="margin-top:3px;border:1.5px solid #000;padding:4px 8px;font-size:10px;font-weight:600;line-height:1.6;' +
+        billingHtml = '<div class="pk-bill-box" style="margin-top:3px;border:1.5px solid #000;padding:4px 8px;font-size:10px;font-weight:600;line-height:1.6;' +
                 'display:flex;justify-content:space-between;align-items:flex-start;gap:14px;">' +
             '<div style="flex:1;min-width:0;">' + typeLinesHtml + '</div>' +
             '<div style="text-align:right;white-space:nowrap;line-height:1.45;">' +
@@ -4332,7 +4346,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         var df = hasK ? Math.round((Number(tm.kanta) - (Number(tm.tare) + Number(tm.loaded))) * 100) / 100 : null;
         var cell = 'border:1px solid #000;padding:2px 5px;text-align:center;line-height:1.35;';
         var cellH = cell + 'background:#f2f2f2;font-size:9px;font-weight:900;';
-        tempoHtml = '<div style="margin-top:3px;border:1.5px solid #000;padding:3px 6px;page-break-inside:avoid;">' +
+        tempoHtml = '<div class="pk-tempo-box" style="margin-top:3px;border:1.5px solid #000;padding:3px 6px;page-break-inside:avoid;">' +
             '<div style="font-size:10px;font-weight:900;line-height:1.4;">VEHICLE / TEMPO BILL: ' + E(tm.vehicle || '') +
                 (tm.dkSlip ? ' &nbsp;·&nbsp; Dharam Kanta Slip ' + E(tm.dkSlip) : '') +
                 (tm.dispatchNo ? ' &nbsp;·&nbsp; Gate Dispatch ' + E(tm.dispatchNo) : '') + '</div>' +
@@ -4380,7 +4394,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
                 t: 'PKS', no: slipNo, p: header.partyName, veh: dispatch && dispatch.tempoNo, drv: dispatch && dispatch.driverName,
                 d: header.date, to: header.dispatchTo, pk: tot.packs + pvc.packs, q: tot.qty + pvc.qty, wt: Number((tot.wt + pvc.wt + otherTot).toFixed(2))   // Net Weight
             }), 580);
-            if (qrUrl) gateQrHtml = '<img src="' + qrUrl + '" alt="Gate QR" style="width:91px;height:91px;display:block;margin:0 0 0 auto;image-rendering:pixelated;">' +
+            if (qrUrl) gateQrHtml = '<img class="pk-qr" src="' + qrUrl + '" alt="Gate QR" style="width:91px;height:91px;display:block;margin:0 0 0 auto;image-rendering:pixelated;">' +
                 '<span style="display:block;font-size:7.5px;font-weight:700;color:#334155;margin-top:1px;text-align:center;">Scan at Gate-2</span>';
         }
     } catch (e) { console.warn('[packing] gate QR skipped', e); }
@@ -4390,7 +4404,7 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         if (!L.show.typeBar) return '';
         var withQr = gateQrHtml && (copyLabel === 'Original Copy' || copyLabel === 'Duplicate Copy');
         if (!withQr) return typeBarHtml;
-        return '<div style="margin-top:3px;border:1.5px solid #000;padding:4px 8px;font-size:10px;font-weight:600;line-height:1.6;' +
+        return '<div class="pk-type-box" style="margin-top:3px;border:1.5px solid #000;padding:4px 8px;font-size:10px;font-weight:600;line-height:1.6;' +
                 'display:flex;justify-content:space-between;align-items:center;gap:14px;page-break-inside:avoid;">' +
             '<div style="flex:1;min-width:0;">' + (typeLinesHtml || '&nbsp;') + '</div>' +
             '<div style="flex:none;width:91px;">' + gateQrHtml + '</div></div>';
@@ -4451,6 +4465,8 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
         '<style>' + css + '</s' + 'tyle>' +
         '<style>body{margin:0 auto;padding:0 4px;width:' + L._bodyW + 'px;font-family:Arial,sans-serif;font-size:10px;color:#000;background:#fff;box-sizing:border-box;}</s' + 'tyle>' +
         '</head><body>' + fullBody + '</body></html>';
+    // PDF SETTINGS preview: the HTML alone (the ERP draws and edits it; nothing is rendered or uploaded here)
+    if (layout && layout._htmlOnly) return { html: fullHtml, bodyW: L._bodyW };
 
     var pdfBlob = await new Promise(function(resolve, reject) {
         var iframe = document.createElement('iframe');
@@ -4546,6 +4562,54 @@ function pkPdfLayout_(L) {
     o._bodyW = Math.max(300, Math.round(740 * Math.max(40, pw - o.margin[1] - o.margin[3]) / 204 * 100 / o.zoom));
     return o;
 }
+/* PDF SETTINGS › PACKING SLIP: the company's saved slip settings (ERP › Admin Panel › PDF Settings › Packing Slip,
+   app_settings 'pk_slip_layout' = {v:1, pk:{...}}). Read once and kept 10 minutes (a device copy in localStorage
+   pk_slip_cfg_v1 answers at once and offline); a failed read = the last copy, else the built-in slip. Never throws. */
+var PK_SLIP_CFG = { at: 0, pk: null, p: null };
+function pkSlipCfgGet_() {
+    if (PK_SLIP_CFG.pk && Date.now() - PK_SLIP_CFG.at < 600000) return Promise.resolve(PK_SLIP_CFG.pk);
+    if (!PK_SLIP_CFG.pk) { try { var c = JSON.parse(localStorage.getItem('pk_slip_cfg_v1') || 'null'); if (c && c.pk) PK_SLIP_CFG.pk = c.pk; } catch (e) {} }
+    if (PK_SLIP_CFG.p) return PK_SLIP_CFG.p;
+    var read = (function () {
+        try { return sarvPublic().from('app_settings').select('value').eq('key', 'pk_slip_layout').maybeSingle(); }
+        catch (e) { return Promise.reject(e); }
+    })();
+    var t = new Promise(function (res) { setTimeout(function () { res({ timeout: true }); }, 4000); });
+    PK_SLIP_CFG.p = Promise.race([read, t]).then(function (r) {
+        if (r && !r.timeout && !r.error) {
+            PK_SLIP_CFG.pk = (r.data && r.data.value && r.data.value.pk) || {};
+            PK_SLIP_CFG.at = Date.now();
+            try { localStorage.setItem('pk_slip_cfg_v1', JSON.stringify({ pk: PK_SLIP_CFG.pk, at: PK_SLIP_CFG.at })); } catch (e) {}
+        }
+        return PK_SLIP_CFG.pk || {};
+    }, function () { return PK_SLIP_CFG.pk || {}; }).then(function (v) { PK_SLIP_CFG.p = null; return v; });
+    return PK_SLIP_CFG.p;
+}
+/* PDF SETTINGS PREVIEW HELPER: packing.html#slip-preview inside the ERP (a hidden frame of Admin Panel › PDF Settings)
+   does NOT open the app (no gate, no login, no data): it only answers 'pk-slip-render' messages of its parent with a
+   SAMPLE slip (PkSlipStyle.sample) drawn by the real generatePackingSlipPdfClient with the draft settings: the HTML
+   (want 'html', for the editor) or the PDF (want 'pdf'). Nothing is read, saved or uploaded. */
+var PK_SLIP_PREVIEW = /^#slip-preview/.test(location.hash) && window.parent !== window;
+function pkSlipPreviewStart_() {
+    try { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); } catch (e) {}
+    try { document.documentElement.style.visibility = 'hidden'; } catch (e) {}
+    window.addEventListener('message', function (ev) {
+        var d = ev.data || {};
+        if (ev.source !== window.parent || d.type !== 'pk-slip-render') return;
+        var reply = function (o) { try { window.parent.postMessage(Object.assign({ type: 'pk-slip-rendered', id: d.id }, o), '*'); } catch (e) {} };
+        (async function () {
+            try {
+                if (!window.PkSlipStyle) throw new Error('packing-slip-style.js is not loaded');
+                var s = PkSlipStyle.sample(d.kind, d.copy), want = d.want === 'pdf' ? 'pdf' : 'html';
+                var r = await generatePackingSlipPdfClient(s.slipNo, s.header, s.items, s.dispatch, s.grandQty, s.grandWt, s.packingType,
+                    s.copies, s.preparedBy, s.signatureImg, s.savedAtIso, s.billing, { _cfg: d.pk || {}, _htmlOnly: want === 'html' });
+                if (want === 'html') reply({ html: r.html, bodyW: r.bodyW }); else reply({ pdf: r });
+            } catch (e) { reply({ error: String((e && e.message) || e) }); }
+        })();
+    });
+    try { window.parent.postMessage({ type: 'pk-slip-ready' }, '*'); } catch (e) {}
+}
+
 // Extra CSS a layout needs; '' for the default layout, so the normal slip is unchanged.
 function pkPdfLayoutCss_(L) {
     var c = '';
@@ -8358,6 +8422,7 @@ function showApprovePsPanel() {
     stopAutoSaveDraft();
     document.getElementById('aps-title').textContent = apsIsApprover_() ? 'Approve PS · Packing Slip requests' : 'My PS Requests · sent to the Packing Incharge';
     apsTab(APS.tab);
+    apsCfgLoad_();
     if (!APS.timer) APS.timer = setInterval(apsTick_, APS_POLL_MS);
 }
 // every 5 s while the tab is on screen, online, no popup open and no box has the cursor
@@ -8378,6 +8443,7 @@ function apsTab(t) {
 }
 async function apsLoad(quiet) {
     if (APS.busy) return;
+    if (quiet && Date.now() - (APS_CFG.t || 0) > 60000) apsCfgLoad_();   // the setting, at most once a minute
     APS.busy = true;
     var tab = APS.tab;
     try {
@@ -8435,7 +8501,7 @@ function apsOpen(id) {
     APS.cur = r; APS.ticks = {}; APS.keys = [];
     var e = escapeHtmlJs, F = r.form || {}, H = F.header || {}, D = F.dispatch || {}, can = APS.canApprove;
     var ck = function (key, label, valHtml) {
-        APS.keys.push(key);
+        if (!(key === 'tempoPhoto' && !APS_CFG.tph)) APS.keys.push(key);   // an optional Tempo Photo line never holds Approve back
         return '<label class="aps-ck" data-k="' + e(key) + '">' + (can ? '<input type="checkbox" onchange="apsTick(this, \'' + e(key) + '\')">' : '')
             + '<span class="k">' + e(label) + '</span><span class="v">' + valHtml + '</span></label>';
     };
@@ -8452,7 +8518,7 @@ function apsOpen(id) {
         + ck('address', 'Delivery Address', v(H.thirdPartyName))
         + ck('dispatchTo', 'Dispatch To', v(H.dispatchTo))
         + ck('tempo', 'Tempo No.', v(D.tempoNo) + (D.driverMobile ? ' <span style="color:#64748b;font-weight:600;">· ' + e(D.driverMobile) + '</span>' : ''))
-        + (apsTphNeeded_(D.tempoNo) ? ck('tempoPhoto', 'Tempo Photo', '<div id="aps-tph" style="font-weight:600;color:#64748b;font-size:12px;">Reading the photos of ' + e(D.tempoNo) + '…</div>') : '')
+        + (apsTphNeeded_(D.tempoNo) ? ck('tempoPhoto', APS_CFG.tph ? 'Tempo Photo' : 'Tempo Photo (optional)', '<div id="aps-tph" style="font-weight:600;color:#64748b;font-size:12px;">Reading the photos of ' + e(D.tempoNo) + '…</div>') : '')
         + ck('driver', 'Driver Name', v(D.driverName))
         + ck('remarks', 'Remarks', v(D.remarks));
     h += '<div class="aps-sec">Items (' + items.length + ')</div>';
@@ -8489,8 +8555,57 @@ function apsOpen(id) {
    Dharam Kanta slip (pk_dk_slip_for_vehicle). COMPULSORY: its tick box stays locked until EVERY photo shown was opened full screen (tap a thumbnail);
    a tempo with no photo anywhere unlocks it with a note; a failed read keeps it locked with Try again. Nothing is saved: it is a check of the approver. */
 var APS_TPH = { req: 0, list: [], seen: {} };
+/* TEMPO PHOTO CHECK SETTING (2026-12-24, sql/PACKING_APS_TEMPO_PHOTO_SETTING_MIGRATION.sql): the Tempo Photo line is OPTIONAL
+   (not counted for Approve / Edit, ticked without opening the photos) unless an Admin ticked "Tempo Photo check compulsory"
+   on the Approve PS tab (packing.aps_config, aps_tph_save, logged); then the rule above holds for every approver.
+   Read when the tab opens and with every quiet list read; no SQL = optional, and the Admin is told to run the file. */
+var APS_CFG = { tph: false, admin: false, known: false, noMig: false };
+async function apsCfgLoad_() {
+    APS_CFG.t = Date.now();
+    try {
+        var r = await supabaseClient.rpc('aps_cfg_get');
+        if (r.error) throw r.error;
+        var d = r.data || {};
+        APS_CFG.tph = d.tphRequired === true; APS_CFG.admin = d.admin === true; APS_CFG.known = true; APS_CFG.noMig = false;
+        APS_CFG.by = d.updatedBy || ''; APS_CFG.at = d.updatedAt || '';
+    } catch (e) {
+        if (/aps_cfg_get|schema cache|PGRST202|42883/i.test(String((e && e.message) || e))) { APS_CFG.noMig = true; APS_CFG.tph = false; }
+    }
+    APS_CFG.admin = APS_CFG.admin || !!(session && session.role === 'ADMIN');
+    apsCfgPaint_();
+}
+function apsCfgPaint_() {
+    var box = document.getElementById('aps-cfg'); if (!box) return;
+    var e = escapeHtmlJs;
+    if (!APS_CFG.admin) {   // everyone else: a one-line note only while it is compulsory
+        box.style.display = APS_CFG.tph ? '' : 'none';
+        box.innerHTML = APS_CFG.tph ? '<div style="font-size:12px;font-weight:700;color:#b45309;">Tempo Photo check is compulsory: open every Tempo photo before Approve.</div>' : '';
+        return;
+    }
+    box.style.display = '';
+    box.innerHTML = '<label style="display:inline-flex;gap:8px;align-items:center;padding:7px 10px;border:1.5px solid ' + (APS_CFG.tph ? '#f59e0b' : '#cbd5e1') + ';border-radius:9px;background:' + (APS_CFG.tph ? '#fffbeb' : '#fff') + ';cursor:pointer;font-size:12.5px;font-weight:800;color:#0f172a;">'
+        + '<input type="checkbox" id="aps-cfg-tph"' + (APS_CFG.tph ? ' checked' : '') + (APS_CFG.noMig ? ' disabled' : '') + ' onchange="apsCfgSet_(this)" style="width:17px;height:17px;">'
+        + 'Tempo Photo check compulsory <span style="font-weight:600;color:#64748b;">(Admin · for every approver)</span></label>'
+        + '<div style="font-size:11px;color:#64748b;margin-top:3px;">'
+        + (APS_CFG.noMig ? '<span style="color:#b91c1c;">Run sql/PACKING_APS_TEMPO_PHOTO_SETTING_MIGRATION.sql to use this switch. Until then the Tempo Photo check is optional.</span>'
+            : (APS_CFG.tph ? 'ON: every Tempo photo must be opened, then the line ticked, before Approve.' : 'OFF: the Tempo Photo line is optional (it does not hold Approve back).')
+              + (APS_CFG.by ? ' · last changed by ' + e(APS_CFG.by) + (APS_CFG.at ? ', ' + e(apsWhen_(APS_CFG.at)) : '') : ''))
+        + '</div>';
+}
+async function apsCfgSet_(cb) {
+    var on = !!cb.checked;
+    if (!confirm(on ? 'Make the Tempo Photo check COMPULSORY for every approver (open every photo before Approve)?' : 'Make the Tempo Photo check OPTIONAL (it will not hold Approve back)?')) { cb.checked = !on; return; }
+    cb.disabled = true;
+    try {
+        var r = await supabaseClient.rpc('aps_tph_save', { p_on: on });
+        if (r.error) throw r.error;
+        if (!r.data || !r.data.success) throw new Error((r.data && r.data.error) || 'Not saved');
+        await apsCfgLoad_();
+    } catch (e) { cb.checked = !on; cb.disabled = false; alert('Not saved: ' + (e.message || e)); }
+}
 function apsTphNeeded_(t) { var k = vehCleanTempo(t || ''); return !!k && k !== VEH_SELF; }
 function apsTphBox_(on, html) {
+    if (!APS_CFG.tph) on = true;   // optional: the line may be ticked without opening the photos
     var lab = document.querySelector('#aps-m-body .aps-ck[data-k="tempoPhoto"]'), cb = lab && lab.querySelector('input');
     if (cb) { cb.disabled = !on; if (!on && cb.checked) { cb.checked = false; APS.ticks.tempoPhoto = false; lab.classList.remove('on'); apsSyncBtns_(); } lab.style.cursor = on ? '' : 'not-allowed'; lab.title = on ? '' : 'Open every Tempo photo first (tap it)'; }
     var box = document.getElementById('aps-tph'); if (box && html != null) box.innerHTML = html;
@@ -8658,11 +8773,243 @@ async function apsSubmitFromForm_(btn) {
 }
 
 // ── Approve: claim → save the slip → mark it approved → PDF ──
+/* ── APPROVE PS › PDF PREVIEW BEFORE SAVE (2026-12-24, the user's decision) ──────────────────────────────────────────────
+   Approve does not save at once any more: it opens a full-screen PREVIEW of the slip's real PDF (Original + Duplicate, made by
+   the same generatePackingSlipPdfClient from the request's own form data; slip no. shown as PREVIEW, Checked By = this approver)
+   with live controls; every change draws the preview again (0.4 s after the last change). "Approve & Save" then saves the slip
+   and makes its PDF with EXACTLY those settings (apsPvPdf_ is the one maker of both), Cancel / Esc saves nothing.
+   The settings start from the company's PDF Settings › Packing Slip (pkSlipCfgGet_) and the approver's last choice on this
+   device (localStorage pk_aps_pv_v1); "Company default" goes back. They apply to this PDF only (the company settings are
+   not changed). Text size changes ONLY the weights table (quality columns: heading, Sr., weight cells, (pcs), column totals).
+   A NEW control = one APS_PV_OPTS entry (+ its use in apsPvCfg_); a new text part = one key in APS_PV_TBL. */
+var APS_PV_LS = 'pk_aps_pv_v1';
+var APS_PV_TBL = ['thead', 'marka', 'sr', 'wt', 'wtPcs', 'tfoot'];   // PkSlipStyle.EL keys of the weights table
+var APS_PV_OPTS = [
+    { k: 'tfs', l: 'Text size (weights table: quality columns)', t: 'num', min: 60, max: 200, step: 5, unit: '%', def: function () { return 100; } },
+    { k: 'maxCols', l: 'Quality columns per page', t: 'num', min: 1, max: 20, step: 1, def: function (c) { return Number(c.maxCols) || 9; } },
+    { k: 'maxRows', l: 'Rows per column', t: 'num', min: 5, max: 80, step: 1, def: function (c) { return Number(c.maxRows) || 30; } },
+    { k: 'zoom', l: 'Size (zoom)', t: 'num', min: 50, max: 200, step: 5, unit: '%', def: function (c) { return Number(c.zoom) || 100; } },
+    { k: 'fit', l: 'Fit', t: 'sel', opts: [['auto', 'Natural (as many pages as needed)'], ['one', 'Each copy on ONE page'], ['pages', 'Each copy on N pages']],
+      def: function (c) { return c.fit === 'one' || c.fit === 'pages' ? c.fit : 'auto'; } },
+    { k: 'fitPages', l: 'N pages per copy', t: 'num', min: 1, max: 10, step: 1, def: function (c) { return Number(c.fitPages) || 2; }, show: function (o) { return o.fit === 'pages'; } },
+    { k: 'repeatHeader', l: 'On later pages of a copy', t: 'sel', opts: [['none', 'Nothing (the table carries on)'], ['company', 'Company header + CONTD.'], ['full', 'Company header + details + CONTD.']],
+      def: function (c) { return ['none', 'company', 'full'].indexOf(c.repeatHeader) >= 0 ? c.repeatHeader : 'none'; } }
+];
+var APS_PV = { sty: null, opt: null, seq: 0, timer: 0, blob: null, ctx: null, done: null };
+function apsPvClamp_(d, v) {
+    if (d.t === 'sel') return d.opts.some(function (o) { return o[0] === v; }) ? v : null;
+    v = Number(v); if (!isFinite(v)) return null;
+    v = Math.min(d.max, Math.max(d.min, v)); return d.step >= 1 ? Math.round(v / d.step) * d.step : v;
+}
+function apsPvDefault_(sty) {
+    var o = {}; APS_PV_OPTS.forEach(function (d) { o[d.k] = d.def(sty || {}); }); return o;
+}
+function apsPvStart_(sty) {
+    var o = apsPvDefault_(sty), saved = null;
+    try { saved = JSON.parse(localStorage.getItem(APS_PV_LS) || 'null'); } catch (e) { saved = null; }
+    if (saved && typeof saved === 'object') APS_PV_OPTS.forEach(function (d) { var v = apsPvClamp_(d, saved[d.k]); if (v !== null) o[d.k] = v; });
+    return o;
+}
+// the company's slip settings + this preview's choices = the _cfg of generatePackingSlipPdfClient (company settings untouched)
+function apsPvCfg_(sty, o) {
+    var c = JSON.parse(JSON.stringify(sty || {}));
+    c.maxCols = o.maxCols; c.maxRows = o.maxRows; c.zoom = o.zoom; c.fit = o.fit; c.fitPages = o.fitPages; c.repeatHeader = o.repeatHeader;
+    c.el = c.el || {};
+    APS_PV_TBL.forEach(function (k) {
+        var e = c.el[k] = Object.assign({}, c.el[k] || {}), base = Number(e.sz) > 0 ? Number(e.sz) : 100;
+        e.sz = Math.min(250, Math.max(40, Math.round(base * (Number(o.tfs) || 100) / 100)));
+    });
+    return c;
+}
+/* The ONE maker of the approval PDF (preview and the saved file): fitted ("each copy on one / N pages") = every copy alone, then
+   joined (the fit works on one copy, as in Custom PDF), else the copies together. */
+async function apsPvPdf_(o, slipNo, F, disp, prepName, prepSig, gq, gw) {
+    var sty = APS_PV.sty || await pkSlipCfgGet_(), cfg = apsPvCfg_(sty, o);
+    var copies = SLIP_FULL_COPIES.slice(), fitted = o.fit === 'one' || o.fit === 'pages';
+    var groups = fitted ? copies.map(function (c) { return [c]; }) : [copies], parts = [];
+    for (var g = 0; g < groups.length; g++) {
+        parts.push(await generatePackingSlipPdfClient(slipNo, F.header, F.items, disp, gq, gw, F.packingType, groups[g], prepName, prepSig, undefined, null, { _cfg: cfg }));
+    }
+    return cpMerge_(parts);
+}
+function apsPvCss_() {
+    if (document.getElementById('apsPvCss')) return;
+    var st = document.createElement('style'); st.id = 'apsPvCss';
+    st.textContent = '#apsPv{position:fixed;inset:0;z-index:12000;background:rgba(15,23,42,.72);display:flex;align-items:stretch;justify-content:center;padding:10px;font-family:inherit;}'
+        + '#apsPv .pv-box{background:#fff;border-radius:12px;display:flex;flex-direction:column;width:min(1400px,100%);overflow:hidden;}'
+        + '#apsPv .pv-hd{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#0f172a;color:#fff;flex-wrap:wrap;}'
+        + '#apsPv .pv-hd b{font-size:14px;}#apsPv .pv-hd .sub{font-size:12px;color:#cbd5e1;flex:1;min-width:0;}'
+        + '#apsPv .pv-main{flex:1;display:flex;min-height:0;}'
+        + '#apsPv .pv-ctl{width:300px;flex:none;padding:12px;border-right:1px solid #e2e8f0;overflow-y:auto;background:#f8fafc;}'
+        + '#apsPv .pv-f{margin-bottom:12px;}#apsPv .pv-f label{display:block;font-size:11px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:.03em;margin-bottom:5px;}'
+        + '#apsPv .pv-num{display:flex;align-items:center;gap:6px;}#apsPv .pv-num button{width:32px;height:32px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;font-size:16px;font-weight:800;cursor:pointer;color:#334155;}'
+        + '#apsPv .pv-num input{width:70px;padding:6px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;text-align:center;}#apsPv .pv-num span{font-size:12px;color:#64748b;}'
+        + '#apsPv .pv-num input[type=range]{flex:1;width:auto;padding:0;border:0;}'
+        + '#apsPv select{width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;background:#fff;}'
+        + '#apsPv .pv-view{flex:1;overflow:auto;background:#475569;padding:14px;display:flex;flex-direction:column;align-items:center;gap:12px;position:relative;}'
+        + '#apsPv .pv-view canvas{background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.35);max-width:100%;height:auto;}'
+        + '#apsPv .pv-view iframe{width:100%;flex:1;min-height:70vh;border:0;background:#fff;}'
+        + '#apsPv .pv-st{position:sticky;top:0;z-index:2;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;align-self:center;}'
+        + '#apsPv .pv-st.ok{background:#dcfce7;color:#166534;}#apsPv .pv-st.bad{background:#fee2e2;color:#991b1b;}'
+        + '#apsPv .pv-ft{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid #e2e8f0;flex-wrap:wrap;}'
+        + '#apsPv .pv-ft button,#apsPv .pv-reset{padding:9px 16px;border-radius:8px;font-size:13px;font-weight:800;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#334155;}'
+        + '#apsPv .pv-ft .ok{background:#16a34a;border-color:#16a34a;color:#fff;}#apsPv .pv-ft .ok:disabled{opacity:.5;cursor:default;}'
+        + '#apsPv .pv-note{font-size:11px;color:#64748b;line-height:1.45;margin-top:6px;}'
+        + '@media (max-width:760px){#apsPv{padding:0;}#apsPv .pv-box{border-radius:0;}#apsPv .pv-main{flex-direction:column;}#apsPv .pv-ctl{width:auto;max-height:42vh;border-right:0;border-bottom:1px solid #e2e8f0;}}';
+    document.head.appendChild(st);
+}
+var APS_PDFJS = null;
+function apsPdfJs_() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (APS_PDFJS) return APS_PDFJS;
+    APS_PDFJS = new Promise(function (ok, no) {
+        var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+        sc.onload = function () { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; ok(window.pdfjsLib); } catch (e) { no(e); } };
+        sc.onerror = function () { APS_PDFJS = null; no(new Error('pdf.js could not load')); };
+        document.head.appendChild(sc);
+    });
+    return APS_PDFJS;
+}
+// the preview pages: pdf.js canvases (they work in the phone app too); without pdf.js the browser's own PDF view
+async function apsPvDraw_(blob, my) {
+    var view = document.getElementById('apsPvView'); if (!view) return 0;
+    var host = document.createElement('div'); host.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;';
+    var n = 0;
+    try {
+        var lib = await apsPdfJs_();
+        var pdf = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+        n = pdf.numPages;
+        var w = Math.min(900, Math.max(320, view.clientWidth - 40)), dpr = Math.min(2, window.devicePixelRatio || 1);
+        for (var p = 1; p <= n; p++) {
+            if (my !== APS_PV.seq) return 0;
+            var page = await pdf.getPage(p), vp0 = page.getViewport({ scale: 1 }), sc = w / vp0.width, vp = page.getViewport({ scale: sc * dpr });
+            var cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height); cv.style.width = Math.round(vp.width / dpr) + 'px';
+            await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+            var cap = document.createElement('div'); cap.style.cssText = 'color:#e2e8f0;font-size:11px;font-weight:700;'; cap.textContent = 'Page ' + p + ' of ' + n;
+            host.appendChild(cap); host.appendChild(cv);
+        }
+    } catch (e) {
+        if (APS_PV.url) URL.revokeObjectURL(APS_PV.url);
+        APS_PV.url = URL.createObjectURL(blob);
+        host.innerHTML = '<iframe src="' + APS_PV.url + '"></iframe>';
+    }
+    if (my !== APS_PV.seq) return 0;
+    Array.prototype.slice.call(view.children).forEach(function (c) { if (c.id !== 'apsPvSt') c.remove(); });
+    view.appendChild(host);
+    return n;
+}
+function apsPvSay_(txt, cls) { var e = document.getElementById('apsPvSt'); if (e) { e.textContent = txt; e.className = 'pv-st' + (cls ? ' ' + cls : ''); } }
+async function apsPvRender_() {
+    var my = ++APS_PV.seq, C = APS_PV.ctx; if (!C) return;
+    var ok = document.getElementById('apsPvOk'); if (ok) ok.disabled = true;
+    apsPvSay_('Making the preview…');
+    try {
+        var blob = await apsPvPdf_(APS_PV.opt, 'PREVIEW', C.F, C.disp, C.prepName, C.prepSig, 0, 0);
+        if (my !== APS_PV.seq) return;
+        APS_PV.blob = blob;
+        var n = await apsPvDraw_(blob, my);
+        if (my !== APS_PV.seq) return;
+        apsPvSay_('Preview ready' + (n ? ' · ' + n + ' page' + (n === 1 ? '' : 's') : '') + ' · the saved PDF will look exactly like this', 'ok');
+        if (ok) ok.disabled = false;
+    } catch (e) {
+        if (my !== APS_PV.seq) return;
+        apsPvSay_('Preview failed: ' + (e && e.message || e), 'bad');
+        if (ok) ok.disabled = false;   // the slip can still be approved; the PDF is then made with these settings
+    }
+}
+function apsPvSoon_() { clearTimeout(APS_PV.timer); APS_PV.timer = setTimeout(apsPvRender_, 400); }
+function apsPvCtlHtml_() {
+    var o = APS_PV.opt;
+    return APS_PV_OPTS.map(function (d) {
+        var hide = d.show && !d.show(o) ? ' style="display:none"' : '';
+        if (d.t === 'sel') return '<div class="pv-f" data-pvf="' + d.k + '"' + hide + '><label>' + escapeHtmlJs(d.l) + '</label><select data-pv="' + d.k + '">'
+            + d.opts.map(function (x) { return '<option value="' + x[0] + '"' + (o[d.k] === x[0] ? ' selected' : '') + '>' + escapeHtmlJs(x[1]) + '</option>'; }).join('') + '</select></div>';
+        return '<div class="pv-f" data-pvf="' + d.k + '"' + hide + '><label>' + escapeHtmlJs(d.l) + '</label><div class="pv-num">'
+            + '<button type="button" data-pvs="' + d.k + '" data-d="-1" aria-label="Less">−</button>'
+            + '<input type="number" data-pv="' + d.k + '" min="' + d.min + '" max="' + d.max + '" step="' + d.step + '" value="' + o[d.k] + '" inputmode="numeric">'
+            + '<button type="button" data-pvs="' + d.k + '" data-d="1" aria-label="More">+</button>' + (d.unit ? '<span>' + d.unit + '</span>' : '') + '</div>'
+            + (d.k === 'tfs' || d.k === 'zoom' ? '<div class="pv-num"><input type="range" data-pvr="' + d.k + '" min="' + d.min + '" max="' + d.max + '" step="' + d.step + '" value="' + o[d.k] + '"></div>' : '')
+            + '</div>';
+    }).join('')
+        + '<button type="button" class="pv-reset" id="apsPvReset">Company default</button>'
+        + '<div class="pv-note">These settings are for this slip\'s PDF (and are remembered on this device for the next approval). The company\'s own settings: ERP › Admin Panel › PDF Settings › Packing Slip.</div>';
+}
+function apsPvSet_(k, v, from) {
+    var d = APS_PV_OPTS.find(function (x) { return x.k === k; }); if (!d) return;
+    var c = apsPvClamp_(d, v); if (c === null) return;
+    APS_PV.opt[k] = c;
+    try { localStorage.setItem(APS_PV_LS, JSON.stringify(APS_PV.opt)); } catch (e) {}
+    var box = document.getElementById('apsPvCtl');
+    if (box) {
+        box.querySelectorAll('[data-pv="' + k + '"],[data-pvr="' + k + '"]').forEach(function (el) { if (el !== from) el.value = c; });
+        APS_PV_OPTS.forEach(function (x) { if (x.show) { var f = box.querySelector('[data-pvf="' + x.k + '"]'); if (f) f.style.display = x.show(APS_PV.opt) ? '' : 'none'; } });
+    }
+    apsPvSoon_();
+}
+/* → Promise of the chosen settings, or null (Cancel / Esc). ctx = {F, disp, prepName, prepSig, title} */
+function apsPvAsk_(ctx) {
+    return new Promise(async function (done) {
+        apsPvCss_();
+        var old = document.getElementById('apsPv'); if (old) old.remove();
+        APS_PV.ctx = ctx; APS_PV.done = done; APS_PV.blob = null;
+        try { APS_PV.sty = await pkSlipCfgGet_(); } catch (e) { APS_PV.sty = {}; }
+        APS_PV.opt = apsPvStart_(APS_PV.sty);
+        var ov = document.createElement('div'); ov.id = 'apsPv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('data-no-caps', '1');
+        ov.innerHTML = '<div class="pv-box"><div class="pv-hd"><b>PDF preview</b><span class="sub">' + escapeHtmlJs(ctx.title || '') + '</span></div>'
+            + '<div class="pv-main"><div class="pv-ctl" id="apsPvCtl">' + apsPvCtlHtml_() + '</div>'
+            + '<div class="pv-view" id="apsPvView"><div class="pv-st" id="apsPvSt">Making the preview…</div></div></div>'
+            + '<div class="pv-ft"><button type="button" data-pva="cancel">Cancel</button><button type="button" class="ok" id="apsPvOk" data-pva="ok" disabled>Approve &amp; Save PDF</button></div></div>';
+        document.body.appendChild(ov);
+        var finish = function (v) {
+            clearTimeout(APS_PV.timer); APS_PV.seq++;
+            window.removeEventListener('keydown', key, true);
+            if (APS_PV.url) { URL.revokeObjectURL(APS_PV.url); APS_PV.url = null; }
+            ov.remove(); APS_PV.ctx = null; done(v);
+        };
+        var key = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); } };
+        window.addEventListener('keydown', key, true);
+        ov.addEventListener('click', function (e) {
+            var a = e.target.closest('[data-pva]');
+            if (a) return finish(a.getAttribute('data-pva') === 'ok' ? Object.assign({}, APS_PV.opt) : null);
+            var st = e.target.closest('[data-pvs]');
+            if (st) { var d = APS_PV_OPTS.find(function (x) { return x.k === st.getAttribute('data-pvs'); }); return apsPvSet_(d.k, Number(APS_PV.opt[d.k]) + d.step * Number(st.getAttribute('data-d'))); }
+            if (e.target.id === 'apsPvReset') {
+                APS_PV.opt = apsPvDefault_(APS_PV.sty);
+                try { localStorage.removeItem(APS_PV_LS); } catch (x) {}
+                document.getElementById('apsPvCtl').innerHTML = apsPvCtlHtml_(); apsPvSoon_();
+            }
+        });
+        ov.addEventListener('input', function (e) {
+            var k = e.target.getAttribute('data-pvr'); if (k) return apsPvSet_(k, e.target.value, e.target);
+            k = e.target.getAttribute('data-pv'); if (k && e.target.tagName === 'INPUT' && e.target.value !== '') apsPvSet_(k, e.target.value, e.target);
+        });
+        ov.addEventListener('change', function (e) {
+            var k = e.target.getAttribute('data-pv'); if (!k) return;
+            apsPvSet_(k, e.target.value, e.target.tagName === 'SELECT' ? e.target : null);
+            if (e.target.tagName === 'INPUT') e.target.value = APS_PV.opt[k];
+        });
+        apsPvRender_();
+    });
+}
 async function apsApprove(force) {
     var r = APS.cur; if (!r || !apsAllTicked_() || !APS.canApprove) return;
-    if (force !== true && !confirm('Approve ' + r.reqNo + ' (' + (r.party || '') + ')?\n\nThe packing slip is saved and its PDF made now.')) return;
+    if (force !== true && document.getElementById('apsPv')) return;   // the preview is already open
     if ((typeof _editMode !== 'undefined' && _editMode) || APS.edit) { alert('A slip / request is open for editing in the form. Finish or cancel it first.'); return; }
     if (isSubmitting) return;
+    // PDF PREVIEW BEFORE SAVE: the slip's PDF with live settings; nothing is saved until "Approve & Save PDF"
+    if (force !== true) {
+        var pvF = JSON.parse(JSON.stringify(r.form || {})); pvF.dispatch = pvF.dispatch || {}; pvF.header = pvF.header || {};
+        var pvMine = null, pvPrep = null;
+        try { pvPrep = await getSignatureForUsername(r.madeBy); } catch (e) { pvPrep = null; }
+        try { pvMine = (session && session.signature === 'saved') ? await getMySignatureImage() : null; } catch (e) { pvMine = null; }
+        var pvDisp = Object.assign({}, pvF.dispatch, { checkedBy: { name: (session && (session.fullName || session.username)) || '', sign: pvMine, at: new Date().toISOString() } });
+        var pvOpt = await apsPvAsk_({ F: pvF, disp: pvDisp, prepName: r.madeByName || '', prepSig: pvPrep,
+            title: r.reqNo + ' · ' + (r.party || '') + (r.tempo ? ' · ' + r.tempo : '') + ' · check the PDF, then Approve & Save' });
+        if (!pvOpt) return;
+        APS.pvOpt = pvOpt;
+        if (isSubmitting || APS.cur !== r) return;
+    }
+    var PV = APS.pvOpt || apsPvStart_(await pkSlipCfgGet_());
     isSubmitting = true;
     var okBtn = document.getElementById('aps-m-ok'); okBtn.disabled = true; okBtn.textContent = 'Approving...';
     var claimed = false, req = null;
@@ -8751,8 +9098,8 @@ async function apsApprove(force) {
             var disp = Object.assign({}, F.dispatch, {
                 checkedBy: { name: (done && done.checkedBy) || (session && (session.fullName || session.username)) || '', sign: mySig, at: (done && done.checkedAt) || new Date().toISOString() }
             });
-            fullBlob = await generatePackingSlipPdfClient(slipNo, F.header, F.items, disp, result.totalPcs, result.totalWeight, F.packingType,
-                SLIP_FULL_COPIES, req.madeByName || r.madeByName || '', prepSig);
+            // the settings chosen in the preview (apsPvPdf_ = the same maker the preview used)
+            fullBlob = await apsPvPdf_(PV, slipNo, F, disp, req.madeByName || r.madeByName || '', prepSig, result.totalPcs, result.totalWeight);
             downloadPdfBlob(fullBlob, buildSlipFileName(slipNo, F.header, disp));
         } catch (genErr) {
             console.error('[PS approval] PDF', genErr);

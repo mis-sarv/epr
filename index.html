@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261224b"></script><script src="sync-button.js?v=20261208a" defer></script><script src="nb-switch.js?v=20261217b"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css?v=20261208a"><link rel="stylesheet" href="erp-shell.css?v=20261214b"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
+<!doctype html><html lang="en"><head><script src="offline-sync.js?v=20261224l"></script><script src="sync-button.js?v=20261224j" defer></script><script src="nb-switch.js?v=20261217b"></script><script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script><script src="sso-preboot.js"></script><script src="sso-gate.js"></script><script>/* The login window now lives only on launcher.html. Without a token the ERP redirects there before it opens (sso-gate.js requireSession()). The typeof check matters: if sso-gate.js is missing from the folder this line would throw and the reason would be buried in the console; now it is stated clearly. */if(typeof SARV_GATE!=="undefined")SARV_GATE.requireSession();else console.error("[SARV] sso-gate.js did not load. Keep that file in the same folder as the apps, or the login gate will not work.");</script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>SARV INDIA · Combined Store & Purchase</title><link rel="stylesheet" href="store.css?v=20261208a"><link rel="stylesheet" href="erp-shell.css?v=20261224a"><link rel="stylesheet" href="store-mytasks.css"><link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a"><link rel="stylesheet" href="ios-skin-erp.css?v=20261120a"><link rel="stylesheet" href="erp-responsive.css?v=20261208c"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script><script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script><!-- SPEED (2026-12-04): the three PDF libraries (~1.3 MB) are defer: downloaded while the page is read, run in this order right before DOMContentLoaded, so they no longer hold up the first paint. Nothing uses them at load (PDFs are made on a click or by the workers after 8 s / 20 s). Only these CDN libraries: the ERP's own scripts stay classic, never defer. --></head><body>
 
 <div id="sarvLoginGate" style="position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;">
@@ -3700,7 +3700,6 @@
                         <span class="totals-pill"><span class="lbl">Showing</span><span class="val" id="p_poRepCount">0</span></span>
                         <span class="totals-pill highlight"><span class="lbl">PO Pending</span><span class="val" id="p_poRepNoPo">0</span></span>
                         <span class="totals-pill success"><span class="lbl">Fully Received</span><span class="val" id="p_poRepDone">0</span></span>
-                        <span class="totals-pill"><span class="lbl">Requester Informed</span><span class="val" id="p_poRepInformed">0</span></span>
                     </div>
 
                     <!-- Help text: closed by default so the table starts higher up; one
@@ -3712,16 +3711,13 @@
                         <b>SIHF-II/2026-27/1913 &rarr; 1913</b>, <b>NB/2/2026-27/1250 &rarr; NB1250</b>) &mdash;
                         the full number shows on hover, and clicking opens that document's PDF.<br>
                         When a PR has several POs, or a PO has several Inwards, each PO / Inward gets its own row; the PR and PO columns stay merged across those rows.<br>
-                        Only <b>Inform to Requester</b> is ticked by hand. It needs your role's PIN, and
-                        once ticked it is <b>locked</b>; removing it needs an <b>Admin login + Admin PIN</b>.
-                        <b>MD Approved</b>, <b>PO Sent to Vendor</b> and <b>Bill Checked by GM / MD</b> update automatically from the mobile app's
-                        PO Sender and Store Check.<br>
+                        <b>MD Approved</b> and <b>PO Sent to Vendor</b> update automatically from the mobile app's PO Sender.<br>
                         <b>Delivery Revise &amp; Remarks</b> : when the PO Sender, in the mobile app's <b>PO Follow-up</b> tab,
                         records the vendor's new delivery date, it shows here (latest first). Click
                         <b>History</b> in the cell to see every follow-up entry: date, remark, who made it and when.
                         The PO's original <b>Delivery Date of PO</b> does not change; it stays what was sent to the vendor.<br>
                         Click a <b>PO Status</b> badge (or <b>PR details</b> where there is no PO) for the full PR &rarr; PO &rarr; Inward view:
-                        approval journey, item-wise ordered / received / pending, every receipt with its sign-offs, and the vendor follow-up history.
+                        approval journey, item-wise ordered / received / pending, every receipt, and the vendor follow-up history.
                         While typing in <b>Search</b>, matching values from every column are suggested below the box.
                         </div>
                     </details>
@@ -3752,9 +3748,7 @@
                                     <th style="background:#fff2cc;" title="The latest revised delivery date the PO Sender got from the vendor in the mobile app's PO Follow-up tab. Click the link in the cell for the full history.">Delivery Revise &amp; Remarks</th>
                                     <th style="background:#e2efda;">PO Status</th>
                                     <th style="background:#f9cedc;">Inward No.</th>
-                                    <th style="background:#dbe5f1; text-align:center;">Inform to Requester</th>
-                                    <th style="background:#dbe5f1; text-align:center;" title="Ticks ✔ automatically once the GM checks it in the mobile app's Store Check tab">Bill Checked by GM</th>
-                                    <th style="background:#dbe5f1; text-align:center;" title="Ticks ✔ automatically once the MD does the Store Check after the GM">Bill Checked by MD</th>
+                                    <!-- 2026-12-24: Inform to Requester / Bill Checked by GM / Bill Checked by MD removed (the user's decision) -->
                                 </tr>
                                 <!-- Column filters — each one a dropdown list of the values in that column,
                                      multi-select (see openFuColFilter_). -->
@@ -3772,9 +3766,6 @@
                                     <th><button type="button" class="fu-colf" data-col="revised" title="Filter: click to choose one or more values">All &#9662;</button></th>
                                     <th><button type="button" class="fu-colf" data-col="status" title="Filter: click to choose one or more values">All &#9662;</button></th>
                                     <th><button type="button" class="fu-colf" data-col="inward" title="Filter: click to choose one or more values">All &#9662;</button></th>
-                                    <th><button type="button" class="fu-colf" data-col="informed" title="Filter: click to choose one or more values">All &#9662;</button></th>
-                                    <th><button type="button" class="fu-colf" data-col="gm" title="Filter: click to choose one or more values">All &#9662;</button></th>
-                                    <th><button type="button" class="fu-colf" data-col="md" title="Filter: click to choose one or more values">All &#9662;</button></th>
                                 </tr>
                             </thead>
                             <tbody id="p_poReportBody"></tbody>
@@ -4380,7 +4371,8 @@
 <script src="series-cfg.js?v=20261223a"></script>
 <script src="fabric-fields.js?v=20261218h"></script>
 <script src="brand-fields.js?v=20261218a"></script>
-<script src="store-core.js?v=20261224c"></script>
+<script src="packing-slip-style.js?v=20261224a"></script>
+<script src="store-core.js?v=20261224q"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
@@ -4502,14 +4494,14 @@
 <script src="store-design-master.js?v=20261210a"></script>
 
 <script src="store-nav-keys.js"></script>
-<script src="store-mytasks.js"></script>
+<script src="store-mytasks.js?v=20261224a"></script>
 
 <!-- ERP navigation shell — LAST on purpose. It wraps sarvGoHome /
      sarvNavigateFromHome / activatePanel, which store-core.js declares, so it
      has to evaluate after that file. Remove this tag and the erp-shell.css
      <link> in <head> and the app is exactly the app it was before. -->
 <!-- store-intertransfer.js (the old popup) is no longer loaded: Store Inter-Transfer is the page store-transfer.html (2026-12-12) -->
-<script src="erp-shell.js?v=20261224a"></script>
+<script src="erp-shell.js?v=20261224b"></script>
 <!-- Floating "← Apps" button. The file decides by itself whether to show it (not inside an iframe, and not without a single-login session). See app-back.js. -->
 <script src="app-back.js?v=20261203a"></script>
 <!-- PR → PO Follow-up › Download Report (window.PoFuReport, opened by store-core.js sarvPoFuReportOpen_) -->

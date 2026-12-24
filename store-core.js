@@ -9593,7 +9593,7 @@ async function sarvLoadSettings_(){
   if(!SB_READY)return;
   try{
     // pdf_layout = Admin Panel › PDF Settings (SARV_PDF_CFG); missing = every PDF on its built-in layout.
-    const q=await SB.from('app_settings').select('key,value').in('key',['role_permissions','tab_visibility','pdf_layout','erp_shortcuts','number_series','gate_nb_hidden']);
+    const q=await SB.from('app_settings').select('key,value').in('key',['role_permissions','tab_visibility','pdf_layout','erp_shortcuts','number_series','gate_nb_hidden','pdf_logo','pk_slip_layout']);
     if(q.error)throw q.error;
     sarvSettings={role_permissions:null,tab_visibility:null};
     // erp_shortcuts → window.SARV_SHORTCUTS, read live by erp-shell's keyboard-shortcut engine.
@@ -9602,7 +9602,9 @@ async function sarvLoadSettings_(){
     if(window.SarvSeries)SarvSeries.set(null);
     // gate_nb_hidden = the Admin / MD's "hide the NB sections" switch (launcher: Sarv India logo x5 + PIN); no row = shown
     if(window.SarvNb)SarvNb.set(((q.data||[]).find(r=>r.key==='gate_nb_hidden')||{}).value||{});
-    (q.data||[]).forEach(r=>{if(r.key==='gate_nb_hidden')return;if(r.key==='number_series'){if(window.SarvSeries)SarvSeries.set(r.value);}else if(r.key==='pdf_layout')SARV_PDF_CFG=r.value||{};else if(r.key==='erp_shortcuts')window.SARV_SHORTCUTS=(r.value&&typeof r.value==='object')?r.value:{};else sarvSettings[r.key]=r.value||null;});
+    SARV_PDF_LOGO=(((q.data||[]).find(r=>r.key==='pdf_logo')||{}).value)||null;
+    SARV_PK_SLIP=(((q.data||[]).find(r=>r.key==='pk_slip_layout')||{}).value)||null;   // PDF Settings › Packing Slip (one for the company)
+    (q.data||[]).forEach(r=>{if(r.key==='gate_nb_hidden'||r.key==='pdf_logo'||r.key==='pk_slip_layout')return;if(r.key==='number_series'){if(window.SarvSeries)SarvSeries.set(r.value);}else if(r.key==='pdf_layout')SARV_PDF_CFG=r.value||{};else if(r.key==='erp_shortcuts')window.SARV_SHORTCUTS=(r.value&&typeof r.value==='object')?r.value:{};else sarvSettings[r.key]=r.value||null;});
     sarvSettingsMissing=false;
   }catch(e){
     sarvSettingsMissing=true;
@@ -13951,6 +13953,10 @@ async function sarvItemReqPick_(name,many){   // many = a Bulk Add sheet: "<n> n
 async function sarvItemReqSend_(payload){
   // The Admin adds a new item at once (2026-12-09, the user's decision): the same direct path as a server without the migration.
   if(isAdmin())return {mode:'direct'};
+  /* A NON-STOCK item (Stock = No: only a name to order / issue by, never in any stock figure) is added at once by anyone
+     who may add items, no approval (2026-12-24, the user's decision). Only when this database has the track_stock column
+     (some item carries it): without it saveItemRow_ would drop the flag and the "direct" item would be a STOCK item. */
+  if(payload&&payload.track_stock===false&&(sarvItemCatalog||[]).some(it=>it&&it.track_stock!==undefined))return {mode:'direct'};
   try{
     const who=await sarvItemReqPick_(payload.name);
     if(!who)return {mode:'cancel'};
@@ -21948,6 +21954,23 @@ window.cancelStoreEdit=function(kind){
 window.editStoreRecord=async function(kind,id,no){
   if(!SB_READY)return showToast('Please configure the Supabase URL/key','warn');
   if(!id)return showToast('The record id was not found. Please refresh Reports.','warn');
+  /* TAB COPIES: the form this record opens in is busy with ANOTHER entry (an edit or typed data): ask whether the record opens in a
+     NEW tab (a separate copy of the form, erp-shell.js › erpShellOpenFrame; the approval is asked there) or replaces it here.
+     Never inside a copy (it is a fresh page). */
+  let sarvEditHere=false;
+  if(!window.__ERP_EMBED&&typeof window.erpShellOpenFrame==='function'){
+    const isOut0=kind==='outward', why=window.sarvFormBusy_(isOut0?'OUT':'IN');
+    const sameNo=String((isOut0?sarvEditingOutwardNo:sarvEditingInwardNo)||'')===String(no||'');
+    if(why&&!sameNo){
+      const msg=escText(no)+' opens in the '+(isOut0?'Outward / Issue':'Inward')+' form, which is busy: '+why+'.\n\nOpen '+no+' in a NEW tab (the open form stays as it is), or replace it here?';
+      let c=null;
+      if(window.IosDialog&&IosDialog.choose)c=await IosDialog.choose(msg.replace(/&amp;/g,'&'),[{label:'Open in a new tab',value:'tab',bold:true},{label:'Replace here',value:'here'},{label:'Cancel',value:'',cancel:true}],{title:'Edit '+no});
+      else c=window.confirm(msg+'\n\nOK = new tab, Cancel = replace here')?'tab':'here';
+      if(c==='tab'){window.erpShellOpenFrame(null,{edit:kind+'|'+id+'|'+no,title:'Edit '+no});return;}
+      if(c!=='here')return;
+      sarvEditHere=true;
+    }
+  }
   if(!await sarvRcrGate_('EDIT',kind,id,no))return;   // RECORD CHANGE APPROVAL: the MD's approval (or the old Edit right without the migration)
   // STORE INTER-TRANSFER (2026-12-23): a Send / Receipt of Store Inter-Transfer is edited in its own page (store-transfer.html), not in Material Outward / Inward
   try{
@@ -21957,7 +21980,7 @@ window.editStoreRecord=async function(kind,id,no){
     if(h&&(isOut?(h.nature_of_dispatch==='Transfer'&&/^Inter-Transfer /.test(h.notes||'')):(h.nature_of_inward==='Transfer'&&/^Inter-Transfer received/.test(h.notes||''))))return sarvOpenTransferEdit_(kind,h);
   }catch(e){console.warn('[SARV] Inter-Transfer check before edit:',e.message||e);}
   const busy=sarvEditingInwardNo||sarvEditingOutwardNo;
-  if(busy&&busy!==no&&!window.confirm(busy+' is open in edit mode.\nLeave it and open '+no+'?'))return;
+  if(!sarvEditHere&&busy&&busy!==no&&!window.confirm(busy+' is open in edit mode.\nLeave it and open '+no+'?'))return;
   try{
     if(kind==='outward')await loadOutwardForEdit(id,no);
     else await loadInwardForEdit(id,no);
@@ -22730,7 +22753,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     // Pre-load Requirement No. so it's visible immediately on the
     // Personnel Item Requirement Form, not just after a save/clear.
     nextNo('REQ').then(no=>{const e=byId('p_reqNoField');if(e)e.value=no;}).catch(()=>{});
-    sarvLoadMasterLists_();
+    window.sarvMastersP=sarvLoadMasterLists_();   // TAB COPIES: a copy opened on an edit waits for these lists (erp-shell.js navPush)
   }
   // Lot No. / Machine Name fields are ISSUE-only — hidden for every other
   // Entry Type (Inward's Entry Type never has an ISSUE option, so on the
@@ -23367,14 +23390,23 @@ window.addEventListener('DOMContentLoaded',()=>{
                                    (excess past the PO's allowed %, or a rate other than the PO's: stripColorNeeded_)
     The rate line under a PO strip keeps docStripRateColor_ (red only when that row went past the PO). */
  function docStripPdfColours_(p,lines){
-   const B=STRIP_COLOR.black,need=!p.plain;
+   // SUB-ROW COLOURS (Admin Panel › PDF Settings › PO / PR sub-row colours): sarvPdfCol_ gives the Admin's colour, else this built-in look.
+   const B=STRIP_COLOR.black,mode=docStripMode_(),need=docStripNeed_(p);
+   const C=(k,d)=>sarvPdfCol_(k,d);
    return lines.map(segs=>segs.map(s=>{
+     if(mode==='BLACK')return {lbl:s.lbl,t:s.t,c:B,bg:null,lc:B,bold:s.bold};
      let c=B,bg=null;
-     if(s.k==='pend'&&pNum(s.n)>0)c=STRIP_COLOR.pendLeft;
-     else if(s.k==='exc'&&need&&pNum(s.n)>0){c=STRIP_COLOR.excess;bg=STRIP_COLOR.excessBg;}
-     return {lbl:s.lbl,t:s.t,c,bg,lc:B,bold:s.bold};
+     if(s.k==='tag')c=C('subTag',B);
+     else if(s.k==='ord')c=C('subOrd',B);
+     else if(s.k==='rec')c=C('subRec',B);
+     else if(s.k==='pend')c=pNum(s.n)>0?C('subPendLeft',STRIP_COLOR.pendLeft):C('subPendDone',B);
+     else if(s.k==='exc'){if(need&&pNum(s.n)>0){c=C('subExcNeed',STRIP_COLOR.excess);bg=C('subExcNeedBg',STRIP_COLOR.excessBg);}else c=C('subExc',B);}
+     return {lbl:s.lbl,t:s.t,c,bg,lc:C('subCap',B),bold:s.bold};
    }));
  }
+ function docStripMode_(){try{const m=sarvPdfOpt_('store','subMode');return m==='ALWAYS'||m==='BLACK'?m:'NEED';}catch(e){return 'NEED';}}
+ // Does this PO / PR row print in its colours? NEED = only a row that needed the MD's approval (stripColorNeeded_ → not plain)
+ function docStripNeed_(p){const m=docStripMode_();return m==='ALWAYS'||(m==='NEED'&&!(p&&p.plain));}
  /* ── PR / PO sub-row on the printed In / Out PDF: black unless needed ──
     The coloured figures (red / green Pending, purple + yellow Excess, blue / green
     tag, red rate line) are for a receipt that needs somebody's eye. On the PDF
@@ -23404,6 +23436,11 @@ window.addEventListener('DOMContentLoaded',()=>{
    return p;
  }
  function docStripRateColor_(p){
+   if(p&&p.pdf){   // the bill PDF's PO line: the Admin's scheme (SUB-ROW COLOURS)
+     if(docStripMode_()==='BLACK')return STRIP_COLOR.black;
+     if(docStripRateAlert_(p))return sarvPdfCol_('subRateAlert',STRIP_COLOR.alert);
+     return docStripNeed_(p)?sarvPdfCol_('subRate',STRIP_COLOR.info):STRIP_COLOR.black;
+   }
    return docStripRateAlert_(p)?STRIP_COLOR.alert:(p&&p.plain?STRIP_COLOR.black:STRIP_COLOR.info);
  }
  function docStripLinesColoured_(p){
@@ -23800,7 +23837,7 @@ window.addEventListener('DOMContentLoaded',()=>{
        const fmtDisc=itDiscPct>0?(itDiscPct%1===0?String(parseInt(itDiscPct))+'%':itDiscPct.toFixed(2)+'%'):'-';
        /* RETURN EXPENSE ROWS: an expense prints as a SUB-ROW right under its Against Item (inwExpMerge_ put it there):
           indented, shaded, "↳ EXPENSE · TYPE" + its description; one whose item is not on the bill keeps "AGAINST ..." */
-       if(it.isExpense)itemRows+='<tr style="background:#fff7ed;"><td style="padding-left:16px;"><span style="color:#9a3412;font-weight:700;">&#8627; '+pEsc(it.name||'EXPENSE')+'</span><br><small style="color:#555">'+pEsc(it.desc||'')+(it.make?' · MAKE: '+pEsc(it.make):'')+'</small></td><td style="text-align:center;">';
+       if(it.isExpense)itemRows+='<tr style="background:'+sarvPdfCol_('expBg','#fff7ed')+';'+(sarvPdfColSet_('expText')?'color:'+sarvPdfColSet_('expText')+';':'')+'"><td style="padding-left:16px;"><span style="color:'+sarvPdfCol_('expName','#7c2d12')+';font-weight:700;">&#8627; '+pEsc(it.name||'EXPENSE')+'</span><br><small style="color:#555">'+pEsc(it.desc||'')+(it.make?' · MAKE: '+pEsc(it.make):'')+'</small></td><td style="text-align:center;">';
        else itemRows+='<tr><td><strong>'+pEsc(it.name||it.itemName||'-')+'</strong><br><small style="color:#555">'+pEsc(it.desc||it.itemDesc||'')+'</small>'+(it.isCostYarn?'':'<br><small style="color:#555">MAKE: '+pEsc(it.make||'-')+' | Cat: '+pEsc(it.cat||it.category||'-')+'</small>')+'</td><td style="text-align:center;">';
        itemRows+=''+pEsc(it.qty||0)+' '+pEsc(it.uom||'')+'</td><td style="text-align:center;">'+nWt_(it.weight)+' '+pEsc(it.wunit||it.wUnit||'KGS')+'</td><td style="text-align:right;">'+pMoneyX(it.listPrice)+'</td><td style="text-align:center;font-size:8px;">'+fmtDisc+'</td><td style="text-align:right;">'+pMoneyX(it.rate)+'</td><td style="text-align:right;font-weight:700;">'+pMoneyX(it.total||it.line_total)+'</td></tr>';
        /* Against a PO / PR: right under the item, the same strip the entry form
@@ -23820,7 +23857,7 @@ window.addEventListener('DOMContentLoaded',()=>{
          const line=(segs,mt)=>'<div'+(mt?' style="margin-top:1px;"':'')+'>'
            +segs.map(s=>'<span style="margin-right:12px;white-space:nowrap;">'+seg(s)+'</span>').join('')
            +'</div>';
-         itemRows+='<tr style="background:#f8fafc;"><td colspan="7" style="padding:2px 6px;font-size:8px;color:#334155;">'
+         itemRows+='<tr style="background:'+sarvPdfCol_('subBg','#f8fafc')+';"><td colspan="7" style="padding:2px 6px;font-size:8px;color:#334155;">'
            +docStripLines_(strip).map((segs,i)=>line(segs,i>0)).join('')
            // The third line: the PO's own rate. It now prints on every PO receipt;
            // red only when the receipt went beyond the PO.
@@ -23889,7 +23926,7 @@ window.addEventListener('DOMContentLoaded',()=>{
           '<tr><td>Freight Expenses (+):</td><td style="text-align:right">'+pMoneyX(d.freight||d.freightExp)+'</td></tr>'+
           '<tr><td>Taxable Value:</td><td style="text-align:right;font-weight:700">'+pMoneyX(d.taxable)+'</td></tr>'+
          '<tr><td>Total Applied Tax ('+(pNum(d.gstRate)%1===0?pNum(d.gstRate):pNum(d.gstRate).toFixed(2))+'% GST):</td><td style="text-align:right">'+pMoneyX(d.totalTax)+'</td></tr>'+
-          '<tr><td>Round off. (+/-):</td><td style="text-align:right">'+pMoneyX(d.roundOff)+'</td></tr>'+
+          '<tr><td>Round off. (+/-):</td><td style="text-align:right">₹'+sarvPdfRoundTxt_(d.roundOff)+'</td></tr>'+
           (d.foc&&Math.abs(pNum(d.finalAmt))<0.005
             ?'<tr class="grand"><td>NO AMOUNT TO BE PAID</td><td style="text-align:right;color:#2563eb;font-size:10px;font-weight:700">FOC</td></tr>'   // FOC with nothing to pay (2026-12-21)
             :'<tr class="grand"><td>FINAL NET AMOUNT:</td><td style="text-align:right">'+pMoney(d.finalAmt)+'</td></tr>')+
@@ -23940,7 +23977,7 @@ window.addEventListener('DOMContentLoaded',()=>{
          const line=(segs,mt)=>'<div'+(mt?' style="margin-top:1px;"':'')+'>'
            +segs.map(s=>'<span style="margin-right:12px;white-space:nowrap;">'+seg(s)+'</span>').join('')
            +'</div>';
-         itemRows+='<tr style="background:#faf5ff;"><td colspan="5" style="padding:2px 6px;font-size:8px;color:#334155;">'
+         itemRows+='<tr style="background:'+sarvPdfCol_('lotBg','#faf5ff')+';"><td colspan="5" style="padding:2px 6px;font-size:8px;color:#334155;">'
            +docStripLines_(strip).map((segs,i)=>line(segs,i>0)).join('')
            +'</td></tr>';
        }
@@ -24095,6 +24132,8 @@ window.addEventListener('DOMContentLoaded',()=>{
       the look (bold / colour / CAPS / hide) is applied where it is drawn
       (sarvPdfElDoc_). A hidden element keeps its space. */
    const EL=sarvPdfEl_('store');
+   // DRAG AND DROP: a flow block moved up / down = the running y moves by that much before it (everything after follows)
+   const POSF=sarvPdfPos_('store'),FDY=k=>(POSF[k]&&POSF[k].dy)||0;
    const FS=(r,b)=>b*(((EL[r]||{}).size)||100)/100;
    const TX=(r,t)=>{const e=EL[r];return e&&e.text?String(e.text):t;};
    const R=r=>{doc.__role=r;doc.__orig=null;};
@@ -24106,6 +24145,7 @@ window.addEventListener('DOMContentLoaded',()=>{
    // The tag never takes more than a third of the copy's width (a long new name is drawn smaller), so the heading always has room.
    let tagLastW=0;
    const tag=t=>{
+     const pm=doc.__mv;doc.__mv=tagRole;   // DRAG AND DROP: the copy title box moves with its text
      R(tagRole);doc.setFont(undefined,'bold'); doc.setTextColor(0,0,0);
      let tf=FS(tagRole,8*K);doc.setFontSize(tf);
      while(tf>5&&doc.getTextWidth(t)+6>w*0.34){tf-=0.2;doc.setFontSize(tf);}
@@ -24113,16 +24153,19 @@ window.addEventListener('DOMContentLoaded',()=>{
      doc.setDrawColor(0,0,0); doc.setLineWidth(0.35);
      doc.rect(x+w-tagW,y,tagW,tagH);
      doc.text(t,x+w-tagW/2,y+tagH*0.69,{align:'center'});
+     doc.__mv=pm;
      return tagH;
    };
    const contdTop=()=>{
      if(!showSec.contd)return y+5.5*K+3;   // the tag switched off: same space kept, so the layout does not change
+     const pm=doc.__mv;doc.__mv=null;   // a page break inside a moved block: the new page's tag is not part of that block
      const h=tag(titleTx+' (contd.)');
      R('contd');doc.setFont(undefined,'bold');
      const dno=String((isOut?(d.outwardNo||''):(d.inwardNo||''))||'');
      fitFs(dno,FS('contd',8*K),w-tagLastW-4);   // left of the tag, never into it
      doc.text(dno,x,y+h*0.69);
      doc.setFont(undefined,'normal');
+     doc.__mv=pm;
      return y+h+3;
    };
    const contdDone={};   // pages that already carry this copy's "(contd.)" tag
@@ -24168,18 +24211,22 @@ window.addEventListener('DOMContentLoaded',()=>{
        const room=Math.min(95,(w-Math.max(cW,tW))/2-5), need=(mods+20)*BAR_MOD;
        if(room>=need){
          const bw=Math.min(room,(mods+20)*0.34);
+         doc.__mv='code.gate';   // DRAG AND DROP: the barcode + its number move together
          if(SarvQR.drawBarcodePdf(doc,d.__gateBar,x,y+0.6,bw,BAR_H)){
            doc.setFont(undefined,'normal');doc.setFontSize(6.5*K);doc.setTextColor(0,0,0);
            doc.text(String(d.__gateBar),x+bw/2,y+0.6+BAR_H+2.6*K,{align:'center'});
            qrW=bw+2; bandH=Math.max(bandH,BAR_H+3.6*K+1.2); barLeft=true;
          }
+         doc.__mv=null;
        }
      }
    }
+   doc.__mv='code.gate';
    if(!barLeft&&!trQr&&d.__gateQr&&window.SarvQR&&SarvQR.drawPdf(doc,d.__gateQr,x,y,QR_MM)){
      qrW=QR_MM+2; bandH=Math.max(bandH,QR_MM+1.2);
    }
-   const hy=y+(bandH-13.2*K)/2;   // the heading's own top, centred in the band
+   doc.__mv=null;
+   let hy=y+(bandH-13.2*K)/2;   // the heading's own top, centred in the band
    /* GATE ENTRY LINK: the gate's Inward entry this bill was booked against, one small line right under the
       tag box (Supplier / Account Copy alike), right-aligned with it; never wider than a third of the copy. */
    let geW=0;
@@ -24191,7 +24238,14 @@ window.addEventListener('DOMContentLoaded',()=>{
      doc.text(gt,x+w,y+Math.max(5.5*K,FS(tagRole,8*K)*0.55)+3.4*K,{align:'right'});
    }
    // Header, centred; shrunk if it would reach the tag box / gate entry line on the right (or the QR on the left).
-   const headRoom=w-2*Math.max(tagW,qrW,geW)-6;
+   /* LOGO (PDF Settings › Store › Logo): beside the heading, left or right of it; the band grows when the logo is taller and the
+      heading's room shrinks by the logo on BOTH sides, so it stays centred and never runs into it. */
+   const LG=sarvPdfLogo_('store');
+   if(LG){LG.w=Math.min(LG.w,w*0.3);LG.h=LG.w*(LG.h/(+sarvPdfOpt_('store','logoW')||LG.w));if(LG.h+1.2>bandH)bandH=LG.h+1.2;}
+   hy=y+(bandH-13.2*K)/2;   // again: the logo may have grown the band
+   // the logo sits at the band's edge (left: after the gate code; right: before the copy name box), the heading keeps the middle
+   const lgL=LG&&LG.pos!=='HR'?LG.w+2:0, lgR=LG&&LG.pos==='HR'?LG.w+2:0;
+   const headRoom=w-2*Math.max(tagW+lgR,qrW+lgL,geW+lgR)-6;
    const code=TX('head.code',sarvStoreCode_(d&&d.store));
    doc.setFont(undefined,'bold');
    R('head.code');fitFs(code,FS('head.code',15*K),headRoom);
@@ -24201,6 +24255,10 @@ window.addEventListener('DOMContentLoaded',()=>{
    R('head.type');fitFs(String(et),FS('head.type',9.5*K),headRoom); doc.setTextColor(etColor[0],etColor[1],etColor[2]);
    doc.text(String(et),x+w/2,hy+10.8*K,{align:'center'});
    doc.setTextColor(0,0,0);
+   if(LG)try{
+     const lx=LG.pos==='HR'?x+w-Math.max(tagW,geW)-2-LG.w:x+qrW;
+     doc.__mv='img.logo';doc.addImage(LG.src,LG.type,lx,y+(bandH-LG.h)/2,LG.w,LG.h,'sarvlogo','FAST');doc.__mv=null;
+   }catch(e){doc.__mv=null;console.warn('[SARV PDF] store logo skipped:',e.message||e);}
    doc.setLineWidth(0.5); doc.line(x,y+bandH,x+w,y+bandH);
    let yy=y+bandH+4.6*K;
    /* Gate barcode (sarv-qr.js drawBarcodePdf): the bill number as a long horizontal Code 128, centred in its own
@@ -24208,11 +24266,13 @@ window.addEventListener('DOMContentLoaded',()=>{
       at most 100 mm / 62 % of the copy. d.__gateBar is set by buildStoreNativePdfBlob (PDF Settings › Gate code). */
    if(gMode==='BOTH'&&d.__gateBar&&window.SarvQR&&SarvQR.drawBarcodePdf){
      const bw=Math.min(100,w*0.62),bh=10,by=y+bandH+1.8;
+     doc.__mv='code.bar';   // DRAG AND DROP (cleared right after this strip)
      if(SarvQR.drawBarcodePdf(doc,d.__gateBar,x+(w-bw)/2,by,bw,bh)){
        doc.setFont(undefined,'normal');doc.setFontSize(6.5*K);doc.setTextColor(0,0,0);
        doc.text(String(d.__gateBar),x+w/2,by+bh+2.6*K,{align:'center'});
        yy=by+bh+3.4*K+4.6*K;
      }
+     doc.__mv=null;
    }
    // Meta info — two columns of label/value pairs, full width under the heading band (and the QR)
    const halfW=(w-4)/2;
@@ -24284,10 +24344,11 @@ window.addEventListener('DOMContentLoaded',()=>{
       the row's original label. A row not in the saved order (a new one, or one
       that only some entries have, like Machine) keeps its own column, after the
       arranged ones. The original order is kept for the Arrange panel. */
+   const metaKind=isRet?'RET':trIn?'TRIN':!isOut?'IN':trOut?'TROUT':(kind==='ISSUE'||String((d&&d.entryType)||'').trim().toUpperCase()==='ISSUE')?'ISS':'OUT';   // ARRANGE DETAILS PER BILL TYPE
    doc.__metaKeys=doc.__metaKeys||{};
-   doc.__metaKeys[isOut?'OUT':'IN']={left:leftPairs.map(p=>p[0]),right:rightPairs.map(p=>p[0])};
+   doc.__metaKeys[metaKind]={left:leftPairs.map(p=>p[0]),right:rightPairs.map(p=>p[0])};
    {
-     const MO=sarvPdfMeta_(isOut?'OUT':'IN');
+     const MO=sarvPdfMetaFor_(metaKind);
      if(MO){
        const all={};leftPairs.concat(rightPairs).forEach(p=>{all[p[0]]=p;});
        const hid=new Set(MO.hide),used=new Set();
@@ -24301,6 +24362,7 @@ window.addEventListener('DOMContentLoaded',()=>{
    // meta fonts (labels / values can differ, PDF Settings), and the line height of the bigger one, in mm
    const mfsL=FS('meta.label',8*K), mfsV=FS('meta.value',8*K), mlh=Math.max(mfsL,mfsV)*0.5;
    doc.setFontSize(mfsV);
+   yy+=FDY('meta');
    let ly=yy,ry=yy;
    /* Values are wrapped to the width their column actually has, and the next
       pair is pushed down by however many lines that took. A receipt against
@@ -24373,7 +24435,7 @@ window.addEventListener('DOMContentLoaded',()=>{
          const lines=docStripLines_(bits);
          stripRows[body.length]=lines;      // the row about to be pushed
          body.push([{content:'',colSpan:7,
-           styles:{fillColor:[248,250,252],minCellHeight:1.6+lines.length*STRIP_LH,
+           styles:{fillColor:hexRgb_(sarvPdfCol_('subBg','#f8fafc')),minCellHeight:1.6+lines.length*STRIP_LH,
              cellPadding:{top:0.8,bottom:0.8,left:1.6,right:1.6}}}]);
          /* The third line: the PO's own rate, now on every PO receipt. A SEPARATE
             row, not a \n inside the cell above: autoTable gives the whole cell one
@@ -24386,7 +24448,7 @@ window.addEventListener('DOMContentLoaded',()=>{
             centred between the cell's top and bottom borders — the old
             top:0 / bottom:0.8 padding pushed it against the top line. */
          if(rateNote)body.push([{content:rateNote,colSpan:7,
-           styles:{fontSize:STRIP_FS,fontStyle:'bold',halign:'left',valign:'middle',fillColor:[248,250,252],
+           styles:{fontSize:STRIP_FS,fontStyle:'bold',halign:'left',valign:'middle',fillColor:hexRgb_(sarvPdfCol_('subBg','#f8fafc')),
              textColor:hexRgb_(docStripRateColor_(bits)),
              cellPadding:{top:0.5,bottom:0.5,left:1.6,right:1.6}}}]);
        }
@@ -24420,7 +24482,7 @@ window.addEventListener('DOMContentLoaded',()=>{
          const lines=docStripLines_(bits);
          stripRows[body.length]=lines;
          body.push([{content:'',colSpan:5,
-           styles:{fillColor:[250,245,255],minCellHeight:1.6+lines.length*STRIP_LH,
+           styles:{fillColor:hexRgb_(sarvPdfCol_('lotBg','#faf5ff')),minCellHeight:1.6+lines.length*STRIP_LH,
              cellPadding:{top:0.8,bottom:0.8,left:1.6,right:1.6}}}]);
        }
      });
@@ -24458,8 +24520,10 @@ window.addEventListener('DOMContentLoaded',()=>{
    const minSum=mins.reduce((a,b)=>a+b,0),minRoom=w-25;
    if(minSum>minRoom)mins=mins.map(m=>m*minRoom/minSum);
    numCols.forEach((ci,i)=>{columnStyles[ci]={minCellWidth:mins[i],halign:'center'};});
+   yy+=FDY('tbl');
    yy=room(yy,22);   // at least the heading and one row on this page
    const pageW_=doc.internal.pageSize.getWidth(),pageH_=doc.internal.pageSize.getHeight();
+   doc.__mv='tbl';   // DRAG AND DROP: the whole table moves (every page of it)
    doc.autoTable({
      head,body,foot,startY:yy,
      // top = where a continued table starts on its next page (below the "(contd.)" tag);
@@ -24485,8 +24549,9 @@ window.addEventListener('DOMContentLoaded',()=>{
        if(e&&e.bg&&!(data.section==='body'&&(stripRows[data.row.index]||expRows[data.row.index])))data.cell.styles.fillColor=hexRgb_(e.bg);
        // RETURN EXPENSE ROWS: a shaded, smaller sub-row; its first cell indented, in the expense colour
        if(data.section==='body'&&expRows[data.row.index]){
-         const s=data.cell.styles;s.fillColor=[255,247,237];s.fontSize=(s.fontSize||tfs*tk.body)*0.92;
-         if(data.column.index===0){s.textColor=[124,45,18];const p=typeof s.cellPadding==='number'?s.cellPadding:pad;s.cellPadding={top:p,bottom:p,left:p+3.5,right:p};}
+         const s=data.cell.styles;s.fillColor=hexRgb_(sarvPdfCol_('expBg','#fff7ed'));s.fontSize=(s.fontSize||tfs*tk.body)*0.92;
+         const xt=sarvPdfColSet_('expText');if(xt&&data.column.index>0)s.textColor=hexRgb_(xt);
+         if(data.column.index===0){s.textColor=hexRgb_(sarvPdfCol_('expName','#7c2d12'));const p=typeof s.cellPadding==='number'?s.cellPadding:pad;s.cellPadding={top:p,bottom:p,left:p+3.5,right:p};}
        }
      },
      // A page this table moved on to gets the copy's "(contd.)" tag.
@@ -24502,6 +24567,8 @@ window.addEventListener('DOMContentLoaded',()=>{
      }
    });
    yy=doc.lastAutoTable.finalY+3;
+   yy+=FDY('box');
+   doc.__mv='box';   // DRAG AND DROP: the Freight / Totals / Receiver block moves as one (cleared before the Remarks)
    // Freight/summary (Inward) or Receiver details (Outward)
    /* "Label ........ value" on one line inside a box of width bw: the font steps
       down for that line only if label + value would not fit side by side, so a
@@ -24634,7 +24701,7 @@ window.addEventListener('DOMContentLoaded',()=>{
        ['Freight Expenses (+):',nNumX_(d.freight||d.freightExp)],
        ['Taxable Value:',nNumX_(d.taxable)],
        ['Total Applied Tax ({rate}% GST):',nNumX_(d.totalTax)],
-       ['Round off (+/-):',nNumX_(d.roundOff)]
+       ['Round off (+/-):',sarvPdfRoundTxt_(d.roundOff)]
      ];
      // Both boxes as tall as the taller one: heading + 5 lines (freight), 5 lines + the final amount band (totals).
      const finH=ffs*0.62;
@@ -24735,8 +24802,10 @@ window.addEventListener('DOMContentLoaded',()=>{
      // the box's outline
      yy+=1.2;
    }
+   doc.__mv=null;
    // Remarks: as many lines as fit here, the rest on the next page of this copy.
    if(d.remarks&&showSec.remarks){
+     yy+=FDY('remarks');
      const rmfs=FS('remarks',7*K), rmlh=rmfs*0.5;
      R('remarks');doc.setFontSize(rmfs); doc.setFont(undefined,'italic');
      let remLines=doc.splitTextToSize(TX('remarks.label','Remarks:')+' '+d.remarks,w-4);
@@ -24761,7 +24830,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       label and the Printed stamp need 8 mm. So the footer takes 22.5 mm. */
    // (SIG_ABOVE / SIG_BELOW come from PDF Settings, set above.)
    // A checklist that does not fit here goes on to the next page of this copy (nothing is cut).
-   if(showSec.checklist){R('checklist');yy=drawStoreChecklistNative_(doc,kind,d,items,x,yy+1,w,bottomY-SIG_BELOW-SIG_ABOVE,()=>{const v=nextPg();R('checklist');return v;},FS('checklist',7*K));}
+   if(showSec.checklist){yy+=FDY('checklist');R('checklist');doc.__mv='checklist';yy=drawStoreChecklistNative_(doc,kind,d,items,x,yy+1,w,bottomY-SIG_BELOW-SIG_ABOVE,()=>{const v=nextPg();R('checklist');return v;},FS('checklist',7*K));doc.__mv=null;}
    // No room left above the bottom: the footer goes to the next page of this copy.
    if(yy+SIG_ABOVE>bottomY-SIG_BELOW)yy=nextPg();
    const sigY=Math.max(yy+SIG_ABOVE,bottomY-SIG_BELOW);
@@ -24958,6 +25027,7 @@ window.addEventListener('DOMContentLoaded',()=>{
    // Where each signature goes in THIS file (mm, top-left origin), for mobile.html's stamping.
    blob.sigLayout={pw:pageW,ph:pageH,slots:doc.__sigSlots};
    blob.elBoxes=doc.__elBoxes||[];   // PDF Settings › Edit on page: what was drawn where (mm, per page)
+   blob.grpBoxes=Object.values(doc.__grpBoxes||{}).filter(g=>isFinite(g.x0));   // DRAG AND DROP: the frame of every block
    blob.fillBoxes=doc.__fillBoxes||[];  // …and every filled area with its original colour (cell / fill colours)
    blob.metaKeys=doc.__metaKeys||{};  // …and the details rows in their built-in order (Arrange details)
    return blob;
@@ -25415,11 +25485,15 @@ let PR_TEAL=[13,92,83];
 
    let y=M;
    const PP=sarvPdfPal_(d.store);PR_TEAL=PP.head;   // Store 1 burgundy / Store 2 original
+   // LOGO (PDF Settings › PR › Logo): at one end of the company name bar, which grows when the logo is taller
+   const LG=sarvPdfLogo_('pr');if(LG&&LG.w>W*0.3){LG.h*=W*0.3/LG.w;LG.w=W*0.3;}
+   const tbH=LG?Math.max(9,LG.h+1.6):9;
    doc.setFillColor(...PP.title);doc.setDrawColor(0,0,0);doc.setLineWidth(0.35);
-   doc.rect(M,y,W,9,'FD');
+   doc.rect(M,y,W,tbH,'FD');
    doc.setFont(undefined,'bold');doc.setFontSize(16);doc.setTextColor(...PP.titleText);
-   doc.text(SARV_COMPANY.fullName+' '+sarvPdfUnit_(d.store),pageW/2,y+6.3,{align:'center'});
-   y+=9;
+   doc.text(SARV_COMPANY.fullName+' '+sarvPdfUnit_(d.store),pageW/2,y+tbH/2+1.8,{align:'center'});
+   if(LG)try{doc.addImage(LG.src,LG.type,LG.pos==='R'?M+W-1-LG.w:M+1,y+(tbH-LG.h)/2,LG.w,LG.h,'sarvlogo','FAST');}catch(e){console.warn('[SARV PDF] PR logo skipped:',e.message||e);}
+   y+=tbH;
    doc.setFillColor(...PP.sub);doc.rect(M,y,W,6.5,'FD');
    doc.setFontSize(11);doc.setTextColor(...PP.subText);
    doc.text('PURCHASE REQUIREMENT',pageW/2,y+4.6,{align:'center'});
@@ -25983,13 +26057,16 @@ let PR_TEAL=[13,92,83];
    // it never collides with it. Failure here must not abort the whole PDF.
    // The logo doubles as a link to the company website — doc.link() puts a
    // clickable rectangle over exactly the image's area, on every page.
+   // LOGO (PDF Settings › PO › Logo): on / off, width, top right (as before) or top left (the GSTIN line then starts beside it)
+   const LG=sarvPdfLogo_('po');
    try{
-     const logoW=28,logoH=logoW*161/320;
-     doc.addImage(SARV_LOGO_DATA_URL,'PNG',pageW-M-logoW,y,logoW,logoH);
-     doc.link(pageW-M-logoW,y,logoW,logoH,{url:SARV_WEBSITE_URL});
+     if(LG){const lx=LG.pos==='L'?M:pageW-M-LG.w;
+       doc.addImage(LG.src,LG.type,lx,y,LG.w,LG.h,'sarvlogo','FAST');
+       doc.link(lx,y,LG.w,LG.h,{url:SARV_WEBSITE_URL});}
    }catch(e){console.warn('[SARV PDF] PO logo skipped:',e.message||e);}
    doc.setFontSize(9);doc.setFont(undefined,'bold');
-   doc.text('GSTIN: '+(SARV_COMPANY.gstin||''),M,y+4);
+   if(LG&&LG.pos==='L')doc.text('GSTIN: '+(SARV_COMPANY.gstin||''),pageW-M,y+4,{align:'right'});   // logo on the left = the GSTIN line moves to the right
+   else doc.text('GSTIN: '+(SARV_COMPANY.gstin||''),M,y+4);
    doc.setFontSize(12);
    doc.text('PURCHASE ORDER',pageW/2,y+4.5,{align:'center'});
    y+=10;
@@ -31053,7 +31130,7 @@ async function saveRequirementWithPdf(){
    const tb=byId('p_poReportBody');if(!tb)return;
    const full=sarvPoFollowupWithReceived;
    poFollowupRecvUi_();
-   tb.innerHTML='<tr><td colspan="16" style="text-align:center;padding:18px;color:#94a3b8;">'
+   tb.innerHTML='<tr><td colspan="13" style="text-align:center;padding:18px;color:#94a3b8;">'
      +(full?'Loading all PRs, including fully received ones…':'Loading…')+'</td></tr>';
    /* Every one of these goes through fetchAllRows. A plain select is capped at
       1000 rows by PostgREST, and on a follow-up sheet a truncated page does not
@@ -31543,9 +31620,8 @@ async function saveRequirementWithPdf(){
    if(!g.mdApproved||!g.poSent)return true;
    if(!g.statuses.every(s=>['Received','Closed (Short)'].includes(s)))return true;
    if(!g.allInwards.length)return true;
-   if(g.allInwards.some(i=>!inwStoreCheck_(i,'gm')||!inwStoreCheck_(i,'md')))return true;
-   // Every RECEIPT has to have been reported, not just one of them.
-   return !poFollowupAllInformed_(g);
+   // 2026-12-24: Bill Checked by GM / MD and Inform to Requester are no longer columns, so they no longer keep a PR "incomplete"
+   return false;
  }
  /* Filtering is per PR, not per row: a PR matches or it does not, and all of
     its rows come with it. Showing one PO of a PR and silently dropping the
@@ -31748,12 +31824,10 @@ async function saveRequirementWithPdf(){
        +'<td style="background:#fdeaf0;">'+(r.inward?fuDocLink_(r.inward.document_no,g.inwUrlOf(r.inward),'INWARD'):'<span class="fu-nodoc">&ndash;</span>')+'</td>'
        // Per receipt, not merged down the PR — it sits across from the Inward
        // No. in the previous column, which is the receipt it refers to.
-       +'<td class="fu-center">'+fuInformCell_(g,r.inward)+'</td>'
-       +'<td class="fu-center">'+fuBillCell_(r.inward,'gm')+'</td>'
-       +'<td class="fu-center">'+fuBillCell_(r.inward,'md')+'</td>'
+       // 2026-12-24: the Inform to Requester / Bill Checked by GM / MD cells are gone (the user's decision; fuInformCell_ / fuBillCell_ kept, unused)
        +'</tr>';
    }).join('')
-     : '<tr><td colspan="16" style="text-align:center;color:#94a3b8;padding:18px;">'
+     : '<tr><td colspan="13" style="text-align:center;color:#94a3b8;padding:18px;">'
        +(sarvPoFollowupGroups.length?'No PR matches this filter.':'There are no PRs yet.')+'</td></tr>';
    const set=(id,v)=>{const e=byId(id);if(e)e.textContent=v};
    // Counted in PRs, not rows — "12 of 40" meaning rows would be unreadable
@@ -32032,6 +32106,26 @@ async function saveRequirementWithPdf(){
  .fud-t td.n,.fud-t th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}
  .fud-t tr.tot td{background:#f8fafc;font-weight:800;border-top:2px solid #e2e8f0;}
  .fud-t tr.oth td{color:#94a3b8;}
+ #fudPask{position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:14px;font-family:'Segoe UI',system-ui,sans-serif;}
+ #fudPask .fpa{background:#fff;border-radius:12px;width:min(440px,96vw);box-shadow:0 20px 50px rgba(0,0,0,.35);overflow:hidden;color:#0f172a;}
+ #fudPask .fpa-hd{padding:12px 16px;font-size:14px;font-weight:800;background:#0f172a;color:#fff;}
+ #fudPask .fpa-q{padding:12px 16px;border-bottom:1px solid #f1f5f9;}
+ #fudPask .fpa-l{font-size:12.5px;font-weight:700;margin-bottom:8px;}
+ #fudPask .fpa-seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+ #fudPask .fpa-seg button{padding:9px 6px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;color:#334155;}
+ #fudPask .fpa-seg button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff;}
+ #fudPask .fpa-r{display:flex;align-items:center;gap:8px;padding:6px 4px;font-size:12.5px;cursor:pointer;border-radius:6px;}
+ #fudPask .fpa-r:hover{background:#f8fafc;}
+ #fudPask .fpa-r .ds{color:#64748b;font-size:11px;}
+ #fudPask .fpa-ft{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;}
+ #fudPask .fpa-ft button{padding:8px 16px;border-radius:8px;font-size:12.5px;font-weight:800;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#334155;}
+ #fudPask .fpa-ft .fpa-ok{background:#1d4ed8;border-color:#1d4ed8;color:#fff;}
+ .fud-iw tr.grp td{background:#eef2ff;border-top:2px solid #c7d2fe;}
+ .fud-iw tr.grp .nm{font-weight:800;color:#1e3a8a;}
+ .fud-iw tr.grp.oth td{background:#f8fafc;border-top-color:#e2e8f0;}
+ .fud-iw tr.grp.oth .nm{color:#64748b;}
+ .fud-iw tr.sub td:first-child{padding-left:22px;}
+ .fud-iw .fud-pr{display:none;}
  .fud-t tr.fud-polink:hover td{background:#eff6ff;}
  .fud-t .nm{font-weight:700;}
  .fud-t .ds{color:#64748b;font-size:10.5px;}
@@ -32091,7 +32185,7 @@ async function saveRequirementWithPdf(){
      +'<div class="fud-body" id="fudBody"></div></div>';
    document.body.appendChild(m);
    byId('fudClose').onclick=fudClose_;
-   byId('fudPrint').onclick=()=>window.print();
+   byId('fudPrint').onclick=fudPrint_;
    byId('fudRefresh').onclick=()=>{fudCache_.delete(fudCur_.req);openPoFollowupDetail_(fudCur_.req,fudCur_.po);};
    m.addEventListener('mousedown',e=>{if(e.target===m)fudClose_();});
    byId('fudTabs').addEventListener('click',e=>{
@@ -32107,6 +32201,152 @@ async function saveRequirementWithPdf(){
      byId('fudBody').scrollTop=0;
    });
    return m;
+ }
+ /* PRINT (2026-12-24): window.print() on the live page gave a BLANK PDF. The view lives in a position:fixed overlay
+    with its own scrolling box (.fud-body overflow:auto) inside the ERP's own print rules, so the print engine got one
+    clipped viewport tile or nothing (the same fault as the Consumption Report, see printConsumptionReport). Now the
+    view's CURRENT content (the open tab) is copied into a standalone document in ordinary flow (no fixed / overflow /
+    sticky, the screen-only @media print block of FUD_CSS taken out) and printed from a hidden srcdoc iframe; links
+    and the Refresh / Print / Close buttons stay out of the copy. */
+ /* 2026-12-24 (the user's layout): the print has NO pipeline page: the steps (.fud-steps) and the cards (.fud-cards) are left
+    out; it starts with ONE header box = PR No., PO Date, PO No., Vendor, PO Delivery Date and the LATEST delivery date from
+    the vendor follow-ups (with its remark / who / when), then the PO lines, the item-wise Inwards and the follow-up history,
+    on A4 PORTRAIT with the tables fitted to the page width (smaller type, wrapping text, numbers kept on one line).
+    Sections are allowed to run over a page (only a row / a follow-up entry is kept whole), so nothing is pushed to an
+    otherwise empty page. The PR overview tab gets PR No. / date / requested by / purchaser / POs; a Field Boy PR its PR. */
+ function fudPrintHead_(){
+   const g=sarvPoFollowupGroups.find(x=>String(x.req.req_no||'')===String(fudCur_.req));
+   if(!g)return {title:'PR → PO → Inward Details',box:''};
+   const req=g.req,blk=g.poBlocks.find(x=>String(x.po.po_no||'')===String(fudCur_.po))||null,po=blk&&blk.po;
+   const cell=(k,v,cls)=>'<div class="pc'+(cls?' '+cls:'')+'"><div class="k">'+escText(k)+'</div><div class="v">'+(v||'—')+'</div></div>';
+   const prNo=escText(req.req_no||'')+(shortDocNo_(req.req_no,'PR')?' <span class="s">('+escText(shortDocNo_(req.req_no,'PR'))+')</span>':'');
+   if(po){
+     const fu=poFuLatest_(po),n=poFuList_(po).length;
+     const latest=fu&&fu.revisedDate?('<b>'+escText(pDate(fu.revisedDate))+'</b>'
+         +(fu.prevDate?' <span class="s">(was '+escText(pDate(fu.prevDate))+')</span>':'')
+         +'<div class="s">'+escText(fu.remarks||'no remark')+' · '+escText(fu.by||'—')+(fu.at?' · '+escText(fu.at):'')+' · '+n+' follow-up'+(n===1?'':'s')+'</div>')
+       :'<span class="s">No follow-up yet</span>';
+     return {title:'PO Follow-up · '+(po.po_no||''),box:'<div class="ph-box">'
+       +cell('PO Date',escText(pDate(po.po_date)))+cell('PO No.','<b>'+escText(po.po_no||'')+'</b>')
+       +cell('Vendor','<b>'+escText(po.vendor_name||'')+'</b>')
+       +cell('PO Delivery Date','<b>'+escText(po.delivery_date?pDate(po.delivery_date):'')+'</b>')
+       +cell('PO Status',escText(po.status||'Generated'))
+       +cell('Latest Delivery Date (follow-up)',latest)
+       +cell('PR No.',prNo+(req.requested_by?' <span class="s">· requested by '+escText(req.requested_by)+'</span>':''),'full')
+       +'</div>'};
+   }
+   const pos=g.poBlocks.map(x=>escText(x.po.po_no||'')+(x.po.vendor_name?' · '+escText(x.po.vendor_name):'')).join('<br>');
+   return {title:'PR Follow-up · '+(req.req_no||''),box:'<div class="ph-box">'
+     +cell('PR No.',prNo)+cell('PR Date',escText(pDate(String(req.request_date||req.created_at||'').slice(0,10))))
+     +cell('Requested By',escText(req.requested_by||''))+cell('Purchaser',escText(poFollowupPurchaser_(req)),'full')
+     +cell(g.fb?'Field Boy PR':'POs',g.fb?'bought over the counter, no PO':(pos||'no PO yet'),'full')
+     +'</div>'};
+ }
+ /* PRINT OPTIONS (2026-12-24, the user's decision): Print first asks, in a small popup, (1) whether the Vendor Follow-up
+    History goes on the print (Yes / No) and (2) how the "Inwards against this PO" table is grouped (FUD_INW_MODES:
+    Item-wise / Inward No.-wise / Received date-wise / Invoice-wise / No grouping). A question is asked only when its
+    section is on the open tab. The last answers are kept on this device (localStorage sarv_fud_print_v1) and come
+    pre-chosen next time. The screen view is not changed (it stays item-wise, with the history). */
+ const FUD_PRINT_LS='sarv_fud_print_v1';
+ function fudPrintOpt_(){
+   let o={};try{o=JSON.parse(localStorage.getItem(FUD_PRINT_LS)||'{}')||{};}catch(e){o={};}
+   return {fu:o.fu!==false,mode:FUD_INW_MODES.some(m=>m.k===o.mode)?o.mode:'item'};
+ }
+ function fudPrint_(){
+   const body=byId('fudBody');
+   if(!body||!body.innerHTML.trim())return showToast('Nothing to print yet','warn');
+   const hasFu=!!body.querySelector('[data-sec="fu"]'),hasInw=!!body.querySelector('[data-sec="inw"]');
+   if(!hasFu&&!hasInw)return fudPrintGo_(fudPrintOpt_());
+   const old=byId('fudPask');if(old)old.remove();
+   const o=fudPrintOpt_();
+   const ov=document.createElement('div');ov.id='fudPask';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');
+   ov.innerHTML='<div class="fpa"><div class="fpa-hd">Print options</div>'
+     +(hasFu?'<div class="fpa-q"><div class="fpa-l">Show the Vendor Follow-up History in the print?</div>'
+       +'<div class="fpa-seg"><button type="button" data-fu="1">Yes, show it</button><button type="button" data-fu="0">No, leave it out</button></div></div>':'')
+     +(hasInw?'<div class="fpa-q"><div class="fpa-l">Inwards against this PO: group the table by</div>'
+       +FUD_INW_MODES.map(m=>'<label class="fpa-r"><input type="radio" name="fpaMode" value="'+m.k+'"'+(m.k===o.mode?' checked':'')+'> '+pEsc(m.l)+(m.k==='item'?' <span class="ds">(as on screen)</span>':'')+'</label>').join('')
+       +'</div>':'')
+     +'<div class="fpa-ft"><button type="button" class="fpa-no" data-act="cancel">Cancel</button><button type="button" class="fpa-ok" data-act="print">Print</button></div></div>';
+   document.body.appendChild(ov);
+   let fu=o.fu;
+   const paintFu=()=>ov.querySelectorAll('[data-fu]').forEach(b=>b.classList.toggle('on',(b.getAttribute('data-fu')==='1')===fu));
+   paintFu();
+   const close=()=>{window.removeEventListener('keydown',key,true);ov.remove();};
+   const go=()=>{
+     const ch=ov.querySelector('input[name="fpaMode"]:checked');
+     const opt={fu:hasFu?fu:o.fu,mode:ch?ch.value:o.mode};
+     try{localStorage.setItem(FUD_PRINT_LS,JSON.stringify(opt));}catch(e){}
+     close();fudPrintGo_(opt);
+   };
+   // window capture runs before fudKey_ (document capture), so Esc closes only this popup, not the details view
+   const key=e=>{
+     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}
+     else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();go();}
+   };
+   window.addEventListener('keydown',key,true);
+   ov.addEventListener('click',e=>{
+     if(e.target===ov)return close();
+     const f=e.target.closest('[data-fu]');if(f){fu=f.getAttribute('data-fu')==='1';paintFu();return;}
+     const a=e.target.closest('[data-act]');if(!a)return;
+     if(a.getAttribute('data-act')==='print')go();else close();
+   });
+   setTimeout(()=>{const b=ov.querySelector('.fpa-ok');if(b)b.focus();},30);
+ }
+ // the open tab's figures, exactly as fudDraw_ takes them
+ function fudPrintArgs_(){
+   const g=sarvPoFollowupGroups.find(x=>String(x.req.req_no||'')===String(fudCur_.req));if(!g)return null;
+   const data=fudCache_.get(g.req.req_no)||null;
+   const blk=g.fb?null:(g.poBlocks.find(b=>String(b.po.po_no||'')===String(fudCur_.po))||null),po=blk&&blk.po;
+   const lines=po&&data&&data.poLines[po.id]||[];
+   return {g,data,blk,inwards:blk?blk.inwards:g.looseInwards,poLines:po?lines:null};
+ }
+ function fudPrintGo_(opt){
+   opt=opt||fudPrintOpt_();
+   const body=byId('fudBody');
+   if(!body||!body.innerHTML.trim())return showToast('Nothing to print yet','warn');
+   const H=fudPrintHead_();
+   // the content without the pipeline and the cards
+   const box=document.createElement('div');box.innerHTML=body.innerHTML;
+   box.querySelectorAll('.fud-steps,.fud-cards').forEach(e=>e.remove());
+   if(!opt.fu)box.querySelectorAll('[data-sec="fu"]').forEach(e=>e.remove());
+   // the Inwards table again, in the grouping chosen for the print
+   const A=fudPrintArgs_(),sec=box.querySelector('[data-sec="inw"]');
+   if(A&&sec){const t=document.createElement('div');t.innerHTML=fudInwards_(A.g,A.inwards,A.data,A.poLines,A.blk,opt.mode);if(t.firstElementChild)sec.replaceWith(t.firstElementChild);}
+   const css=FUD_CSS.replace(/@media print\s*\{[\s\S]*$/,'')
+     +' html,body{margin:0;background:#fff;}body{font-family:"Segoe UI",Arial,sans-serif;color:#0f172a;font-size:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact;}'
+     +' .fud-body{overflow:visible !important;height:auto !important;padding:0 !important;}.fud-tw{overflow:visible !important;}'
+     +' .fud-sec{border-radius:6px;margin-bottom:8px;overflow:visible !important;}.fud-sec h3{font-size:11px;padding:6px 8px;break-after:avoid;page-break-after:avoid;}'
+     +' .fud-t{width:100%;table-layout:auto;font-size:8.5px;border-collapse:collapse;}'
+     +' .fud-t th{white-space:normal;font-size:7.5px;padding:4px 4px;}.fud-t td{padding:3px 4px;word-break:normal;overflow-wrap:break-word;}'
+     +' .fud-t td.n,.fud-t th.n{white-space:nowrap;word-break:normal;overflow-wrap:normal;}.fud-t .ds{font-size:7.5px;}.fud-mini{width:40px;}'
+     +' .fud-chip{font-size:7.5px;padding:1px 4px;}.fud-fu{padding:5px 8px;font-size:9px;}.fud-fu .w{font-size:8.5px;}.fud-fu .r{font-size:9px;}.fud-note{font-size:9px;padding:5px 8px;margin-bottom:8px;}'
+     +' tr,.fud-fu{break-inside:avoid;page-break-inside:avoid;}thead{display:table-header-group;}'
+     +' h1.fud-ph{font-size:15px;margin:0 0 2px;}div.fud-pm{font-size:9px;color:#64748b;margin:0 0 8px;}'
+     +' .ph-box{display:grid;grid-template-columns:1fr 1fr 2fr;border:1px solid #cbd5e1;border-radius:6px;margin:0 0 10px;overflow:hidden;}'
+     +' .ph-box .pc{padding:6px 8px;border-right:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;}.ph-box .pc.full{grid-column:1/-1;}'
+     +' .ph-box .k{font-size:7.5px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px;}'
+     +' .ph-box .v{font-size:10.5px;color:#0f172a;}.ph-box .s{font-size:8px;color:#64748b;font-weight:400;}'
+     +' a{color:inherit;text-decoration:none;}a[target]{display:none;}.fud-iw .fud-pr{display:inline !important;}'
+     +' @page{size:A4 portrait;margin:10mm 9mm 12mm 9mm;}';
+   let pStamp='';try{pStamp=new Date().toLocaleString('en-IN');}catch(e){}
+   const doc='<!doctype html><html><head><meta charset="utf-8"><title>'+escText(H.title)+'</title><style>'+css+'</style></head><body>'
+     +'<h1 class="fud-ph">SARV INDIA · '+escText(H.title)+'</h1><div class="fud-pm">Printed '+escText(pStamp)+(sarvCurrentUser&&sarvCurrentUser.name?' by '+escText(sarvCurrentUser.name):'')+'</div>'
+     +H.box+'<div class="fud-body">'+box.innerHTML+'</div></body></html>';
+   const ifr=document.createElement('iframe');
+   ifr.setAttribute('aria-hidden','true');ifr.setAttribute('title','PO follow-up print');
+   // off-screen but REAL size, about the width of an A4 portrait page (a 0x0 frame lays out as an empty page in some browsers)
+   ifr.style.cssText='position:fixed;left:-10000px;top:0;width:740px;height:1050px;border:0;opacity:0;';
+   let done=false;
+   const cleanup=()=>{if(done)return;done=true;setTimeout(()=>{try{ifr.remove()}catch(e){}},1200);};
+   ifr.onload=()=>{
+     setTimeout(()=>{
+       try{const w=ifr.contentWindow;w.addEventListener('afterprint',cleanup);w.focus();w.print();}
+       catch(e){showToast('Print failed: '+escText(e.message||e),'error');cleanup();}
+       setTimeout(cleanup,120000);   // removing the frame while the dialog is open cancels the job in Chrome
+     },250);
+   };
+   ifr.srcdoc=doc;
+   document.body.appendChild(ifr);
  }
  function fudClose_(){
    const m=byId('fudModal');if(m)m.classList.remove('open');
@@ -32298,10 +32538,8 @@ async function saveRequirementWithPdf(){
      {t:'GM / CEO',ok:!!(gm||after()),s:fudSigTx_(gm,after()?'approved':'pending')},
      {t:'MD Approved',ok:!!(po&&poFollowupMdApproved_(po)),s:fudSigTx_(md,po&&poFollowupMdApproved_(po)?'approved':'pending')},
      {t:'Sent to Vendor',ok:!!(po&&isPoPartySent(po)),s:po&&po.party_sent_at?pEsc(fudStamp_(po.party_sent_at)):(po&&isPoPartySent(po)?'sent':'pending')},
-     {t:'Material Received',ok:!!recvAll,part:inwN>0&&!recvAll,s:inwN?(inwN+(inwN===1?' inward':' inwards')+(recvAll?'':' · part')):'nothing yet'},
-     {t:'Bill Check GM',ok:checked('gm'),part:inwN>0&&!checked('gm')&&inwards.some(i=>inwStoreCheck_(i,'gm')),s:inwN?(inwards.filter(i=>inwStoreCheck_(i,'gm')).length+' / '+inwN):'—'},
-     {t:'Bill Check MD',ok:checked('md'),part:inwN>0&&!checked('md')&&inwards.some(i=>inwStoreCheck_(i,'md')),s:inwN?(inwards.filter(i=>inwStoreCheck_(i,'md')).length+' / '+inwN):'—'},
-     {t:'Requester Informed',ok:informed,part:inwN>0&&!informed&&inwards.some(i=>poFollowupInformState_(req,i.document_no)),s:inwN?(inwards.filter(i=>poFollowupInformState_(req,i.document_no)).length+' / '+inwN):'—'}
+     {t:'Material Received',ok:!!recvAll,part:inwN>0&&!recvAll,s:inwN?(inwN+(inwN===1?' inward':' inwards')+(recvAll?'':' · part')):'nothing yet'}
+     // 2026-12-24: Bill Check GM / MD and Requester Informed steps removed (the user's decision)
    ];
    /* PR overview (no single PO picked): the PR-level answer across ALL its
       live POs, from the same flags the report's own columns use. Receipts
@@ -32480,42 +32718,111 @@ async function saveRequirementWithPdf(){
      +'</tbody></table></div></div>';
  }
 
- function fudInwards_(g,inwards,data,poLines,blk){
+ /* INWARDS AGAINST THIS PO, GROUPED (2026-12-24, the user's decisions). mode = how the receipt lines are grouped:
+      'item'    one heading per item (the PO line by po_line_id, else item name + UOM; PO line order) with Ordered /
+                Received / Pending or Excess, its receipts under it  (the SCREEN always uses this)
+      'inward'  one heading per Inward No. (oldest first) with its date + invoice, its items under it
+      'date'    one heading per received date, the items + inwards of that day under it
+      'invoice' one heading per supplier invoice no., its items + inwards under it
+      'none'    no grouping: one row per item line of each receipt (oldest first)
+    The Print asks which one (fudPrintAsk_). Every table: the group's own column is the heading, the other columns of
+    Item / Inward No. / Received on / Invoice + Qty + Weight under it, a "No item lines" part for an inward with no
+    line for this PO, and a Total per UOM (pieces are never added to kilos). A new grouping = one FUD_INW_MODES entry
+    (+ its key / heading in fudInwGroup_). */
+ const FUD_INW_MODES=[
+   {k:'item',l:'Item-wise'},{k:'inward',l:'Inward No.-wise'},{k:'date',l:'Received date-wise'},{k:'invoice',l:'Invoice-wise'},{k:'none',l:'No grouping (one line per item of each receipt)'}];
+ function fudInwards_(g,inwards,data,poLines,blk,mode){
+   mode=FUD_INW_MODES.some(m=>m.k===mode)?mode:'item';
    const title=blk?'Inwards against this PO':'Inwards without a PO';
-   if(!inwards.length)return '<div class="fud-sec"><h3>'+title+'</h3><div class="fud-empty">'+(blk?'No material has been received against this PO yet.':'No receipt was taken against this PR without a PO.')+'</div></div>';
-   const poLineIds=new Set((poLines||[]).map(l=>l.id));
-   const body=inwards.slice().sort((a,b)=>String(a.receiving_date||a.created_at||'').localeCompare(String(b.receiving_date||b.created_at||''))).map(i=>{
-     let ls=(data&&data.inwLines[i.id])||[];
-     // One inward can cover several POs; show only what came in for THIS PO
-     // (lines with no PO link are kept, they cannot be placed elsewhere).
-     if(poLines&&poLines.length)ls=ls.filter(l=>!l.po_line_id||poLineIds.has(l.po_line_id));
-     const items=ls.length?ls.map(l=>{
-       const nm=itemLineName_(l)||((poLines||[]).find(p=>p.id===l.po_line_id)||{}).item_name||'Item';
-       return pEsc(nm)+' &times; <b>'+fudN_(l.qty)+'</b>'+(pNum(l.weight)?' ('+fudN_(l.weight)+' kg)':'');
-     }).join('<br>'):(data?(data.inwLinesOk?'<span class="ds">no lines</span>':'<span class="ds">lines unavailable</span>'):'…');
-     const inf=poFollowupInformState_(g.req,i.document_no);
-     const chk=k=>{const c=inwStoreCheck_(i,k);return c?'<span class="fud-tick" title="'+pEsc(inwStoreCheckText_(i,k))+'">&#10004;</span><div class="ds">'+pEsc(inwStoreCheckText_(i,k))+'</div>':'<span class="fud-wait">Pending</span>'};
-     const url=g.inwUrlOf(i);
-     return '<tr><td>'+(url?'<a href="'+pEsc(url)+'" target="_blank" rel="noopener" style="font-weight:800;color:#1d4ed8;text-decoration:none;">'+pEsc(shortDocNo_(i.document_no,'INWARD')||i.document_no)+' &#8599;</a>':'<b>'+pEsc(shortDocNo_(i.document_no,'INWARD')||i.document_no)+'</b>')
-       +'<div class="ds">'+pEsc(i.document_no||'')+(i.entry_type?' · '+pEsc(i.entry_type):'')+'</div></td>'
-       +'<td>'+fudD_(i.receiving_date||i.created_at)+'</td>'
-       +'<td>'+pEsc(i.invoice_no||'—')+(i.invoice_date?'<div class="ds">'+fudD_(i.invoice_date)+'</div>':'')+'</td>'
-       +'<td>'+items+'</td>'
-       +'<td class="n">'+(ls.length?fudN_(ls.reduce((s,l)=>s+pNum(l.qty),0)):'')+'</td>'
-       +'<td>'+(inf?'<span class="fud-tick">&#10004;</span><div class="ds">'+pEsc([inf.by,inf.at?fudStamp_(inf.at):''].filter(Boolean).join(' · '))+'</div>':'<span class="fud-wait">Pending</span>')+'</td>'
-       +'<td>'+chk('gm')+'</td><td>'+chk('md')+'</td></tr>';
-   }).join('');
-   return '<div class="fud-sec"><h3>'+title+' <small>'+inwards.length+' receipt(s)</small></h3>'
-     +'<div class="fud-tw"><table class="fud-t"><thead><tr><th>Inward No.</th><th>Received on</th><th>Invoice</th><th>Items received</th><th class="n">Qty</th><th>Requester informed</th><th>Bill check GM</th><th>Bill check MD</th></tr></thead><tbody>'
-     +body+'</tbody></table></div></div>';
+   if(!inwards.length)return '<div class="fud-sec" data-sec="inw"><h3>'+title+'</h3><div class="fud-empty">'+(blk?'No material has been received against this PO yet.':'No receipt was taken against this PR without a PO.')+'</div></div>';
+   const pls=poLines||[], poLineIds=new Set(pls.map(l=>l.id)), plIdx={};pls.forEach((l,n)=>{plIdx[l.id]=n;});
+   const dOf=i=>String(i.receiving_date||i.created_at||'').slice(0,10);
+   const sorted=inwards.slice().sort((a,b)=>String(a.receiving_date||a.created_at||'').localeCompare(String(b.receiving_date||b.created_at||'')));
+   const FLD=['item','inward','date','invoice'], HEAD={item:'Item',inward:'Inward No.',date:'Received on',invoice:'Invoice'};
+   // an inward's date + invoice are in its heading, so its rows show only the item
+   const sub=mode==='none'?FLD:mode==='inward'?['item']:FLD.filter(f=>f!==mode);
+   const span=sub.length;
+   const modeL=(FUD_INW_MODES.find(m=>m.k===mode)||{}).l||'';
+   const head='<div class="fud-sec" data-sec="inw"><h3>'+title+' <small>'+inwards.length+' receipt(s), '+pEsc(modeL.replace(/ \(.*$/,'').toLowerCase())+'</small></h3>'
+     +'<div class="fud-tw"><table class="fud-t fud-iw"><thead><tr>'
+     +sub.map((f,n)=>'<th>'+(n===0&&mode!=='none'?pEsc(HEAD[mode])+' / ':'')+pEsc(HEAD[f])+'</th>').join('')
+     +'<th class="n">Qty</th><th class="n">Weight</th></tr></thead><tbody>';
+   if(!data)return head+'<tr><td colspan="'+(span+2)+'" class="fud-empty">Loading the item lines…</td></tr></tbody></table></div></div>';
+   const inwCell=i=>{
+     const url=g.inwUrlOf(i),sh=pEsc(shortDocNo_(i.document_no,'INWARD')||i.document_no);
+     return (url?'<a href="'+pEsc(url)+'" target="_blank" rel="noopener" style="font-weight:800;color:#1d4ed8;text-decoration:none;">'+sh+' &#8599;</a><b class="fud-pr">'+sh+'</b>':'<b>'+sh+'</b>')
+       +'<div class="ds">'+pEsc(i.document_no||'')+(i.entry_type?' · '+pEsc(i.entry_type):'')+'</div>';
+   };
+   const invCell=i=>pEsc(i.invoice_no||'—')+(i.invoice_date?'<div class="ds">'+fudD_(i.invoice_date)+'</div>':'');
+   // every receipt line of THIS PO
+   const rows=[],empty=[];
+   sorted.forEach(i=>{
+     let ls=(data.inwLines&&data.inwLines[i.id])||[];
+     // One inward can cover several POs; only what came in for THIS PO (lines with no PO link are kept).
+     if(pls.length)ls=ls.filter(l=>!l.po_line_id||poLineIds.has(l.po_line_id));
+     if(!ls.length){empty.push(i);return;}
+     ls.forEach(l=>{
+       const pl=l.po_line_id?pls.find(p=>p.id===l.po_line_id):null;
+       const nm=itemLineName_(l)||(pl&&pl.item_name)||'Item';
+       const uom=String(itemLineField_(l,'uom')||(pl&&pl.uom)||'').trim();
+       rows.push({i,pl,nm,uom,qty:pNum(l.qty),wt:pNum(l.weight),ikey:pl?('L:'+pl.id):('N:'+String(nm).toUpperCase()+'|'+uom.toUpperCase())});
+     });
+   });
+   const cellOf=(f,x)=>f==='item'?('<span class="nm">'+pEsc(x.nm)+'</span>'+(x.uom?' <span class="ds">('+pEsc(x.uom)+')</span>':''))
+     :f==='inward'?inwCell(x.i):f==='date'?fudD_(x.i.receiving_date||x.i.created_at):invCell(x.i);
+   const perUom=list=>{const m={},o=[];list.forEach(x=>{if(!(x.uom in m)){m[x.uom]=0;o.push(x.uom);}m[x.uom]+=x.qty;});return o.map(u=>fudN_(m[u])+(u?' '+pEsc(u):'')).join(' + ');};
+   const wtOf=list=>{const w=list.reduce((a,x)=>a+x.wt,0);return w?fudN_(w)+' kg':'';};
+   const subRow=x=>'<tr class="sub">'+sub.map(f=>'<td>'+cellOf(f,x)+'</td>').join('')+'<td class="n">'+fudN_(x.qty)+(x.uom?' '+pEsc(x.uom):'')+'</td><td class="n">'+(x.wt?fudN_(x.wt)+' kg':'')+'</td></tr>';
+   let body='';
+   if(mode==='none'){
+     body=rows.map(subRow).join('');
+   }else{
+     const groups={},order=[];
+     rows.forEach(x=>{
+       const key=mode==='item'?x.ikey:mode==='inward'?('I:'+x.i.id):mode==='date'?('D:'+dOf(x.i)):('V:'+String(x.i.invoice_no||'').trim().toUpperCase());
+       let gr=groups[key];
+       if(!gr){gr=groups[key]={rows:[],first:x,sort:mode==='item'?(x.pl?plIdx[x.pl.id]:1e6):0,seq:order.length};order.push(key);}
+       gr.rows.push(x);
+     });
+     if(mode==='item')order.sort((a,b)=>(groups[a].sort-groups[b].sort)||String(groups[a].first.nm).localeCompare(String(groups[b].first.nm)));
+     body=order.map((k,n)=>{
+       const gr=groups[k],x=gr.first;
+       let label,meta;
+       if(mode==='item'){
+         const u=x.uom?' '+pEsc(x.uom):'',got=gr.rows.reduce((a,y)=>a+y.qty,0),ord=x.pl?pNum(x.pl.ordered_qty):null,pend=ord!=null?Math.max(0,ord-got):null;
+         label=(n+1)+'. '+cellOf('item',x);
+         meta=(ord!=null?('Ordered '+fudN_(ord)+u+' · Received '+fudN_(got)+u+' · '+(pend>1e-9?'<span class="fud-pos">Pending '+fudN_(pend)+u+'</span>':(got>ord+1e-9?'<span class="fud-neg">Excess '+fudN_(got-ord)+u+'</span>':'<span class="fud-zero">Fully received</span>'))):('Received '+fudN_(got)+u))
+           +' · '+gr.rows.length+' receipt'+(gr.rows.length===1?'':'s');
+       }else{
+         const nInw=new Set(gr.rows.map(y=>y.i.id)).size,nIt=new Set(gr.rows.map(y=>y.ikey)).size;
+         label=(n+1)+'. '+(mode==='inward'?'<span class="nm">'+pEsc(shortDocNo_(x.i.document_no,'INWARD')||x.i.document_no)+'</span> <span class="ds">'+pEsc(x.i.document_no||'')+'</span>'
+           :mode==='date'?'<span class="nm">'+fudD_(x.i.receiving_date||x.i.created_at)+'</span>'
+           :'<span class="nm">Invoice '+pEsc(x.i.invoice_no||'(none)')+'</span>');
+         meta=(mode==='inward'?'Received '+fudD_(x.i.receiving_date||x.i.created_at)+' · Invoice '+pEsc(x.i.invoice_no||'—')+' · ':'')
+           +nIt+' item'+(nIt===1?'':'s')+(mode!=='inward'?' · '+nInw+' inward'+(nInw===1?'':'s'):'');
+       }
+       return '<tr class="grp"><td colspan="'+span+'">'+label+'<div class="ds">'+meta+'</div></td><td class="n">'+perUom(gr.rows)+'</td><td class="n">'+wtOf(gr.rows)+'</td></tr>'
+         +gr.rows.map(subRow).join('');
+     }).join('');
+   }
+   if(empty.length){
+     body+='<tr class="grp oth"><td colspan="'+(span+2)+'"><span class="nm">No item lines</span><div class="ds">'+(data.inwLinesOk?'these receipts have no line for this PO':'the item lines could not be read')+'</div></td></tr>'
+       +empty.map(i=>'<tr class="sub">'+sub.map(f=>'<td>'+(f==='item'?'<span class="ds">no lines</span>':f==='inward'?inwCell(i):f==='date'?fudD_(i.receiving_date||i.created_at):invCell(i))+'</td>').join('')+'<td></td><td></td></tr>').join('');
+   }
+   if(rows.length){
+     const nIt=new Set(rows.map(x=>x.ikey)).size;
+     body+='<tr class="tot"><td colspan="'+span+'">Total · '+nIt+' item'+(nIt===1?'':'s')+' · '+(sorted.length-empty.length)+' receipt'+((sorted.length-empty.length)===1?'':'s')+'</td><td class="n">'
+       +perUom(rows)+'</td><td class="n">'+wtOf(rows)+'</td></tr>';
+   }
+   return head+body+'</tbody></table></div></div>';
  }
 
  function fudFollowups_(po){
    const list=poFuList_(po);
-   if(!list.length)return '<div class="fud-sec"><h3>Vendor Follow-up History</h3><div class="fud-empty">'
+   if(!list.length)return '<div class="fud-sec" data-sec="fu"><h3>Vendor Follow-up History</h3><div class="fud-empty">'
      +(poFuChaseable_(po)?'No follow-up has been recorded on this PO yet. The PO Sender records them in the mobile app\'s PO Follow-up tab.':'No follow-up needed or recorded for this PO.')+'</div></div>';
    const today=poFuToday_();
-   return '<div class="fud-sec"><h3>Vendor Follow-up History <small>'+list.length+' entr'+(list.length===1?'y':'ies')+', newest first</small></h3>'
+   return '<div class="fud-sec" data-sec="fu"><h3>Vendor Follow-up History <small>'+list.length+' entr'+(list.length===1?'y':'ies')+', newest first</small></h3>'
      +list.slice().reverse().map((f,idx)=>{
        const d=idx===0?poFuDayDiff_(f.revisedDate,today):null;
        return '<div class="fud-fu'+(idx===0?' latest':'')+'"><div class="h"><span>#'+(list.length-idx)+' · Revised to '+pEsc(fudD_(f.revisedDate))
@@ -32908,8 +33215,7 @@ async function saveRequirementWithPdf(){
    const head=['PR No.','PR Short','PR Requested By','Purchaser Name','Vendor Info.','PO Generate','PO No.','PO Short','Vendor',
      'Delivery Date of PO','MD Approved','PO Sent to Vendor',
      'Follow-ups','Revised Date (latest)','Latest Follow-up Remarks','Follow-up History',
-     'PO Status','Inward No.','Inward Short',
-     'Inform to Requester','Bill Checked by GM','Bill Checked by MD'];
+     'PO Status','Inward No.','Inward Short'];
    const yn=v=>v?'Yes':'No';
    const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
    const bill=(i,s)=>{if(!i)return '';const c=inwStoreCheck_(i,s);return c?('Yes — '+(inwStoreCheckText_(i,s)||'checked')):'No'};
@@ -32937,9 +33243,7 @@ async function saveRequirementWithPdf(){
        fuLast?(fuLast.remarks||''):'',
        po?fuHist(po):'',
        po?(po.status||'Generated'):'',
-       i?(i.document_no||''):'',i?shortDocNo_(i.document_no,'INWARD'):'',
-       f?('Yes — '+(f.by||'')+(f.at?' '+pStamp(f.at):'')):'No',
-       bill(i,'gm'),bill(i,'md')
+       i?(i.document_no||''):'',i?shortDocNo_(i.document_no,'INWARD'):''
      ].map(esc).join(',');
    });
    const csv=head.map(esc).join(',')+'\n'+body.join('\n');
@@ -35688,23 +35992,116 @@ const SARV_PDF_DEFS=[
       {k:'showChecklist',l:'Checklist (Dropdown Master › Store checklists)',type:'bool',def:true},
       {k:'showPrinted',l:'"Printed:" date & time under the signatures',type:'bool',def:true},
       {k:'showDivider',l:'Dashed cutting line between the two copies (SINGLE PDF)',type:'bool',def:true}]},
+    /* AMOUNTS (2026-12-24): how many digits after the point the Totals box prints (sarvPdfRoundTxt_). Only the PRINTED
+       figure changes; the saved round off and the Final Net Amount are never rounded by it. */
+    {g:'Amounts (Totals box, Inward)',opts:[
+      {k:'roundDec',l:'Round off (+/-): digits after the point',type:'select',def:'auto',choices:[['auto','As before (2, up to 4 when needed)'],['0','0 (e.g. 1)'],['1','1 (e.g. 0.6)'],['2','2 (e.g. 0.58)'],['3','3 (e.g. 0.583)'],['4','4 (e.g. 0.5830)']],
+        hint:'Only the printed Round off figure. The amount saved with the bill and the FINAL NET AMOUNT stay exact.'}]},
     /* What the gate scans on the Supplier Copy (Inward / NB) and the Receiver Copy (Outward): the long
        barcode of the bill number (fast from a distance; the gate gets the details from the server) and / or
        the small QR (party, PO / PR, items inside, works offline). sarv-qr.js draws both. */
     {g:'Gate code (Supplier / Receiver Copy)',opts:[
       {k:'gateCode',l:'Code printed for the gate scanner',type:'select',def:'BAR',choices:[['BAR','Barcode (top-left, in place of the QR)'],['QR','QR only (large)'],['BOTH','QR + barcode strip under the heading']],
-        hint:'Barcode = the bill number as a bar code top-left, wide bars so a printout scans easily at the gate; when the heading leaves too little room for it the larger QR is printed there instead. The QR carries the party, PO / PR and items, so the gate also works offline with it.'}]}]},
+        hint:'Barcode = the bill number as a bar code top-left, wide bars so a printout scans easily at the gate; when the heading leaves too little room for it the larger QR is printed there instead. The QR carries the party, PO / PR and items, so the gate also works offline with it.'}]},
+    /* SUB-ROW COLOURS (2026-12-24): the colour scheme of the sub-rows under an item on the Inward / Outward bill. Read through
+       sarvPdfCol_ by the HTML copy and the native PDF (docStripPdfColours_, docStripRateColor_, the row fills), so both always agree.
+       A new colour = one entry here (type 'color') + one sarvPdfCol_ read where it is drawn. Every default is the look printed before. */
+    {g:'PO / PR sub-row colours (Inward bill)',opts:[
+      {k:'subMode',l:'When the sub-row is coloured',type:'select',def:'NEED',choices:[['NEED','Colours only on a row that needed the MD\'s approval (excess / other rate)'],['ALWAYS','Every PO / PR row in its colours'],['BLACK','All black, no highlight']],
+        hint:'Pending Qty > 0 always takes its colour (except All black). The excess highlight and the coloured rate line follow this choice.'},
+      {k:'subBg',l:'Sub-row background',type:'color',def:'#f8fafc'},
+      {k:'subTag',l:'PO / PR tag (PO: …, PR: …)',type:'color',def:'#000000'},
+      {k:'subCap',l:'Captions (Order Qty, Pending Qty, Received Qty …)',type:'color',def:'#000000'},
+      {k:'subOrd',l:'Order / Required figure',type:'color',def:'#000000'},
+      {k:'subRec',l:'Received figure',type:'color',def:'#000000'},
+      {k:'subPendLeft',l:'Pending figure when more is to come (> 0)',type:'color',def:'#16a34a'},
+      {k:'subPendDone',l:'Pending figure when nothing is left (0)',type:'color',def:'#000000'},
+      {k:'subExc',l:'Excess figure (normal)',type:'color',def:'#000000'},
+      {k:'subExcNeed',l:'Excess figure on a row that needed approval',type:'color',def:'#7e22ce'},
+      {k:'subExcNeedBg',l:'Highlight behind that excess figure',type:'color',def:'#fde047'},
+      {k:'subRate',l:'PO rate line (PO Actual Rate | Billed Rate)',type:'color',def:'#334155',hint:'Used on a coloured row; a black row prints it black.'},
+      {k:'subRateAlert',l:'PO rate line when billed above the PO',type:'color',def:'#dc2626'}]},
+    {g:'Expense sub-row colours (Return bill)',opts:[
+      {k:'expBg',l:'Expense sub-row background',type:'color',def:'#fff7ed'},
+      {k:'expName',l:'Expense name (» EXPENSE · TYPE)',type:'color',def:'#7c2d12'},
+      {k:'expText',l:'Expense figures (Qty, Rate, Total …)',type:'color',def:'#000000'}]},
+    {g:'Lot sub-row colours (Issue / Outward bill)',opts:[
+      {k:'lotBg',l:'LOT sub-row background',type:'color',def:'#faf5ff'}]},
+    {g:'Logo',opts:[
+      {k:'logoShow',l:'Print the logo',type:'bool',def:false},
+      {k:'logoW',l:'Logo width',type:'num',unit:'mm',def:18,min:8,max:40,step:0.5,hint:'The height follows the picture\'s own shape.'},
+      {k:'logoPos',l:'Where',type:'select',def:'HL',choices:[['HL','Top left of the heading band (after the gate code)'],['HR','Top right, before the copy name box']]},
+      {k:'logoImg',l:'Logo picture (the same for every PDF)',type:'logo',hint:'Off by default on the Store bills. The heading band grows when the logo is taller.'}]}]},
   {doc:'pr',label:'Purchase Requirement (PR)',groups:[
     {g:'Text size',opts:[
-      {k:'scale',l:'Text size',type:'num',unit:'%',def:100,min:85,max:125,step:1,hint:'Every text of the PR PDF, here and in the mobile app. This layout has fixed columns: above 100%, check the preview with a long PR.'}]}]},
+      {k:'scale',l:'Text size',type:'num',unit:'%',def:100,min:85,max:125,step:1,hint:'Every text of the PR PDF, here and in the mobile app. This layout has fixed columns: above 100%, check the preview with a long PR.'}]},
+    {g:'Logo',opts:[
+      {k:'logoShow',l:'Print the logo',type:'bool',def:false},
+      {k:'logoW',l:'Logo width',type:'num',unit:'mm',def:16,min:6,max:40,step:0.5,hint:'The height follows the picture\'s own shape.'},
+      {k:'logoPos',l:'Where',type:'select',def:'L',choices:[['L','Left end of the company name bar'],['R','Right end of the company name bar']]},
+      {k:'logoImg',l:'Logo picture (the same for every PDF)',type:'logo',hint:'Off by default on the PR. The name bar grows when the logo is taller. Also in the mobile app.'}]}]},
   {doc:'po',label:'Purchase Order (PO)',groups:[
     {g:'Text size',opts:[
       {k:'scale',l:'Text size',type:'num',unit:'%',def:100,min:85,max:125,step:1,hint:'Every text of the PO PDF, here and in the mobile app.'}]},
     {g:'Pages & overflow',opts:[
       {k:'fitOne',l:'Shrink the text a little to keep a short PO on one page',type:'bool',def:true,hint:'PDFs made in the ERP. The mobile app keeps the text size above.'},
       {k:'fitMin',l:'…but never smaller than',type:'num',unit:'%',def:72,min:60,max:100,step:1},
-      {k:'shrinkLong',l:'Also shrink a long item list (instead of running on to more pages)',type:'bool',def:false}]}]}
+      {k:'shrinkLong',l:'Also shrink a long item list (instead of running on to more pages)',type:'bool',def:false}]},
+    {g:'Logo',opts:[
+      {k:'logoShow',l:'Print the logo',type:'bool',def:true},
+      {k:'logoW',l:'Logo width',type:'num',unit:'mm',def:28,min:10,max:40,step:0.5,hint:'The height follows the picture\'s own shape.'},
+      {k:'logoPos',l:'Where',type:'select',def:'R',choices:[['R','Top right (as before)'],['L','Top left (the GSTIN line moves to the right)']]},
+      {k:'logoImg',l:'Logo picture (the same for every PDF)',type:'logo',hint:'On by default on the PO, 28 mm. Also in the mobile app. The logo is a link to the website.'}]}]},
+  /* PACKING SLIP (2026-12-24): the slips packing.html draws (Original / Duplicate / Triplicate). ONE setting for the whole company
+     (not per store), saved as app_settings 'pk_slip_layout'; keys = packing-slip-style.js OPTS, defaults = the normal slip.
+     Every element's look and place is edited on the page (Edit on page). */
+  {doc:'pk',label:'Packing Slip (Original / Duplicate / Triplicate)',groups:[
+    {g:'Paper & margins',opts:[
+      {k:'format',l:'Paper',type:'select',def:'a4',choices:[['a4','A4'],['a5','A5'],['letter','Letter'],['legal','Legal']]},
+      {k:'orient',l:'Orientation',type:'select',def:'portrait',choices:[['portrait','Portrait'],['landscape','Landscape']]},
+      {k:'mTop',l:'Margin top',type:'num',unit:'mm',def:4,min:0,max:40,step:0.5},
+      {k:'mLeft',l:'Margin left',type:'num',unit:'mm',def:3,min:0,max:40,step:0.5},
+      {k:'mBottom',l:'Margin bottom',type:'num',unit:'mm',def:0,min:0,max:40,step:0.5},
+      {k:'mRight',l:'Margin right',type:'num',unit:'mm',def:3,min:0,max:40,step:0.5}]},
+    {g:'Size & table',opts:[
+      {k:'zoom',l:'Print size (zoom)',type:'num',unit:'%',def:100,min:50,max:200,step:5,hint:'Everything together: text, columns and the QR. Above 100% fewer columns fit a page.'},
+      {k:'maxCols',l:'Quality columns per page',type:'num',unit:'',def:9,min:1,max:20,step:1},
+      {k:'maxRows',l:'Weight rows per column',type:'num',unit:'',def:30,min:5,max:80,step:1,hint:'More packs of one quality continue in the next column.'},
+      {k:'cellPad',l:'Row height (cell padding)',type:'select',def:'',choices:[['','As designed'],['0','0 px (tightest)'],['1','1 px'],['2','2 px'],['3','3 px'],['4','4 px'],['6','6 px'],['8','8 px']]},
+      {k:'repeatHeader',l:'On a later page of the table',type:'select',def:'none',choices:[['none','Nothing (as before)'],['company','Repeat the company band'],['full','Repeat the company band + details']]},
+      {k:'tableBreak',l:'Start every later table page on a new paper page',type:'bool',def:false}]},
+    {g:'Fit on paper',opts:[
+      {k:'fit',l:'Shrink to fit',type:'select',def:'',choices:[['','Normal (only the Triplicate is kept on one page)'],['auto','Never shrink'],['one','Every copy on one page'],['pages','Every copy on N pages']]},
+      {k:'fitPages',l:'N pages (for "Every copy on N pages")',type:'num',unit:'',def:1,min:1,max:10,step:1}]},
+    {g:'Sections',opts:[
+      {k:'showLogo',l:'Logo (Billed slips)',type:'bool',def:true},
+      {k:'showInfo',l:'Details table (Party, Ship To, Tempo …)',type:'bool',def:true},
+      {k:'showQr',l:'Gate QR (Original / Duplicate)',type:'bool',def:true},
+      {k:'showTypeBar',l:'Pack-type box (Packs / Pcs / Wt)',type:'bool',def:true},
+      {k:'showRemarks',l:'Remarks bar',type:'bool',def:true},
+      {k:'showSignatures',l:'Signatures',type:'bool',def:true},
+      {k:'showTriExtras',l:'Triplicate: Vehicle / Tempo-Bill, Invoice / Amount, Expenses, Labour',type:'bool',def:true}]},
+    {g:'Print quality',opts:[
+      {k:'scale',l:'Sharpness',type:'num',unit:'x',def:2,min:1,max:4,step:0.5,hint:'Higher = sharper text, bigger file.'},
+      {k:'quality',l:'Picture quality',type:'num',unit:'%',def:92,min:50,max:100,step:1}]}]}
 ];
+/* LOGO (2026-12-24): the logo of every PDF = the Admin's own picture (app_settings 'pdf_logo' {v:1, img, ratio, at, by}, ONE for all
+   PDFs and both stores) else the built-in SARV_LOGO_DATA_URL; whether / where / how wide = the Logo group of each PDF above.
+   sarvPdfLogo_(doc) = {src, type, w, h, pos} or null; the mobile app has the same rule (mobPdfLogo_). */
+let SARV_PDF_LOGO=null, SARV_PDF_LOGO_DRAFT;   // DRAFT undefined = no change on the screen; null = removed; {img, ratio} = a new picture
+function sarvPdfLogoPic_(){
+  const useDraft=SARV_PDF_LOGO_DRAFT!==undefined&&(SARV_PDF_PREVIEW||sarvPdfPaneOpen_());
+  const p=useDraft?SARV_PDF_LOGO_DRAFT:SARV_PDF_LOGO;
+  if(p&&/^data:image\/(png|jpe?g);base64,/i.test(String(p.img||''))&&+p.ratio>0)return {src:p.img,type:/^data:image\/png/i.test(p.img)?'PNG':'JPEG',ratio:+p.ratio};
+  return {src:SARV_LOGO_DATA_URL,type:'PNG',ratio:161/320};
+}
+function sarvPdfLogo_(doc){
+  try{
+    if(!sarvPdfOpt_(doc,'logoShow'))return null;
+    const pic=sarvPdfLogoPic_(),w=+sarvPdfOpt_(doc,'logoW');
+    return {src:pic.src,type:pic.type,w:w,h:w*pic.ratio,pos:sarvPdfOpt_(doc,'logoPos')};
+  }catch(e){return null;}
+}
 let SARV_PDF_CFG={};       // saved: app_settings 'pdf_layout' (loaded by sarvLoadSettings_)
 let SARV_PDF_DRAFT=null;   // the Admin's unsaved changes, used by the preview only
 /* STORE 1 / STORE 2 each have their OWN PDF settings: saved as
@@ -35736,8 +36133,26 @@ function sarvPdfOpt_(doc,k){
   if(v===undefined||v===null||v==='')return def.def;
   if(def.type==='bool')return v===true||v==='true'||v===1;
   if(def.type==='select')return (def.choices||[]).some(c=>c[0]===v)?v:def.def;
+  if(def.type==='color')return /^#[0-9a-f]{6}$/i.test(String(v))?String(v).toLowerCase():def.def;
   const n=Number(v);
   return isFinite(n)?Math.min(def.max,Math.max(def.min,n)):def.def;
+}
+// AMOUNTS: the Round off figure as the bill prints it (PDF Settings › Store › Amounts › roundDec); 'auto' = 2 to 4 digits as before. Never throws.
+function sarvPdfRoundTxt_(v){
+  const n=Number.isFinite(Number(v))?Number(v):0;
+  let k='auto';try{k=String(sarvPdfOpt_('store','roundDec'));}catch(e){}
+  const dg=/^[0-4]$/.test(k)?+k:null;
+  return n.toLocaleString('en-IN',dg===null?{minimumFractionDigits:2,maximumFractionDigits:4}:{minimumFractionDigits:dg,maximumFractionDigits:dg});
+}
+// SUB-ROW COLOURS: a colour of the store PDF settings (draft while previewing, else saved, else the built-in look); never throws.
+function sarvPdfCol_(k,dflt){
+  try{const v=sarvPdfOpt_('store',k);if(/^#[0-9a-f]{6}$/i.test(String(v||'')))return String(v).toLowerCase();}catch(e){}
+  return dflt||'#000000';
+}
+// a colour the Admin has actually set (null = not set: the renderer keeps its own default)
+function sarvPdfColSet_(k){
+  try{const v=(sarvPdfDocs_().store||{})[k];if(/^#[0-9a-f]{6}$/i.test(String(v||'')))return String(v).toLowerCase();}catch(e){}
+  return null;
 }
 // Every font size of this jsPDF document × s (PR / PO text size). autoTable sets its fonts the same way, so tables follow.
 function sarvPdfScaleDoc_(doc,s){
@@ -35748,12 +36163,23 @@ function sarvPdfScaleDoc_(doc,s){
 }
 
 /* ---------- the screen ---------- */
-const SPS={doc:'store',store:'STORE 2',sample:'in6',layout:'SINGLE',key:'',url:null,timer:null,busy:false,seq:0};
+const SPS={doc:'store',store:'STORE 2',sample:'inAll',layout:'SINGLE',key:'',url:null,timer:null,busy:false,seq:0,pkCopy:'Original Copy',pkKind:'Billed'};
+/* PACKING SLIP: its settings are ONE for the company (app_settings 'pk_slip_layout' {v:1, pk}), kept in the draft as docs.pk so
+   Undo / Redo / Versions / Export work as for the other PDFs; Save writes it to its own key (never into a store's docs). */
+let SARV_PK_SLIP=null;
+const sarvPkSaved_=()=>(SARV_PK_SLIP&&SARV_PK_SLIP.pk&&typeof SARV_PK_SLIP.pk==='object')?SARV_PK_SLIP.pk:{};
+function sarvPdfSavedAll_(st){
+  const d=JSON.parse(JSON.stringify(sarvPdfSavedDocs_(SARV_PDF_CFG,st)||{}));delete d.pk;
+  const pk=sarvPkSaved_();if(Object.keys(pk).length)d.pk=JSON.parse(JSON.stringify(pk));
+  return d;
+}
 // The draft = the settings of the store being edited (SPS.store), starting from what that store uses now.
 function sarvPdfDraftInit_(){
-  SARV_PDF_DRAFT={v:2,docs:JSON.parse(JSON.stringify(sarvPdfSavedDocs_(SARV_PDF_CFG,SPS.store)))};
+  SARV_PDF_DRAFT={v:2,docs:JSON.parse(JSON.stringify(sarvPdfSavedAll_(SPS.store)))};
+  SARV_PDF_LOGO_DRAFT=undefined;
+  sarvPdfHistInit_();
 }
-const sarvPdfDirty_=()=>JSON.stringify(((SARV_PDF_DRAFT||{}).docs)||{})!==JSON.stringify(sarvPdfSavedDocs_(SARV_PDF_CFG,SPS.store));
+const sarvPdfDirty_=()=>SARV_PDF_LOGO_DRAFT!==undefined||JSON.stringify(((SARV_PDF_DRAFT||{}).docs)||{})!==JSON.stringify(sarvPdfSavedAll_(SPS.store));
 // Has this store been saved on its own, or does it still use the common (older) settings?
 const sarvPdfStoreOwn_=st=>!!(SARV_PDF_CFG&&SARV_PDF_CFG.stores&&SARV_PDF_CFG.stores[st]);
 function sarvRenderPdfSettings_(){
@@ -35769,6 +36195,22 @@ function sarvRenderPdfSettings_(){
       +'<select data-pdfk="'+o.k+'" class="form-control" style="height:30px;font-size:12px;margin-top:4px;">'
       +(o.choices||[]).map(c=>'<option value="'+escText(c[0])+'"'+(c[0]===v?' selected':'')+'>'+escText(c[1])+'</option>').join('')+'</select>'
       +'<div style="font-size:10px;color:#94a3b8;">default '+escText(((o.choices||[]).find(c=>c[0]===o.def)||[o.def,o.def])[1])+'</div>'+hint+'</div>';
+    if(o.type==='logo'){
+      const pic=sarvPdfLogoPic_(),own=pic.src!==SARV_LOGO_DATA_URL,chg=SARV_PDF_LOGO_DRAFT!==undefined;
+      return '<div style="padding:7px 0;border-top:1px solid #f1f5f9;"><div style="font-size:12px;font-weight:700;color:#0f172a;">'+escText(o.l)+(chg?' <span style="color:#b45309;font-size:10.5px;">changed</span>':'')+'</div>'
+        +'<div style="display:flex;gap:8px;align-items:center;margin-top:5px;flex-wrap:wrap;">'
+        +'<span style="display:inline-flex;align-items:center;justify-content:center;width:110px;height:56px;border:1px dashed #cbd5e1;border-radius:7px;background:#fff;"><img src="'+escText(pic.src)+'" alt="" style="max-width:104px;max-height:50px;"></span>'
+        +'<button type="button" class="btn btn-neutral" data-pdflogo="up" style="height:28px;font-size:11px;">'+(own?'Change picture':'Upload own logo')+'</button>'
+        +(own?'<button type="button" class="btn btn-neutral" data-pdflogo="rm" style="height:28px;font-size:11px;">Use the built-in logo</button>':'')
+        +'</div><div style="font-size:10px;color:#94a3b8;">'+(own?'Your own picture':'Built-in Sarv India logo')+' · PNG / JPG, made at most 600 px wide</div>'+hint+'</div>';
+    }
+    if(o.type==='color')return '<div style="padding:7px 0;border-top:1px solid #f1f5f9;">'+lab
+      +'<div style="display:flex;gap:8px;align-items:center;margin-top:4px;">'
+      +'<input type="color" data-pdfk="'+o.k+'" value="'+escText(v)+'" style="width:42px;height:28px;padding:0;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">'
+      +'<input type="text" data-pdfk="'+o.k+'" value="'+escText(v)+'" maxlength="7" spellcheck="false" data-no-caps style="width:86px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:6px;font-family:monospace;font-size:12px;">'
+      +'<span style="display:inline-block;width:46px;height:18px;border-radius:4px;border:1px solid #cbd5e1;background:'+escText(v)+';"></span>'
+      +(changed?'<button type="button" data-pdfdef="'+o.k+'" style="border:0;background:none;color:#2563eb;font-weight:700;font-size:11px;cursor:pointer;padding:0;">Default</button>':'')
+      +'</div><div style="font-size:10px;color:#94a3b8;">default '+escText(o.def)+'</div>'+hint+'</div>';
     if(o.type==='bool')return '<label style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid #f1f5f9;cursor:pointer;">'
       +'<input type="checkbox" data-pdfk="'+o.k+'"'+(v?' checked':'')+' style="width:16px;height:16px;margin-top:1px;"><div>'+lab+hint+'</div></label>';
     return '<div style="padding:7px 0;border-top:1px solid #f1f5f9;">'+lab
@@ -35777,9 +36219,14 @@ function sarvRenderPdfSettings_(){
       +'<span style="font-size:11px;color:#475569;width:22px;">'+escText(o.unit||'')+'</span></div>'
       +'<div style="font-size:10px;color:#94a3b8;">default '+o.def+(o.unit||'')+' · '+o.min+'–'+o.max+(o.unit||'')+'</div>'+hint+'</div>';
   };
-  const src=SPS.doc==='store'
+  const src=SPS.doc==='pk'
+    ?'<select id="ap_pkCopy" class="form-control" style="width:auto;height:30px;font-size:11px;">'
+      +[['Original Copy','Original Copy'],['Duplicate Copy','Duplicate Copy'],['Triplicate Copy','Triplicate Copy (with billing)'],['all','Original + Duplicate (the Finish PDF)']].map(o=>'<option value="'+escText(o[0])+'"'+(SPS.pkCopy===o[0]?' selected':'')+'>'+escText(o[1])+'</option>').join('')+'</select>'
+      +'<select id="ap_pkKind" class="form-control" style="width:auto;height:30px;font-size:11px;"><option value="Billed"'+(SPS.pkKind!=='Non-Bill'?' selected':'')+'>Billed slip</option><option value="Non-Bill"'+(SPS.pkKind==='Non-Bill'?' selected':'')+'>Non-Bill slip</option></select>'
+      +'<span style="font-size:10.5px;color:#64748b;">Sample slip</span>'
+    :SPS.doc==='store'
     ?'<select id="ap_pdfSample" class="form-control" style="width:auto;height:30px;font-size:11px;">'
-      +[['in6','Inward · 6 items'],['in25','Inward · 25 items (several pages)'],['inBig','Inward · very large amounts'],['out5','Outward · 5 items'],['out30','Outward · 30 items']].map(o=>'<option value="'+o[0]+'"'+(o[0]===SPS.sample?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'
+      +[['inAll','Inward · every sub-row (PO, PR, Return, Expense) + Gate Entry No.'],['in6','Inward · 6 items'],['inPo','Inward · against PO / PR (sub-rows)'],['inRet','Return · with expense sub-rows'],['out30lot','Issue · against a Lot (sub-rows)'],['in25','Inward · 25 items (several pages)'],['inBig','Inward · very large amounts'],['out5','Outward · 5 items'],['out30','Outward · 30 items'],['trOut','Transfer · send (TF/OUT)'],['trIn','Transfer · receive (TF/IN)'],['ret','Issue Return']].map(o=>'<option value="'+o[0]+'"'+(o[0]===SPS.sample?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'
       +'<select id="ap_pdfLayout" class="form-control" style="width:auto;height:30px;font-size:11px;"><option value="SINGLE"'+(SPS.layout==='SINGLE'?' selected':'')+'>SINGLE (landscape)</option><option value="TWO_PAGE"'+(SPS.layout==='TWO_PAGE'?' selected':'')+'>TWO PAGE (portrait)</option></select>'
     :'<input id="ap_pdfKey" class="form-control" value="'+escText(SPS.key)+'" placeholder="'+(SPS.doc==='pr'?'PR No. (blank = latest PR)':'PO No. (blank = latest PO)')+'" style="width:230px;height:30px;font-size:11px;">';
   box.innerHTML='<div class="ap-bar"><span class="ap-hint">Text size, page / overflow rules, margins and sections of every PDF. The preview shows your changes at once; they apply to new PDFs after <b>Save</b>.</span></div>'
@@ -35793,12 +36240,16 @@ function sarvRenderPdfSettings_(){
       +'<div style="font-size:10.5px;color:#64748b;margin-bottom:6px;line-height:1.4;">'
         +(sarvPdfStoreOwn_(SPS.store)?'Own settings of '+(SPS.store==='STORE 1'?'Store 1':'Store 2')+'.':'Not saved separately yet: it uses the common settings. Saving here makes them its own.')
         +' <button type="button" id="ap_pdfCopy" class="lnk" style="background:none;border:0;color:#2563eb;font-weight:700;cursor:pointer;padding:0;font-size:10.5px;text-decoration:underline;">Copy from '+(SPS.store==='STORE 1'?'Store 2':'Store 1')+'</button></div>'
+      +sarvPdfToolsHtml_()
       +'<label style="font-size:11px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:.04em;">PDF</label>'
       +'<select id="ap_pdfDoc" class="form-control" style="height:32px;font-size:12px;margin:4px 0 8px;">'+SARV_PDF_DEFS.map(x=>'<option value="'+x.doc+'"'+(x.doc===D.doc?' selected':'')+'>'+escText(x.label)+'</option>').join('')+'</select>'
+      +(D.doc==='pk'?'<div style="font-size:10.5px;color:#475569;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:7px;padding:6px 8px;line-height:1.45;">'
+        +'<b>One setting for the whole company</b> (not per store): every new packing slip of packing.html (Finish, Approve PS, Regenerate, Triplicate after Save Rates) follows it. '
+        +'Size, Bold, colours, Hide, texts and the place of every part: <b>Edit on page</b>, click a part of the slip (or pick it in the list), drag it to move.</div>':'')
       +D.groups.map(g=>'<div style="margin-top:8px;"><div style="font-size:11px;font-weight:800;color:#0d5c53;text-transform:uppercase;letter-spacing:.05em;padding-bottom:2px;">'+escText(g.g)+'</div>'+g.opts.map(ctl).join('')+'</div>').join('')
       +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;position:sticky;bottom:0;background:#fff;padding-top:8px;border-top:1px solid #e2e8f0;">'
         +'<button type="button" class="btn btn-neutral" id="ap_pdfReset" style="height:32px;font-size:11px;">&#8634; Default for this PDF</button>'
-        +'<button type="button" class="btn btn-neutral" id="ap_pdfUndo" style="height:32px;font-size:11px;"'+(sarvPdfDirty_()?'':' disabled')+'>Undo changes</button>'
+        +'<button type="button" class="btn btn-neutral" id="ap_pdfUndo" style="height:32px;font-size:11px;"'+(sarvPdfDirty_()?'':' disabled')+'>Discard changes</button>'
         +'<button type="button" class="btn btn-success" id="ap_pdfSave" style="height:32px;font-size:11px;"'+(sarvPdfDirty_()?'':' disabled')+'>Save PDF Settings</button>'
         +'<span style="font-size:11px;font-weight:700;color:'+(sarvPdfDirty_()?'#b45309':'#15803d')+';align-self:center;">'+(sarvPdfDirty_()?'Unsaved changes':'Saved')+'</span></div>'
     +'</div>'
@@ -35814,16 +36265,42 @@ function sarvRenderPdfSettings_(){
       +'<iframe id="ap_pdfFrame" title="PDF preview" style="width:100%;height:78vh;border:0;background:#e2e8f0;'+(SPS.mode!=='view'?'display:none;':'')+'"></iframe>'
     +'</div></div>';
   // wiring
-  box.querySelectorAll('[data-pdfk]').forEach(el=>el.addEventListener(el.type==='range'?'input':'change',()=>{
+  box.querySelectorAll('[data-pdfk]').forEach(el=>el.addEventListener((el.type==='range'||el.type==='color')?'input':'change',()=>{
     const o=sarvPdfDef_(D.doc,el.dataset.pdfk);
-    let v=el.type==='checkbox'?el.checked:o.type==='select'?el.value:Number(el.value);
-    if(o.type==='select'){if(!(o.choices||[]).some(c=>c[0]===v))v=o.def;}
-    else if(o.type!=='bool'){if(!isFinite(v))v=o.def;v=Math.min(o.max,Math.max(o.min,v));
+    let v=el.type==='checkbox'?el.checked:(o.type==='select'||o.type==='color')?el.value:Number(el.value);
+    if(o.type==='color'){
+      v=String(v||'').trim().toLowerCase();if(/^[0-9a-f]{6}$/.test(v))v='#'+v;
+      if(!/^#[0-9a-f]{6}$/.test(v)){el.value=sarvPdfOpt_(D.doc,o.k);return;}
+      box.querySelectorAll('[data-pdfk="'+o.k+'"]').forEach(x=>{if(x!==el)x.value=v;});
+      const sw=el.parentNode&&el.parentNode.querySelector('span');if(sw)sw.style.background=v;
+    }
+    else if(o.type==='select'){if(!(o.choices||[]).some(c=>c[0]===v))v=o.def;}
+    else if(o.type!=='bool'&&o.type!=='color'){if(!isFinite(v))v=o.def;v=Math.min(o.max,Math.max(o.min,v));
       box.querySelectorAll('[data-pdfk="'+o.k+'"]').forEach(x=>{if(x!==el)x.value=v;});}
     const docs=SARV_PDF_DRAFT.docs,dd=Object.assign({},docs[D.doc]||{});
     if(v===o.def)delete dd[o.k];else dd[o.k]=v;   // only what differs from the default is kept
     if(Object.keys(dd).length)docs[D.doc]=dd;else delete docs[D.doc];
+    SPS.lastKey=D.doc+'.'+o.k;
     sarvPdfStateBar_();sarvPdfPreviewSoon_();
+  }));
+  box.querySelectorAll('[data-pdfdef]').forEach(b=>b.addEventListener('click',()=>{
+    const docs=SARV_PDF_DRAFT.docs,dd=Object.assign({},docs[D.doc]||{});delete dd[b.dataset.pdfdef];
+    if(Object.keys(dd).length)docs[D.doc]=dd;else delete docs[D.doc];sarvRenderPdfSettings_();sarvPdfPreviewSoon_();}));
+  sarvPdfToolsWire_(box);
+  box.querySelectorAll('[data-pdflogo]').forEach(b=>b.addEventListener('click',()=>{
+    if(b.dataset.pdflogo==='rm'){SARV_PDF_LOGO_DRAFT=null;if(!SARV_PDF_LOGO)SARV_PDF_LOGO_DRAFT=undefined;sarvRenderPdfSettings_();return;}
+    const inp=document.createElement('input');inp.type='file';inp.accept='image/png,image/jpeg';inp.setAttribute('data-up','pdf-settings-logo');
+    inp.onchange=()=>{const f=inp.files&&inp.files[0];if(!f)return;
+      const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{
+        const sc=Math.min(1,600/Math.max(1,im.naturalWidth)),cv=document.createElement('canvas');
+        cv.width=Math.max(1,Math.round(im.naturalWidth*sc));cv.height=Math.max(1,Math.round(im.naturalHeight*sc));
+        cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+        let url=cv.toDataURL('image/png');if(url.length>260000)url=cv.toDataURL('image/jpeg',0.9);   // a photo-like logo as JPEG (white behind)
+        if(url.length>400000)return showToast('That picture is too large even after shrinking: use a simpler logo','error');
+        SARV_PDF_LOGO_DRAFT={img:url,ratio:cv.height/cv.width};sarvRenderPdfSettings_();
+      };im.onerror=()=>showToast('That file is not a picture','error');im.src=String(rd.result||'');};
+      rd.readAsDataURL(f);};
+    inp.click();
   }));
   byId('ap_pdfDoc').addEventListener('change',e=>{SPS.doc=e.target.value;SPS.key='';sarvRenderPdfSettings_();});
   box.querySelectorAll('[data-pdfstore]').forEach(b=>b.addEventListener('click',()=>{
@@ -35834,9 +36311,12 @@ function sarvRenderPdfSettings_(){
   byId('ap_pdfCopy').addEventListener('click',()=>{
     const other=SPS.store==='STORE 1'?'STORE 2':'STORE 1';
     if(!confirm('Replace '+(SPS.store==='STORE 1'?'Store 1':'Store 2')+"'s settings on this screen with "+(other==='STORE 1'?'Store 1':'Store 2')+"'s? (Nothing is saved until you press Save.)"))return;
-    SARV_PDF_DRAFT.docs=JSON.parse(JSON.stringify(sarvPdfSavedDocs_(SARV_PDF_CFG,other)));sarvRenderPdfSettings_();
+    const keepPk=SARV_PDF_DRAFT.docs.pk;SARV_PDF_DRAFT.docs=JSON.parse(JSON.stringify(sarvPdfSavedDocs_(SARV_PDF_CFG,other)));delete SARV_PDF_DRAFT.docs.pk;
+    if(keepPk)SARV_PDF_DRAFT.docs.pk=keepPk;sarvRenderPdfSettings_();
   });
   const s1=byId('ap_pdfSample');if(s1)s1.addEventListener('change',e=>{SPS.sample=e.target.value;sarvPdfPreview_();});
+  const pc=byId('ap_pkCopy');if(pc)pc.addEventListener('change',e=>{SPS.pkCopy=e.target.value;sarvPdfPreview_();});
+  const pkd=byId('ap_pkKind');if(pkd)pkd.addEventListener('change',e=>{SPS.pkKind=e.target.value;sarvPdfPreview_();});
   const s2=byId('ap_pdfLayout');if(s2)s2.addEventListener('change',e=>{SPS.layout=e.target.value;sarvPdfPreview_();});
   const k=byId('ap_pdfKey');if(k)k.addEventListener('change',e=>{SPS.key=e.target.value.trim();sarvPdfPreview_();});
   byId('ap_pdfRefresh').addEventListener('click',()=>{const kk=byId('ap_pdfKey');if(kk)SPS.key=kk.value.trim();sarvPdfPreview_();});
@@ -35852,11 +36332,123 @@ function sarvPdfStateBar_(){
   if(sv)sv.disabled=!d;if(un)un.disabled=!d;
   const t=sv&&sv.nextElementSibling;if(t){t.textContent=d?'Unsaved changes':'Saved';t.style.color=d?'#b45309':'#15803d';}
 }
-function sarvPdfPreviewSoon_(){clearTimeout(SPS.timer);SPS.timer=setTimeout(sarvPdfPreview_,450);}
+function sarvPdfPreviewSoon_(){sarvPdfHistRecord_();clearTimeout(SPS.timer);SPS.timer=setTimeout(sarvPdfPreview_,450);}
+
+/* ══ PDF SETTINGS › EDITOR TOOLS (2026-12-24, like the barcode sticker designer) ══
+   UNDO / REDO: every change of the draft passes sarvPdfPreviewSoon_, which records the draft before it (a slider drag within 0.7 s
+   is ONE step); Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) while the PDF Settings pane is open and no box has the cursor, or the ↶ ↷ buttons.
+   VERSIONS: every Save also writes the saved store's settings to app_settings 'pdf_layout_history' (newest 30, same Admin PIN);
+   Versions lists them and puts one back on the screen (then Save). EXPORT / IMPORT: the store's settings as a .json file. */
+function sarvPdfHistInit_(){SPS.undo=[];SPS.redo=[];SPS.histCur=JSON.stringify(((SARV_PDF_DRAFT||{}).docs)||{});SPS.histAt=0;}
+function sarvPdfHistRecord_(){
+  if(!SARV_PDF_DRAFT)return;
+  if(SPS.histCur==null)sarvPdfHistInit_();
+  const now=JSON.stringify(SARV_PDF_DRAFT.docs||{});
+  if(now===SPS.histCur)return;
+  // the same control dragged on (slider / colour) within 0.7 s = one step; any other change = its own step
+  const key=SPS.lastKey||null;SPS.lastKey=null;
+  if(!(key&&key===SPS.histKey&&SPS.histAt&&Date.now()-SPS.histAt<700&&SPS.undo.length)){SPS.undo.push(SPS.histCur);if(SPS.undo.length>100)SPS.undo.shift();}
+  SPS.histKey=key;SPS.histAt=Date.now();SPS.histCur=now;SPS.redo=[];
+  sarvPdfToolsPaint_();
+}
+function sarvPdfHistGo_(back){
+  const from=back?SPS.undo:SPS.redo,to=back?SPS.redo:SPS.undo;
+  if(!from||!from.length)return;
+  to.push(SPS.histCur);
+  const s=from.pop();SPS.histCur=s;SPS.histAt=0;
+  SARV_PDF_DRAFT.docs=JSON.parse(s);
+  sarvRenderPdfSettings_();
+}
+function sarvPdfToolsHtml_(){
+  const b=(id,t,tip)=>'<button type="button" class="btn btn-neutral" id="'+id+'" title="'+escText(tip)+'" style="height:30px;font-size:11px;padding:0 9px;">'+t+'</button>';
+  return '<div id="ap_pdfTools" style="display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px;">'
+    +b('ap_pdfUndoStep','&#8630; Undo','Undo the last change (Ctrl+Z)')+b('ap_pdfRedoStep','&#8631; Redo','Redo (Ctrl+Y)')
+    +b('ap_pdfVersions','&#128339; Versions','Earlier saved settings of this store: put one back on the screen')
+    +b('ap_pdfExport','&#8681; Export','Download this store\'s settings (on the screen) as a .json file')
+    +b('ap_pdfImport','&#8679; Import','Load settings from a .json file onto the screen (then Save)')+'</div>';
+}
+function sarvPdfToolsPaint_(){
+  const u=byId('ap_pdfUndoStep'),r=byId('ap_pdfRedoStep');
+  if(u)u.disabled=!(SPS.undo&&SPS.undo.length);if(r)r.disabled=!(SPS.redo&&SPS.redo.length);
+}
+function sarvPdfToolsWire_(box){
+  if(SPS.histCur==null)sarvPdfHistInit_();
+  const on=(id,f)=>{const el=byId(id);if(el)el.addEventListener('click',f);};
+  on('ap_pdfUndoStep',()=>sarvPdfHistGo_(true));on('ap_pdfRedoStep',()=>sarvPdfHistGo_(false));
+  on('ap_pdfExport',()=>{
+    const st=SPS.store,blob=new Blob([JSON.stringify({kind:'sarv-pdf-settings',v:2,store:st,at:new Date().toISOString(),docs:SARV_PDF_DRAFT.docs||{}},null,2)],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='PDF-Settings-'+st.replace(/\s+/g,'-')+'-'+today()+'.json';
+    document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},800);
+  });
+  on('ap_pdfImport',()=>{
+    const inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';
+    inp.onchange=()=>{const f=inp.files&&inp.files[0];if(!f)return;const rd=new FileReader();
+      rd.onload=()=>{try{const j=JSON.parse(String(rd.result||''));const docs=j&&j.kind==='sarv-pdf-settings'?j.docs:(j&&j.docs)||null;
+          if(!docs||typeof docs!=='object'||Array.isArray(docs))throw new Error('not a PDF Settings file');
+          // only the known PDFs; every value is still checked / clamped by sarvPdfOpt_ when a PDF reads it
+          const keep={};SARV_PDF_DEFS.forEach(D=>{if(docs[D.doc]&&typeof docs[D.doc]==='object')keep[D.doc]=docs[D.doc];});
+          SARV_PDF_DRAFT.docs=keep;sarvPdfHistRecord_();sarvRenderPdfSettings_();
+          showToast('Settings loaded onto the screen'+(j.store&&j.store!==SPS.store?' (from '+j.store+')':'')+'. Press Save to keep them.');
+        }catch(e){showToast('Not loaded: '+(e.message||e),'error');}};
+      rd.readAsText(f);};
+    inp.click();
+  });
+  on('ap_pdfVersions',sarvPdfVersions_);
+  sarvPdfToolsPaint_();
+  if(!SPS.keysOn){SPS.keysOn=true;document.addEventListener('keydown',e=>{
+    // DRAG AND DROP: the arrow keys move the picked element / block (0.5 mm, Shift = 2 mm)
+    if(sarvPdfPaneOpen_()&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^Arrow(Left|Right|Up|Down)$/.test(e.key)&&byId('ap_pdfEdit')){
+      const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.tagName==='SELECT'||a.isContentEditable))return;
+      const mv=sarvPdfSelMv_();if(!mv)return;
+      e.preventDefault();const s=mv.startsWith('pk:')?(e.shiftKey?5:1):(e.shiftKey?2:0.5),p=sarvPdfPosGet_(mv);   // Packing Slip: px
+      sarvPdfPosSet_(mv,p.dx+(e.key==='ArrowLeft'?-s:e.key==='ArrowRight'?s:0),p.dy+(e.key==='ArrowUp'?-s:e.key==='ArrowDown'?s:0));
+      return;
+    }
+    if(!sarvPdfPaneOpen_()||!(e.ctrlKey||e.metaKey))return;
+    const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.tagName==='SELECT'||a.isContentEditable))return;
+    const k=String(e.key||'').toLowerCase();
+    if(k==='z'&&!e.shiftKey){e.preventDefault();sarvPdfHistGo_(true);}
+    else if(k==='y'||(k==='z'&&e.shiftKey)){e.preventDefault();sarvPdfHistGo_(false);}
+  });}
+}
+async function sarvPdfHistoryRead_(){
+  const r=await SB.from('app_settings').select('value').eq('key','pdf_layout_history').maybeSingle();
+  if(r.error)throw r.error;
+  const v=r.data&&r.data.value;return v&&Array.isArray(v.list)?v.list:[];
+}
+async function sarvPdfHistorySave_(pin,entry){
+  try{
+    const list=await sarvPdfHistoryRead_();
+    list.unshift(entry);
+    await SB.rpc('admin_save_setting',{p_key:'pdf_layout_history',p_value:{v:1,list:list.slice(0,30)},p_admin_pin:pin});
+  }catch(e){console.warn('[PDF Settings] version history not kept',e);}
+}
+async function sarvPdfVersions_(){
+  let list;try{list=(await sarvPdfHistoryRead_()).filter(x=>x&&x.store===SPS.store);}catch(e){return showToast('Versions could not be read: '+(e.message||e),'error');}
+  const old=byId('apPdfVerOv');if(old)old.remove();
+  const ov=document.createElement('div');ov.id='apPdfVerOv';ov.className='sarv-ov';
+  ov.style.cssText='position:fixed;inset:0;z-index:4000;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;';
+  const fmt=s=>{try{return new Date(s).toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});}catch(e){return s;}};
+  ov.innerHTML='<div style="background:#fff;border-radius:12px;max-width:560px;width:100%;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;">'
+    +'<div style="display:flex;align-items:center;padding:10px 14px;border-bottom:1px solid #e2e8f0;"><b style="flex:1;">Saved versions · '+(SPS.store==='STORE 1'?'Store 1':'Store 2')+'</b><button type="button" data-x style="border:0;background:#f1f5f9;border-radius:6px;padding:4px 10px;cursor:pointer;">&#10005;</button></div>'
+    +'<div style="overflow:auto;padding:8px 14px 14px;">'+(list.length?list.map((x,i)=>'<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #f1f5f9;">'
+      +'<div style="flex:1;font-size:12.5px;"><b>'+escText(fmt(x.at))+'</b> · '+escText(x.by||'-')+'<div style="font-size:11px;color:#64748b;">'+Object.keys(x.docs||{}).length+' PDF(s) changed from the default</div></div>'
+      +'<button type="button" class="btn btn-neutral" data-v="'+i+'" style="height:28px;font-size:11px;">Put back</button></div>').join('')
+      :'<div style="padding:16px 0;color:#64748b;font-size:12.5px;">No version kept yet: every Save from now on keeps one here.</div>')+'</div></div>';
+  document.body.appendChild(ov);
+  ov.addEventListener('click',e=>{
+    if(e.target===ov||e.target.hasAttribute('data-x'))return ov.remove();
+    const b=e.target.closest('[data-v]');if(!b)return;
+    const x=list[Number(b.dataset.v)];if(!x)return;
+    SARV_PDF_DRAFT.docs=JSON.parse(JSON.stringify(x.docs||{}));sarvPdfHistRecord_();ov.remove();sarvRenderPdfSettings_();
+    showToast('That version is on the screen. Press Save to keep it.');
+  });
+}
 
 /* Sample entries for the Store preview: realistic rows, a long list, very large
    amounts (the case that squeezes the number columns), and Outward. */
 function sarvPdfSampleStore_(kind){
+  if(SARV_PDF_SAMPLES[kind])return SARV_PDF_SAMPLES[kind]();
   const base=[['CABLE TIE 300 MM','NYLON',500,'PCS',2.5,0],['BEARING 6205 ZZ','DEEP GROOVE BALL BEARING',12,'PCS',185,5],['V BELT B-52','FENNER',6,'PCS',420,0],
     ['GREASE SERVO 2 KG','LITHIUM BASE',4,'KGS',640,10],['WIRE 2-CORE 1.5 MM','COPPER PVC',100,'MTR',38.5,0],['ACETIC ACID','INDUSTRIAL GRADE 99%',600,'KGS',72,2]];
   const n=kind==='in25'?25:kind==='out30'?30:kind==='out5'?5:6, big=kind==='inBig';
@@ -35867,8 +36459,237 @@ function sarvPdfSampleStore_(kind){
   if(kind.startsWith('out'))return {kind:'OUTWARD',items:rows,d:{store:'STORE 2',entryType:'OUTWARD',outwardNo:'NB/2/2026-27/55 (SAMPLE)',date:today(),natureOfDispatch:'REPAIR',
     partyName:'SHARMA ENGINEERING WORKS',location:'PANIPAT',targetReturnDate:today(),transport:'TEMPO HR-55-1234',receiverName:'RAMESH KUMAR',designation:'FITTER',department:'MAINTENANCE',remarks:'URGENT REPAIR, RETURN BY THE TARGET DATE.'}};
   return {kind:'INWARD',items:rows,d:{store:'STORE 2',entryType:'INWARD',inwardNo:'SIHF-II/2026-27/1234 (SAMPLE)',receivingDate:today(),supplier:'SHREE GANESH ENTERPRISES PVT LTD',state:'HARYANA',
-    invoiceNum:'INV/2026/998877',invoiceDate:today(),gatePass:'GP-778',natureOfInward:'PURCHASE',netWeight:rows.reduce((s,r)=>s+r.weight,0),grossWeight:640,freightRate:2.5,costOnYarn:3.25,
+    invoiceNum:'INV/2026/998877',invoiceDate:today(),gatePass:'GP-778',gateEntryNo:'IN-0123',natureOfInward:'PURCHASE',netWeight:rows.reduce((s,r)=>s+r.weight,0),grossWeight:640,freightRate:2.5,costOnYarn:3.25,
     baseTotal:tot,freight:1600,taxable:tot+1600,gstRate:18,totalTax:(tot+1600)*0.18,roundOff:0.29,finalAmt:(tot+1600)*1.18,remarks:'MATERIAL RECEIVED IN GOOD CONDITION.'}};
+}
+/* MORE SAMPLES (2026-12-24): bills that show every kind of SUB-ROW, so its colours can be set while looking at it.
+   A new sample = one entry here + one line in the Preview list (sarvRenderPdfSettings_). */
+function sarvPdfSmpRow_(name,desc,qty,uom,lp,disc,x){
+  const rate=lp*(1-disc/100),w=x&&x.weight!=null?x.weight:(uom==='KGS'?qty:0);
+  return Object.assign({name,desc,make:'NA',cat:'GENERAL',category:'GENERAL',qty,uom,weight:w,wunit:'KGS',listPrice:lp,discountPct:disc,rate,total:rate*(x&&x.billBasis==='WEIGHT'?w:qty),
+    itemName:name,itemDesc:desc,qtyUom:uom,wUnit:'KGS',billBasis:'QTY'},x||{});
+}
+function sarvPdfSmpInward_(rows,more){
+  const tot=rows.reduce((s,r)=>s+pNum(r.total),0);
+  return {kind:'INWARD',items:rows,d:Object.assign({store:'STORE 2',entryType:'INWARD',inwardNo:'SIHF-II/2026-27/1235 (SAMPLE)',receivingDate:today(),supplier:'SHREE GANESH ENTERPRISES PVT LTD',state:'HARYANA',
+    invoiceNum:'INV/2026/998878',invoiceDate:today(),gatePass:'GP-779',gateEntryNo:'IN-0124',yarnUlNo:'Y-UL-045',natureOfInward:'PURCHASE',netWeight:rows.filter(r=>!r.isExpense).reduce((s,r)=>s+pNum(r.weight),0),grossWeight:0,freightRate:0,costOnYarn:0,
+    baseTotal:tot,freight:0,taxable:tot,gstRate:18,totalTax:tot*0.18,roundOff:0,finalAmt:tot*1.18,remarks:'SAMPLE BILL FOR THE SUB-ROW COLOURS.'},more||{})};
+}
+const SARV_PDF_SAMPLES={
+  /* ARRANGE DETAILS PER BILL TYPE (2026-12-24): one sample of every type whose details rows differ (sarvPdfMetaKind_) */
+  trOut:()=>{const s=sarvPdfSampleStore_('out5');s.items=s.items.slice(0,3);
+    Object.assign(s.d,{interTransfer:true,natureOfDispatch:'Transfer',partyName:'SARV INDIA HOME FURNISHING UNIT-I',location:'PANIPAT UNIT-1',targetReturnDate:'',
+      gatePass:'1045',outwardNo:'SIHF-II/TF/OUT/2026-27/0004 (SAMPLE)',transport:'BY HAND',remarks:'Inter-Transfer STORE 2 → STORE 1 (SAMPLE)'});return s;},
+  trIn:()=>{const s=sarvPdfSampleStore_('in6');s.items=s.items.slice(0,3).map(r=>Object.assign(r,{listPrice:0,rate:0,total:0}));
+    Object.assign(s.d,{entryType:'INWARD NB',interTransfer:true,natureOfInward:'Transfer',supplier:'SARV INDIA HOME FURNISHING UNIT-II',invoiceNum:'1045',
+      gatePass:'SIHF-II/TF/OUT/2026-27/0004',inwardNo:'SIHF-I/TF/IN/2026-27/0004 (SAMPLE)',gateEntryNo:'',baseTotal:0,freight:0,taxable:0,totalTax:0,roundOff:0,finalAmt:0,
+      outwardAt:new Date(Date.now()-3*3600e3).toISOString(),inwardAt:new Date().toISOString(),receivedBy:'RAMESH KUMAR',remarks:'Inter-Transfer received (SAMPLE)'});return s;},
+  ret:()=>{const s=sarvPdfSampleStore_('in6');s.items=s.items.slice(0,3).map((r,i)=>Object.assign(r,{qty:[2,5,1][i],issuedQty:[10,20,4][i],listPrice:0,rate:0,total:0}));
+    s.d={store:'STORE 2',entryType:SARV_IR_TYPE,inwardNo:'SIHF-II/IR/2026-27/014 (SAMPLE)',receivingDate:today(),supplier:'PACKING FLOOR',department:'PACKING',machineName:'',
+      issueNo:'SIHF-II/ISS/2026-27/0231',issueDate:today(),gatePass:'SIHF-II/ISS/2026-27/0231',lotNo:'LOT-2026-118',returnedBy:'SUNIL',receivedBy:'STORE',reason:'NOT USED (SAMPLE)',remarks:''};
+    return s;},
+  // EVERY sub-row on one bill (the default sample): PO rows (pending, excess past the PO, rate above the PO, weight line), a PR row,
+  // a Return row with its expense sub-row, and the Gate Entry No. / Yarn Unloading No. in the details
+  inAll:()=>{const a=SARV_PDF_SAMPLES.inPo(),r=SARV_PDF_SAMPLES.inRet();a.items=a.items.slice(0,4).concat(r.items.slice(0,2));
+    const tot=a.items.reduce((s,x)=>s+pNum(x.total),0);Object.assign(a.d,{baseTotal:tot,taxable:tot,totalTax:tot*0.18,finalAmt:tot*1.18,inwardNo:'SIHF-II/2026-27/1237 (SAMPLE)'});return a;},
+  // PO rows: pending left, excess past the PO (needs the MD), a rate above the PO, a weight line; a PR row; a plain row
+  inPo:()=>sarvPdfSmpInward_([
+    sarvPdfSmpRow_('BEARING 6205 ZZ','DEEP GROOVE BALL BEARING',120,'PCS',185,0,{poNo:'PO/U-2/1223',poOrderedQty:200,poReceivedQty:50,poUnitPrice:185}),
+    sarvPdfSmpRow_('ACETIC ACID','INDUSTRIAL GRADE 99%',40,'KGS',72,0,{poNo:'PO/U-2/1223',poOrderedQty:100,poReceivedQty:80,poUnitPrice:72,poOrderedWeight:100,poReceivedWeight:80,weight:40}),
+    sarvPdfSmpRow_('V BELT B-52','FENNER',6,'PCS',420,0,{poNo:'PO/U-2/1224',poOrderedQty:6,poReceivedQty:0,poUnitPrice:400}),
+    sarvPdfSmpRow_('CABLE TIE 300 MM','NYLON',500,'PCS',2.5,0,{prNo:'PR/26-27/1384',prRequiredQty:500,prReceivedQty:0}),
+    sarvPdfSmpRow_('GREASE SERVO 2 KG','LITHIUM BASE',4,'KGS',640,10)],{poNum:'PO/U-2/1223, PO/U-2/1224',prNum:'PR/26-27/1384'}),
+  // a Return (Nature Repaired): the items against their Repair Outward + an expense SUB-ROW under each
+  inRet:()=>sarvPdfSmpInward_([
+    sarvPdfSmpRow_('MOTOR 5 HP','3 PHASE INDUCTION MOTOR',1,'PCS',0,0,{repairOutNo:'SIHF-II/OUT/2026-27/745',repairOutQty:1,repairReceivedQty:0}),
+    {isExpense:true,name:'EXPENSE · REPAIR',desc:'MOTOR REWINDING · AGAINST SIHF-II/OUT/2026-27/745 · MOTOR 5 HP',make:'NA',cat:'EXPENSE',category:'EXPENSE',qty:1,uom:'PCS',weight:0,wunit:'KGS',
+      listPrice:2500,discountPct:0,rate:2500,total:2500,billBasis:'QTY',expType:'REPAIR'},
+    sarvPdfSmpRow_('GEAR BOX','WORM REDUCTION 1:40',1,'PCS',0,0,{repairOutNo:'SIHF-II/OUT/2026-27/746',repairOutQty:2,repairReceivedQty:0}),
+    {isExpense:true,name:'EXPENSE · NEW',desc:'OIL SEAL SET · AGAINST SIHF-II/OUT/2026-27/746 · GEAR BOX',make:'SKF',cat:'EXPENSE',category:'EXPENSE',qty:2,uom:'PCS',weight:0,wunit:'KGS',
+      listPrice:180,discountPct:0,rate:180,total:360,billBasis:'QTY',expType:'NEW'}],
+    {natureOfInward:'REPAIRED',supplier:'SHARMA ENGINEERING WORKS',inwardNo:'SIHF-II/2026-27/1236 (SAMPLE)',remarks:'RETURN FROM REPAIR WITH THE REPAIRER\'S CHARGES.'}),
+  // an Issue against a Trims lot: the LOT sub-row
+  out30lot:()=>{
+    const s=sarvPdfSampleStore_('out5');
+    s.items=s.items.slice(0,4).map((r,i)=>Object.assign(r,{issueLotNo:'LOT-2026-118',issueReqQty:[600,24,10,8][i],issueIssuedQty:[100,0,4,0][i]}));
+    s.kind='ISSUE';s.d.entryType='ISSUE';s.d.natureOfDispatch='CONSUMABLE';s.d.partyName='SARV INDIA HOME FURNISHING UNIT-II';s.d.location='PANIPAT UNIT-2';s.d.targetReturnDate='';s.d.transport='';s.d.remarks='ISSUED TO THE PACKING FLOOR FOR LOT-2026-118.';s.d.lotNo='LOT-2026-118';s.d.outwardNo='SIHF-II/ISS/2026-27/410 (SAMPLE)';
+    return s;
+  }
+};
+/* ══ PDF SETTINGS › PACKING SLIP (2026-12-24) ═══════════════════════════════
+   The packing slip is HTML that packing.html turns into a PDF, so the preview is the SAME slip: a hidden frame
+   packing.html#slip-preview (pkSlipPreviewStart_ there: no login, no data) draws a SAMPLE slip with the draft
+   (docs.pk) through the real generatePackingSlipPdfClient and sends back its HTML (Edit on page) or its PDF
+   (PDF view). The element list, the CSS of every change and the sample live in packing-slip-style.js
+   (window.PkSlipStyle), shared with packing.html. Element looks = docs.pk.el, places = docs.pk.pos (px of the
+   740 px slip body); Save writes docs.pk to app_settings 'pk_slip_layout' (sarvPdfSave_). */
+let SARV_PK_HELP=null;
+function sarvPkHelper_(){
+  if(SARV_PK_HELP)return SARV_PK_HELP.ready;
+  const fr=document.createElement('iframe');fr.title='Packing slip preview';fr.setAttribute('aria-hidden','true');fr.tabIndex=-1;
+  fr.style.cssText='position:fixed;left:-10000px;top:0;width:900px;height:700px;border:0;visibility:hidden;';
+  const h={fr,wait:{},seq:0};
+  h.ready=new Promise((res,rej)=>{
+    const to=setTimeout(()=>{SARV_PK_HELP=null;try{fr.remove();}catch(e){}window.removeEventListener('message',h.on);
+      rej(new Error('The packing slip could not be loaded (packing.html, internet?). Press Refresh.'));},25000);
+    h.on=e=>{
+      if(e.source!==fr.contentWindow)return;const d=e.data||{};
+      if(d.type==='pk-slip-ready'){clearTimeout(to);res(h);return;}
+      if(d.type==='pk-slip-rendered'){const w=h.wait[d.id];if(!w)return;delete h.wait[d.id];clearTimeout(w.t);
+        if(d.error)w.rej(new Error(d.error));else w.res(d);}
+    };
+    window.addEventListener('message',h.on);
+  });
+  SARV_PK_HELP=h;fr.src='packing.html#slip-preview';document.body.appendChild(fr);
+  return h.ready;
+}
+async function sarvPkRender_(want){
+  const h=await sarvPkHelper_();
+  return new Promise((res,rej)=>{
+    const id=++h.seq;
+    h.wait[id]={res,rej,t:setTimeout(()=>{delete h.wait[id];rej(new Error('The packing slip took too long. Press Refresh.'));},40000)};
+    h.fr.contentWindow.postMessage({type:'pk-slip-render',id,want,copy:SPS.pkCopy,kind:SPS.pkKind,
+      pk:JSON.parse(JSON.stringify(((SARV_PDF_DRAFT||{}).docs||{}).pk||{}))},'*');
+  });
+}
+async function sarvPkPreview_(my){
+  const fr=byId('ap_pdfFrame'),st=byId('ap_pdfStatus'),op=byId('ap_pdfOpen');
+  const what='Sample '+(SPS.pkKind==='Non-Bill'?'Non-Bill':'Billed')+' slip · '+(SPS.pkCopy==='all'?'Original + Duplicate':SPS.pkCopy);
+  try{
+    if(!window.PkSlipStyle)throw new Error('packing-slip-style.js is not loaded on this page');
+    if(byId('ap_pdfEdit')){
+      const r=await sarvPkRender_('html');if(my!==SPS.seq)return;
+      await sarvPkEditView_(r.html,r.bodyW,my);if(my!==SPS.seq)return;
+      if(op)op.style.display='none';
+    }else{
+      const r=await sarvPkRender_('pdf');if(my!==SPS.seq)return;
+      if(!r.pdf||!r.pdf.size)throw new Error('the slip PDF is empty');
+      if(SPS.url)URL.revokeObjectURL(SPS.url);SPS.url=URL.createObjectURL(r.pdf);
+      if(fr)fr.src=SPS.url+'#view=FitH';if(op){op.href=SPS.url;op.style.display='';}
+    }
+    if(st)st.textContent=what+(sarvPdfDirty_()?' · with your unsaved changes':'');
+  }catch(e){if(my===SPS.seq&&st)st.textContent='Preview failed: '+(e.message||e);}
+}
+function sarvPkDraft_(){const d=(SARV_PDF_DRAFT&&SARV_PDF_DRAFT.docs)||{};return d.pk||{};}
+// One element's look in the draft: prop = sz / b / i / c / bg / up / hide / txt; undefined / default = removed
+function sarvPkElSet_(k,prop,v){
+  if(!SARV_PDF_DRAFT)return;
+  const docs=SARV_PDF_DRAFT.docs,dd=Object.assign({},docs.pk||{}),el=Object.assign({},dd.el||{}),e=Object.assign({},el[k]||{});
+  if(v===undefined||v===null||v===''||v===false&&prop!=='b'||(prop==='sz'&&+v===100))delete e[prop];else e[prop]=v;
+  if(Object.keys(e).length)el[k]=e;else delete el[k];
+  if(Object.keys(el).length)dd.el=el;else delete dd.el;
+  if(Object.keys(dd).length)docs.pk=dd;else delete docs.pk;
+  SPS.lastKey='pk.'+k+'.'+prop;
+  sarvPdfStateBar_();sarvPdfPreviewSoon_();
+}
+async function sarvPkEditView_(html,bodyW,my){
+  const host=byId('ap_pdfEdit');if(!host)return;
+  const keep=host.scrollTop,W=(+bodyW||740)+10;
+  const sc=Math.max(0.5,Math.min(1.6,((host.clientWidth||900)-40)/W));
+  // editor marks only (never in the PDF): hover / picked outline
+  const ed='<style id="pkEd">[data-pk]{cursor:pointer}[data-pk]:hover{outline:1px dashed #60a5fa;outline-offset:1px}'
+    +'[data-pk].pk-on{outline:2px solid #2563eb !important;outline-offset:1px}[data-pk].pk-mv{cursor:move}'
+    +'[data-pk].pk-drag{opacity:.85;outline:2px dashed #f59e0b !important}</style>';
+  const doc=String(html||'').replace('</head>',ed+'</head>');
+  const wrap=document.createElement('div');wrap.style.cssText='position:relative;margin:0 auto 14px;background:#fff;box-shadow:0 2px 10px rgba(15,23,42,.25);width:'+Math.round(W*sc)+'px;overflow:hidden;';
+  const fr=document.createElement('iframe');fr.id='ap_pkEdFrame';fr.title='Packing slip — edit on page';
+  fr.style.cssText='display:block;border:0;width:'+W+'px;height:1200px;transform:scale('+sc+');transform-origin:0 0;background:#fff;';
+  wrap.appendChild(fr);
+  await new Promise(res=>{fr.onload=res;fr.srcdoc=doc;host.innerHTML='';host.appendChild(wrap);setTimeout(res,4000);});
+  if(my!==SPS.seq)return;
+  const d=fr.contentDocument;if(!d||!d.body){host.innerHTML='<div class="ap-empty">The slip could not be shown here. Use "PDF view".</div>';return;}
+  // every part of the slip carries its element key (the first matching row of PkSlipStyle.EL)
+  PkSlipStyle.EL.forEach(def=>d.querySelectorAll(def.sel).forEach(el=>{if(el.dataset.pk)return;el.dataset.pk=def.k;el.title=def.l+(def.cell||def.nomove?'':' — drag to move');if(!def.cell&&!def.nomove)el.classList.add('pk-mv');}));
+  const fit=()=>{const h=Math.max(400,d.documentElement.scrollHeight||d.body.scrollHeight||1200);fr.style.height=h+'px';wrap.style.height=Math.round(h*sc)+'px';};
+  fit();Array.prototype.forEach.call(d.images||[],im=>{if(!im.complete)im.addEventListener('load',fit);});
+  host.scrollTop=keep;
+  sarvPkMark_();
+  // pick + drag (event coordinates inside the frame are already slip px: the frame is only scaled on screen)
+  let dr=null;
+  d.addEventListener('pointerdown',e=>{
+    const t=e.target.closest('[data-pk]');if(!t)return;
+    e.preventDefault();
+    const k=t.dataset.pk,def=PkSlipStyle.def(k);
+    if(SPS.pkSel!==k){SPS.pkSel=k;sarvPkMark_();sarvPkRibbon_();}
+    if(!def||def.cell||def.nomove)return;
+    const p=sarvPdfPosGet_('pk:'+k);
+    dr={k,x:e.clientX,y:e.clientY,p,els:[...d.querySelectorAll('[data-pk="'+k+'"]')],moved:false};
+    try{t.setPointerCapture(e.pointerId);}catch(x){}
+  });
+  d.addEventListener('pointermove',e=>{
+    if(!dr)return;const dx=e.clientX-dr.x,dy=e.clientY-dr.y;
+    if(!dr.moved&&Math.abs(dx)+Math.abs(dy)<4)return;dr.moved=true;
+    dr.els.forEach(el=>{el.style.transform='translate('+dx+'px,'+dy+'px)';el.classList.add('pk-drag');});
+    const st=byId('ap_pdfStatus');if(st)st.textContent='Moving '+(PkSlipStyle.def(dr.k)||{}).l+': X '+(dr.p.dx+Math.round(dx))+' px, Y '+(dr.p.dy+Math.round(dy))+' px';
+  });
+  const end=e=>{
+    if(!dr)return;const o=dr;dr=null;if(!o.moved)return;
+    sarvPdfPosSet_('pk:'+o.k,o.p.dx+Math.round(e.clientX-o.x),o.p.dy+Math.round(e.clientY-o.y));sarvPkRibbon_();
+  };
+  d.addEventListener('pointerup',end);d.addEventListener('pointercancel',()=>{if(dr){dr.els.forEach(el=>{el.style.transform='';el.classList.remove('pk-drag');});dr=null;}});
+  // the frame has the focus after a click: arrows / Ctrl+Z still work (handled by the PDF Settings key handler)
+  d.addEventListener('keydown',e=>{
+    if(/^Arrow(Left|Right|Up|Down)$/.test(e.key)||((e.ctrlKey||e.metaKey)&&/^[zy]$/i.test(e.key))){e.preventDefault();
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:e.key,shiftKey:e.shiftKey,ctrlKey:e.ctrlKey,metaKey:e.metaKey,bubbles:true}));}
+  });
+  sarvPkRibbon_();
+}
+function sarvPkMark_(){
+  const fr=byId('ap_pkEdFrame'),d=fr&&fr.contentDocument;if(!d)return;
+  d.querySelectorAll('.pk-on').forEach(x=>x.classList.remove('pk-on'));
+  if(SPS.pkSel)d.querySelectorAll('[data-pk="'+SPS.pkSel+'"]').forEach(x=>x.classList.add('pk-on'));
+}
+function sarvPkRibbon_(){
+  const rb=byId('ap_pdfRibbon');if(!rb||SPS.doc!=='pk'||!window.PkSlipStyle)return;
+  const EL=PkSlipStyle.EL,pk=sarvPkDraft_(),k=SPS.pkSel,def=k?PkSlipStyle.def(k):null;
+  const e=def?PkSlipStyle.elOf(pk,k):{},p=def?PkSlipStyle.posOf(pk,k):{dx:0,dy:0};
+  const opt=EL.map(x=>{const xe=PkSlipStyle.elOf(pk,x.k),xp=PkSlipStyle.posOf(pk,x.k),ch=Object.keys(xe).length||xp.dx||xp.dy;
+    return '<option value="'+x.k+'"'+(x.k===k?' selected':'')+'>'+escText(x.l)+(xe.hide?' (hidden)':ch?' · changed':'')+'</option>';}).join('');
+  const lab=t=>'<span style="font-size:10.5px;font-weight:800;color:#475569;">'+t+'</span>';
+  const col=(prop,v)=>'<input type="color" data-pkp="'+prop+'" value="'+escText(v||'#000000')+'" style="width:34px;height:26px;padding:0;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">'
+    +(v?'<button type="button" data-pkclr="'+prop+'" title="Back to the slip\'s own colour" style="border:0;background:none;color:#2563eb;font-weight:700;font-size:11px;cursor:pointer;padding:0 2px;">&#10005;</button>':'');
+  let h='<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 10px;background:#fff;border-bottom:1px solid #e2e8f0;">'
+    +lab('Part')+'<select id="ap_pkSel" class="form-control" style="width:auto;max-width:320px;height:28px;font-size:11px;"><option value="">— click a part of the slip, or pick it here —</option>'+opt+'</select>';
+  if(def){
+    h+=(def.nosize?'':lab('Size')+'<input type="number" data-pkp="sz" min="40" max="250" step="5" value="'+(e.sz||100)+'" style="width:62px;height:26px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;">'+lab('%'))
+      +lab('Bold')+'<select data-pkp="b" style="height:26px;font-size:11px;border:1px solid #cbd5e1;border-radius:6px;"><option value=""'+(e.b===undefined?' selected':'')+'>As designed</option><option value="1"'+(e.b===true?' selected':'')+'>Bold</option><option value="0"'+(e.b===false?' selected':'')+'>Not bold</option></select>'
+      +'<label style="font-size:11px;"><input type="checkbox" data-pkp="i"'+(e.i?' checked':'')+'> Italic</label>'
+      +'<label style="font-size:11px;"><input type="checkbox" data-pkp="up"'+(e.up?' checked':'')+'> CAPS</label>'
+      +lab('Text colour')+col('c',e.c)+lab('Background')+col('bg',e.bg)
+      +'<label style="font-size:11px;font-weight:700;color:#b91c1c;"><input type="checkbox" data-pkp="hide"'+(e.hide?' checked':'')+'> Hide</label>';
+    if(def.text)h+=lab('Text')+'<input type="text" data-pkp="txt" data-no-caps value="'+escText(e.txt||'')+'" placeholder="'+escText(def.hint||'as printed now')+'" maxlength="200" style="width:230px;height:26px;padding:2px 6px;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;">';
+    if(!def.cell&&!def.nomove)h+=lab('Move X')+'<input type="number" id="ap_pdfPx" step="1" value="'+p.dx+'" style="width:60px;height:26px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;">'
+      +lab('Y')+'<input type="number" id="ap_pdfPy" step="1" value="'+p.dy+'" style="width:60px;height:26px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;">'+lab('px')
+      +((p.dx||p.dy)?'<button type="button" id="ap_pkPlace" class="btn btn-neutral" style="height:26px;font-size:11px;">Place back</button>':'');
+    h+='<button type="button" id="ap_pkReset" class="btn btn-neutral" style="height:26px;font-size:11px;">Reset this part</button>';
+  }
+  h+='</div><div style="font-size:10.5px;color:#64748b;padding:3px 10px 6px;background:#fff;border-bottom:1px solid #e2e8f0;">'
+    +(def?escText(def.l)+(def.hint?' · '+escText(def.hint):'')+(def.cell?' · a table cell: Hide keeps its place empty, it cannot be moved':def.nomove?' · moves with its block':' · drag it on the slip, or arrow keys (1 px, Shift = 5 px)')
+      :'Click any part of the slip to change it. Blocks (whole details table, weights table, Grand Total bar, boxes, signatures) push what follows when moved down.')+'</div>';
+  rb.innerHTML=h;
+  const sel=byId('ap_pkSel');if(sel)sel.addEventListener('change',()=>{SPS.pkSel=sel.value||null;sarvPkMark_();sarvPkRibbon_();
+    const fr=byId('ap_pkEdFrame'),dd=fr&&fr.contentDocument,el=dd&&SPS.pkSel&&dd.querySelector('[data-pk="'+SPS.pkSel+'"]');
+    if(el&&el.getBoundingClientRect){const host=byId('ap_pdfEdit'),r=el.getBoundingClientRect(),sc=fr.getBoundingClientRect().width/(parseFloat(fr.style.width)||1);
+      if(host)host.scrollTop=Math.max(0,fr.offsetTop+r.top*sc-60);}});
+  if(!def)return;
+  rb.querySelectorAll('[data-pkp]').forEach(c=>c.addEventListener(c.type==='color'||c.type==='text'?'change':c.type==='number'?'change':'change',()=>{
+    const pr=c.dataset.pkp;let v;
+    if(c.type==='checkbox')v=c.checked;
+    else if(pr==='b')v=c.value===''?undefined:c.value==='1';
+    else if(pr==='sz')v=Math.max(40,Math.min(250,Math.round(+c.value||100)));
+    else v=String(c.value||'').trim();
+    sarvPkElSet_(k,pr,v);if(c.type!=='text')sarvPkRibbon_();
+  }));
+  rb.querySelectorAll('[data-pkclr]').forEach(b=>b.addEventListener('click',()=>{sarvPkElSet_(k,b.dataset.pkclr,undefined);sarvPkRibbon_();}));
+  const px=byId('ap_pdfPx'),py=byId('ap_pdfPy');
+  [px,py].forEach(x=>{if(x)x.addEventListener('change',()=>sarvPdfPosSet_('pk:'+k,+((byId('ap_pdfPx')||{}).value)||0,+((byId('ap_pdfPy')||{}).value)||0));});
+  const pl=byId('ap_pkPlace');if(pl)pl.addEventListener('click',()=>{sarvPdfPosSet_('pk:'+k,0,0);sarvPkRibbon_();});
+  const rs=byId('ap_pkReset');if(rs)rs.addEventListener('click',()=>{
+    const docs=SARV_PDF_DRAFT.docs,dd=Object.assign({},docs.pk||{});
+    ['el','pos'].forEach(g=>{if(dd[g]){const o=Object.assign({},dd[g]);delete o[k];if(Object.keys(o).length)dd[g]=o;else delete dd[g];}});
+    if(Object.keys(dd).length)docs.pk=dd;else delete docs.pk;
+    SPS.lastKey=null;sarvPdfStateBar_();sarvPdfPreviewSoon_();sarvPkRibbon_();
+  });
 }
 async function sarvPdfPreviewBlob_(){
   // Every preview is drawn as the store being edited (its settings and its own colours), whatever store the sample / record had.
@@ -35892,6 +36713,7 @@ async function sarvPdfPreviewBlob_(){
 async function sarvPdfPreview_(){
   const fr=byId('ap_pdfFrame'),st=byId('ap_pdfStatus'),op=byId('ap_pdfOpen');if(!fr)return;
   const my=++SPS.seq;if(st)st.textContent='Building…';
+  if(SPS.doc==='pk')return sarvPkPreview_(my);   // PACKING SLIP: the real slip of packing.html, drawn with the draft
   try{
     let r;
     SARV_PDF_PREVIEW=true;   // the draft applies to this build only
@@ -35918,12 +36740,26 @@ async function sarvPdfSave_(){
     // Only the store being edited changes; the other store (and the older common set it may still use) stay as they are.
     const val=JSON.parse(JSON.stringify(SARV_PDF_CFG||{}));
     val.v=2;val.stores=val.stores||{};
-    val.stores[SPS.store]={docs:SARV_PDF_DRAFT.docs,savedAt:new Date().toISOString(),savedBy:(sarvCurrentUser&&sarvCurrentUser.name)||''};
+    const stDocs=JSON.parse(JSON.stringify(SARV_PDF_DRAFT.docs||{})),pkNew=stDocs.pk||{};delete stDocs.pk;   // PACKING SLIP: its own key
+    val.stores[SPS.store]={docs:stDocs,savedAt:new Date().toISOString(),savedBy:(sarvCurrentUser&&sarvCurrentUser.name)||''};
     val.savedAt=new Date().toISOString();
     const r=await SB.rpc('admin_save_setting',{p_key:'pdf_layout',p_value:val,p_admin_pin:adminPin.trim()});
     if(r.error)throw r.error;
     if(!r.data)return showToast('Incorrect Admin PIN; not saved','error');
     SARV_PDF_CFG=JSON.parse(JSON.stringify(val));
+    if(JSON.stringify(pkNew)!==JSON.stringify(sarvPkSaved_())){   // PACKING SLIP: packing.html reads it for every new slip
+      const pv={v:1,pk:pkNew,savedAt:val.savedAt,savedBy:(sarvCurrentUser&&sarvCurrentUser.name)||''};
+      const pr=await SB.rpc('admin_save_setting',{p_key:'pk_slip_layout',p_value:pv,p_admin_pin:adminPin.trim()});
+      if(pr.error)showToast('Settings saved, but the Packing Slip settings were not: '+(pr.error.message||pr.error),'error');
+      else SARV_PK_SLIP=pv;
+    }
+    if(SARV_PDF_LOGO_DRAFT!==undefined){   // LOGO: the picture is one setting for every PDF
+      const lv=SARV_PDF_LOGO_DRAFT?{v:1,img:SARV_PDF_LOGO_DRAFT.img,ratio:SARV_PDF_LOGO_DRAFT.ratio,at:new Date().toISOString(),by:(sarvCurrentUser&&sarvCurrentUser.name)||''}:{v:1,img:null};
+      const lr=await SB.rpc('admin_save_setting',{p_key:'pdf_logo',p_value:lv,p_admin_pin:adminPin.trim()});
+      if(lr.error)showToast('Settings saved, but the logo picture was not: '+(lr.error.message||lr.error),'error');
+      else SARV_PDF_LOGO=lv.img?lv:null;
+    }
+    await sarvPdfHistorySave_(adminPin.trim(),{at:val.savedAt,by:(sarvCurrentUser&&sarvCurrentUser.name)||'',store:SPS.store,docs:JSON.parse(JSON.stringify(SARV_PDF_DRAFT.docs||{}))});
     sarvPdfDraftInit_();sarvRenderPdfSettings_();
     showToast('PDF Settings saved');
   }catch(e){dbError(e);}
@@ -35945,6 +36781,12 @@ async function sarvPdfSave_(){
 
    A new element = one row in SARV_PDF_EL + R('<id>') where it is drawn
    (and FS / TX there if its size / text may change). */
+/* DRAG AND DROP (2026-12-24): every element below can be MOVED on the page (Edit on page: drag it, the arrow keys, or X / Y in the
+   ribbon), saved as docs.store.pos = {<move key>: {dx, dy}} in mm. The move key = mv (elements that move TOGETHER share one: the
+   details labels + values, the whole items table, the whole Freight / Totals / Receiver block) else the element's id. A block
+   (doc.__mv set around it in drawStoreCopyNative_) moves everything drawn in it (texts, boxes, lines, pictures); an element outside a
+   block moves its texts. nomove = never moved (the signature labels: the mobile / Bill Check apps stamp signatures at their place).
+   The flow is not changed: a moved block does not push the others, the page view marks overlapping texts red. */
 const SARV_PDF_EL={store:[
   {id:'tag.account',l:'Copy title — ACCOUNT COPY',text:true,max:150},
   {id:'tag.supplier',l:'Copy title — SUPPLIER COPY',text:true,max:150},
@@ -35953,29 +36795,34 @@ const SARV_PDF_EL={store:[
   {id:'contd',l:'Document no. on continued pages',max:150},
   {id:'head.code',l:'Store code (heading)',text:true,max:130},
   {id:'head.type',l:'Entry type (INWARD / OUTWARD)',max:125},
-  {id:'meta.label',l:'Details — labels (Inward No:, Supplier Name: …)',max:160},
-  {id:'meta.value',l:'Details — values',max:160},
-  {id:'tbl.head',l:'Items table — heading',max:160},
-  {id:'tbl.body',l:'Items table — item rows',max:160},
-  {id:'tbl.foot',l:'Items table — TOTAL row',max:160},
-  {id:'tbl.strip',l:'Items table — PO / LOT strip (colours / hide only)',nosize:true},
-  {id:'box.freight',l:'Freight box — title',text:true,max:160},
-  {id:'box.receiver',l:'Receiver box — title',text:true,max:160},
-  {id:'box.line',l:'Freight / Totals / Receiver — lines',max:160},
-  {id:'box.final',l:'FINAL NET AMOUNT line',text:true,max:160},
-  {id:'remarks',l:'Remarks',max:160},
-  {id:'remarks.label',l:'Remarks — the word "Remarks:"',text:true,textOnly:true},
+  {id:'code.gate',l:'Gate code — barcode / QR (top left of the heading band)',block:true},
+  {id:'code.bar',l:'Gate barcode strip (under the heading band, Gate code BOTH)',block:true},
+  {id:'img.logo',l:'Logo (PDF Settings › Logo)',block:true},
+  {id:'meta.label',l:'Details — labels (Inward No:, Supplier Name: …)',max:160,mv:'meta'},
+  {id:'meta.value',l:'Details — values',max:160,mv:'meta'},
+  {id:'blk.tbl',l:'Items table — the whole table (move)',block:true,mv:'tbl'},
+  {id:'tbl.head',l:'Items table — heading',max:160,mv:'tbl'},
+  {id:'tbl.body',l:'Items table — item rows',max:160,mv:'tbl'},
+  {id:'tbl.foot',l:'Items table — TOTAL row',max:160,mv:'tbl'},
+  {id:'tbl.strip',l:'Items table — PO / LOT strip (colours / hide only)',nosize:true,mv:'tbl'},
+  {id:'blk.box',l:'Freight / Totals / Receiver boxes — the whole block (move)',block:true,mv:'box'},
+  {id:'box.freight',l:'Freight box — title',text:true,max:160,mv:'box'},
+  {id:'box.receiver',l:'Receiver box — title',text:true,max:160,mv:'box'},
+  {id:'box.line',l:'Freight / Totals / Receiver — lines',max:160,mv:'box'},
+  {id:'box.final',l:'FINAL NET AMOUNT line',text:true,max:160,mv:'box'},
+  {id:'remarks',l:'Remarks',max:160,mv:'remarks'},
+  {id:'remarks.label',l:'Remarks — the word "Remarks:"',text:true,textOnly:true,mv:'remarks'},
   {id:'checklist',l:'Checklist',max:140},
-  {id:'sig.store_in_charge',l:'Signature label — STORE IN-CHARGE',text:true,max:130},
-  {id:'sig.gm_sign',l:'Signature label — GM SIGN',text:true,max:130},
-  {id:'sig.md_sign',l:'Signature label — MD SIGN',text:true,max:130},
-  {id:'sig.stock_auditor_sign',l:'Signature label — STOCK AUDITOR SIGN (Issue)',text:true,max:130},
-  {id:'sig.authority_sign',l:'Signature label — AUTHORITY SIGN (Issue)',text:true,max:130},
-  {id:'sig.md_1_sign',l:'Signature label — MD 1 SIGN',text:true,max:130},
-  {id:'sig.md_2_sign',l:'Signature label — MD 2 SIGN',text:true,max:130},
-  {id:'sig.gateman_sign',l:'Signature label — GATEMAN SIGN',text:true,max:130},
-  {id:'sig.gate_sign',l:'Signature label — GATE SIGN',text:true,max:130},
-  {id:'sig.receiver_sign',l:'Signature label — RECEIVER SIGN',text:true,max:130},
+  {id:'sig.store_in_charge',l:'Signature label — STORE IN-CHARGE',text:true,max:130,nomove:true},
+  {id:'sig.gm_sign',l:'Signature label — GM SIGN',text:true,max:130,nomove:true},
+  {id:'sig.md_sign',l:'Signature label — MD SIGN',text:true,max:130,nomove:true},
+  {id:'sig.stock_auditor_sign',l:'Signature label — STOCK AUDITOR SIGN (Issue)',text:true,max:130,nomove:true},
+  {id:'sig.authority_sign',l:'Signature label — AUTHORITY SIGN (Issue)',text:true,max:130,nomove:true},
+  {id:'sig.md_1_sign',l:'Signature label — MD 1 SIGN',text:true,max:130,nomove:true},
+  {id:'sig.md_2_sign',l:'Signature label — MD 2 SIGN',text:true,max:130,nomove:true},
+  {id:'sig.gateman_sign',l:'Signature label — GATEMAN SIGN',text:true,max:130,nomove:true},
+  {id:'sig.gate_sign',l:'Signature label — GATE SIGN',text:true,max:130,nomove:true},
+  {id:'sig.receiver_sign',l:'Signature label — RECEIVER SIGN',text:true,max:130,nomove:true},
   {id:'printed',l:'"Printed:" date & time',text:true,max:150}
 ]};
 const sarvPdfElDef_=(doc,id)=>(SARV_PDF_EL[doc]||[]).find(e=>e.id===id)||null;
@@ -36007,26 +36854,74 @@ function sarvPdfLabels_(doc){
 }
 /* Arrange details: docs.store.meta.IN / .OUT = {left:[labels], right:[labels],
    hide:[labels]} (original labels). null = the built-in order. */
+/* ARRANGE DETAILS PER BILL TYPE (2026-12-24): docs.store.meta.<type> for IN (Inward / Inward NB), OUT (Outward), ISS (Issue),
+   TROUT (Store Inter-Transfer send), TRIN (Transfer receive), RET (Issue Return). A type never arranged on its own follows the older
+   Inward (IN) / Outward (OUT) arrangement, so what was saved before keeps working. A new type = one SARV_PDF_META_KINDS row + its
+   metaKind in drawStoreCopyNative_ + a sample. */
+const SARV_PDF_META_KINDS=[['IN','Inward / Inward NB','inAll',null],['OUT','Outward','out5',null],['ISS','Issue','out30lot','OUT'],
+  ['TROUT','Transfer · send','trOut','OUT'],['TRIN','Transfer · receive','trIn','IN'],['RET','Issue Return','ret','IN']];
+const sarvPdfMetaKindOf_=k=>SARV_PDF_META_KINDS.find(x=>x[0]===k)||SARV_PDF_META_KINDS[0];
+// the older order of the parent type, with its first row read as this type's own (Outward No: = Issue No: on an Issue, Gate Pass: = Invoice No: on a Transfer send)
+const SARV_PDF_META_ALIAS={ISS:{'Outward No:':'Issue No:'},TROUT:{'Gate Pass:':'Invoice No:'},TRIN:{},RET:{}};
+function sarvPdfMetaFor_(kind){
+  const own=sarvPdfMeta_(kind);if(own)return own;
+  const par=sarvPdfMetaKindOf_(kind)[3],m=par?sarvPdfMeta_(par):null;if(!m)return null;
+  const al=SARV_PDF_META_ALIAS[kind]||{},f=l=>l.map(x=>al[x]||x);
+  return {left:f(m.left),right:f(m.right),hide:f(m.hide)};
+}
 function sarvPdfMeta_(kind){
   const m=(((sarvPdfDocs_().store)||{}).meta||{})[kind];
   if(!m||typeof m!=='object')return null;
   const arr=a=>Array.isArray(a)?a.filter(x=>typeof x==='string').slice(0,40):[];
   return {left:arr(m.left),right:arr(m.right),hide:arr(m.hide)};
 }
+/* DRAG AND DROP: the saved positions of one PDF, cleaned (only known move keys, -80..80 mm, 0.1 mm steps). */
+const SARV_PDF_POS_MAX=80;
+/* FLOW blocks: moving one UP / DOWN moves everything after it too (the drawer adds dy to its running y before the block, so page
+   breaks stay right and nothing runs into it); left / right is drawn shifted. Every other element / block moves only itself. */
+const SARV_PDF_FLOW_MV={meta:1,tbl:1,box:1,remarks:1,checklist:1};
+const sarvPdfMvOf_=(doc,id)=>{const d=sarvPdfElDef_(doc,id);return !d||d.nomove?null:(d.mv||d.id);};
+// the element shown for a move key (a click on a block's frame selects it)
+const sarvPdfMvRep_=(doc,mv)=>{const L=SARV_PDF_EL[doc]||[];const b=L.find(e=>e.block&&(e.mv||e.id)===mv);return b?b.id:((L.find(e=>(e.mv||e.id)===mv)||{}).id||mv);};
+function sarvPdfPos_(doc){
+  const raw=((sarvPdfDocs_()[doc])||{}).pos||{},out={},ok=new Set((SARV_PDF_EL[doc]||[]).filter(e=>!e.nomove).map(e=>e.mv||e.id));
+  Object.keys(raw).forEach(k=>{const p=raw[k];if(!ok.has(k)||!p||typeof p!=='object')return;
+    const c=v=>{const n=Math.round((+v||0)*10)/10;return Math.max(-SARV_PDF_POS_MAX,Math.min(SARV_PDF_POS_MAX,n));};
+    const o={dx:c(p.dx),dy:c(p.dy)};if(o.dx||o.dy)out[k]=o;});
+  return out;
+}
 /* Puts the element look on one jsPDF document (bold / italic / colour / CAPS /
    hide, for the element named in doc.__role at that moment) and records where
    every element's text lands (doc.__elBoxes, mm), for the clickable preview. */
 function sarvPdfElDoc_(doc,key){
-  const EL=sarvPdfEl_(key);doc.__elBoxes=[];doc.__role=null;
+  const EL=sarvPdfEl_(key);doc.__elBoxes=[];doc.__role=null;doc.__mv=null;
+  const POS=sarvPdfPos_(key),grp={};
+  doc.__grpBoxes=grp;
+  // DRAG AND DROP: the offset of what is being drawn now: the block (doc.__mv) else the element (doc.__role) for its texts
+  const flowOff=(mv,o)=>o&&SARV_PDF_FLOW_MV[mv]?(o.dx?{dx:o.dx,dy:0}:null):o;   // a flow block's dy is in the flow (drawStoreCopyNative_)
+  const offOf=txt=>{const m=doc.__mv;if(m)return flowOff(m,POS[m]||null);if(!txt)return null;const r=doc.__role,mv=r&&sarvPdfMvOf_(key,r);return mv?flowOff(mv,POS[mv]||null):null;};
+  // the frame of every block per page (preview only): a click / drag anywhere on it picks the block
+  const grow=(x0,y0,x1,y1)=>{if(!SARV_PDF_PREVIEW||!doc.__mv)return;const p=doc.internal.getCurrentPageInfo().pageNumber,k=p+'|'+doc.__mv;
+    const g=grp[k]||(grp[k]={p,r:sarvPdfMvRep_(key,doc.__mv),g:doc.__mv,x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity});
+    g.x0=Math.min(g.x0,x0,x1);g.y0=Math.min(g.y0,y0,y1);g.x1=Math.max(g.x1,x0,x1);g.y1=Math.max(g.y1,y0,y1);};
+  const oR=doc.rect.bind(doc),oL=doc.line.bind(doc),oI=doc.addImage.bind(doc),oRR=doc.roundedRect?doc.roundedRect.bind(doc):null;
+  doc.rect=function(x,y,w,h,s){const o=offOf(false);if(o){x+=o.dx;y+=o.dy;}grow(x,y,x+w,y+h);return oR(x,y,w,h,s);};
+  doc.line=function(x1,y1,x2,y2,s){const o=offOf(false);if(o){x1+=o.dx;x2+=o.dx;y1+=o.dy;y2+=o.dy;}grow(x1,y1,x2,y2);return oL(x1,y1,x2,y2,s);};
+  if(oRR)doc.roundedRect=function(x,y,w,h,rx,ry,s){const o=offOf(false);if(o){x+=o.dx;y+=o.dy;}grow(x,y,x+w,y+h);return oRR(x,y,w,h,rx,ry,s);};
+  doc.addImage=function(){const a=Array.prototype.slice.call(arguments);
+    if(typeof a[2]==='number'&&typeof a[3]==='number'){const o=offOf(false);if(o){a[2]+=o.dx;a[3]+=o.dy;}grow(a[2],a[3],a[2]+(+a[4]||0),a[3]+(+a[5]||0));}
+    return oI.apply(doc,a);};
+  doc.__rectRaw=oR;
   const oT=doc.text.bind(doc);
   doc.text=function(t,x,y,opt){
+    {const o=offOf(true);if(o){x+=o.dx;y+=o.dy;}}
     const r=doc.__role,e=(r&&EL[r])||null,mine=[];
     if(r){
       const fs=doc.getFontSize(),mm=fs*0.3528,al=(opt&&opt.align)||'left',lf=(doc.getLineHeightFactor?doc.getLineHeightFactor():1.15);
       (Array.isArray(t)?t:[t]).forEach((s,i)=>{s=String(s);if(!s.trim())return;const wd=doc.getTextWidth(s);const x0=al==='center'?x-wd/2:al==='right'?x-wd:x;
         // o = the label's original text, when it is one (the page view offers "rename this label" for it)
         const b={p:doc.internal.getCurrentPageInfo().pageNumber,r,o:doc.__orig||null,x0,x1:x0+wd,y0:y+i*mm*lf-mm*0.8,y1:y+i*mm*lf+mm*0.25};
-        doc.__elBoxes.push(b);mine.push(b);});
+        doc.__elBoxes.push(b);mine.push(b);grow(b.x0,b.y0,b.x1,b.y1);});
     }
     if(!e)return oT(t,x,y,opt);
     if(e.hide)return doc;   // hidden: its space stays, so nothing moves
@@ -36034,7 +36929,7 @@ function sarvPdfElDoc_(doc,key){
     if(e.bg&&!/^tbl\./.test(r)){
       const keepF=doc.getFillColor?doc.getFillColor():null;
       doc.setFillColor(e.bg);
-      mine.forEach(b=>doc.rect(b.x0-0.7,b.y0-0.25,b.x1-b.x0+1.4,b.y1-b.y0+0.5,'F'));
+      mine.forEach(b=>oR(b.x0-0.7,b.y0-0.25,b.x1-b.x0+1.4,b.y1-b.y0+0.5,'F'));   // already at the moved place: the plain rect
       if(keepF)doc.setFillColor(keepF);
     }
     const f=doc.getFont(),col=doc.getTextColor();
@@ -36088,12 +36983,12 @@ async function sarvPdfEditView_(blob,my){
     const pg=await pdf.getPage(p),vp1=pg.getViewport({scale:1});
     // 44 px = the view's padding + its scroll bar, so the page never needs a sideways scroll
     const cssW=Math.min((host.clientWidth-44)||900,1100),scale=cssW/vp1.width,vp=pg.getViewport({scale:scale*(window.devicePixelRatio||1)});
-    const page=document.createElement('div');page.style.cssText='position:relative;margin:0 auto 14px;background:#fff;box-shadow:0 2px 10px rgba(15,23,42,.25);width:'+cssW+'px;';
+    const page=document.createElement('div');page.className='pdfpage';page.style.cssText='position:relative;margin:0 auto 14px;background:#fff;box-shadow:0 2px 10px rgba(15,23,42,.25);width:'+cssW+'px;';
     const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;cv.style.cssText='display:block;width:'+cssW+'px;height:'+(vp1.height*scale)+'px;';
     await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
     page.appendChild(cv);
     // mm → css px: the page's width in mm (pdf.js gives points: 72 per inch), drawn cssW px wide
-    const pw=vp1.width/72*25.4,k=cssW/pw;
+    const pw=vp1.width/72*25.4,k=cssW/pw;page.dataset.k=k;
     const isStore=SPS.doc==='store',EL=isStore?sarvPdfEl_('store'):{},TR=isStore?{}:sarvPdfTxt_(SPS.doc);
     const pageBoxes=boxes.filter(b=>b.p===p);
     // Two DIFFERENT texts sitting on each other (e.g. after a size change in a fixed layout): marked red, counted in the status line.
@@ -36112,10 +37007,19 @@ async function sarvPdfEditView_(blob,my){
       d.style.left=(f.x0*k)+'px';d.style.top=(f.y0*k)+'px';d.style.width=((f.x1-f.x0)*k)+'px';d.style.height=((f.y1-f.y0)*k)+'px';
       page.appendChild(d);
     });
+    // DRAG AND DROP: the frame of every block (table, Freight / Totals box, gate code, logo, copy title, checklist), under the texts
+    if(isStore)(blob.grpBoxes||[]).filter(g=>g.p===p).forEach(g=>{
+      const d=document.createElement('div');d.className='pdfgrp mv'+(SPS.sel&&sarvPdfMvOf_('store',SPS.sel)===g.g?' on':'');d.dataset.r=g.r;d.dataset.mv=g.g;
+      d.title=((sarvPdfElDef_('store',g.r)||{}).l||g.r)+' — drag to move, click to pick';
+      d.style.cssText='position:absolute;left:'+(g.x0*k-2)+'px;top:'+(g.y0*k-2)+'px;width:'+((g.x1-g.x0)*k+4)+'px;height:'+((g.y1-g.y0)*k+4)+'px;';
+      page.appendChild(d);
+    });
     pageBoxes.forEach(b=>{
       const on=isStore?b.r===SPS.sel:(SPS.sel==='txt'&&b.o===SPS.selOrig);
       const hid=isStore?(EL[b.r]||{}).hide:(TR[b.o]||{}).hide;
-      const d=document.createElement('div');d.className='pdfel'+(on?' on':'')+(hid?' hid':'')+(clash.has(b)?' clash':'');d.dataset.r=b.r;
+      const mvk=isStore?sarvPdfMvOf_('store',b.r):(b.o?'txt:'+b.o:null);
+      const d=document.createElement('div');d.className='pdfel'+(on?' on':'')+(hid?' hid':'')+(clash.has(b)?' clash':'')+(mvk?' mv':'');d.dataset.r=b.r;
+      if(mvk)d.dataset.mv=mvk;
       if(b.o)d.dataset.o=b.o;   // a label (Store) / the text itself (PR, PO): what the ribbon edits
       d.title=(isStore?((sarvPdfElDef_('store',b.r)||{}).l||b.r)+(b.o?' — "'+b.o+'"':''):'"'+b.o+'"')+(clash.has(b)?' — OVERLAPS another text':'')+' — click to edit';
       d.style.cssText='position:absolute;left:'+(b.x0*k-1)+'px;top:'+(b.y0*k-1)+'px;width:'+((b.x1-b.x0)*k+2)+'px;height:'+((b.y1-b.y0)*k+2)+'px;';
@@ -36125,10 +37029,14 @@ async function sarvPdfEditView_(blob,my){
   }
   if(my!==SPS.seq)return;
   host.innerHTML='';host.appendChild(wrap);host.scrollTop=keep;
-  SPS.meta=blob.metaKeys||{};SPS.kind=String(SPS.sample||'').startsWith('out')?'OUT':'IN';
+  SPS.meta=blob.metaKeys||{};SPS.kind=Object.keys(SPS.meta)[0]||(String(SPS.sample||'').startsWith('out')?'OUT':'IN');
   // Every fill colour of this PDF (original values), for the swatches in the fill ribbon.
   SPS.fillsSeen=[...new Set((blob.fillBoxes||[]).map(f=>f.f))];
+  sarvPdfDragWire_(host);
   host.onclick=e=>{
+    if(SPS.dragJust){SPS.dragJust=false;return;}   // the click that ends a drag picks nothing new
+    const gb=e.target.closest('.pdfgrp');
+    if(gb&&!e.target.closest('.pdfel')){SPS.sel=gb.dataset.r;SPS.selOrig=null;sarvPdfMarkSel_();sarvPdfMarkFill_();sarvPdfRibbon_();return;}
     const t=e.target.closest('.pdfel'),f=!t&&e.target.closest('.pdffill');
     if(f){SPS.sel='fill';SPS.selOrig=f.dataset.f;}
     else{SPS.sel=t?t.dataset.r:null;SPS.selOrig=t&&t.dataset.o||null;}
@@ -36138,7 +37046,101 @@ async function sarvPdfEditView_(blob,my){
   if(st&&SPS.clash)st.innerHTML=escText(st.textContent)+' · <b style="color:#b91c1c;">&#9888; '+SPS.clash+' texts overlap (red) — make them smaller</b>';
   sarvPdfRibbon_();
 }
-function sarvPdfMarkSel_(){document.querySelectorAll('#ap_pdfEdit .pdfel').forEach(x=>x.classList.toggle('on',SPS.doc==='store'?x.dataset.r===SPS.sel:(SPS.sel==='txt'&&x.dataset.o===SPS.selOrig)));}
+function sarvPdfMarkSel_(){document.querySelectorAll('#ap_pdfEdit .pdfel').forEach(x=>x.classList.toggle('on',SPS.doc==='store'?x.dataset.r===SPS.sel:(SPS.sel==='txt'&&x.dataset.o===SPS.selOrig)));
+  const mv=SPS.doc==='store'&&SPS.sel?sarvPdfMvOf_('store',SPS.sel):null;
+  document.querySelectorAll('#ap_pdfEdit .pdfgrp').forEach(x=>x.classList.toggle('on',!!mv&&x.dataset.mv===mv));}
+/* ══ DRAG AND DROP on the page view ══════════════════════════════════════
+   Press on a text or a block's frame and drag: every box of that move key follows the pointer (all pages), and on release the move
+   is saved in mm (0.5 mm steps) and the preview is drawn again. A press without moving (< 4 px) is a click (picks it). The arrow
+   keys move the picked one 0.5 mm (Shift = 2 mm). Store: docs.store.pos[move key]; PR / PO: the text rule's dx / dy.
+   Undo / Redo covers every move (sarvPdfPreviewSoon_). */
+function sarvPdfPosGet_(mv){
+  if(!mv)return {dx:0,dy:0};
+  if(mv.startsWith('pk:')){const p=(((SARV_PDF_DRAFT||{}).docs||{}).pk||{}).pos||{},e=p[mv.slice(3)]||{};return {dx:+e.dx||0,dy:+e.dy||0};}
+  if(mv.startsWith('txt:')){const e=sarvPdfTxt_(SPS.doc)[mv.slice(4)]||{};return {dx:e.dx||0,dy:e.dy||0};}
+  return sarvPdfPos_('store')[mv]||{dx:0,dy:0};
+}
+function sarvPdfPosSet_(mv,dx,dy){
+  if(!mv||!SARV_PDF_DRAFT)return;
+  const c=v=>Math.max(-SARV_PDF_POS_MAX,Math.min(SARV_PDF_POS_MAX,Math.round((+v||0)*10)/10));
+  if(!mv.startsWith('pk:')){dx=c(dx);dy=c(dy);}
+  const docs=SARV_PDF_DRAFT.docs;
+  if(mv.startsWith('pk:')){   // PACKING SLIP: px of the slip body, whole px
+    const M=(window.PkSlipStyle&&PkSlipStyle.POS_MAX)||400,cp=v=>Math.max(-M,Math.min(M,Math.round(+v||0)));dx=cp(dx);dy=cp(dy);
+    const k=mv.slice(3),dd=Object.assign({},docs.pk||{}),ps=Object.assign({},dd.pos||{});
+    if(dx||dy)ps[k]={dx,dy};else delete ps[k];
+    if(Object.keys(ps).length)dd.pos=ps;else delete dd.pos;
+    if(Object.keys(dd).length)docs.pk=dd;else delete docs.pk;
+  }else if(mv.startsWith('txt:')){
+    const k=mv.slice(4),dd=Object.assign({},docs[SPS.doc]||{}),tx=Object.assign({},dd.txt||{}),e=Object.assign({},tx[k]||{});
+    if(dx)e.dx=dx;else delete e.dx;if(dy)e.dy=dy;else delete e.dy;
+    if(Object.keys(e).length)tx[k]=e;else delete tx[k];
+    if(Object.keys(tx).length)dd.txt=tx;else delete dd.txt;
+    if(Object.keys(dd).length)docs[SPS.doc]=dd;else delete docs[SPS.doc];
+  }else{
+    const dd=Object.assign({},docs.store||{}),ps=Object.assign({},dd.pos||{});
+    if(dx||dy)ps[mv]={dx,dy};else delete ps[mv];
+    if(Object.keys(ps).length)dd.pos=ps;else delete dd.pos;
+    if(Object.keys(dd).length)docs.store=dd;else delete docs.store;
+  }
+  SPS.lastKey='pos.'+mv;
+  sarvPdfStateBar_();sarvPdfPreviewSoon_();
+  const px=byId('ap_pdfPx'),py=byId('ap_pdfPy');if(px&&document.activeElement!==px)px.value=dx;if(py&&document.activeElement!==py)py.value=dy;
+}
+function sarvPdfSelMv_(){
+  if(SPS.doc==='pk'){const d=SPS.pkSel&&window.PkSlipStyle&&PkSlipStyle.def(SPS.pkSel);return d&&!d.cell&&!d.nomove?'pk:'+d.k:null;}
+  if(SPS.doc==='store')return SPS.sel&&SPS.sel!=='fill'?sarvPdfMvOf_('store',SPS.sel):null;
+  return SPS.sel==='txt'&&SPS.selOrig?'txt:'+SPS.selOrig:null;
+}
+function sarvPdfDragWire_(host){
+  if(host.__sarvDrag)return;host.__sarvDrag=true;
+  let st=null;
+  host.addEventListener('pointerdown',e=>{
+    if(e.button>0)return;
+    const t=e.target.closest('.pdfel.mv,.pdfgrp.mv');if(!t||!t.dataset.mv)return;
+    const pg=t.closest('.pdfpage');const k=+((pg&&pg.dataset.k)||0);if(!k)return;
+    st={mv:t.dataset.mv,r:t.dataset.r,o:t.dataset.o||null,x:e.clientX,y:e.clientY,k,moved:false,id:e.pointerId,els:[...host.querySelectorAll('[data-mv]')].filter(x=>x.dataset.mv===t.dataset.mv),tip:null};
+  });
+  host.addEventListener('pointermove',e=>{
+    if(!st||e.pointerId!==st.id)return;
+    const ddx=e.clientX-st.x,ddy=e.clientY-st.y;
+    if(!st.moved&&Math.abs(ddx)+Math.abs(ddy)<4)return;
+    if(!st.moved){st.moved=true;try{host.setPointerCapture(st.id);}catch(x){}
+      st.tip=document.createElement('div');st.tip.className='pdfdragtip';document.body.appendChild(st.tip);}
+    e.preventDefault();
+    st.els.forEach(x=>{x.style.transform='translate('+ddx+'px,'+ddy+'px)';x.classList.add('drag');});
+    const p0=sarvPdfPosGet_(st.mv),mx=Math.round(ddx/st.k*2)/2,my=Math.round(ddy/st.k*2)/2;
+    st.tip.textContent='X '+(p0.dx+mx>=0?'+':'')+(p0.dx+mx).toFixed(1)+' mm · Y '+(p0.dy+my>=0?'+':'')+(p0.dy+my).toFixed(1)+' mm';
+    st.tip.style.left=(e.clientX+14)+'px';st.tip.style.top=(e.clientY+14)+'px';
+  });
+  const end=e=>{
+    if(!st||(e&&e.pointerId!==st.id))return;
+    const s=st;st=null;
+    if(s.tip)s.tip.remove();
+    if(!s.moved)return;
+    SPS.dragJust=true;setTimeout(()=>{SPS.dragJust=false;},400);
+    const mx=Math.round((e.clientX-s.x)/s.k*2)/2,my=Math.round((e.clientY-s.y)/s.k*2)/2;
+    if(SPS.doc==='store'){SPS.sel=s.r;SPS.selOrig=s.o;}else{SPS.sel='txt';SPS.selOrig=s.o;}
+    const p0=sarvPdfPosGet_(s.mv);
+    sarvPdfPosSet_(s.mv,p0.dx+mx,p0.dy+my);
+    sarvPdfMarkSel_();sarvPdfRibbon_();
+  };
+  host.addEventListener('pointerup',end);host.addEventListener('pointercancel',e=>{if(st){st.els.forEach(x=>{x.style.transform='';});if(st.tip)st.tip.remove();st=null;}});
+}
+function sarvPdfPosHtml_(mv){
+  if(!mv)return '';
+  const p=sarvPdfPosGet_(mv),n=(id,v)=>'<input id="'+id+'" type="number" step="0.5" min="-'+SARV_PDF_POS_MAX+'" max="'+SARV_PDF_POS_MAX+'" value="'+v+'" style="width:62px;height:28px;font-size:12px;text-align:center;border:1px solid #cbd5e1;border-radius:6px;">';
+  return '<span style="width:1px;height:22px;background:#cbd5e1;"></span><span style="font-size:11px;font-weight:800;color:#0d5c53;" title="Drag it on the page, or the arrow keys (Shift = 2 mm)">&#10021; Move</span>'
+    +'<span style="font-size:11px;">X</span>'+n('ap_pdfPx',p.dx)+'<span style="font-size:11px;">Y</span>'+n('ap_pdfPy',p.dy)+'<span style="font-size:11px;color:#64748b;">mm</span>'
+    +((p.dx||p.dy)?'<button type="button" id="ap_pdfPosReset" title="Back to its own place" style="height:28px;padding:0 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;font-size:11px;font-weight:800;cursor:pointer;">&#8634; Place</button>':'');
+}
+function sarvPdfPosWire_(rb,mv){
+  if(!mv)return;
+  const px=rb.querySelector('#ap_pdfPx'),py=rb.querySelector('#ap_pdfPy'),rs=rb.querySelector('#ap_pdfPosReset');
+  const go=()=>sarvPdfPosSet_(mv,px.value,py.value);
+  if(px)px.addEventListener('change',go);if(py)py.addEventListener('change',go);
+  if(rs)rs.addEventListener('click',()=>{sarvPdfPosSet_(mv,0,0);sarvPdfRibbon_();});
+}
 // One change to the selected element (v undefined = remove that property); empty element objects are dropped.
 function sarvPdfElSet_(prop,v){
   if(!SPS.sel)return;
@@ -36161,6 +37163,13 @@ function sarvPdfRibbon_(){
     +'<span style="font-size:11px;color:#64748b;">Click any text on the page to edit it, like in MS Word: size, bold, colours, its text. Everything shows at once; <b>Save PDF Settings</b> to keep it.</span>'
     +'<span style="flex:1;"></span>'+btn('arrange','&#8645; Arrange details',!!SPS.arrange,'Re-arrange the details rows (labels and their values)')+'</div>'
     +(SPS.arrange?sarvPdfArrangeHtml_():'');sarvPdfRibbonWire_(rb);return;}
+  const mvK=sarvPdfMvOf_('store',SPS.sel);
+  if(def.block){   // DRAG AND DROP: a block (table / boxes / gate code / logo): its place only
+    rb.innerHTML='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 10px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;">'+list+sarvPdfPosHtml_(mvK)
+      +'<span style="font-size:11px;color:#64748b;">Drag it on the page to move it. Its look is set by its own texts / PDF Settings.</span></div>'
+      +'<div style="padding:3px 10px 6px;font-size:11px;color:#0d5c53;font-weight:700;background:#f1f5f9;border-bottom:1px solid #e2e8f0;">Selected: '+escText(def.l)+'</div>';
+    sarvPdfRibbonWire_(rb);sarvPdfPosWire_(rb,mvK);return;
+  }
   const size=e.size||100,noSize=def.nosize||def.textOnly;
   rb.innerHTML='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 10px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;">'+list
     +'<span style="width:1px;height:22px;background:#cbd5e1;"></span>'
@@ -36177,6 +37186,7 @@ function sarvPdfRibbon_(){
     +btn('caps','Aa',!!e.caps,'CAPITALS',def.textOnly)
     +btn('hide',e.hide?'Show':'Hide',!!e.hide,'Hide this element (its space stays, nothing moves)',def.textOnly)
     +(def.text?'<span style="width:1px;height:22px;background:#cbd5e1;"></span><input data-rb="text" value="'+escText(e.text||'')+'" placeholder="New text (blank = as built in)" maxlength="60" style="height:28px;font-size:12px;width:190px;border:1px solid #cbd5e1;border-radius:6px;padding:0 6px;">':'')
+    +sarvPdfPosHtml_(mvK)
     +'<span style="flex:1;"></span>'+btn('arrange','&#8645; Arrange details',!!SPS.arrange,'Re-arrange the details rows (labels and their values): order, left / right column, hide')
     +btn('reset','&#8634; Reset element',false,'Back to the built-in look')
     +'</div>'
@@ -36188,7 +37198,7 @@ function sarvPdfRibbon_(){
     +'<div style="padding:3px 10px 6px;font-size:11px;color:#0d5c53;font-weight:700;background:#f1f5f9;border-bottom:1px solid #e2e8f0;">Selected: '+escText(def.l)
     +(Object.keys(e).length?' <span style="color:#b45309;">· changed</span>':'')+'</div>'
     +(SPS.arrange?sarvPdfArrangeHtml_():'');
-  sarvPdfRibbonWire_(rb);
+  sarvPdfRibbonWire_(rb);sarvPdfPosWire_(rb,mvK);
 }
 function sarvPdfRibbonWire_(rb){
   sarvPdfArrangeWire_(rb);
@@ -36221,7 +37231,12 @@ function sarvPdfRibbonWire_(rb){
   st.textContent='#ap_pdfEdit .pdfel{cursor:pointer;border-radius:2px;outline:1px dashed transparent}'
     +'#ap_pdfEdit .pdfel:hover{outline-color:#0d5c53;background:rgba(13,92,83,.08)}'
     +'#ap_pdfEdit .pdfel.on{outline:2px solid #0d5c53;background:rgba(13,92,83,.14)}'
-    +'#ap_pdfEdit .pdfel.hid{outline:1px dashed #b45309;background:repeating-linear-gradient(45deg,rgba(180,83,9,.10) 0 4px,transparent 4px 8px)}';
+    +'#ap_pdfEdit .pdfel.hid{outline:1px dashed #b45309;background:repeating-linear-gradient(45deg,rgba(180,83,9,.10) 0 4px,transparent 4px 8px)}'
+    // DRAG AND DROP
+    +'#ap_pdfEdit .mv{cursor:move;touch-action:none}#ap_pdfEdit .pdfgrp{border-radius:3px;outline:1px dashed rgba(13,92,83,.0)}'
+    +'#ap_pdfEdit .pdfgrp:hover{outline-color:rgba(13,92,83,.55);background:rgba(13,92,83,.04)}#ap_pdfEdit .pdfgrp.on{outline:2px dashed #0d5c53;background:rgba(13,92,83,.06)}'
+    +'#ap_pdfEdit .drag{outline:2px solid #2563eb!important;background:rgba(37,99,235,.12)!important;z-index:5}'
+    +'.pdfdragtip{position:fixed;z-index:6000;background:#0f172a;color:#fff;font:700 11px system-ui;padding:3px 7px;border-radius:5px;pointer-events:none}';
   document.head.appendChild(st);
 })();
 
@@ -36242,9 +37257,9 @@ function sarvPdfLabelSet_(orig,v){
    anything already arranged, so a row that only some entries have can still
    be placed once it has been seen. Saved as docs.store.meta.IN / .OUT. */
 function sarvPdfArrangeState_(){
-  const kind=SPS.kind||'IN',base=(SPS.meta||{})[kind]||{left:[],right:[]},cur=sarvPdfMeta_(kind);
+  const kind=SPS.kind||'IN',base=(SPS.meta||{})[kind]||{left:[],right:[]},cur=sarvPdfMetaFor_(kind);
   if(!cur)return {kind,left:base.left.slice(),right:base.right.slice(),hide:[]};
-  const seen=new Set(cur.left.concat(cur.right,cur.hide));
+  const seen=new Set(cur.left.concat(cur.right));   // a hidden row stays listed (in its own column) so it can be shown again
   // rows the built-in order has that the saved one does not yet: in their own column, at the end
   return {kind,left:cur.left.concat(base.left.filter(k=>!seen.has(k))),right:cur.right.concat(base.right.filter(k=>!seen.has(k))),hide:cur.hide.slice()};
 }
@@ -36260,12 +37275,19 @@ function sarvPdfArrangeHtml_(){
       +ab('hide',k,hid.has(k)?'&#9711;':'&#10005;',hid.has(k)?'Show this row again':'Hide this row (label and value)')
       +'</div>').join(''):'<div style="font-size:11px;color:#94a3b8;">No rows.</div>')+'</div>';
   return '<div style="padding:8px 10px;background:#fff;border-bottom:1px solid #e2e8f0;">'
-    +'<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;"><b style="font-size:12px;">Arrange details — '+(S.kind==='OUT'?'Outward / Issue':'Inward')+'</b>'
-    +'<span style="font-size:11px;color:#64748b;">Each row is a label with its value. Change the preview sample to arrange '+(S.kind==='OUT'?'Inward':'Outward')+'.</span><span style="flex:1;"></span>'
+    +'<div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:6px;"><span style="font-size:10.5px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:.04em;">Bill type</span>'
+      +SARV_PDF_META_KINDS.map(t=>{const own=!!sarvPdfMeta_(t[0]),on=t[0]===S.kind;
+        return '<button type="button" data-arkind="'+t[0]+'" data-arsmp="'+t[2]+'" title="'+escText(own?'Arranged on its own':t[3]?'Follows the '+sarvPdfMetaKindOf_(t[3])[1]+' order until you arrange it':'Built-in order')+'" style="height:26px;padding:0 9px;border:1px solid '+(on?'#0d5c53':'#cbd5e1')+';border-radius:13px;font-size:11px;font-weight:800;cursor:pointer;'+(on?'background:#0d5c53;color:#fff;':'background:#fff;color:#334155;')+'">'+escText(t[1])+(own?' &#10003;':'')+'</button>';}).join('')+'</div>'
+    +'<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;"><b style="font-size:12px;">Arrange details — '+escText(sarvPdfMetaKindOf_(S.kind)[1])+'</b>'
+    +'<span style="font-size:11px;color:#64748b;">Each row is a label with its value; this order is only for '+escText(sarvPdfMetaKindOf_(S.kind)[1])+' bills.'
+      +(!sarvPdfMeta_(S.kind)&&sarvPdfMetaKindOf_(S.kind)[3]&&sarvPdfMeta_(sarvPdfMetaKindOf_(S.kind)[3])?' Now it follows the '+escText(sarvPdfMetaKindOf_(sarvPdfMetaKindOf_(S.kind)[3])[1])+' order; a change here gives it its own.':'')+'</span><span style="flex:1;"></span>'
     +'<button type="button" data-ar="reset" data-k="" style="height:26px;font-size:11px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">&#8634; Built-in order</button></div>'
     +'<div style="display:flex;gap:14px;flex-wrap:wrap;">'+col('left',S.left)+col('right',S.right)+'</div></div>';
 }
 function sarvPdfArrangeWire_(rb){
+  // a bill type = its sample in the preview (the panel then shows that type's rows)
+  rb.querySelectorAll('[data-arkind]').forEach(b=>b.addEventListener('click',()=>{
+    if(b.dataset.arkind===SPS.kind)return;SPS.sample=b.dataset.arsmp;const sel=byId('ap_pdfSample');if(sel)sel.value=SPS.sample;sarvPdfPreview_();}));
   rb.querySelectorAll('[data-ar]').forEach(el=>el.addEventListener('click',()=>{
     const a=el.dataset.ar,k=el.dataset.k,S=sarvPdfArrangeState_();
     const docs=SARV_PDF_DRAFT.docs,dd=Object.assign({},docs.store||{}),meta=Object.assign({},dd.meta||{});
@@ -36310,6 +37332,8 @@ function sarvPdfTxt_(doc){
     if(typeof e.color==='string'&&/^#[0-9a-f]{6}$/i.test(e.color))o.color=e.color;
     if(typeof e.bg==='string'&&/^#[0-9a-f]{6}$/i.test(e.bg))o.bg=e.bg;
     if(typeof e.text==='string'&&e.text.trim())o.text=e.text.trim().slice(0,80);
+    const mvC=v=>Math.max(-SARV_PDF_POS_MAX,Math.min(SARV_PDF_POS_MAX,Math.round((+v||0)*10)/10));
+    if(mvC(e.dx))o.dx=mvC(e.dx);if(mvC(e.dy))o.dy=mvC(e.dy);   // DRAG AND DROP (moved on the page)
     if(Object.keys(o).length)out[k]=o;
   });
   return out;
@@ -36324,6 +37348,7 @@ function sarvPdfTextDoc_(doc,key){
     const arr=Array.isArray(t)?t.map(String):[String(t)],k=arr.join(' ').trim();
     if(!k)return oT(t,x,y,opt);
     const e=T[k]||null,raw=doc.__rawSetFontSize||doc.setFontSize.bind(doc),fs0=doc.getFontSize();
+    if(e&&(e.dx||e.dy)){x+=e.dx||0;y+=e.dy||0;}   // DRAG AND DROP: this text moved on the page
     let tt=t;
     if(e){
       if(e.size)raw(fs0*e.size/100);
@@ -38889,6 +39914,27 @@ function inwGateChosen_(){
   inwGateInfo_();
   if(raw&&raw!==sarvInwGateFetched)showToast('Press <b>Fetch Data</b> to fill the form from this entry (what is on the form now is cleared first).');
 }
+/* TAB COPIES (2026-12-24, erp-shell.js › TAB COPIES): is the page's own form of this entry type busy? '' = free, else why (said in the
+   question "New tab / Go to the open one"). IN / IN_NB = the Inward form, OUT / ISSUE = the Outward form (one form per page each). */
+function outFormHasData_(){
+  // a box the page fills and locks itself (ISSUE fixed party, Transfer party) is not the user's typing
+  if(['outPartyName','outRemarks','outLotNo','outReceiverName'].some(id=>{const el=byId(id);return el&&!el.readOnly&&String(el.value||'').trim();}))return true;
+  if([...document.querySelectorAll('#outwardItemTableBody tr')].some(tr=>(tr.querySelector('.out-item-name')?.value||'').trim()))return true;
+  return !!(window.getPhotos&&window.getPhotos('outward').length);
+}
+window.sarvFormBusy_=function(go){
+  try{
+    if(go==='IN'||go==='IN_NB'){
+      if(sarvEditingInwardId)return 'Inward '+(sarvEditingInwardNo||'')+' is open for edit';
+      return inwFormHasData_()?'an Inward entry is being typed (not saved yet)':'';
+    }
+    if(go==='OUT'||go==='ISSUE'){
+      if(sarvEditingOutwardId)return (sarvEditingOutwardNo?'Outward / Issue '+sarvEditingOutwardNo:'An Outward / Issue')+' is open for edit';
+      return outFormHasData_()?'an Outward / Issue entry is being typed (not saved yet)':'';
+    }
+  }catch(e){}
+  return '';
+};
 // anything typed / picked on the Inward form that Fetch Data would throw away
 function inwFormHasData_(){
   if(['supplierName','invoiceNumber','invoiceDate','inwRemarks','lotNo','gatePassNo','inwMachineName'].some(id=>String(byId(id)?.value||'').trim()))return true;
@@ -40487,9 +41533,11 @@ function gbEnsure_(){
   byId('gbRefresh').addEventListener('click',()=>gbLoad_(true,true));
   byId('gbClose').addEventListener('click',gbClose_);
   byId('gbCols').addEventListener('click',e=>{
+    // .gb-owr FIRST: the Outward · GM approval buttons also carry .gb-fetch (for its look), and the generic Fetch below
+    // swallowed their click (gbFetch_(null) = nothing happened: Final Submit / Edit Revised did not respond, 2026-12-24)
+    const ow=e.target.closest('.gb-owr');if(ow)return gbOwrAct_(ow.getAttribute('data-act'),ow.getAttribute('data-id'));
     const b=e.target.closest('.gb-fetch');if(b)return gbFetch_(b.getAttribute('data-v'));
     const tp=e.target.closest('.gb-trph');if(tp)return gbTrPhotos_(tp.getAttribute('data-v'));
-    const ow=e.target.closest('.gb-owr');if(ow)return gbOwrAct_(ow.getAttribute('data-act'),ow.getAttribute('data-id'));
     const fo=e.target.closest('.gb-foc');if(fo)return gbAdjustFoc_(fo.getAttribute('data-id'));
     const cp=e.target.closest('.gb-cxp');if(cp)return gbCancelInp_(cp.getAttribute('data-id'));
     const c=e.target.closest('.gb-cx');if(c)return gbCancel_(c.getAttribute('data-uid'));

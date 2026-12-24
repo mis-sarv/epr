@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224b"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
+<head><script src="offline-sync.js?v=20261224l"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
@@ -62,7 +62,7 @@
 <script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- The iOS look of this page (system colours, translucent bars, sheets, segmented tabs, banner toasts): complaint-ios.css -->
-<link rel="stylesheet" href="complaint-ios.css?v=20261223a">
+<link rel="stylesheet" href="complaint-ios.css?v=20261224a">
 </head>
 <body class="text-black antialiased min-h-screen">
 
@@ -280,6 +280,12 @@ const UnitsCtx = React.createContext(UNIT_FALLBACK);
 const unitsOn = p => !!p && Object.prototype.hasOwnProperty.call(p, "unit");
 // Admin always; anyone else only when the Admin ticked "All units" on them.
 const seesAllUnits = p => !!p && (p.role === "Admin" || !!p.all_units);
+/* UNIT-WISE (2026-12-24): the launcher has two buttons, "Complaint · Unit 1" / "Complaint · Unit 2", opening complaint.html?unit=1 / ?unit=2
+   (the same app key, so the same access). With ?unit the page is for that unit ONLY: the list shows that unit's complaints, the Unit
+   filter row is replaced by the unit's name, a New Complaint is raised in that unit (the picker of an "All units" login shows only it),
+   the Incharge tab and the Reports start on it, and the header + tab title name it. A one-unit login on the OTHER unit's button sees a
+   clear note and cannot raise there (the database would refuse it anyway). No ?unit = as before. */
+const CMP_UNIT_LOCK = (() => { try { const u = new URLSearchParams(location.search).get("unit"); return u === "1" ? "Unit-1" : u === "2" ? "Unit-2" : ""; } catch (e) { return ""; } })();
 const unitName = (units, code) => (units.find(u => u.code === code) || {}).name || code || "—";
 
 const MAX_PHOTOS = 4;
@@ -1416,7 +1422,7 @@ function NewComplaintModal({profile, machines: allMachines, processes, fabricQua
   const pickUnit = hasUnits && seesAllUnits(profile);
   // a scanned machine of another unit opens the form on that unit (only for someone who may pick the unit)
   const preUnit = pickUnit && prefill && prefill.machine && prefill.machine.unit;
-  const [unit, setUnit] = useState(preUnit || profile.unit || (units[0] && units[0].code) || "");
+  const [unit, setUnit] = useState((pickUnit && CMP_UNIT_LOCK) || preUnit || profile.unit || (units[0] && units[0].code) || "");
   // A machine with no unit is shared by every unit; others only in their own.
   const machines = useMemo(() => hasUnits
     ? allMachines.filter(m => machineInUnit_(m, unit))
@@ -1493,7 +1499,7 @@ function NewComplaintModal({profile, machines: allMachines, processes, fabricQua
     if (r.m) return pickMachine(r.m);
     const other = hasUnits && machineFromScan_(allMachines, code).m;
     if (other && !machineInUnit_(other, unit))
-      return toast(`${other.machine_name} (${other.machine_no || "—"}) is a ${other.unit} machine. A ${unit} complaint cannot be raised for it.` + (pickUnit ? " Choose that unit first, then scan again." : ""), true);
+      return toast(`${other.machine_name} (${other.machine_no || "—"}) is a ${other.unit} machine. A ${unit} complaint cannot be raised for it.` + (CMP_UNIT_LOCK ? " Open Complaint · " + other.unit + " on the launcher for it." : pickUnit ? " Choose that unit first, then scan again." : ""), true);
     if (r.text) typeMachine(r.text);
     toast(r.msg, true);
   };
@@ -1608,9 +1614,9 @@ function NewComplaintModal({profile, machines: allMachines, processes, fabricQua
           so it is shown like name and date. Only someone who covers every
           unit gets a choice. */}
       {hasUnits && (pickUnit ? (
-        <Field label="Unit" hindi="यूनिट" required hint="You cover every unit, so choose where this problem is.">
+        <Field label="Unit" hindi="यूनिट" required hint={CMP_UNIT_LOCK ? "This is the " + CMP_UNIT_LOCK + " button of the launcher: the complaint goes to " + CMP_UNIT_LOCK + "." : "You cover every unit, so choose where this problem is."}>
           <div className="flex gap-2">
-            {units.map(u => (
+            {units.filter(u => !CMP_UNIT_LOCK || u.code === CMP_UNIT_LOCK).map(u => (
               <button key={u.code} type="button" onClick={()=>setUnit(u.code)} aria-pressed={unit === u.code}
                 className={`flex-1 rounded-lg border-2 px-3 py-2 text-[13px] font-semibold transition-colors ${
                   unit === u.code ? "bg-slate-800 border-slate-800 text-white" : "bg-white border-slate-200 text-slate-600 hover:border-slate-300"}`}>
@@ -2235,8 +2241,16 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
   const [chHost, setChHost] = useState("");
   const [chEta, setChEta] = useState(toLocalInput(c.expected_completion || new Date(Date.now()+4*3600e3).toISOString()));
   const [chReason, setChReason] = useState("");
-  // The raiser's OK only once the Maintenance Info entry is in (c._needInfo)
-  const canFeedback = isOwner && c.status === "Completed" && !c._needInfo;
+  /* ADMIN ON BEHALF (2026-12-24): the Admin may do EVERY step of a complaint for the person whose step it is: assign,
+     change host, request item, Mark Completed, Maintenance Info (all already open to the Admin through isMaint) and the
+     raiser's OK / not fixed. The database guards (cmp_mc_guard / cmp_fc_guard) already let the Admin through; what the
+     Admin does for someone else is written into the remarks of that step ("[Admin X for Y]"), so the record shows it. */
+  const isAdminRole = profile.role === "Admin";
+  const behalfTag = who => "[Admin " + (profile.name || "") + " for " + (who || "—") + "]";
+  const fbForOther = isAdminRole && !isOwner;   // the Admin answering for the raiser
+  const compForOther = isAdminRole && !isAssignedHost && !!c.host_user_id && c.host_user_id !== profile.id;   // the Admin finishing for the host
+  // The raiser's OK only once the Maintenance Info entry is in (c._needInfo); the Admin may give it for the raiser
+  const canFeedback = (isOwner || isAdminRole) && c.status === "Completed" && !c._needInfo;
   /* Request Item: the assigned host, this register's triager or the Admin, while
      the complaint is being worked on (a new request from Material Received sends
      it back to Pending for Material). The database checks the same. */
@@ -2425,18 +2439,19 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
     run({
       status: "Completed",
       completed_at: new Date().toISOString(),
-      completion_remarks: compRemarks.trim() || null,
-    }, `${c.complaint_no} completed. Next: Maintenance Info, then the user's OK.`);
+      completion_remarks: compForOther ? (behalfTag(c.host_name) + (compRemarks.trim() ? " " + compRemarks.trim() : "")) : (compRemarks.trim() || null),
+    }, `${c.complaint_no} completed${compForOther ? " for " + (c.host_name || "the host") : ""}. Next: Maintenance Info, then the user's OK.`);
   };
 
   // --- STEP 4: User feedback -> Closed or kick back
+  const fbText = () => fbForOther ? (behalfTag(c.entered_by) + (fbRemarks.trim() ? " " + fbRemarks.trim() : "")) : (fbRemarks.trim() || null);
   const confirmFixed = () =>
     run({ status:"Closed", closed_at: new Date().toISOString(),
-          feedback_resolved:true, feedback_remarks: fbRemarks.trim() || null, feedback_at: new Date().toISOString() },
-        `${c.complaint_no} has been closed. Thank you!`);
+          feedback_resolved:true, feedback_remarks: fbText(), feedback_at: new Date().toISOString() },
+        `${c.complaint_no} has been closed${fbForOther ? " for " + (c.entered_by || "the raiser") : ". Thank you!"}`);
   const notFixed = () =>
-    run({ status:"In Progress", feedback_resolved:false, feedback_remarks: fbRemarks.trim() || null },
-        `${c.complaint_no} sent back to the host.`);
+    run({ status:"In Progress", feedback_resolved:false, feedback_remarks: fbText() },
+        `${c.complaint_no} sent back to the host${fbForOther ? " (for " + (c.entered_by || "the raiser") + ")" : ""}.`);
 
   // --- Delete
   const doDelete = async () => {
@@ -2471,8 +2486,8 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
           {canMaintInfo &&
             <Btn variant="primary" onClick={saveMaintInfo} disabled={busy}>{busy?<Spinner/>:null}Submit Maintenance Info</Btn>}
           {canFeedback && <>
-            <Btn variant="outline" onClick={notFixed} disabled={busy}>No, the problem is still there</Btn>
-            <Btn variant="ok" onClick={confirmFixed} disabled={busy}>{busy?<Spinner/>:null}Yes, it's fixed</Btn>
+            <Btn variant="outline" onClick={notFixed} disabled={busy}>No, the problem is still there{fbForOther ? " (for the raiser)" : ""}</Btn>
+            <Btn variant="ok" onClick={confirmFixed} disabled={busy}>{busy?<Spinner/>:null}Yes, it's fixed{fbForOther ? " (for the raiser)" : ""}</Btn>
           </>}
         </>
       }>
@@ -2786,6 +2801,11 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
           <p className="text-[11px] uppercase tracking-wide text-emerald-700 font-semibold mb-3">
             Complete &amp; Upload Proof / पूरा करें
           </p>
+          {compForOther && (
+            <p className="text-[12.5px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
+              Admin: you are completing this on behalf of the host <b>{c.host_name || "—"}</b>. Your name is written with the completion remarks.
+            </p>
+          )}
           <Field label="Proof Photos" hindi="प्रमाण फोटो" required
                  hint="Attach a photo of the fix, from the camera or gallery">
             <PhotoCapture photos={newProofs} setPhotos={setNewProofs} toast={toast} onView={onView} />
@@ -2804,6 +2824,11 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
           <p className="text-[12.5px] text-slate-500 mb-3">
             {c.host_name || "Host"} has marked the complaint as complete. Is the machine really fixed?
           </p>
+          {fbForOther && (
+            <p className="text-[12.5px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
+              Admin: you are answering on behalf of <b>{c.entered_by || "the person who raised it"}</b>. Your name is written with the answer.
+            </p>
+          )}
           <Field label="Your remarks" hindi="आपकी टिप्पणी">
             <textarea className={inputCls(false)+" min-h-[60px] resize-y"} value={fbRemarks}
                       onChange={e=>setFbRemarks(e.target.value)} placeholder="Optional" />
@@ -4617,7 +4642,8 @@ function InchargeFormModal({kind, unit, machines, profile, toast, onClose, onSav
 
 function InchargeView({profile, machines, ctx, toast, onView, onBack}){
   const unitList = React.useContext(UnitsCtx);
-  const [unit, setUnit] = useState(null);      // chosen in the first popup (Which unit's work?), asked again every time the tab is opened
+  // the unit-wise launcher button: start on its unit (when this login may work there), no "Which unit's work?" popup
+  const [unit, setUnit] = useState(() => CMP_UNIT_LOCK && (seesAllUnits(profile) || !profile.unit || profile.unit === CMP_UNIT_LOCK) ? CMP_UNIT_LOCK : null);      // chosen in the first popup (Which unit's work?), asked again every time the tab is opened
   const [kind, setKind] = useState(null);
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState("");
@@ -4660,7 +4686,7 @@ function InchargeView({profile, machines, ctx, toast, onView, onBack}){
     <div className="space-y-3">
       <div>
         <h2 className="text-[20px] font-bold tracking-tight">Incharge</h2>
-        <p className="text-[12.5px] text-slate-500">Unit: <b>{unit}</b> · <button type="button" className="text-[#007aff] font-semibold" data-inc-change="1" onClick={()=>setUnit(null)}>Change unit</button> · Each entry needs a live photo.</p>
+        <p className="text-[12.5px] text-slate-500">Unit: <b>{unit}</b> · {CMP_UNIT_LOCK ? <span>this unit's button</span> : <button type="button" className="text-[#007aff] font-semibold" data-inc-change="1" onClick={()=>setUnit(null)}>Change unit</button>} · Each entry needs a live photo.</p>
       </div>
       {Object.keys(INC_KINDS).map(k => {
         const K = INC_KINDS[k];
@@ -4721,6 +4747,8 @@ function App(){
   const [lotCards, setLotCards] = useState([]);                 // Printing Lot Cards (prl_lots)
   const [hosts, setHosts] = useState([]);   // Host role profiles — for the assign flow
   const [units, setUnits] = useState(UNIT_FALLBACK);   // from cmp_units
+  // the unit-wise launcher button (CMP_UNIT_LOCK): "My Complaints" chip on / off (not saved: the plain button keeps its own unit filter)
+  const [lockMine, setLockMine] = useState(false);
   /* Unit filter, for someone who sees every unit (Admin / "All units").
      Remembered per device like the register, because an Admin who looks
      after Unit-2 today will look after it tomorrow too. */
@@ -5097,7 +5125,11 @@ function App(){
      unit's complaints, so their own were otherwise lost among them. */
   const MINE = "__mine";
   const isMine = r => r.raised_by_user_id === profile.id;
-  const effUnitF = allUnits && (unitF === MINE || units.some(u => u.code === unitF)) ? unitF : "All";
+  const effUnitF = (hasUnits && CMP_UNIT_LOCK) ? (allUnits && lockMine ? MINE : CMP_UNIT_LOCK) : allUnits && (unitF === MINE || units.some(u => u.code === unitF)) ? unitF : "All";
+  // a one-unit login opened the OTHER unit's launcher button: nothing of that unit is theirs
+  const lockWrong = !!(CMP_UNIT_LOCK && hasUnits && !allUnits && profile.unit && profile.unit !== CMP_UNIT_LOCK);
+  // (no hook here: App returns early above) the browser tab names the unit too
+  if (CMP_UNIT_LOCK) { try { const tt = "Complaint · " + unitName(units, CMP_UNIT_LOCK); if (document.title !== tt) document.title = tt; } catch (e) {} }
   /* Someone who is only a User in this register (dp above) sees just the
      complaints they raised or were given, as a real User does. RLS already
      returns no more than that to them; filtering here too keeps it so on a
@@ -5106,7 +5138,7 @@ function App(){
     ? rows.filter(r => r.raised_by_user_id === profile.id || r.host_user_id === profile.id)
     : rows;
   const viewRows = effUnitF === "All" ? dRows
-    : effUnitF === MINE ? dRows.filter(isMine)
+    : effUnitF === MINE ? dRows.filter(r => isMine(r) && (!CMP_UNIT_LOCK || r.unit === CMP_UNIT_LOCK))   // on a unit button: my complaints of that unit
     : dRows.filter(r => r.unit === effUnitF);
   /* No unit on this user yet (an older account, or one whose unit the Admin
      hasn't set in ERP › Admin Panel › Users). The database would refuse the
@@ -5115,6 +5147,7 @@ function App(){
   const unitBlocked = hasUnits && !profile.unit && !allUnits;
   // New Complaint → the chooser (Machine / Fabric × Complaint / Scanner)
   const openNew = () => {
+    if (lockWrong) return toast("This is the " + unitName(units, CMP_UNIT_LOCK) + " button. Your login works in " + unitName(units, profile.unit) + " only: open Complaint · " + unitName(units, profile.unit) + " on the launcher.", true);
     if (unitBlocked) return toast("Your unit is not set yet. Ask the Admin to set Unit-1 / Unit-2 on your user (ERP › Admin Panel › Users).", true);
     setShowChooser(true);
   };
@@ -5199,10 +5232,10 @@ function App(){
             {D.badge}
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="font-semibold text-[17px] leading-tight truncate tracking-tight">{D.title}</h1>
+            <h1 className="font-semibold text-[17px] leading-tight truncate tracking-tight">{D.title}{hasUnits && CMP_UNIT_LOCK ? <span data-cmp-unit="1" className="ml-2 align-middle inline-block rounded-full bg-violet-600 text-white text-[12px] font-bold px-2.5 py-0.5">{unitName(units, CMP_UNIT_LOCK)}</span> : null}</h1>
             <p className="text-[12px] text-[#8e8e93] truncate">
               {profile.name} · {profile.role}{dp.role !== profile.role ? ` (${dp.role} here)` : ""}
-              {hasUnits && <> · <span className="font-semibold text-violet-700">{allUnits ? "All units" : (profile.unit ? unitName(units, profile.unit) : "No unit")}</span></>}
+              {hasUnits && !CMP_UNIT_LOCK && <> · <span className="font-semibold text-violet-700">{allUnits ? "All units" : (profile.unit ? unitName(units, profile.unit) : "No unit")}</span></>}
             </p>
           </div>
           <BellButton toast={toast} />
@@ -5242,13 +5275,14 @@ function App(){
           <div role="group" aria-label="Unit filter"
             className="max-w-3xl mx-auto flex items-center gap-1.5 px-3 pb-2.5 sm:px-4 overflow-x-auto">
             <span className="text-[10.5px] uppercase tracking-wide text-slate-500 shrink-0 mr-0.5">Unit</span>
-            {[{ code:"All", name:"All units" }, ...units, { code:MINE, name:"My Complaints" }].map(u => {
+            {(CMP_UNIT_LOCK ? [{ code:CMP_UNIT_LOCK, name:unitName(units, CMP_UNIT_LOCK) }, { code:MINE, name:"My Complaints" }]
+              : [{ code:"All", name:"All units" }, ...units, { code:MINE, name:"My Complaints" }]).map(u => {
               const on = effUnitF === u.code;
               const n = u.code === "All" ? dRows.length
-                : u.code === MINE ? dRows.filter(isMine).length
+                : u.code === MINE ? dRows.filter(r => isMine(r) && (!CMP_UNIT_LOCK || r.unit === CMP_UNIT_LOCK)).length
                 : dRows.filter(r => r.unit === u.code).length;
               return (
-                <button key={u.code} type="button" onClick={()=>setUnitF(u.code)} aria-pressed={on}
+                <button key={u.code} type="button" onClick={()=>CMP_UNIT_LOCK ? setLockMine(u.code === MINE) : setUnitF(u.code)} aria-pressed={on}
                   className={`ios-btn shrink-0 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold ${
                     on ? "bg-[#007aff] border-[#007aff] text-white" : "bg-white border-black/10 text-[#3c3c43]"}`}>
                   {u.name} <span className="font-mono text-[10.5px] opacity-70">{n}</span>
@@ -5260,7 +5294,7 @@ function App(){
       </header>
 
       {/* ===== MAIN CONTENT — scrollable, padded for bottom nav ===== */}
-      <main className="flex-1 max-w-3xl mx-auto w-full px-3 sm:px-4 pt-3 sm:pt-4 pb-24 sm:pb-6">
+      <main className="flex-1 max-w-3xl mx-auto w-full px-3 sm:px-4 pt-3 sm:pt-4 pb-24 sm:pb-24">
         {view === "machines" && canManageMachines_(profile) ? (
           <AdminMachines profile={profile} toast={toast} onMachinesChanged={loadMachines} />
         ) : view === "incharge" && canIncharge_(profile) ? (
@@ -5271,6 +5305,12 @@ function App(){
           <NoticeBoard profile={profile} toast={toast} onView={setLightbox} />
         ) : (
           <>
+            {lockWrong && (
+              <div data-cmp-lockwrong="1" className="mb-3 flex items-start gap-2 rounded-lg bg-rose-500/10 border border-rose-500/30 px-3 py-2.5 text-[12.5px] text-rose-800">
+                <Ico d={I.alert} className="w-4 h-4 mt-0.5 shrink-0" />
+                <span><b>This is the {unitName(units, CMP_UNIT_LOCK)} button.</b> Your login works in {unitName(units, profile.unit)} only, so there is nothing for you here. Open <b>Complaint · {unitName(units, profile.unit)}</b> on the launcher.</span>
+              </div>
+            )}
             {unitBlocked && (
               <div className="mb-3 flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2.5 text-[12.5px] text-amber-800">
                 <Ico d={I.alert} className="w-4 h-4 mt-0.5 shrink-0" />
@@ -5324,7 +5364,10 @@ function App(){
         {/* Empty — desktop uses the tabs in header area instead */}
       </div>
       {/* Desktop inline tab row — visible only on sm+ */}
-      <div className="hidden sm:flex gap-1.5 max-w-3xl mx-auto px-4 mt-[-0.5rem] mb-3">
+      {/* PINNED (2026-12-24): on a wide screen this row was in the page under the list, so a long list pushed it out of sight; now it
+          is a fixed bar at the bottom of the screen (drawn into <body> like the phone tab bar), the list gets room for it (main sm:pb-24) */}
+      {ReactDOM.createPortal(<div className="ios-deskbar hidden sm:block fixed bottom-0 inset-x-0 z-40">
+      <div className="flex items-center gap-1.5 max-w-3xl mx-auto px-4 py-2 overflow-x-auto">
         {navItems.map(n => {
           const isActive = view === n.key;
           const unseen = mainUnseenCounts[n.key] || 0;
@@ -5351,7 +5394,7 @@ function App(){
           );
         })}
         <Btn variant="primary" icon={I.plus} onClick={openNew} className="ml-auto shrink-0">New Complaint</Btn>
-      </div>
+      </div></div>, document.body)}
 
       {showChooser && (
         <NewComplaintChooser domains={myDomains} onPick={k=>startComplaint(k, null)} onScan={chooserScan}

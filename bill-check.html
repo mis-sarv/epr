@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224b"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261224l"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -1064,7 +1064,7 @@ async function attAccount(r, ctx){
   if (!accVisible(r)) return null;                               // not the EA, or MD-1 not OKAY yet: not shown at all (ctx.acc still feeds the signing)
   if (!a.currentUrl) return { slides:[], empty:a.hasBase ? 'Not generated yet: it is made when the ' + (ISSUE_MODE ? 'Stock Auditor' : 'GM') + ' checks this bill.' : 'No Accountant Copy for this bill: it was saved before this step existed, or its upload from the ERP did not finish (open the bill in the ERP on the same computer, or ask the Admin to Edit and save it again).' };
   const doc = await pdfDoc(a.currentUrl), slides = [];
-  const who = S.flow.filter(s => a.stamps && a.stamps[s.code]).map(s => s.short + ' ' + (a.stamps[s.code].by || '')).join(', ');
+  const who = S.flow.filter(s => signOf(s) && a.stamps && a.stamps[s.code]).map(s => s.short + ' ' + (a.stamps[s.code].by || '')).join(', ');
   for (let p = 1; p <= doc.numPages; p++) slides.push({ type:'pdf', doc, page:p, open:a.currentUrl, caption:'Accountant Copy' + (who ? ' · signed: ' + who : '') + (doc.numPages > 1 ? ' · page ' + p + ' of ' + doc.numPages : '') });
   return { slides };
 }
@@ -1719,7 +1719,7 @@ function pipeTimeline(r, actions){
   return '<div class="tl">' + storeEntryStepHtml(r) + S.flow.map(s => {
     const x = stepOf(r, s.code), can = canDo(s.code, store) && !r.cancelled, cls = x ? (x.status === 'OKAY' ? 'ok' : 'hold') : (stage.step && stage.step.code === s.code ? 'next' : '');
     const onCopy = CUR.acc && CUR.acc.stamps && CUR.acc.stamps[s.code];
-    const sub = x ? [x.invoiceNo ? 'Actual Invoice No. ' + x.invoiceNo : '', x.remarks ? '“' + x.remarks + '”' : '', onCopy ? 'signed on the Accountant Copy' : '', x.by ? x.by + (x.emp ? ' (' + x.emp + ')' : '') : '', x.at ? fmtStamp(x.at) : '', x.total != null ? 'looked at ' + x.seen + ' of ' + x.total : ''].filter(Boolean).join(' · ')
+    const sub = x ? [x.invoiceNo ? 'Actual Invoice No. ' + x.invoiceNo : '', x.remarks ? '“' + x.remarks + '”' : '', onCopy ? (signOf(s) ? 'signed on the Accountant Copy' : 'remark on the Accountant Copy') : '', x.by ? x.by + (x.emp ? ' (' + x.emp + ')' : '') : '', x.at ? fmtStamp(x.at) : '', x.total != null ? 'looked at ' + x.seen + ' of ' + x.total : ''].filter(Boolean).join(' · ')
       : (cls === 'next' ? 'Waiting here' : 'Not reached yet');
     const cms = (CUR.cmts || []).filter(c => c.step === s.code);
     return '<div class="step' + (x && x.status === 'OKAY' ? ' done' : '') + (cms.length ? ' has-cm' : '') + '"><span class="dot ' + cls + '">' + (cls === 'ok' ? IC.check : cls === 'hold' ? IC.bang : '') + '</span><div class="bd"><b>' + esc(s.label) + '</b>'
@@ -1933,7 +1933,7 @@ function drawRemarks(f, stamps){
   const linesAt = size => { const out = [];
     S.flow.forEach(s => {
       const x = stamps[s.code]; if (!x) return;
-      const txt = s.short + ': ' + (String(x.remarks || '').replace(/^[DEBIT]s*/, 'DEBIT - ') || 'Checked') + '  (' + String(x.by || '').toUpperCase() + ', ' + stampText(x.at) + ')';
+      const txt = s.short + ': ' + (String(x.remarks || '').replace(/^\[DEBIT\]\s*/, 'DEBIT - ') || 'Checked') + '  (' + String(x.by || '').toUpperCase() + ', ' + stampText(x.at) + ')';
       wrapText(winAnsi(txt), f.reg, size, maxW).forEach((ln, i) => out.push({ ln, indent:i ? 6 : 0 }));
     });
     return out; };
@@ -1976,6 +1976,26 @@ async function stampCopy(r, step, sig, remarks){
   drawRemarks(f, stamps);
   const saved = await uploadCopy(a, f.pdf);
   const d = await rpc('acc_stamp_save', { p_kind:r.kind, p_record_id:String(r.id), p_step:step.code, p_path:saved.path, p_url:saved.url, p_remarks:remarks || '', p_signed:!!img });
+  if (CUR && CUR.r === r) CUR.acc = d.row || CUR.acc;
+  S.seen[r.key] = new Set(); loadAttachments(r, true);
+  return true;
+}
+/* EA REMARK ON THE COPY (2026-12-24, sql/BILL_CHECK_EA_REMARK_COPY_MIGRATION.sql): a step without a sign cell (REMARK_STEPS: the EA)
+   still writes its remark into the CHECK REMARKS box of the Accountant Copy when it passes the bill (OKAY / DEBIT), in flow order with the
+   signing steps' remarks; no signature. Stored as a stamp with signed false (acc_stamp_save allows these steps on the server); Un-OKAY
+   takes it off again (unstampCopy). A new remark-only step = one code here + the same code in the SQL's acc_remark_steps_(). */
+const REMARK_STEPS = ['EA'];
+const remarkOnly = step => !!step && !signOf(step) && REMARK_STEPS.includes(step.code);
+async function remarkCopy(r, step, remarks){
+  if (!window.PDFLib) throw new Error('pdf-lib did not load (check the internet connection).');
+  const a = await accOf(r);
+  if (!a.hasBase) return false;                                    // no Accountant Copy for this bill
+  const f = await openCopy(a), now = new Date();
+  const u = S.user || {}, stamps = Object.assign({}, a.stamps || {});
+  stamps[step.code] = { by:u.user_name || u.name || '', at:now.toISOString(), remarks:remarks || '' };
+  drawRemarks(f, stamps);
+  const saved = await uploadCopy(a, f.pdf);
+  const d = await rpc('acc_stamp_save', { p_kind:r.kind, p_record_id:String(r.id), p_step:step.code, p_path:saved.path, p_url:saved.url, p_remarks:remarks || '', p_signed:false });
   if (CUR && CUR.r === r) CUR.acc = d.row || CUR.acc;
   S.seen[r.key] = new Set(); loadAttachments(r, true);
   return true;
@@ -2115,8 +2135,14 @@ function openCheck(code){
           if (res.row) S.map[res.row.key] = res.row;
           let stampErr = '';
           if (sig) { try { await stampCopy(r, step, sig, pickWas === 'DEBIT' ? '[DEBIT] ' + rm : rm); } catch (se) { stampErr = se.message || String(se); } }
+          let remErr = '', remOn = false;
+          if (!sig && remarkOnly(step) && pickWas !== 'HOLD') {         // EA REMARK ON THE COPY
+            try { remOn = await remarkCopy(r, step, pickWas === 'DEBIT' ? '[DEBIT] ' + rm : rm); }
+            catch (se) { remErr = /BAD_STEP/.test(se.message || '') ? 'the server needs sql/BILL_CHECK_EA_REMARK_COPY_MIGRATION.sql' : (se.message || String(se)); }
+          }
           if (stampErr) toast(r.no + ' checked, but the Accountant Copy could not be signed: ' + stampErr + ' Open the bill and press Sign Accountant Copy.', true);
-          else toast(r.no + ' · ' + step.label + ' · ' + pickWas + (sig ? ' · Accountant Copy signed' : '') + ' saved');
+          else if (remErr) toast(r.no + ' checked, but the remark is not on the Accountant Copy: ' + remErr, true);
+          else toast(r.no + ' · ' + step.label + ' · ' + pickWas + (sig ? ' · Accountant Copy signed' : remOn ? ' · remark on the Accountant Copy' : '') + ' saved');
         } catch (er) {
           if (before) S.map[r.key] = before; else delete S.map[r.key];   // the old state comes back; the bill is in the list again
           iosAlert({ title:'Check not saved', message:(r.no || '') + ': ' + (er.message || String(er)) + '\nThe bill is back in your list. Please check it again.', buttons:[{ t:'OK', s:'b' }] });

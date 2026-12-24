@@ -465,6 +465,22 @@
     // Store 1 / Store 2 have their own PDF Settings (ERP: sarvPdfSavedDocs_); a store not saved on its own uses the common set.
     function mobPdfDocs_(store){ const c = MOB_PDF_CFG || {}, st = String(store || "").toUpperCase().replace(/\s+/g, " ").trim() === "STORE 1" ? "STORE 1" : "STORE 2";
         return (c.stores && c.stores[st] && c.stores[st].docs) || c.docs || {}; }
+    /* LOGO (STORE.html › PDF Settings › Logo, 2026-12-24): the same rule as the ERP's sarvPdfLogo_: the Admin's picture
+       (app_settings 'pdf_logo') else the built-in one; whether / where / how wide from docs.<pr|po>.logoShow / logoW / logoPos. */
+    let MOB_PDF_LOGO = null;
+    const MOB_LOGO_DEF = { pr: { show: false, w: 16, min: 6, max: 40, pos: 'L', ok: ['L', 'R'] }, po: { show: true, w: 28, min: 10, max: 40, pos: 'R', ok: ['R', 'L'] } };
+    function mobPdfLogo_(kind, store){
+        try{
+            const D = MOB_LOGO_DEF[kind]; if(!D) return null;
+            const o = (mobPdfDocs_(store)[kind]) || {};
+            const show = o.logoShow === undefined || o.logoShow === null || o.logoShow === '' ? D.show : (o.logoShow === true || o.logoShow === 'true' || o.logoShow === 1);
+            if(!show) return null;
+            const n = Number(o.logoW), w = isFinite(n) && o.logoW !== '' && o.logoW != null ? Math.min(D.max, Math.max(D.min, n)) : D.w;
+            const pos = D.ok.indexOf(o.logoPos) >= 0 ? o.logoPos : D.pos;
+            const p = MOB_PDF_LOGO, own = p && /^data:image\/(png|jpe?g);base64,/i.test(String(p.img || '')) && +p.ratio > 0;
+            return { src: own ? p.img : SARV_LOGO_DATA_URL, type: own && !/^data:image\/png/i.test(p.img) ? 'JPEG' : 'PNG', w, h: w * (own ? +p.ratio : 161 / 320), pos };
+        }catch(e){ return null; }
+    }
     function mobPdfScale_(doc, kind, lo, hi, store){
         const v = Number(((mobPdfDocs_(store)[kind]) || {}).scale);
         const s = (isFinite(v) && v > 0 ? Math.min(hi, Math.max(lo, v)) : 100) / 100;
@@ -505,12 +521,15 @@
             if(e.italic) o.italic = true; if(e.caps) o.caps = true; if(e.hide) o.hide = true;
             if(hex(e.color)) o.color = e.color; if(hex(e.bg)) o.bg = e.bg;
             if(typeof e.text === 'string' && e.text.trim()) o.text = e.text.trim().slice(0, 80);
+            const mvC = v => Math.max(-80, Math.min(80, Math.round((+v || 0) * 10) / 10));   // moved on the page (ERP PDF Settings, drag and drop)
+            if(mvC(e.dx)) o.dx = mvC(e.dx); if(mvC(e.dy)) o.dy = mvC(e.dy);
             if(Object.keys(o).length) T[k] = o; });
         if(!Object.keys(T).length) return doc;
         const oT = doc.text.bind(doc);
         doc.text = function(t, x, y, opt){
             const k = (Array.isArray(t) ? t.map(String) : [String(t)]).join(' ').trim(), e = k && T[k];
             if(!e) return oT(t, x, y, opt);
+            if(e.dx || e.dy){ x += e.dx || 0; y += e.dy || 0; }
             const raw = doc.__rawSetFontSize || doc.setFontSize.bind(doc), fs0 = doc.getFontSize();
             if(e.size) raw(fs0 * e.size / 100);
             if(e.hide){ raw(fs0); return doc; }
@@ -560,11 +579,14 @@
 
         let y=M;
         const PP=pdfPal_(d && d.store);PR_TEAL=PP.head;   // Store 1 burgundy / Store 2 original
+        const LG=mobPdfLogo_('pr', d && d.store);if(LG&&LG.w>W*0.3){LG.h*=W*0.3/LG.w;LG.w=W*0.3;}   // LOGO (same as the ERP)
+        const tbH=LG?Math.max(9,LG.h+1.6):9;
         doc.setFillColor(...PP.title);doc.setDrawColor(0,0,0);doc.setLineWidth(0.35);
-        doc.rect(M,y,W,9,'FD');
+        doc.rect(M,y,W,tbH,'FD');
         doc.setFont(undefined,'bold');doc.setFontSize(16);doc.setTextColor(...PP.titleText);
-        doc.text(SARV_COMPANY.fullName+' '+pdfUnit_(d && d.store),pageW/2,y+6.3,{align:'center'});
-        y+=9;
+        doc.text(SARV_COMPANY.fullName+' '+pdfUnit_(d && d.store),pageW/2,y+tbH/2+1.8,{align:'center'});
+        if(LG)try{doc.addImage(LG.src,LG.type,LG.pos==='R'?M+W-1-LG.w:M+1,y+(tbH-LG.h)/2,LG.w,LG.h,'sarvlogo','FAST');}catch(e){console.warn('[MOBILE] PR logo skipped:',e.message||e);}
+        y+=tbH;
         doc.setFillColor(...PP.sub);doc.rect(M,y,W,6.5,'FD');
         doc.setFontSize(11);doc.setTextColor(...PP.subText);
         doc.text('PURCHASE REQUIREMENT',pageW/2,y+4.6,{align:'center'});
@@ -817,13 +839,15 @@
         // Company logo, top-right — same placement STORE.html uses, so a PDF
         // regenerated after an approval keeps the letterhead unchanged,
         // including the clickable link to the company website.
+        const LG=mobPdfLogo_('po', d && d.store);   // LOGO (same as the ERP)
         try{
-            const logoW=28,logoH=logoW*161/320;
-            doc.addImage(SARV_LOGO_DATA_URL,'PNG',pageW-M-logoW,y,logoW,logoH);
-            doc.link(pageW-M-logoW,y,logoW,logoH,{url:SARV_WEBSITE_URL});
+            if(LG){const lx=LG.pos==='L'?M:pageW-M-LG.w;
+                doc.addImage(LG.src,LG.type,lx,y,LG.w,LG.h,'sarvlogo','FAST');
+                doc.link(lx,y,LG.w,LG.h,{url:SARV_WEBSITE_URL});}
         }catch(e){console.warn('[MOBILE] PO logo skipped:',e.message||e);}
         doc.setFontSize(9);doc.setFont(undefined,'bold');
-        doc.text('GSTIN: '+(SARV_COMPANY.gstin||''),M,y+4);
+        if(LG&&LG.pos==='L')doc.text('GSTIN: '+(SARV_COMPANY.gstin||''),pageW-M,y+4,{align:'right'});   // logo on the left = the GSTIN line moves to the right
+   else doc.text('GSTIN: '+(SARV_COMPANY.gstin||''),M,y+4);
         doc.setFontSize(12);
         doc.text('PURCHASE ORDER' + poTitleSuffix_(d),pageW/2,y+4.5,{align:'center'});
         y+=10;
@@ -1284,13 +1308,14 @@
     }
     async function loadRolePerms(){
         try{
-            const q = await SB.from('app_settings').select('key,value').in('key', ['role_permissions','tab_visibility','pdf_layout','number_series']);
+            const q = await SB.from('app_settings').select('key,value').in('key', ['role_permissions','tab_visibility','pdf_layout','number_series','pdf_logo']);
             if(q.error) throw q.error;
             rolePerms = null; tabVis = null;
             (q.data || []).forEach(r => {
                 if(r.key === 'role_permissions') rolePerms = r.value || null;
                 if(r.key === 'tab_visibility') tabVis = r.value || null;
                 if(r.key === 'pdf_layout') MOB_PDF_CFG = r.value || {};
+                if(r.key === 'pdf_logo') MOB_PDF_LOGO = r.value || null;
                 if(r.key === 'number_series' && window.SarvSeries) SarvSeries.set(r.value);   // Admin Panel > Number Series
             });
         }catch(e){ rolePerms = null; tabVis = null; console.warn('[MOBILE] access settings not loaded:', e.message||e); }

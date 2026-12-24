@@ -683,3 +683,8 @@ body.erp-shell-on #storeInterface .stat-box { padding: 7px 14px; }
 @media (max-width: 760px) {
   .erp-hdr-title { max-width: 60vw; }
 }
+
+/* TAB COPIES (2026-12-24, erp-shell.js): a tab that is a separate copy of the ERP (its own form) */
+#erpTabs .erp-tab.copy { box-shadow: inset 0 2px 0 #8b5cf6; }
+#erpTabs .erp-tab-cp { flex: 0 0 auto; margin-right: 5px; font-size: 11px; color: #8b5cf6; opacity: .85; }
+html.erp-embed #erpTabs { display: none !important; }

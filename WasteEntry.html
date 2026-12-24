@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224b"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<head><script src="offline-sync.js?v=20261224l"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sarv India - Waste Sale Entry</title>
@@ -76,7 +76,7 @@
             @page { size: auto; margin: 10mm; }
         }
     </style>
-<link rel="stylesheet" href="tw/WasteEntry.css?v=baa58d05" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/WasteEntry.css?v=f2ee568f" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans min-h-screen pb-12 relative overflow-x-hidden">
 
@@ -84,6 +84,8 @@
         <div class="max-w-6xl mx-auto px-4 py-4 flex flex-col items-center">
             <h1 class="text-3xl font-bold tracking-tight">SARV INDIA</h1>
             <h2 class="text-indigo-200 text-sm font-medium tracking-widest mt-1 uppercase text-center">Waste Sale Entry Data</h2>
+            <!-- the unit of the launcher button this page was opened from (?unit=1 / 2), see WS_UNIT -->
+            <span id="wsUnitTag" class="hidden mt-2 px-4 py-1 rounded-full bg-white text-indigo-700 text-sm font-extrabold tracking-wide shadow-sm"></span>
             <div id="whoLine" class="text-indigo-100 text-xs mt-1"></div>
 
             <div class="flex w-full sm:w-auto gap-1 sm:gap-2 mt-4 bg-indigo-800/50 p-1 rounded-lg">
@@ -399,9 +401,13 @@
                         <input type="text" id="filterParty" list="partyDataList" autocomplete="off" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none hidden" placeholder="Search party...">
                         <input type="text" id="filterSlip" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none hidden" placeholder="Enter Slip No (e.g. SLP-100)...">
                     </div>
-                    <div class="flex items-end sm:col-span-1">
+                    <div class="flex flex-col justify-end gap-2 sm:col-span-1">
                         <button id="showReportBtn" onclick="generateReport()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-3 sm:py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2">
                             <i data-ic="search"></i> <span>Show Report</span>
+                        </button>
+                        <!-- Export like the Complaint App's Reports: waste-reports.js (CSV / Excel / PDF / WhatsApp) -->
+                        <button id="exportReportBtn" type="button" onclick="if(window.WsReports)WsReports.open();else showMessage('The export file waste-reports.js is not on the server yet.')" class="w-full bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-300 font-semibold py-3 sm:py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2">
+                            <i data-ic="chart"></i> <span>Export Report</span>
                         </button>
                     </div>
                 </div>
@@ -627,6 +633,21 @@
         const SUPABASE_URL = "https://jdlzgjgxxjkjejkhvdij.supabase.co";
         const SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk";
         const APP_KEY = 'HOME_WASTE_SALE';
+        /* UNIT-WISE (2026-12-24): the launcher has two buttons, "Waste Sale · Unit 1" / "Waste Sale · Unit 2", opening WasteEntry.html?unit=1
+           / ?unit=2 (the same app key, so the same access). With ?unit the page is for that unit ONLY: the bill form's Unit is fixed and locked,
+           the Reports / Payment / Export / Waiting bills list only that unit's bills (allBills, paintOutbox), the Tempo-Bill tab only that
+           unit's gate (Unit 1 = Gate-1, waste-tempo.js reads window.WS_UNIT_LOCK), the form draft is kept per unit, and the header names the
+           unit. No ?unit = both units, as before. */
+        const WS_UNIT = (() => { try { const u = new URLSearchParams(location.search).get('unit'); return u === '1' ? 'Unit 1' : u === '2' ? 'Unit 2' : ''; } catch (e) { return ''; } })();
+        window.WS_UNIT_LOCK = WS_UNIT;
+        function wsUnitLock_() {
+            if (!WS_UNIT) return;
+            const sel = document.getElementById('unit');
+            if (sel) { if (sel.value !== WS_UNIT) sel.value = WS_UNIT; sel.disabled = true; sel.title = 'This screen is for ' + WS_UNIT + ' only (open the other unit from the launcher)'; }
+            const tag = document.getElementById('wsUnitTag');
+            if (tag) { tag.textContent = WS_UNIT; tag.classList.remove('hidden'); }
+            document.title = 'Sarv India - Waste Sale Entry · ' + WS_UNIT;
+        }
         if (window.SarvNb) SarvNb.watch(SUPABASE_URL, SUPABASE_ANON);   // NB SWITCH: read the Admin / MD's hide switch (every 5 min)
         const TCS_PERCENTAGE = 2;          // keep in step with ws_calc_ (WASTE_SALE_MIGRATION.sql)
         const AUTO_MS = (window.sarvSyncMs ? sarvSyncMs('waste_sale', 5000) : 5000);   // auto sync: SYNC SPEED (Admin Panel › System Health), default 5 s
@@ -705,7 +726,7 @@
 
         const LS_CACHE = 'ws_cache_v1', LS_MASTERS = 'ws_masters_v1', LS_LOGIN = 'ws_login_v1';
         const lsOutbox = () => 'ws_outbox_v1:' + (ME ? ME.id : '-');
-        const lsDraft = () => 'ws_draft_v1:' + (ME ? ME.id : '-');
+        const lsDraft = () => 'ws_draft_v1:' + (ME ? ME.id : '-') + (WS_UNIT ? ':' + WS_UNIT.replace(/\s+/g, '') : '');   // one draft per unit button
         // localStorage can be full, blocked or missing (private window): never let that break the page.
         function lsGet(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } }
         function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -1039,7 +1060,7 @@
             }
             if (!draft) return;
             $('partyName').value = draft.partyName || '';
-            $('unit').value = draft.unit || '';
+            $('unit').value = WS_UNIT || draft.unit || '';
             $('entryType').value = draft.entryType || '';
             nbEntryType();
             if (draft.date) $('date').value = draft.date;
@@ -1140,7 +1161,8 @@
             const waiting = outbox().filter(b => !ids.has(b.id) && !(nbOff() && isNbBill(b))).map(b => Object.assign({ id: b.id, entryType: b.entryType || '', slipNo: b.slipNo || '', date: b.date, unit: b.unit,
                 vehicle: b.vehicle || '', dkSlip: b.dkSlip || '', dkGate: b.dkGate || '', noVehicle: !!b.noVehicle, payStatus: b.payStatus || '', payDue: b.payDue || '',
                 party: b.party, remarks: b.remarks, items: b.items, hasPhoto: true, byName: ME ? ME.name : '', local: true, err: b.err || '' }, b.totals));
-            return live.concat(waiting);
+            const all = live.concat(waiting);
+            return WS_UNIT ? all.filter(b => b.unit === WS_UNIT) : all;   // the unit-wise button: that unit's bills only
         }
         // The slip no. as shown: a bill still on this phone has none yet (the server gives it).
         const slipTxt = b => b.slipNo || 'Auto No. (on upload)';
@@ -1207,9 +1229,9 @@
 
         // --- Outbox card ---
         function paintOutbox() {
-            const box = outbox();
-            $('outboxCard').classList.toggle('hidden', !box.length);
-            $('outboxList').innerHTML = box.map(b => `
+            const all = outbox(), box = WS_UNIT ? all.filter(b => b.unit === WS_UNIT) : all, other = all.length - box.length;
+            $('outboxCard').classList.toggle('hidden', !box.length && !other);
+            $('outboxList').innerHTML = (other ? '<div class="text-xs text-slate-500">' + other + ' waiting bill(s) of the other unit: open the other unit\'s Waste Sale button on the launcher to see them.</div>' : '') + box.map(b => `
                 <div class="bg-white border ${b.err ? 'border-red-200' : 'border-amber-200'} rounded-lg p-3 flex flex-wrap items-center gap-2">
                     <div class="min-w-0 flex-1">
                         <div class="font-semibold text-slate-800">${esc(slipTxt(b))} · ${esc(b.party)} <span class="font-normal text-slate-500">· ${esc(dmy(b.date))} · ${esc(b.unit)} · ${esc(vehTxt(b))} · ${formatMoney(b.totals && b.totals.total)}</span></div>
@@ -1232,6 +1254,7 @@
         // A refused bill back into the form to correct it; it leaves the queue (Submit queues it again, with a new id).
         window.outboxLoad = function (id) {
             const b = outbox().find(x => x.id === id); if (!b) return;
+            if (WS_UNIT && b.unit !== WS_UNIT) return showMessage('This bill is of ' + b.unit + '. Open Waste Sale · ' + b.unit + ' on the launcher to correct it.');
             if (items.length && !confirm('The form has data. Replace it with the bill of ' + b.party + '?')) return;
             $('partyName').value = b.party; $('unit').value = b.unit; $('entryType').value = b.entryType || ''; nbEntryType(); $('date').value = b.date;
             $('remarks').value = b.remarks || ''; summary.prevPending.value = String(b.pending || 0);
@@ -1418,7 +1441,7 @@
 
         // --- Clear form ---
         function clearForm() {
-            $('partyName').value = ''; $('unit').value = ''; $('entryType').value = ''; nbEntryType(); $('date').value = localToday(); $('remarks').value = ''; setVehicle(''); paintNextNo();
+            $('partyName').value = ''; $('unit').value = WS_UNIT || ''; $('entryType').value = ''; nbEntryType(); $('date').value = localToday(); $('remarks').value = ''; setVehicle(''); paintNextNo();
             $('itemName').value = ''; $('itemType').value = 'KG'; $('grossWt').value = ''; grossWtSync();
             inputs.qty.value = ''; inputs.baseRate.value = ''; inputs.gstRate.value = ''; inputs.gstPercent.value = '0';
             summary.prevPending.value = '0';
@@ -1865,6 +1888,7 @@
 
         function start() {
             $('whoLine').textContent = ME.name + (ME.emp ? ' (' + ME.emp + ')' : '') + (OFFLINE_START ? ' · offline start' : '');
+            wsUnitLock_();   // the unit-wise launcher button (?unit=1 / 2)
             const m = lsGet(LS_MASTERS, null);
             if (m && Array.isArray(m.parties) && m.parties.length) masterParties = m.parties;
             if (m && Array.isArray(m.items) && m.items.length) masterItems = m.items;
@@ -1892,7 +1916,9 @@
         }
     </script>
     <!-- Tempo-Bill tab (one bill per Dharam Kanta trip of a waste vehicle; sql/WASTE_TEMPO_BILL_MIGRATION.sql) -->
-    <script src="waste-tempo.js?v=20261223c"></script>
+    <script src="waste-tempo.js?v=20261224a"></script>
+    <!-- Reports › Export Report: Bill-wise / Item lines / Item summary as CSV / Excel / PDF / WhatsApp (complaint-reports.js style) -->
+    <script src="waste-reports.js?v=20261224b"></script>
     <!-- Floating "← Apps" button back to the launcher (hidden inside iframes / without a session). See app-back.js. -->
     <script src="app-back.js?v=20261203a"></script>
 </body>

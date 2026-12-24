@@ -68,7 +68,9 @@
     if (st) st.textContent = TB.busy ? 'Reading…' : TB.err ? '' : TB.rows.length + ' trip(s)' + (TB.at ? ' · read ' + tm(TB.at) : '');
     if (TB.err) { box.innerHTML = '<div class="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm">' + esc(TB.err) + '</div>'; return; }
     const words = TB.q.trim().toUpperCase().split(/\s+/).filter(Boolean);
-    const rows = TB.rows.filter(r => { const h = rowHay(r); return words.every(w => h.indexOf(w) >= 0); });
+    // the unit-wise launcher button (WasteEntry.html?unit=1 / 2): only that unit's gate (Unit 1 = Gate-1, Unit 2 = Gate-2)
+    const ug = window.WS_UNIT_LOCK === 'Unit 1' ? 'G1' : window.WS_UNIT_LOCK === 'Unit 2' ? 'G2' : '';
+    const rows = TB.rows.filter(r => { if (ug && (r.trip || {}).gate !== ug) return false; const h = rowHay(r); return words.every(w => h.indexOf(w) >= 0); });
     if (!rows.length) { box.innerHTML = '<div class="p-6 text-center text-slate-500 text-sm">' + (TB.busy ? 'Reading the trips…' : 'No waste trip in these days.') + '</div>'; return; }
     box.innerHTML = rows.map(r => {
       const t = r.trip || {}, b = r.bill, s = stateOf(r), open = TB.open === t.dkSlip;

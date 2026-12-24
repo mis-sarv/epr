@@ -176,7 +176,7 @@
       ]
     },
     {
-      key: 'INFORM', title: 'Tell requesters their material has arrived', due: '17:00', access: 'HOME_PO',
+      key: 'INFORM', off: true, title: 'Tell requesters their material has arrived', due: '17:00', access: 'HOME_PO',
       guide: [
         'Material has come in (Inward) against these PRs, but the requester has not been told yet.',
         'Call / message the requester, then open the PR in the <b>PO Follow-up Report</b> and tick <b>Inform to Requester</b> for that Inward (it asks for your PIN).',
@@ -380,7 +380,8 @@
   const dueMinutes = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return m ? (+m[1]) * 60 + (+m[2]) : 24 * 60; };
   const nowMinutes = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 
-  function visibleTasks() { return TASKS.filter(t => !t.access || can(t.access)); }
+  // 2026-12-24: a task marked off: true is not shown (INFORM: PO Follow-up has no Inform to Requester column any more)
+  function visibleTasks() { return TASKS.filter(t => !t.off && (!t.access || can(t.access))); }
 
   function taskStatus(st) {
     const l = st.log;

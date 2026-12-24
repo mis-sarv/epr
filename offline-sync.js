@@ -1512,9 +1512,10 @@
       if (w.__sarvCalcLoading) return;
       w.__sarvCalcLoading = true;
       var s = w.document.createElement('script');
-      s.src = (base || '') + 'calc-pop.js?v=20261222c';
+      s.src = (base || '') + 'calc-pop.js?v=20261224i';
       s.onload = function () { w.__sarvCalcLoading = false; try { w.sarvCalc && w.sarvCalc.toggle(); } catch (e) { } };
-      s.onerror = function () { w.__sarvCalcLoading = false; };
+      // (2026-12-24) say it when the file is missing on the server (F10 "did nothing" after an upload without calc-pop.js)
+      s.onerror = function () { w.__sarvCalcLoading = false; console.warn('[CALC] calc-pop.js could not be loaded from ' + s.src); try { (w.showToast || w.toast || function (m) { w.alert(m); })('Calculator file calc-pop.js is not on the server: upload it.'); } catch (e) { } };
       (w.document.head || w.document.documentElement).appendChild(s);
     } catch (e) { }
   }
