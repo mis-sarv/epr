@@ -358,13 +358,35 @@
     }
     btn.addEventListener('pointerup', drop);
     btn.addEventListener('pointercancel', drop);
+    /* (2026-12-24) DOUBLE CLICK / DOUBLE TAP = the floating calculator (calc-pop.js), for a keyboard whose F10 / Ctrl+Alt+C does not
+       reach the page. One tap still syncs: it waits DBL_MS to see whether a second tap follows. */
+    var tapT = null, DBL_MS = 280;
     btn.addEventListener('click', function (e) {
       e.stopPropagation();                    // a tap on Sync must not close the page's open list / menu
       if (moved) { moved = false; return; }
-      press();
+      if (tapT) { clearTimeout(tapT); tapT = null; openCalc(); return; }
+      tapT = setTimeout(function () { tapT = null; press(); }, DBL_MS);
     });
+    btn.title = (btn.title ? btn.title + ' · ' : '') + 'Double click: calculator';
     addEventListener('resize', place);
     place();
+  }
+
+  // the calculator: the one offline-sync.js loads for F10, else calc-pop.js next to this file (an older cached offline-sync.js)
+  var CALC_BASE = (function () { try { return ((document.currentScript && document.currentScript.src) || '').replace(/[^\/]*(\?.*)?$/, ''); } catch (e) { return ''; } })();
+  function openCalc() {
+    var w = window; try { if (window.top !== window && window.top.document) w = window.top; } catch (e) {}
+    try {
+      if (w.sarvCalc) { w.sarvCalc.toggle(); return; }
+      if (w.sarvCalcToggle) { w.sarvCalcToggle(); return; }
+      if (w.__sarvCalcLoading) return;
+      w.__sarvCalcLoading = true; say('Opening the calculator…');
+      var s = w.document.createElement('script');
+      s.src = CALC_BASE + 'calc-pop.js?v=20261224i';
+      s.onload = function () { w.__sarvCalcLoading = false; say(''); try { w.sarvCalc && w.sarvCalc.toggle(); } catch (e) {} };
+      s.onerror = function () { w.__sarvCalcLoading = false; say('Calculator file calc-pop.js is not on the server'); };
+      (w.document.head || w.document.documentElement).appendChild(s);
+    } catch (e) {}
   }
 
   if (document.body) build(); else document.addEventListener('DOMContentLoaded', build, { once: true });

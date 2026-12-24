@@ -11,6 +11,8 @@
    Keys while the calculator has the cursor: 0-9 . + - * / x ( ) %, Enter or = (result), Backspace, Delete / Esc-C (clear), Esc closes.
    GST button (under =): amount WITH GST + rate (0 / 0.25 / 3 / 5 / 12 / 18 / 28 / 40 %) -> GST value and amount WITHOUT GST, to the paisa, exact (gstSplit).
    Avg Wt/pcs button (beside GST): total weight and total pcs -> per pcs weight (exact division, shown to 4 decimals, the 12-decimal value under it).
+   Date diff button (2026-12-24): Start and End date & time (End = Now by default, running) -> days + hours + minutes + seconds, the calendar
+   count (years, months, days ...) and the total in Years / Months / Weeks / Days / Hours / Minutes / Seconds (dtDiff, exact; see there).
    A result can be copied; the last 8 results are listed (tap one to use it). The big result is shown in Indian grouping (12,34,567.89).
    Opt out: localStorage sarv_calc = 0. Console: sarvCalc.toggle() / open() / close().  Also exported for tests (module.exports). */
 (function (root) {
@@ -158,7 +160,80 @@
     } catch (e) { return { ok: false, error: e.message === 'PCS0' ? 'Total pcs cannot be zero' : e.message === 'NEG' ? 'Weight and pcs must be positive' : (ERR[e.message] != null ? ERR[e.message] : 'Check the numbers'), code: e.message }; }
   }
 
-  var api = { avgSplit: avgSplit, gstSplit: gstSplit, GST_SLABS: GST_SLABS, fix2: fix2, evaluate: evaluate, calc: calc, toPlain: toPlain, groupIndian: groupIndian, tokenize: tokenize };
+  /* ── DATE & TIME DIFFERENCE (2026-12-24, the "Date diff" button) ──────────────────────────────────────────────────────
+     Start and End are LOCAL date & time (the phone / PC clock), to the second (milliseconds dropped, so "Now" and a typed time
+     agree). End before Start = the same figures with a minus sign (neg). Every total is an EXACT fraction (BigInt), ROUNDED at the
+     end only: years / months / weeks / days / hours / minutes to 2 decimals, seconds to 6 (DT_DEC), so nothing is lost to floating point:
+       elapsed   = the real time between the two moments: days, remaining hours, minutes, seconds (1 day = 24 h);
+       seconds / minutes / hours / days / weeks total = elapsed ÷ the unit (fixed lengths);
+       months / years total = CALENDAR months / years: the whole months that fit (a month later is the same day of the month,
+         or that month's last day when it is shorter: 31 Jan + 1 month = 28 / 29 Feb), plus the part of the next month that has
+         passed (its own length, 28-31 days), so 15 Jan → 15 Mar is exactly 2 months and leap years count right;
+       calendar  = years, months, days, hours, minutes, seconds of that same calendar count (like an age).
+     A new unit = one DT_UNITS row (+ its rule in dtTotal_). */
+  var DT_UNITS = [['years', 'Years'], ['months', 'Months'], ['weeks', 'Weeks'], ['days', 'Days'], ['hours', 'Hours'], ['minutes', 'Minutes'], ['seconds', 'Seconds']];
+  var DT_MS = { seconds: 1000, minutes: 60000, hours: 3600000, days: 86400000, weeks: 604800000 };
+  // decimals each total is ROUNDED to (half away from zero, trailing zeros dropped); a unit not listed = 6
+  var DT_DEC = { years: 2, months: 2, weeks: 2, days: 2, hours: 2, minutes: 2, seconds: 6 };
+  /* SHORT FORM (2026-12-24): a total of these units with MORE THAN 6 digits (before + after the point) is SHOWN in thousands,
+     "1234.57K" = 1,234,570 (rounded to 2 decimals from the exact fraction). Only the display: Copy and "Use in the calculator"
+     take the full number, which is also shown under the total. */
+  var DT_K_UNITS = ['days', 'hours', 'minutes', 'seconds'], DT_K_DIGITS = 6;
+  function dtDigits_(t) { return String(t).replace(/[^0-9]/g, '').length; }
+  function dtDaysIn_(y, m) { return new Date(y, m + 1, 0).getDate(); }
+  function dtAddMonths_(d, n) {
+    var m = d.getMonth() + n, ty = d.getFullYear() + Math.floor(m / 12), tm = ((m % 12) + 12) % 12;
+    return new Date(ty, tm, Math.min(d.getDate(), dtDaysIn_(ty, tm)), d.getHours(), d.getMinutes(), d.getSeconds(), 0);
+  }
+  // 'YYYY-MM-DDTHH:MM[:SS]' (a datetime-local value, also with a space) or a Date -> a local Date to the second, else null
+  function dtParse(v) {
+    if (v instanceof Date) { if (isNaN(v.getTime())) return null; var c = new Date(v.getTime()); c.setMilliseconds(0); return c; }
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(String(v == null ? '' : v).trim());
+    if (!m) return null;
+    var Y = +m[1], M = +m[2] - 1, D = +m[3], h = +(m[4] || 0), mi = +(m[5] || 0), se = +(m[6] || 0);
+    if (h > 23 || mi > 59 || se > 59) return null;
+    var d = new Date(Y, M, D, h, mi, se, 0);
+    if (d.getFullYear() !== Y || d.getMonth() !== M || d.getDate() !== D) return null;   // 31 Feb etc.
+    return d;
+  }
+  function dtFix_(n) { return String(n).length < 2 ? '0' + n : String(n); }
+  function dtValue(d) { return d.getFullYear() + '-' + dtFix_(d.getMonth() + 1) + '-' + dtFix_(d.getDate()) + 'T' + dtFix_(d.getHours()) + ':' + dtFix_(d.getMinutes()) + ':' + dtFix_(d.getSeconds()); }
+  function dtDiff(startV, endV) {
+    var s = dtParse(startV), e = dtParse(endV);
+    if (!s) return { ok: false, error: 'Choose the Start date & time' };
+    if (!e) return { ok: false, error: 'Choose the End date & time' };
+    var neg = e.getTime() < s.getTime();
+    if (neg) { var t = s; s = e; e = t; }
+    var ms = e.getTime() - s.getTime(), sec = Math.round(ms / 1000);
+    // whole calendar months that fit, then the part of the next month
+    var n = (e.getFullYear() - s.getFullYear()) * 12 + (e.getMonth() - s.getMonth());
+    while (n > 0 && dtAddMonths_(s, n).getTime() > e.getTime()) n--;
+    while (dtAddMonths_(s, n + 1).getTime() <= e.getTime()) n++;
+    var mA = dtAddMonths_(s, n), mB = dtAddMonths_(s, n + 1), Yr = Math.floor(n / 12), yA = dtAddMonths_(s, 12 * Yr), yB = dtAddMonths_(s, 12 * Yr + 12);
+    var big = function (x) { return BigInt(Math.round(x)); };
+    var fr = {
+      months: mk(big(n) * big(mB - mA) + big(e - mA), big(mB - mA)),
+      years: mk(big(Yr) * big(yB - yA) + big(e - yA), big(yB - yA))
+    };
+    Object.keys(DT_MS).forEach(function (u) { fr[u] = mk(big(ms), big(DT_MS[u])); });
+    var rest = Math.round((e - mA) / 1000);   // what the whole months leave, in seconds
+    // DIFFERENCE WITH YEARS (2026-12-24): the whole calendar years, then the rest as days + h + m + s (a day = 24 h)
+    var restY = Math.round((e - yA) / 1000);
+    var totals = {};
+    var shows = {};
+    DT_UNITS.forEach(function (u) {
+      var f = fr[u[0]], tx = toPlain(f, DT_DEC[u[0]] != null ? DT_DEC[u[0]] : 6), sg = neg && /[1-9]/.test(tx) ? '-' : '';
+      totals[u[0]] = sg + tx;
+      shows[u[0]] = DT_K_UNITS.indexOf(u[0]) >= 0 && dtDigits_(tx) > DT_K_DIGITS ? sg + groupIndian(toPlain(mk(f.n, f.d * BigInt(1000)), 2)) + 'K' : sg + groupIndian(tx);
+    });
+    return { ok: true, neg: neg, totalSeconds: neg ? -sec : sec,
+      days: Math.floor(sec / 86400), hours: Math.floor(sec % 86400 / 3600), minutes: Math.floor(sec % 3600 / 60), seconds: sec % 60,
+      ydhms: { years: Yr, days: Math.floor(restY / 86400), hours: Math.floor(restY % 86400 / 3600), minutes: Math.floor(restY % 3600 / 60), seconds: restY % 60 },
+      cal: { years: Yr, months: n % 12, days: Math.floor(rest / 86400), hours: Math.floor(rest % 86400 / 3600), minutes: Math.floor(rest % 3600 / 60), seconds: rest % 60 },
+      totals: totals, shows: shows };
+  }
+
+  var api = { dtDiff: dtDiff, dtParse: dtParse, dtValue: dtValue, DT_UNITS: DT_UNITS, avgSplit: avgSplit, gstSplit: gstSplit, GST_SLABS: GST_SLABS, fix2: fix2, evaluate: evaluate, calc: calc, toPlain: toPlain, groupIndian: groupIndian, tokenize: tokenize };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.SarvCalcMath = api;
 
@@ -216,6 +291,18 @@
       + '#sarvCalc .cl-gstb.avg{background:#bf5af2;font-size:14px}'
       + '#sarvCalc .cl-gx{font-size:11.5px;color:#8e8e93;word-break:break-all;min-height:14px}'
       + '#sarvCalc .cl-guse{height:38px;border:0;border-radius:19px;background:#ff9f0a;color:#fff;font-size:13.5px;font-weight:700;cursor:pointer;margin-top:2px}'
+      + '#sarvCalc .cl-gstb.dt{background:#64d2ff;color:#00222e;font-size:14px}'
+      + '#sarvCalc .cl-dtr{display:flex;gap:6px;align-items:center}#sarvCalc .cl-dtr input{flex:1;min-width:0}'
+      + '#sarvCalc .cl-now{flex:0 0 auto;height:42px;padding:0 12px;border:1px solid #3a3a3c;border-radius:11px;background:#2c2c2e;color:#8e8e93;font-size:13px;font-weight:800;cursor:pointer}'
+      + '#sarvCalc .cl-now.on{background:#30d158;border-color:#30d158;color:#fff}'
+      + '#sarvCalc .cl-dta{display:grid;grid-template-columns:repeat(2,1fr);gap:4px 10px;font-size:12px;color:#d1d1d6;background:#2c2c2e;border-radius:12px;padding:8px 10px}'
+      + '#sarvCalc .cl-dta span{display:flex;justify-content:space-between;gap:6px}#sarvCalc .cl-dta i{font-style:normal;color:#8e8e93}'
+      + '#sarvCalc input[type=datetime-local]{font-size:15px;color-scheme:dark}'
+      + '#sarvCalc .cl-dtg{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:5px 0 4px}'
+      + '#sarvCalc .cl-dtg div{background:#1c1c1e;border-radius:9px;padding:6px 4px;text-align:center}'
+      + '#sarvCalc .cl-dtg b{display:block;font-size:20px;font-weight:700;color:#30d158;line-height:1.1;margin:0}'
+      + '#sarvCalc .cl-dtg i{display:block;font-style:normal;font-size:10.5px;color:#8e8e93;font-weight:600;margin-top:2px}'
+      + '#sarvCalc .cl-dtg.neg b{color:#ff9f0a}'
       + '@media print{#sarvCalc{display:none!important}}';
     document.head.appendChild(s);
   }
@@ -238,7 +325,8 @@
       + '<div class="cl-pre" data-pre></div><div class="cl-res" data-res>0</div></div>'
       + '<div class="cl-g">' + KEYS.map(function (k) { return '<button type="button" class="' + k[1] + '" data-k="' + k[2] + '">' + k[0] + '</button>'; }).join('') + '</div>'
       + '<div class="cl-brow"><button type="button" class="cl-gstb" data-gst title="GST calculator: amount with GST to without GST">GST</button>'
-      + '<button type="button" class="cl-gstb avg" data-avg title="Average weight per piece">Avg Wt/pcs</button></div>'
+      + '<button type="button" class="cl-gstb avg" data-avg title="Average weight per piece">Avg Wt/pcs</button>'
+      + '<button type="button" class="cl-gstb dt" data-dt title="Difference between two dates & times">Date diff</button></div>'
       + '<div class="cl-ft"><button type="button" class="cl-cp" data-cp>Copy</button><div class="cl-hist" data-hist></div></div>'
       + '<div class="cl-gp" data-gp><label>Amount with GST (₹)</label><input data-gi type="text" inputmode="decimal" autocomplete="off" data-allow-autofill placeholder="e.g. 1180" aria-label="Amount with GST">'
       + '<label>GST %</label><select data-gs aria-label="GST percentage">' + GST_SLABS.map(function (p) { return '<option value="' + p + '">' + p + ' %</option>'; }).join('') + '</select>'
@@ -252,7 +340,13 @@
       + '<div class="cl-gerr" data-av-e></div>'
       + '<div class="cl-gr big"><div><small>Per pcs weight (Total weight ÷ Total pcs)</small><b data-av-r>0</b><span class="cl-gx" data-av-x></span></div><button type="button" data-av-c>Copy</button></div>'
       + '<button type="button" class="cl-guse" data-av-use>Use the per pcs weight in the calculator</button>'
-      + '<button type="button" class="cl-hb" data-av-back style="width:auto;border-radius:15px;padding:0 14px;height:30px;font-size:12px;font-weight:700;align-self:flex-start">‹ Back to calculator</button></div>';
+      + '<button type="button" class="cl-hb" data-av-back style="width:auto;border-radius:15px;padding:0 14px;height:30px;font-size:12px;font-weight:700;align-self:flex-start">‹ Back to calculator</button></div>'
+      + '<div class="cl-gp" data-gp data-dtp><label>1 · Start Date &amp; Time</label><input data-dt-s type="datetime-local" step="1" aria-label="Start date and time">'
+      + '<label>2 · End Date &amp; Time</label><div class="cl-dtr"><input data-dt-e type="datetime-local" step="1" aria-label="End date and time"><button type="button" class="cl-now on" data-dt-now title="End = now, it keeps running">Now</button></div>'
+      + '<div class="cl-gerr" data-dt-err></div>'
+      + '<div class="cl-gr"><div><small>3 · Difference</small><span data-dt-r hidden>-</span><div class="cl-dtg" data-dt-g></div><span class="cl-gx" data-dt-cal></span></div><button type="button" data-dt-cr style="align-self:flex-start">Copy</button></div>'
+      + '<div class="cl-dta" data-dt-all title="The whole difference in each unit (K = thousand)"></div>'
+      + '<button type="button" class="cl-hb" data-dt-back style="width:auto;border-radius:15px;padding:0 14px;height:30px;font-size:12px;font-weight:700;align-self:flex-start">‹ Back to calculator</button></div>';
     document.body.appendChild(ov);
     inp = ov.querySelector('[data-in]'); resEl = ov.querySelector('[data-res]'); preEl = ov.querySelector('[data-pre]'); histEl = ov.querySelector('[data-hist]');
     try { hist = JSON.parse(ls(HIST_KEY) || '[]').slice(0, 8); } catch (e) { hist = []; }
@@ -265,7 +359,7 @@
     inp.addEventListener('input', function () { clean(); live(); });
     inp.addEventListener('keydown', onKey);
     ov.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); var g = ov.querySelector('[data-gp].on'); if (g) gstClose(); else close(); } });
-    gstWire(); avgWire();
+    gstWire(); avgWire(); dtWire();
     drag(ov.querySelector('[data-h]'));
     window.addEventListener('resize', function () { if (ov && ov.style.display !== 'none') clamp(); });
   }
@@ -294,7 +388,7 @@
     cp(gp.querySelector('[data-gcv]'), 'gst'); cp(gp.querySelector('[data-gcw]'), 'without');
     gp.querySelector('[data-guse]').addEventListener('click', function () { if (!gres) return; inp.value = gres.without; gstClose(); live(); if (!isTouch()) inp.focus(); });
   }
-  function gstClose() { if (ov) [].forEach.call(ov.querySelectorAll('[data-gp]'), function (g) { g.classList.remove('on'); }); if (inp && !isTouch()) inp.focus(); }
+  function gstClose() { dtStop(); if (ov) [].forEach.call(ov.querySelectorAll('[data-gp]'), function (g) { g.classList.remove('on'); }); if (inp && !isTouch()) inp.focus(); }
   // ── Avg Wt/pcs popup (total weight / total pcs) ──
   var ares = null;
   function avgWire() {
@@ -316,6 +410,50 @@
     gp.querySelector('[data-av-back]').addEventListener('click', gstClose);
     var cb = gp.querySelector('[data-av-c]'); cb.addEventListener('click', function () { if (ares) copyText(ares.avg, cb); });
     gp.querySelector('[data-av-use]').addEventListener('click', function () { if (!ares) return; inp.value = ares.avg; gstClose(); live(); if (!isTouch()) inp.focus(); });
+  }
+  // ── Date diff popup (DATE & TIME DIFFERENCE above) ──
+  /* (2026-12-24) the "4 · Show the total in" part was taken off the panel at the user's word; dtDiff still works the totals out
+     (totals / shows / DT_UNITS), so it can come back as one block of markup + its lines in calcD. */
+  var DT_GRID = [['years', 'Years'], ['months', 'Months'], ['days', 'Days'], ['hours', 'Hours'], ['minutes', 'Minutes'], ['seconds', 'Seconds']];
+  var dres = null, dtNow = true, dtTimer = null;
+  function dtStop() { if (dtTimer) { clearInterval(dtTimer); dtTimer = null; } }
+  function dtWire() {
+    var gp = ov.querySelector('[data-dtp]'), sI = gp.querySelector('[data-dt-s]'), eI = gp.querySelector('[data-dt-e]'), nowB = gp.querySelector('[data-dt-now]');
+    var plural = function (n, one, many) { return n + ' ' + (n === 1 ? one : many); };
+    function paintNow() { nowB.classList.toggle('on', dtNow); if (dtNow) eI.value = dtValue(new Date()); }
+    function calcD() {
+      var er = gp.querySelector('[data-dt-err]'), r = gp.querySelector('[data-dt-r]'), cal = gp.querySelector('[data-dt-cal]'), g = gp.querySelector('[data-dt-g]');
+      // DIFFERENCE GRID (2026-12-24): Years · Months · Days / Hours · Minutes · Seconds, one box each (DT_GRID); the one-line text stays for Copy
+      // TOTALS TABLE (2026-12-24): the whole difference in each unit (dtDiff shows: 2 decimals, K form), no select, no "Use" button
+      var all = gp.querySelector('[data-dt-all]');
+      var table = function (d) { all.innerHTML = d ? DT_UNITS.map(function (u) { return '<span title="' + groupIndian(d.totals[u[0]]) + '"><i>' + u[1] + '</i>' + d.shows[u[0]] + '</span>'; }).join('') : ''; all.style.display = d ? '' : 'none'; };
+      var grid = function (c, neg) { g.classList.toggle('neg', !!neg); g.innerHTML = DT_GRID.map(function (k) { return '<div><b>' + (c ? (neg && c[k[0]] ? '−' : '') + c[k[0]] : '-') + '</b><i>' + k[1] + '</i></div>'; }).join(''); };
+      dres = null; er.textContent = '';
+      if (!sI.value) { r.textContent = '-'; cal.textContent = ''; grid(null); table(null); er.textContent = 'Choose the Start date & time'; return; }
+      var d = dtDiff(sI.value, dtNow ? new Date() : eI.value);
+      if (!d.ok) { er.textContent = d.error; r.textContent = '-'; cal.textContent = ''; grid(null); table(null); return; }
+      dres = d;
+      var sg = d.neg ? '− ' : '';
+      // DIFFERENCE WITH YEARS + MONTHS (2026-12-24): the calendar count (whole years, whole months, then days + h + m + s);
+      // the line under it = the real elapsed time in days + h + m + s
+      var c = d.cal;
+      r.textContent = sg + plural(c.years, 'year', 'years') + ' · ' + plural(c.months, 'month', 'months') + ' · ' + plural(c.days, 'day', 'days') + ' · ' + c.hours + ' h · ' + c.minutes + ' m · ' + c.seconds + ' s';
+      grid(c, d.neg); table(d);
+      cal.textContent = (d.neg ? 'End is before Start · ' : '') + 'Elapsed: ' + plural(d.days, 'day', 'days') + ' ' + d.hours + ' h ' + d.minutes + ' m ' + d.seconds + ' s';
+    }
+    function tick() { dtStop(); if (dtNow && gp.classList.contains('on')) dtTimer = setInterval(function () { if (!gp.classList.contains('on')) return dtStop(); paintNow(); calcD(); }, 1000); }
+    sI.addEventListener('input', calcD); sI.addEventListener('change', calcD);
+    var userEnd = function () { if (eI.value) { dtNow = false; paintNow(); dtStop(); } calcD(); };
+    eI.addEventListener('input', userEnd); eI.addEventListener('change', userEnd);
+    nowB.addEventListener('click', function () { dtNow = true; paintNow(); calcD(); tick(); });
+    [sI, eI].forEach(function (el) { el.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); gstClose(); } }); });
+    ov.querySelector('[data-dt]').addEventListener('click', function () {
+      gp.classList.add('on'); paintNow();
+      if (!sI.value) { var d0 = new Date(); d0.setHours(0, 0, 0, 0); sI.value = dtValue(d0); }   // start: today 00:00:00 until changed
+      calcD(); tick(); if (!isTouch()) sI.focus();
+    });
+    gp.querySelector('[data-dt-back]').addEventListener('click', gstClose);
+    var cr = gp.querySelector('[data-dt-cr]'); cr.addEventListener('click', function () { if (dres) copyText(gp.querySelector('[data-dt-r]').textContent, cr); });
   }
   function copyText(t, b) {
     var old = b.textContent, done = function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = old; }, 1200); };
@@ -418,7 +556,7 @@
     clamp();
     if (!isTouch()) { inp.focus(); inp.select(); }
   }
-  function close() { if (ov) { ov.style.display = 'none'; [].forEach.call(ov.querySelectorAll('[data-gp]'), function (g) { g.classList.remove('on'); }); } }
+  function close() { dtStop(); if (ov) { ov.style.display = 'none'; [].forEach.call(ov.querySelectorAll('[data-gp]'), function (g) { g.classList.remove('on'); }); } }
   function isOpen() { return !!ov && ov.isConnected && ov.style.display !== 'none'; }
   function toggle() { if (isOpen()) close(); else open(); }
 

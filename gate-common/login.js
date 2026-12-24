@@ -6,7 +6,7 @@
   var WHY = {
     WRONG_GATE: 'This link is for ' + N + ' only. Log in again here.',
     AUTO_LOGOUT: 'Logged out automatically (8:00 AM / 8:00 PM). Please log in again.',
-    SESSION_EXPIRED: 'Your session has ended. Please log in again.', SESSION_REVOKED: 'Your session was closed (the same person logged in on other devices). Please log in again.',
+    SESSION_EXPIRED: 'Your session has ended. Please log in again.', SESSION_REVOKED: 'Your session was closed: this login is allowed on 2 devices at a time and it was used on a third one. Please log in again.',
     NO_SESSION: 'Please log in.', NO_TOKEN: 'Please log in.', USER_INACTIVE: 'This account is inactive. Contact the Admin.',
     NO_APP_ACCESS: 'This login has no access to ' + N + '. Contact the Admin.', NO_APP_ACCOUNT: 'This login has no account for ' + N + ' yet. Contact the Admin.'
   };

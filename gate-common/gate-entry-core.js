@@ -22,9 +22,20 @@
   var page = ''; try { page = decodeURIComponent(location.pathname.split('/').pop() || '').toLowerCase(); } catch (e) {}
   var sessKey = GATE === 'G1' ? 'gate1_session_v1' : 'gate2_session_v1';   // the gate page's own offline session copy
 
+  /* DEVICE ID (2026-12-24): the same id offline-sync.js makes (localStorage sarv_device_id, never cleared), sent as
+     x-sarv-device so a login here replaces this phone's own session and never logs the guard out of a 2nd device. */
+  function devId() {
+    var v = ''; try { v = localStorage.getItem('sarv_device_id') || ''; } catch (e) {}
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(v)) {
+      try { var a = new Uint8Array(16); crypto.getRandomValues(a); v = 'd' + Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+      catch (e) { v = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); }
+      try { localStorage.setItem('sarv_device_id', v); } catch (e) {}
+    }
+    return v;
+  }
   async function rpc(fn, body) {
     var r = await fetch(URL + '/rest/v1/rpc/' + fn, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY },
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY, 'x-sarv-device': devId() },
       body: JSON.stringify(body || {})
     });
     var d = await r.json().catch(function () { return null; });
