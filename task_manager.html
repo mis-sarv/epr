@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261223e"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261224a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <meta charset="UTF-8">
     <script src="date-dmy.js"></script>
@@ -230,7 +230,7 @@
 #modalOkBtn:hover { background: rgba(0, 0, 0, .035) !important; }
 #modalOkBtn:active { background: rgba(0, 0, 0, .09) !important; }
 </style>
-<link rel="stylesheet" href="tw/task_manager.css?v=fb6292ac" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/task_manager.css?v=501e5001" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="text-slate-800 antialiased min-h-screen flex flex-col selection:bg-indigo-200">
 
@@ -2334,14 +2334,64 @@
         const proofFiles = { task: [], late: [] };
         function resetProof(kind) { proofFiles[kind].forEach(p => URL.revokeObjectURL(p.url)); proofFiles[kind] = []; renderProofThumbs(kind); }
         window.addProofFiles = function(kind, input) {
+            addProofList_(kind, Array.from(input.files || []));
+            input.value = ''; // so the same photo can be picked again after removing it
+        }
+        function addProofList_(kind, files) {
             const list = proofFiles[kind]; let skipped = 0;
-            Array.from(input.files || []).forEach(f => {
+            (files || []).forEach(f => {
                 if (list.length >= MAX_PROOF_PHOTOS) { skipped++; return; }
                 list.push({ file: f, url: URL.createObjectURL(f) });
             });
-            input.value = ''; // so the same photo can be picked again after removing it
             renderProofThumbs(kind);
             if (skipped) showCustomModal('Too many photos', `Up to ${MAX_PROOF_PHOTOS} photos can be attached. ${skipped} not added.`, true);
+        }
+        /* PASTE A PROOF PHOTO (2026-12-24): while the Confirm Task Done / Approve Late Task popup is open, a picture on the
+           clipboard (a screenshot, a photo copied from WhatsApp Web / another app) is added like a Gallery pick: Ctrl + V
+           anywhere in the popup, or the Paste button (phones; navigator.clipboard.read, https). Only where the task's
+           Completion photo rule lets a gallery photo in ('any' / 'gallery', proofSrcFor): a 'camera' / 'live' task refuses
+           it, so the rule cannot be dodged. A paste of plain text into the Remarks box is left alone. */
+        const PROOF_PASTE_OK = { any: true, gallery: true };
+        function proofOpenKind_() {
+            const on = id => { const m = document.getElementById(id); return m && !m.classList.contains('hidden'); };
+            return on('lateTaskPinModal') ? 'late' : on('taskPinModal') ? 'task' : null;
+        }
+        function proofModeOf_(kind) { const box = document.getElementById(kind + 'ProofPick'); return (box && box.dataset.mode) || 'any'; }
+        function proofPasteFiles_(kind, files) {
+            if (!files.length) return false;
+            const mode = proofModeOf_(kind);
+            if (!PROOF_PASTE_OK[mode]) {
+                showCustomModal('Paste not allowed', `This task needs a photo from the ${mode === 'live' ? 'live camera' : 'phone camera'} (${esc(PROOF_SRC[mode] || '')}). A copied picture cannot be used.`, true);
+                return true;
+            }
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+            addProofList_(kind, files.map((f, i) => (f.name && f.name !== 'image.png') ? f : new File([f], 'pasted-' + stamp + (i ? '-' + i : '') + '.' + ((f.type || 'image/png').split('/')[1] || 'png'), { type: f.type || 'image/png' })));
+            return true;
+        }
+        document.addEventListener('paste', e => {
+            const kind = proofOpenKind_(); if (!kind) return;
+            const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+            const files = items.filter(it => it.kind === 'file' && /^image\//.test(it.type)).map(it => it.getAsFile()).filter(Boolean);
+            if (!files.length) return;            // plain text: normal paste (the Remarks box)
+            e.preventDefault();
+            proofPasteFiles_(kind, files);
+        });
+        window.pasteProofFromClipboard = async function(kind) {
+            if (!PROOF_PASTE_OK[proofModeOf_(kind)]) return proofPasteFiles_(kind, [new File([''], 'x', { type: 'image/png' })]);
+            if (!navigator.clipboard || !navigator.clipboard.read) {
+                showCustomModal('Paste a photo', 'This browser cannot read the clipboard from a button. Copy the picture, then press Ctrl + V here (on a computer).', true); return;
+            }
+            try {
+                const out = [];
+                for (const it of await navigator.clipboard.read()) {
+                    const t = (it.types || []).find(x => /^image\//.test(x));
+                    if (t) out.push(new File([await it.getType(t)], 'pasted.' + (t.split('/')[1] || 'png'), { type: t }));
+                }
+                if (!out.length) { showCustomModal('No picture copied', 'The clipboard has no picture. Copy a photo or a screenshot first, then press Paste.', true); return; }
+                proofPasteFiles_(kind, out);
+            } catch (er) {
+                showCustomModal('Paste a photo', 'The browser did not allow reading the clipboard. Allow it when asked, or press Ctrl + V here (on a computer).', true);
+            }
         }
         window.removeProofFile = function(kind, i) { const p = proofFiles[kind].splice(i, 1)[0]; if (p) URL.revokeObjectURL(p.url); renderProofThumbs(kind); }
         function renderProofThumbs(kind) {
@@ -2393,7 +2443,11 @@
             const gal = `<label class="${cls}"><i class="ph-bold ph-images text-lg"></i> Gallery<input type="file" accept="image/*" multiple class="hidden" onchange="addProofFiles('${kind}', this)"></label>`;
             const live = `<button type="button" onclick="openProofCam('${kind}')" class="${cls}"><i class="ph-fill ph-camera text-lg"></i> Open Live Camera</button>`;
             const html = mode === 'gallery' ? wide(gal) : mode === 'camera' ? wide(cam) : mode === 'live' ? wide(live) : cam + gal;
-            box.innerHTML = `<div class="grid grid-cols-2 gap-2">${html}</div><div class="text-[11px] font-bold text-slate-500 mt-1.5">${esc(PROOF_SRC[mode] || '')}${mode === 'live' ? ': the photo is taken now with the camera and stamped with your name and time.' : ''}</div>`;
+            // (2026-12-24) a copied picture can be pasted where a gallery photo is allowed (PASTE A PROOF PHOTO)
+            const canPaste = !!PROOF_PASTE_OK[mode];
+            const paste = canPaste ? `<button type="button" onclick="pasteProofFromClipboard('${kind}')" class="col-span-2 ${cls}"><i class="ph-bold ph-clipboard-text text-lg"></i> Paste copied photo</button>` : '';
+            box.dataset.mode = mode;
+            box.innerHTML = `<div class="grid grid-cols-2 gap-2">${html}${paste}</div><div class="text-[11px] font-bold text-slate-500 mt-1.5">${esc(PROOF_SRC[mode] || '')}${mode === 'live' ? ': the photo is taken now with the camera and stamped with your name and time.' : ''}${canPaste ? ' · or copy a photo / screenshot and press Ctrl + V here' : ''}</div>`;
         }
         const PC = { s: null, facing: 'environment', kind: null, n: 0 };
         function pcDom() {

@@ -196,7 +196,7 @@
     SHEET.body.innerHTML = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' Frame Approvals</button></div>'
       + '<div class="ls-title">Design ' + esc(r.designNo || '-') + '</div>'
       + '<p class="ls-sub">' + esc(r.unit || '') + ' · asked by ' + esc(r.requestedBy || '-') + ' · ' + esc(when(r.requestedAt)) + '</p>'
-      + (url ? '<img src="' + esc(url) + '" alt="Design ' + esc(r.designNo) + '" style="display:block;max-width:100%;max-height:38vh;margin:6px auto 10px;border-radius:12px">' : '')
+      + (url ? '<img class="df-zoomable" src="' + esc(url) + '" alt="Design ' + esc(r.designNo) + '" title="Tap to zoom" style="cursor:zoom-in;display:block;max-width:100%;max-height:38vh;margin:6px auto 10px;border-radius:12px">' : '')
       + '<div class="lv-sec">' + (editable ? 'Saved now → approve (editable)' : pending ? 'Saved now → asked' : 'Before → asked') + '</div><div class="lv-group">' + rows + '</div>'
       + (editable ? '<p class="ls-sub" style="text-align:left;margin:4px 2px 0;color:#8e8e93">You can change these values before approving. What you approve is what is saved.</p>' : '')
       + '<div class="lv-sec">Request</div><div class="lv-group">'
@@ -208,6 +208,7 @@
       + '<div class="lv-acts">' + (pending && r.canDecide ? '<button class="ls-btn red lv-rej">Reject</button><button class="ls-btn green lv-apr">Approve</button>' : '<button class="ls-btn gray lv-back2">Back</button>') + '</div>';
     var q = function (s) { return SHEET.body.querySelector(s); };
     SHEET.sh.scrollTop = 0;
+    if (q('.df-zoomable')) q('.df-zoomable').addEventListener('click', function () { if (window.LvPhotoZoom) window.LvPhotoZoom.open([{ src: this.src, label: this.alt }], 0); });   // (2026-12-24) zoom in / out
     q('.lv-back').addEventListener('click', backToList);
     if (q('.lv-back2')) q('.lv-back2').addEventListener('click', backToList);
     if (q('.lv-apr')) q('.lv-apr').addEventListener('click', function () { DET._vals = collectFrameVals(); askPin('APPROVE'); });

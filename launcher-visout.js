@@ -224,6 +224,8 @@
     SHEET.body.innerHTML = h;
     var q = function (s) { return SHEET.body.querySelector(s); };
     q('.lv-back').addEventListener('click', backToList); q('.lv-back2').addEventListener('click', backToList);
+    // (2026-12-24) the visitor / Out photo preview opens in the zoom viewer (launcher-photozoom.js); the box is redrawn, so the click is delegated
+    if (!SHEET.body.__vePz) { SHEET.body.__vePz = 1; SHEET.body.addEventListener('click', function (e) { var im = e.target && e.target.closest && e.target.closest('.ve-vph img, .ve-prev img'); if (im && window.LvPhotoZoom) window.LvPhotoZoom.open([{ src: im.src, label: im.alt || '' }], 0); }); }
     q('.ve-rem').addEventListener('input', function () { DET.remarks = q('.ve-rem').value; q('.lv-err').textContent = ''; });
     var pin = q('.ve-pin');
     pin.addEventListener('input', function () { pin.value = pin.value.replace(/\D/g, '').slice(0, 8); q('.lv-err').textContent = ''; });
@@ -299,6 +301,7 @@
   }
   function viewPhoto(i) {
     var list = (DET && DET.hp) || []; if (!list[i]) return;
+    if (window.LvPhotoZoom) { window.LvPhotoZoom.open(list.map(function (p, k) { return { src: p.image, label: 'Photo ' + (k + 1) + (p.by ? ' · ' + p.by : '') }; }), i); return; }   // (2026-12-24) zoom in / out
     var ov = document.createElement('div');
     ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center';
     var n = i, im = document.createElement('img');

@@ -959,7 +959,11 @@
         // anti-corruption declaration that must appear on every PO.
         const poSigs=d.signatures||{};
         const sigRemark_=s=>String((s&&(s.remarks||s.comment))||'').trim();
+        // (2026-12-24) the PO Remarks / Notes the Purchaser typed in Vendor Info (purchase_orders.important_notes, d.importantNotes) print FIRST:
+        // they were saved on the PO but never printed. The lines typed are joined with ' / '.
+        const poNoteTxt=String(d.importantNotes||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
         const notesLines=[]
+            .concat(poNoteTxt.length?doc.splitTextToSize('PO Remarks: '+poNoteTxt.join(' / '),W-4):[])
             .concat(doc.splitTextToSize(poGmRole_(poSigs.gmCeo)+': '+(sigRemark_(poSigs.gmCeo)||'—'),W-4))
             .concat(doc.splitTextToSize('MD: '+(sigRemark_(poSigs.md)||'—'),W-4))
             .concat(doc.splitTextToSize(SARV_PO_ANTI_CORRUPTION_NOTE,W-4));
@@ -9555,6 +9559,7 @@ async function mobInAll_(build,values,size){
             // Saved GST total (per-line rates + charges). Without it the PDF
             // re-derived GST as one flat % over everything and misprinted it.
             gstAmount: po.gst_amount, subtotal: po.subtotal,
+            importantNotes: po.important_notes || '',   // (2026-12-24) PO Remarks / Notes of Vendor Info, printed in IMPORTANT NOTES
             items: lines.map(l=>({
                 reqNo: l.req_no, itemName: l.item_name, itemDesc: l.item_description, make: l.make,
                 itemSize: l.item_size || '', materialType: l.material_type || '',
@@ -9655,6 +9660,7 @@ async function mobInAll_(build,values,size){
             paymentTerms: po.payment_terms, locationContact: po.location_contact || SARV_PO_LOCATION_CONTACT, freight: po.freight, otherExpense: po.other_expense,
             otherExpenseLabel: po.other_expense_label || 'Labour Other Exp.', gstPercent: po.gst_percent, grandTotal: po.grand_total,
             gstAmount: po.gst_amount, subtotal: po.subtotal,
+            importantNotes: po.important_notes || '',   // (2026-12-24) PO Remarks / Notes of Vendor Info, printed in IMPORTANT NOTES
             items: lines.map(l=>({
                 reqNo: l.req_no, itemName: l.item_name, itemDesc: l.item_description, make: l.make,
                 itemSize: l.item_size || '', materialType: l.material_type || '',
@@ -9886,6 +9892,7 @@ async function mobInAll_(build,values,size){
             // Saved GST total (per-line rates + charges). Without it the PDF
             // re-derived GST as one flat % over everything and misprinted it.
             gstAmount: po.gst_amount, subtotal: po.subtotal,
+            importantNotes: po.important_notes || '',   // (2026-12-24) PO Remarks / Notes of Vendor Info, printed in IMPORTANT NOTES
             items: lines.map(l=>({
                 reqNo: l.req_no, itemName: l.item_name, itemDesc: l.item_description, make: l.make,
                 itemSize: l.item_size || '', materialType: l.material_type || '',

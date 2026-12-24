@@ -372,13 +372,21 @@
       : smp ? '<div class="lv-photos">' + photoTile(p && p.billPhoto, 'Bill', !p) + photoTile(p && p.itemPhoto, 'Item', !p) + '</div>'
       : '<div class="lv-photos' + (hasVeh ? '' : ' one') + '">' + (hyd ? photoTile(p && p.inwardPhoto, 'Hydra / JCB', !p) : photoTile(p && p.visitorPhoto, 'Visitor', !p)) + (hasVeh ? photoTile(p && p.vehiclePhoto, 'Vehicle', !p) : '') + '</div>';
     var kv = function (k, val) { return val ? '<div class="lv-kv"><span>' + esc(k) + '</span><b>' + val + '</b></div>' : ''; };
+    if (dsp) h += '<div class="lv-sec">Weights · loaded slips</div><div class="lv-dspw">' + dspWeightsHtml(v, DET.dsp) + '</div>';
     var mob = String(v.mobile || '').replace(/\D/g, '');
     h += '<div class="lv-sec">Details</div><div class="lv-group">'
       + (hyd || smp || inw ? kv('Supplier', esc(v.name || '-')) : '')
       + (oa ? kv('Party', esc(v.name || '-')) + kv('Item', esc(v.items || v.purpose || '-')) + kv('Quantity', esc(v.qty || '')) + kv('Driver', esc(v.driver || '')) + kv('Gate Item Remarks', esc(v.gateRemarks || '')) : '')
       + (inw ? kv(v.refType || 'PO / PR', esc(v.refNo || '-')) + kv('Entry Against', esc(v.inwardType || '')) + (v.storeRef ? kv('Store Ref', esc(v.storeRef)) : '') : '')
       + (smp ? kv('Person', esc(v.person || '-')) + kv('Entry Type', esc(smpType(v))) : '')
-      + (dsp ? kv('Weight', esc(v.purpose || '-')) + (/^(Packing|Waste) Slip:/.test(String(v.mobile || '')) ? kv(/^Waste/.test(String(v.mobile || '')) ? 'Waste Out Slip' : 'Packing Slip', esc(String(v.mobile || '').replace(/^(Packing|Waste) Slip:s*/, ''))) : kv('Outward', esc(String(v.mobile || '').replace(/^Outward:\s*/, '')))) : '')
+      // (2026-12-24) the slip line is shown only when it says MORE than the "... Slip No" line below (a Mixed tempo's
+      // "PKG-0005 · NB: PKG-NB-0002", an old Outward No.); a plain "Packing / Waste Slip: <its own number>" was the same value twice
+      + (dsp ? (function () {
+          var mb = String(v.mobile || ''), isSlip = /^(Packing|Waste) Slip:/i.test(mb);
+          var val = mb.replace(/^(Packing|Waste) Slip:\s*/i, '').replace(/^Outward:\s*/i, '').trim();
+          if (!val || val === String(v.entryId || '').trim()) return '';
+          return kv(isSlip ? (/^Waste/i.test(mb) ? 'Waste Out Slip' : 'Packing Slip') : 'Outward', esc(val));
+        })() : '')
       + (hyd || inw || dsp || oa ? '' : kv('Mobile', mob ? '<a href="tel:+91' + esc(mob) + '">' + esc(v.mobile) + '</a>' : ''))
       + kv('Vehicle', v.vehicle && v.vehicle !== 'N/A' ? esc(v.vehicle) : '')
       + kv(hyd || smp || inw || dsp || oa ? 'Approver' : 'Whom to Meet', esc(v.host || '-') + (v.hostDept ? ' · ' + esc(v.hostDept) : ''))
@@ -428,6 +436,90 @@
     if (q('.lv-outchg')) q('.lv-outchg').addEventListener('click', changeOut);
     [].forEach.call(SHEET.body.querySelectorAll('.lv-ph[data-src]'), function (b) { b.addEventListener('click', function () { zoom(b.querySelector('img').src); }); });
     if (inw && v.status === 'PENDING') loadUnloaders();   // ready for the Approve step
+    if (dsp) { dspBind(); if (!DET.dspAsked && v.uid) loadDsp(v.uid); }
+  }
+
+  /* ── DISPATCH / WASTE OUT: weights grid (2026-12-24) ──────────────────
+     A Dispatch Packing / Out From Waste Entry slip is approved on its weights, so its detail shows them row by row:
+     Tare (the Dharam Kanta slip), every loaded slip on its own row (packing slip: party, qualities, Dispatch To,
+     packs / pcs, weight, its PDF; waste bill: party, items, KG), the loaded total, Gross (Kanta), Net = Gross - Tare
+     and the Difference = Net - loaded that the approval band reads. Server: gate_vis_dsp_loaded
+     (sql/GATE_DSP_APPROVAL_DETAIL_MIGRATION.sql, same "who may open it" rule as gate_vis_detail); the slips are read
+     LIVE from the trip, a slip that came on after the gate submitted is marked. Only the grid's box is redrawn when
+     the answer comes, so the sheet does not jump. Without the SQL: the entry's own weights text, as before. */
+  var kgTxt = function (n) {
+    if (n === null || n === undefined || n === '') return '-';
+    var x = Number(n); if (!isFinite(x)) return '-';
+    return x.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' Kg';
+  };
+  function loadDsp(uid) {
+    if (!DET) return;
+    DET.dspAsked = true;
+    rpc('gate_vis_dsp_loaded', { p_uid: uid }).then(function (r) {
+      if (!DET || DET.uid !== uid) return;
+      DET.dsp = r.ok ? r.data : { err: r.error === 'NO_MIGRATION' ? 'Slip-wise weights need sql/GATE_DSP_APPROVAL_DETAIL_MIGRATION.sql on the server (Admin).'
+        : r.error === 'NET' ? 'No internet: the slip-wise weights could not be read.' : 'Could not read the loaded slips: ' + (r.detail || r.error) };
+      var box = SHEET && SHEET.body && SHEET.body.querySelector('.lv-dspw');
+      if (box) { box.innerHTML = dspWeightsHtml(DET.row || {}, DET.dsp); dspBind(); }
+    });
+  }
+  function dspWeightsHtml(v, D) {
+    var row = function (lbl, sub, val, cls) {
+      return '<div class="lv-wr' + (cls ? ' ' + cls : '') + '"><div class="lv-wl">' + lbl + (sub ? '<small>' + sub + '</small>' : '') + '</div><div class="lv-wv">' + val + '</div></div>';
+    };
+    if (!D) return '<div class="lv-wt"><div class="lv-wr"><div class="lv-wl">Reading the loaded slips…</div><div class="lv-wv"></div></div></div>';
+    if (D.err) return '<div class="lv-wt">' + row(esc(D.err), '', '', 'warn') + row('Weights at the gate', esc(v.purpose || '-'), '') + '</div>';
+    var waste = D.kind === 'WASTE', slips = D.slips || [], bills = D.waste || [];
+    var loaded = D.loadedAtSubmit != null ? Number(D.loadedAtSubmit) : (D.loadedNow != null ? Number(D.loadedNow) : null);
+    var tare = D.tare != null ? Number(D.tare) : null;
+    var h = '<div class="lv-wt">';
+    h += row('TARE WT', 'Empty vehicle · Dharam Kanta slip ' + esc(D.dkSlip || '-'), kgTxt(tare));
+    h += '<div class="lv-wh">LOADED SLIPS WT · ' + (slips.length + bills.length) + ' slip' + (slips.length + bills.length === 1 ? '' : 's') + '</div>';
+    slips.forEach(function (s) {
+      var info = [s.party, s.qualities, s.dispatchTo ? 'To ' + s.dispatchTo : '', (s.packs != null ? s.packs + ' packs' : '') + (s.pcs ? ' · ' + s.pcs + ' pcs' : '')]
+        .filter(Boolean).map(esc).join(' · ');
+      if (Number(s.otherWeight) > 0) info += ' · Other material ' + esc(kgTxt(s.otherWeight));
+      var no = s.pdf ? '<button type="button" class="lv-pdf" data-pdf="' + esc(s.pdf) + '" data-name="' + esc(s.slipNo || 'slip') + '">' + esc(s.slipNo || '-') + ' <i>PDF</i></button>'
+                     : '<b>' + esc(s.slipNo || '-') + '</b> <i class="lv-nopdf">no PDF yet</i>';
+      h += row(no, info + (s.atSubmit === false ? ' · <em>came on after the gate submitted</em>' : ''), kgTxt(s.weight), 'slip');
+    });
+    bills.forEach(function (b) {
+      var items = Array.isArray(b.items) ? b.items.map(function (x) { return (x.name || '') + ' ' + (x.qty != null ? x.qty : '') + ' ' + (x.uom || ''); }).join(', ') : (b.items || '');
+      var info = ['Waste bill' + (b.entryType ? ' · ' + b.entryType : ''), b.party, items].filter(Boolean).map(esc).join(' · ');
+      h += row('<b>' + esc(b.slipNo || '-') + '</b> <i class="lv-nopdf">waste bill · no PDF</i>', info + (b.atSubmit === false ? ' · <em>came on after the gate submitted</em>' : ''), kgTxt(b.kg), 'slip');
+    });
+    if (!slips.length && !bills.length) h += row('No ' + (waste ? 'waste bill' : 'packing slip') + ' found on this Dharam Kanta slip', '', '-', 'warn');
+    h += row('Total loaded', waste ? 'sum of the waste bills' : 'sum of the packing slips (with other material)', kgTxt(loaded), 'sum');
+    if (tare != null && loaded != null) h += row('Expected Gross', 'Tare + loaded', kgTxt(tare + loaded), 'soft');
+    h += row('GROSS WT', 'Loaded vehicle at the Dharam Kanta', kgTxt(D.gross), 'big');
+    h += row('NET WT', 'Gross − Tare', kgTxt(D.net), 'big');
+    if (D.diff != null) {
+      var dv = Number(D.diff), ask = D.group && D.group !== 'NONE';
+      var rr = D.rule || {}, band = rr.approver ? 'band ' + (rr.from != null ? rr.from : 0) + (rr.to != null ? '–' + rr.to : '+') + ' Kg → ' + (rr.approver === 'NONE' ? 'no approval' : rr.approver.replace(/_/g, ' ')) : '';
+      h += row('DIFFERENCE', 'Net − loaded' + (band ? ' · ' + esc(band) : ''), (dv > 0 ? '+' : '') + kgTxt(dv), ask ? 'diff bad' : 'diff ok');
+    }
+    h += '</div>';
+    if (D.loadedNow != null && D.loadedAtSubmit != null && Math.abs(Number(D.loadedNow) - Number(D.loadedAtSubmit)) > 0.01)
+      h += '<div class="lv-state wait">When the gate submitted, the slips weighed <b>' + esc(kgTxt(D.loadedAtSubmit)) + '</b>; the slips on this trip weigh <b>' + esc(kgTxt(D.loadedNow)) + '</b> now (changed after the entry). The difference above uses the weight at submit.</div>';
+    if (D.live === false) h += '<div class="lv-state wait">The trip could not be read live, so the slips are the ones the gate saved.</div>';
+    var ed = (D.editLog || []).filter(function (x) { return x && (x.rejectedBy || x.remark); });
+    ed.forEach(function (x) {
+      h += '<div class="lv-state wait"><b>Sent again</b>' + (x.rejectedBy ? ' after ' + esc(x.rejectedBy) + ' rejected it' + (x.rejectReason ? ' (“' + esc(x.rejectReason) + '”)' : '') : '')
+        + ' · by ' + esc(x.by || '-') + ' · ' + esc(when(x.at)) + (x.remark ? '<br>Correction: ' + esc(x.remark) : '')
+        + (x.prevGross != null && x.gross != null && Number(x.prevGross) !== Number(x.gross) ? '<br>Gross ' + esc(kgTxt(x.prevGross)) + ' → ' + esc(kgTxt(x.gross)) : '') + '</div>';
+    });
+    return h;
+  }
+  function dspBind() {
+    if (!SHEET || !SHEET.body) return;
+    [].forEach.call(SHEET.body.querySelectorAll('.lv-pdf[data-pdf]'), function (b) {
+      if (b.__lvb) return; b.__lvb = 1;
+      b.addEventListener('click', function () {
+        var u = b.getAttribute('data-pdf'), n = (b.getAttribute('data-name') || 'slip') + '.pdf';
+        try { if (typeof window.sarvOpenPdf === 'function') { window.sarvOpenPdf(u, n); return; } } catch (e) {}
+        window.open(u, '_blank', 'noopener');
+      });
+    });
   }
 
   /* ── Change Unloader (approved Inward, photos not uploaded yet) ─────── */
@@ -494,6 +586,15 @@
   // Full-screen photo: a red Close button top right (a tap anywhere else or Esc closes too). Esc is caught on the
   // way down, so it closes only the photo and not the sheet under it.
   function zoom(src) {
+    /* (2026-12-24) the shared viewer with zoom in / out (launcher-photozoom.js): every photo of this entry, ‹ › between them */
+    if (window.LvPhotoZoom) {
+      var imgs = SHEET && SHEET.body ? [].slice.call(SHEET.body.querySelectorAll('.lv-ph[data-src] img')) : [];
+      var list = imgs.map(function (i) { return { src: i.src, label: i.alt || '' }; });
+      var at = list.map(function (x) { return x.src; }).indexOf(src);
+      if (at < 0) { list = [{ src: src }]; at = 0; }
+      window.LvPhotoZoom.open(list, at);
+      return;
+    }
     var z = document.createElement('div'); z.className = 'lv-zoom';
     z.setAttribute('role', 'dialog'); z.setAttribute('aria-modal', 'true'); z.setAttribute('aria-label', 'Photo');
     z.innerHTML = '<button type="button" class="lv-zoom-x" aria-label="Close photo" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><img alt="">';

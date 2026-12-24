@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261223e"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261224a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
@@ -19556,9 +19556,13 @@ function frCompute(slips, items, freightVehicles, rates) {
             row.rateSort = row.rate === null ? row.mixedRates[0] : row.rate;
             row.amount = Math.round(row.amount * 100) / 100;
             return row;
-        }).sort(sortRows);
+        // (2026-12-24, user's rule) a row with QUANTITY 0 is not shown: the standard rows above padded every block
+        // with its unused rates at 0; screen, Print and CSV all read rowList, so they all leave them out.
+        }).filter(function(row) { return row.packs > 0 || row.rounds > 0 || row.amount > 0; }).sort(sortRows);
         b.amount = Math.round(b.amount * 100) / 100;
     });
+    // ... and a vehicle with no row left (no trip in the range) is not printed as a "-" row with quantity 0
+    blocks = blocks.filter(function(b) { return b.rowList.length > 0; });
     var extraList = Object.keys(extras).sort(function(a, b) { return repOrder.indexOf(a) - repOrder.indexOf(b); }).map(function(ri) {
         var e = extras[ri];
         var types = Object.keys(e.types).sort(function(a, b) { return e.types[b] - e.types[a]; });

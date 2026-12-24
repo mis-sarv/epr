@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script src="offline-sync.js?v=20261224a"></script>
+<script src="sync-button.js?v=20261208a" defer></script>
+<script src="sso-preboot.js"></script>
+<script src="sso-gate.js"></script>
+<script>
+/* Stock View (2026-12-24): launcher app HOME_STOCK_VIEW. A read-only phone check of stock by category: Balance (Store 1 / Store 2 / Both)
+   and Pending PR / PO, with the full details of one item. The figures are the ERP's own (store-core.js is loaded below, headless, like
+   store-transfer.html), so they always match ERP › Item Master. No rates / value by design. Logic + UI: stock-view.js. No login form here. */
+if (typeof SARV_GATE !== 'undefined') SARV_GATE.requireSession(); else console.error('[SARV] sso-gate.js did not load.');
+</script>
+<script>window.__SARV_NO_LEAVE_ASK = true;</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Stock View</title>
+<script>try { var t = localStorage.getItem('sarv_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
+<script src="upload-guard.js?v=20261126a"></script>
+<script src="live-assist.js?v=20261127a" defer></script>
+<link rel="stylesheet" href="ios-ui.css?v=20261118a">
+<link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<script src="ios-ui.js?v=20261118a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script>
+<style>
+:root{
+  --bg:#F2F2F7; --card:#fff; --card2:#F9F9FB; --txt:#000; --sub:#6C6C70; --sep:rgba(60,60,67,.16); --tint:#007AFF; --tint-bg:rgba(0,122,255,.12);
+  --ok:#1f8f3d; --warn:#C25E00; --warnbg:rgba(255,149,0,.14); --bad:#D70015; --badbg:rgba(255,59,48,.12); --blue:#0A66D6; --bluebg:rgba(0,122,255,.12);
+  --fill:rgba(120,120,128,.12); --bar:rgba(249,249,251,.84); --shadow:0 1px 2px rgba(0,0,0,.05);
+  --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#000; --card:#1C1C1E; --card2:#2C2C2E; --txt:#fff; --sub:#98989F; --sep:rgba(84,84,88,.55); --tint:#0A84FF; --tint-bg:rgba(10,132,255,.2);
+  --ok:#30D158; --warn:#FF9F0A; --warnbg:rgba(255,159,10,.18); --bad:#FF453A; --badbg:rgba(255,69,58,.18); --blue:#64D2FF; --bluebg:rgba(100,210,255,.16);
+  --fill:rgba(120,120,128,.24); --bar:rgba(28,28,30,.84); --shadow:none; }}
+:root[data-theme="dark"]{
+  --bg:#000; --card:#1C1C1E; --card2:#2C2C2E; --txt:#fff; --sub:#98989F; --sep:rgba(84,84,88,.55); --tint:#0A84FF; --tint-bg:rgba(10,132,255,.2);
+  --ok:#30D158; --warn:#FF9F0A; --warnbg:rgba(255,159,10,.18); --bad:#FF453A; --badbg:rgba(255,69,58,.18); --blue:#64D2FF; --bluebg:rgba(100,210,255,.16);
+  --fill:rgba(120,120,128,.24); --bar:rgba(28,28,30,.84); --shadow:none; }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:16px;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+body{min-height:100dvh;overflow-x:hidden}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:inherit}
+input,select{font:inherit;color:inherit}
+#sv-app{max-width:760px;margin:0 auto;padding-bottom:calc(30px + var(--sab))}
+#sv-boot{padding:90px 24px;text-align:center;color:var(--sub)}
+.sv-spin{display:inline-block;width:18px;height:18px;border:2.5px solid var(--fill);border-top-color:var(--tint);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-4px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* navigation bar */
+.sv-nav{position:sticky;top:0;z-index:20;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid var(--sep);padding:calc(8px + var(--sat)) 16px 10px}
+.sv-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sv-top h1{margin:0;font-size:30px;line-height:36px;font-weight:700;letter-spacing:.2px}
+.sv-icons{display:flex;gap:4px}
+.sv-ib{position:relative;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--tint)}
+.sv-ib:active{background:var(--fill)}
+.sv-ib.on{background:var(--tint-bg)}
+.sv-ib i{position:absolute;top:2px;right:2px;min-width:16px;height:16px;border-radius:8px;background:var(--tint);color:#fff;font:700 10px/16px inherit;font-style:normal;padding:0 4px}
+.sv-ib i:empty{display:none}
+.sv-ib.spin svg{animation:sp .9s linear infinite}
+#sv-status{font-size:12.5px;color:var(--sub);margin-top:2px;min-height:16px}
+#sv-status .w{color:var(--warn)}
+.sv-seg{display:flex;background:var(--fill);border-radius:9px;padding:2px;margin-top:10px}
+.sv-seg button{flex:1;height:30px;border-radius:7px;font-size:13.5px;font-weight:600;text-align:center;color:var(--txt)}
+.sv-seg button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.sv-sbar{display:flex;align-items:center;gap:6px;background:var(--fill);border-radius:10px;padding:0 10px;height:38px;margin-top:10px}
+.sv-sbar span{color:var(--sub);display:flex}
+.sv-sbar input{flex:1;border:0;background:none;outline:0;font-size:16px;height:100%;min-width:0}
+#sv-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#sv-chips:empty{display:none}
+.sv-chip{display:inline-flex;align-items:center;gap:5px;height:30px;border-radius:15px;padding:0 12px;background:var(--fill);font-size:13px;font-weight:600}
+.sv-chip.on{background:var(--tint);color:#fff}
+.sv-chip svg{width:12px;height:12px}
+#sv-pull{height:0;overflow:hidden;transition:height .15s;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:13px}
+#sv-pull::after{content:'Pull to refresh'}
+#sv-pull.go::after{content:'Release to refresh'}
+/* summary tiles */
+#sv-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 16px 2px}
+#sv-sum div{background:var(--card);border-radius:12px;padding:9px 8px;text-align:center;box-shadow:var(--shadow)}
+#sv-sum b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+#sv-sum span{display:block;font-size:11px;color:var(--sub);margin-top:1px}
+#sv-sum .w b{color:var(--warn)} #sv-sum .bad b{color:var(--bad)} #sv-sum .blue b{color:var(--blue)}
+.sv-h{margin:18px 16px 7px;padding-left:4px;font-size:13px;color:var(--sub);text-transform:uppercase;letter-spacing:.3px;font-weight:600}
+/* category buttons */
+.sv-cats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;padding:0 16px}
+@media (min-width:560px){.sv-cats{grid-template-columns:repeat(3,1fr)}}
+.sv-cat{background:var(--card);border-radius:14px;padding:13px 13px 11px;box-shadow:var(--shadow);min-height:86px;display:flex;flex-direction:column;transition:transform .15s}
+.sv-cat:active{transform:scale(.97);opacity:.8}
+.sv-cat b{font-size:15px;line-height:1.25;overflow-wrap:anywhere}
+.sv-cat span{font-size:12.5px;color:var(--sub);margin-top:3px}
+.sv-cat em{font-style:normal;display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:6px}
+u{text-decoration:none;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px}
+u.w{background:var(--warnbg);color:var(--warn)} u.bad{background:var(--badbg);color:var(--bad)} u.blue{background:var(--bluebg);color:var(--blue)}
+u.ina{background:var(--fill);color:var(--sub)} u.po{background:var(--bluebg);color:var(--blue)} u.pr{background:var(--warnbg);color:var(--warn)}
+u.in{background:rgba(52,199,89,.16);color:var(--ok)} u.out{background:var(--badbg);color:var(--bad)}
+/* item list */
+.sv-list{background:var(--card);border-radius:12px;margin:0 16px;overflow:hidden;box-shadow:var(--shadow)}
+.sv-row{display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px 11px 14px;position:relative;color:var(--txt)}
+.sv-row + .sv-row::before{content:'';position:absolute;top:0;left:14px;right:0;border-top:.5px solid var(--sep)}
+.sv-row:active{background:var(--fill)}
+.sv-row .m{flex:1;min-width:0}
+.sv-row .n{font-size:15.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.sv-row .s{font-size:12.5px;color:var(--sub);margin-top:2px;overflow-wrap:anywhere}
+.sv-row .v{text-align:right;flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.sv-row .v b{font-size:16.5px;font-variant-numeric:tabular-nums}
+.sv-row .v span{font-size:11px;color:var(--sub)}
+.sv-row .v i{font-style:normal;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.sv-row > svg{color:var(--sub);opacity:.6;flex:0 0 auto}
+b.ok{color:var(--ok)} b.bad{color:var(--bad)} b.w{color:var(--warn)} b.zero{color:var(--sub)} b.ns{color:var(--sub);font-size:13px!important;font-weight:600}
+i.blue{color:var(--blue)} i.z{color:var(--sub)}
+.sv-empty{text-align:center;color:var(--sub);padding:40px 20px;font-size:15px}
+.sv-note{color:var(--sub);font-size:12.5px;margin:8px 20px;line-height:1.4}
+/* sheets */
+.sv-ov{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,0);transition:background .26s;display:flex;align-items:flex-end;justify-content:center}
+.sv-ov.in{background:rgba(0,0,0,.35)}
+.sv-sheet{background:var(--bg);width:100%;max-width:760px;max-height:92dvh;border-radius:14px 14px 0 0;display:flex;flex-direction:column;transform:translateY(100%);transition:transform .34s cubic-bezier(.32,.72,0,1);box-shadow:0 -8px 40px rgba(0,0,0,.25)}
+.sv-ov.in .sv-sheet{transform:none}
+@media (min-width:820px){.sv-ov{align-items:center}.sv-sheet{border-radius:16px;max-height:86dvh;transform:translateY(30px) scale(.97);opacity:0;transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .2s}.sv-ov.in .sv-sheet{transform:none;opacity:1}}
+.sv-grab{width:36px;height:5px;border-radius:3px;background:var(--fill);margin:7px auto 0;flex:0 0 auto}
+.sv-sh{display:flex;align-items:center;gap:10px;padding:8px 14px 8px 16px;flex:0 0 auto}
+.sv-st{font-size:19px;font-weight:700;flex:1;min-width:0;overflow-wrap:anywhere;order:-1}
+.sv-x{width:32px;height:32px;border-radius:50%;background:var(--fill);color:var(--sub);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.sv-sb{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 0 calc(24px + var(--sab));flex:1}
+.sv-sb .sv-sbar{margin:0 16px 4px}
+.sv-sortrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 20px 8px;font-size:13px;color:var(--sub)}
+.sv-sortrow select{border:0;background:var(--fill);border-radius:8px;padding:5px 8px;font-size:13px;color:var(--tint);font-weight:600;max-width:60%}
+/* detail */
+.sv-big{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:4px 16px 0}
+.sv-big div{background:var(--card);border-radius:12px;padding:10px;text-align:center;box-shadow:var(--shadow)}
+.sv-big div.t{background:var(--tint-bg)}
+.sv-big span{display:block;font-size:11.5px;color:var(--sub)}
+.sv-big b{display:block;font-size:22px;margin-top:2px;font-variant-numeric:tabular-nums}
+.sv-g{background:var(--card);border-radius:12px;margin:10px 16px 0;overflow:hidden;box-shadow:var(--shadow)}
+.sv-kv{display:flex;justify-content:space-between;gap:14px;padding:11px 14px;position:relative;font-size:15px}
+.sv-kv + .sv-kv::before,.sv-fl + .sv-fl::before{content:'';position:absolute;top:0;left:14px;right:0;border-top:.5px solid var(--sep)}
+.sv-kv span{color:var(--sub);flex:0 0 auto}
+.sv-kv b{font-weight:600;text-align:right;overflow-wrap:anywhere}
+.sv-docs{background:var(--card);border-radius:12px;margin:10px 16px 0;overflow:hidden;box-shadow:var(--shadow)}
+.sv-doc{padding:10px 14px;position:relative}
+.sv-doc + .sv-doc::before{content:'';position:absolute;top:0;left:14px;right:0;border-top:.5px solid var(--sep)}
+.sv-doc .t{display:flex;align-items:center;gap:8px}
+.sv-doc .t b{font-size:15px;flex:1;min-width:0;overflow-wrap:anywhere}
+.sv-doc .s{font-size:12.5px;color:var(--sub);margin-top:3px}
+.sv-doc .q{font-size:13px;margin-top:3px;font-variant-numeric:tabular-nums}
+.sv-doc .q.ok{color:var(--ok);font-weight:700} .sv-doc .q.bad{color:var(--bad);font-weight:700}
+.sv-pdf{display:inline-flex;align-items:center;gap:4px;background:var(--bluebg);color:var(--blue);border-radius:8px;padding:4px 9px;font-size:12.5px;font-weight:700;flex:0 0 auto}
+.sv-pdf:active{opacity:.6}
+/* filters */
+.sv-fchips{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px}
+.sv-fl{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;position:relative;font-size:15px}
+.sv-fl select{border:0;background:var(--fill);border-radius:8px;padding:6px 8px;max-width:58%;font-size:14px}
+.sv-fl input[type=checkbox]{width:22px;height:22px;accent-color:var(--tint)}
+.sv-acts{display:flex;gap:10px;padding:18px 16px 0}
+.sv-btn{flex:1;height:48px;border-radius:12px;background:var(--tint);color:#fff;font-weight:600;font-size:16px;text-align:center}
+.sv-btn.gray{background:var(--fill);color:var(--tint)}
+.sv-btn:active{opacity:.7}
+/* toasts */
+#sv-toasts{position:fixed;top:calc(8px + var(--sat));left:0;right:0;z-index:300;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;padding:0 12px}
+.sv-toast{max-width:520px;width:100%;background:var(--card2);color:var(--txt);border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);animation:tin .3s}
+.sv-toast.error{background:var(--bad);color:#fff}.sv-toast.warn{background:#FF9500;color:#000}
+@keyframes tin{from{transform:translateY(-30px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.sv-sheet,.sv-ov,.sv-cat{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="sv-toasts"></div>
+<div id="sv-app">
+  <div id="sv-boot"><span class="sv-spin"></span>Opening Stock View...</div>
+  <div id="sv-main" hidden>
+    <div class="sv-nav">
+      <div class="sv-top">
+        <h1>Stock View</h1>
+        <div class="sv-icons">
+          <button class="sv-ib" id="sv-fbtn" aria-label="Filters" title="Filters">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg><i></i></button>
+          <button class="sv-ib" id="sv-csv" aria-label="Download CSV" title="Download CSV of what is shown">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg></button>
+          <button class="sv-ib" id="sv-refresh" aria-label="Refresh" title="Read the stock again">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+        </div>
+      </div>
+      <div id="sv-status"></div>
+      <div class="sv-seg" role="tablist" aria-label="Store">
+        <button data-store="STORE 1">Store 1</button><button data-store="STORE 2">Store 2</button><button data-store="">Both</button>
+      </div>
+      <div class="sv-sbar"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+        <input id="sv-q" type="search" placeholder="Search any item, code, make…" autocomplete="off" data-no-caps aria-label="Search items"></div>
+      <div id="sv-chips"></div>
+    </div>
+    <div id="sv-pull"></div>
+    <div id="sv-sum"></div>
+    <div id="sv-body"></div>
+  </div>
+</div>
+
+<script src="series-cfg.js?v=20261223a"></script>
+<script src="fabric-fields.js?v=20261218h"></script>
+<script src="brand-fields.js?v=20261218a"></script>
+<script src="store-core.js?v=20261224c"></script>
+<script src="stock-view.js?v=20261224a"></script>
+<script src="app-back.js?v=20261203a"></script>
+</body>
+</html>

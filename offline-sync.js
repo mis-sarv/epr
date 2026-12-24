@@ -1476,7 +1476,7 @@
   window.sarvPinClose = { refresh: schedule, off: function () { try { localStorage.setItem('sarv_pinclose', '0'); } catch (e) { } hide(); }, on: function () { try { localStorage.removeItem('sarv_pinclose'); } catch (e) { } } };
 })();
 
-/* ═══ CALCULATOR ON F10 (2026-12-22) ═══
+/* ═══ CALCULATOR ON F10 / CTRL+ALT+C (2026-12-22, Ctrl+Alt+C 2026-12-24) ═══
    F10 on any page opens / closes the floating calculator (calc-pop.js, loaded on first use; an ERP panel's F10 opens it in the TOP
    window so it floats over the whole ERP). Plain F10 only (Shift+F10 / Ctrl / Alt keep their own meaning); the browser's own F10
    (menu bar) is blocked on purpose. Off: localStorage sarv_calc = 0. Console: sarvCalc.toggle() once loaded. */
@@ -1503,7 +1503,11 @@
     } catch (e) { }
   }
   function onKey(e) {
-    if ((e.key === 'F10' || e.keyCode === 121) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+    var f10 = (e.key === 'F10' || e.keyCode === 121) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+    /* (2026-12-24) Ctrl + Alt + C too: many laptops (HP) send volume / brightness on F10 unless Fn is held, and Chrome leaves
+       Ctrl+Alt+C free (the launcher already uses Ctrl+Alt+L for Lock). e.code, so it works with Caps Lock / any layout. */
+    var cac = e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && (e.code === 'KeyC' || e.keyCode === 67);
+    if (f10 || cac) {
       e.preventDefault(); e.stopPropagation(); toggle();
     }
   }
@@ -1579,6 +1583,7 @@
     ['HOME_EMPLOYEE_DATA', 'Employee Data', 'employee-data.html'],
     ['HOME_PDF_VIEWER', 'PDF Viewer', 'pdf-viewer.html'],
     ['HOME_PREVIOUS_STOCK', 'Previous Stock', 'previous-stock.html'],
+    ['HOME_STOCK_VIEW', 'Stock View', 'stock-view.html'],
     ['HOME_WAREHOUSE_STOCK', 'Warehouse Stock', 'wharehouse_stk.html'],
     ['HOME_STORE_TRANSFER_S1', 'Store 1 Inter-Transfer', 'store-transfer.html#store=1'],
     ['HOME_STORE_TRANSFER_S2', 'Store 2 Inter-Transfer', 'store-transfer.html#store=2'],

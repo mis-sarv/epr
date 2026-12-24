@@ -611,6 +611,15 @@
   /* A screen opened by code, not by its leaf (store-core.js › Gate Entry Board › Fetch Data opens Material Inward):
      the step recorded when it opens (sarvNavigateFromHome wrapper) is that leaf, so Back / reload land on it. */
   window.erpShellMarkLeaf = function (m, l) { NAV.lastLeaf = { m: m, l: l || null }; };
+  /* (2026-12-24) A screen code has ALREADY put on show with activatePanel (Print History › ✎ Edit loads the record into
+     Material Inward / Outward / Issue): record it as a step of its own NOW, so the tab strip gives it its own tab next to
+     the one it came from (Print History stays a tab, one click away) and Back / reload land on that leaf. */
+  window.erpShellNoteScreen = function (m, l) {
+    if (!m) return;
+    const st = { m: m, l: l || null };
+    NAV.lastLeaf = st; NAV.opened = true;
+    try { navPush(st); } catch (e) { console.warn('[ERP] screen not recorded:', e.message || e); }
+  };
   const navSlug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   function navUrl(st) {
     if (!st || !st.m) return '#/';

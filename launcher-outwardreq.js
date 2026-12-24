@@ -222,6 +222,10 @@
     if (q('.lv-back2')) q('.lv-back2').addEventListener('click', backToList);
     [].forEach.call(SHEET.body.querySelectorAll('[data-ph]'), function (im) {
       im.addEventListener('click', function () {
+        if (window.LvPhotoZoom) {   // (2026-12-24) the shared viewer with zoom in / out, every photo of the request
+          var all = [].slice.call(SHEET.body.querySelectorAll('[data-ph]'));
+          window.LvPhotoZoom.open(all.map(function (x) { return { src: x.src, label: x.alt || '' }; }), Math.max(0, all.indexOf(im))); return;
+        }
         var f = document.createElement('div'); f.className = 'ow-full'; f.innerHTML = '<img alt="">'; f.querySelector('img').src = im.src;
         f.addEventListener('click', function () { f.remove(); }); document.body.appendChild(f);
       });

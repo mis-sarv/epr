@@ -8029,7 +8029,7 @@ const SARV_APP_KEYS=['HOME_ERP_APP','HOME_PR','HOME_PO','HOME_IN','HOME_IN_NB','
   'HOME_TRIMS','HOME_APPROVAL_APP','HOME_COMPLAINT_APP','HOME_PACKING','HOME_ORDER_FORM','HOME_SHEET_LINKS',
   'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_EMPLOYEE_DATA','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_BYPASS',
   'HOME_YARN_UNLOADING','HOME_SOP_MASTER','HOME_CATALOG_MAKER','HOME_PRICE_LIST','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER',
-  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PRINT_CHECKLIST','HOME_SCANNER_APP','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP','HOME_PDF_VIEWER','HOME_PREVIOUS_STOCK'];
+  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PRINT_CHECKLIST','HOME_SCANNER_APP','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP','HOME_PDF_VIEWER','HOME_PREVIOUS_STOCK','HOME_STOCK_VIEW'];
 function sarvAllowedApps_(){
   return SARV_APP_KEYS.filter(k=>sarvTabVisible(k));
 }
@@ -9107,6 +9107,7 @@ const SARV_TABS=[
   {key:'HOME_FABRIC_MASTER_APP',label:'Fabric Master (app)',hint:'The Fabric Master as a phone app: find a fabric, make a new one section by section, every box saved by itself like a sheet, A4 PDF and CSV. Everyone with the app can view every fabric; who can make / change one is the ERP\'s own FABRIC — NEW / FABRIC — EDIT right (fabric-master.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
   {key:'HOME_BRAND_MASTER_APP',label:'Brand Master (app)',hint:'The Brand Master as a phone app: find a brand, make a new one section by section (Admin), every box saved by itself like a sheet, A4 PDF and CSV. Everyone with the app can view every brand; who can change one is the ERP\'s own BRAND — EDIT right (brand-master.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
   {key:'HOME_PREVIOUS_STOCK',label:'Previous Stock (app)',hint:'Previous Stock: book material that was taken over with the old company and never entered in the ERP, into the stock of Store 1 or Store 2 (item, quantity, weight, rate; own PIN; a new item is requested with the usual approval; previous-stock.html, opens from the launcher)',def:['ADMIN_PIN']},
+  {key:'HOME_STOCK_VIEW',label:'Stock View (app)',hint:'Stock View: a read-only phone check of stock by category: Balance (Store 1 / Store 2 / Both) and Pending PR / PO of every item, the same figures as Item Master, with the item\x27s pending PR / PO documents and last movements (PDFs); no rates; stock-view.html, opens from the launcher',def:['ADMIN_PIN','USER_IC_PIN','PURCHASER']},
   {key:'HOME_YARN_PLAN_APP',label:'Yarn Planning (app)',hint:'Yarn Planning: choose a brand of the Brand Master, type the pieces, and the fabric details, the Raschel rolls and the PC PO / Micro yarn come out (reads the Brand Master + Fabric Master; yarn-planning.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
   {key:'HOME_PDF_VIEWER',label:'PDF Viewer',hint:'Open a PDF from this phone / computer or from a link and view, download and print it inside the software (the same viewer every PDF of the ERP and the apps opens in; pdf-viewer.html, opens from the launcher)',def:'ALL'},
   {key:'HOME_SCANNER_APP',label:'Scanner',hint:'Scans paper (hard copy) like a document-scanner app: camera with a live frame, automatic page detection, corners, straightening, filters, many pages, PDF / JPG, share; also answers the ERP Gate Entry Board\'s "Request for Scan doc" (scanner.html, opens from the launcher). Tick it per user: the users with it are the ones a scan can be requested from',def:['ADMIN_PIN']},
@@ -10118,9 +10119,9 @@ const SARV_APP_LABEL={HOME_PR:'Purchase Requirement',HOME_PO:'PO Generation',HOM
   HOME_TRACKER:'Item Tracker',HOME_MASTER:'Master Data',HOME_REPAIR:'Repair Tracker',HOME_PRODUCTION:'Production',
   HOME_PRINTING_LOT:'Printing Lot Card',HOME_TRIMS:'Trims Manager',
   HOME_APPROVAL_APP:'Approval App',HOME_COMPLAINT_APP:'Complaint App',HOME_PACKING:'Packing & Dispatch',
-  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_EMPLOYEE_DATA:'Employee Data',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock',HOME_STORE_TRANSFER_S1:'Store 1 Inter-Transfer',HOME_STORE_TRANSFER_S2:'Store 2 Inter-Transfer',HOME_PRINT_CHECKLIST:'Print Check List',HOME_SCANNER_APP:'Scanner',HOME_PRINTING_LOT_APP:'Printing Lot Card (app)',HOME_FABRIC_MASTER_APP:'Fabric Master (app)',HOME_BRAND_MASTER_APP:'Brand Master (app)',HOME_YARN_PLAN_APP:'Yarn Planning (app)',HOME_PDF_VIEWER:'PDF Viewer',HOME_PREVIOUS_STOCK:'Previous Stock (app)'};
+  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_EMPLOYEE_DATA:'Employee Data',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock',HOME_STORE_TRANSFER_S1:'Store 1 Inter-Transfer',HOME_STORE_TRANSFER_S2:'Store 2 Inter-Transfer',HOME_PRINT_CHECKLIST:'Print Check List',HOME_SCANNER_APP:'Scanner',HOME_PRINTING_LOT_APP:'Printing Lot Card (app)',HOME_FABRIC_MASTER_APP:'Fabric Master (app)',HOME_BRAND_MASTER_APP:'Brand Master (app)',HOME_YARN_PLAN_APP:'Yarn Planning (app)',HOME_PDF_VIEWER:'PDF Viewer',HOME_PREVIOUS_STOCK:'Previous Stock (app)',HOME_STOCK_VIEW:'Stock View (app)'};
 // Apps that open in their own file; their SSO runs on this access.
-const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_EMPLOYEE_DATA:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1,HOME_STORE_TRANSFER_S1:1,HOME_STORE_TRANSFER_S2:1,HOME_PRINT_CHECKLIST:1,HOME_SCANNER_APP:1,HOME_PRINTING_LOT_APP:1,HOME_FABRIC_MASTER_APP:1,HOME_BRAND_MASTER_APP:1,HOME_YARN_PLAN_APP:1,HOME_PDF_VIEWER:1,HOME_PREVIOUS_STOCK:1};
+const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_EMPLOYEE_DATA:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1,HOME_STORE_TRANSFER_S1:1,HOME_STORE_TRANSFER_S2:1,HOME_PRINT_CHECKLIST:1,HOME_SCANNER_APP:1,HOME_PRINTING_LOT_APP:1,HOME_FABRIC_MASTER_APP:1,HOME_BRAND_MASTER_APP:1,HOME_YARN_PLAN_APP:1,HOME_PDF_VIEWER:1,HOME_PREVIOUS_STOCK:1,HOME_STOCK_VIEW:1};
 /* Buttons INSIDE an app that also get a per-user ON / OFF in the user
    form (below the apps). Read from SARV_TABS, so adding a TM_* row there
    is all it takes. */
@@ -10372,7 +10373,7 @@ function sarvUserAppsHtml_(u){
    What a row SHOWS is what Save will write: own value if decided, else what
    the roles ticked in the form give now. */
 const SARV_ACCESS_AREAS=[
-  {t:'ERP & Store',keys:['HOME_PDF_VIEWER','HOME_SCANNER_APP','HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PREVIOUS_STOCK','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
+  {t:'ERP & Store',keys:['HOME_PDF_VIEWER','HOME_SCANNER_APP','HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PREVIOUS_STOCK','HOME_STOCK_VIEW','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
   {t:'Purchase & Approvals',keys:['HOME_PR','HOME_PO','HOME_APPROVAL_APP','HOME_MY_REQUESTS']},
   {t:'Supervisor apps',keys:['HOME_UNLOADER','HOME_ISSUER','HOME_BYPASS','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_YARN_UNLOADING','HOME_GATE1','HOME_GATE2']},
   {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES','HOME_PRINT_CHECKLIST','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP']},
@@ -21963,6 +21964,21 @@ window.editStoreRecord=async function(kind,id,no){
   }catch(e){dbError(e);}
 };
 
+/* EDIT IN ITS OWN ERP TAB (2026-12-24): an entry opened for edit (Print History / Reports › ✎ Edit, a Challan bill update ...)
+   is shown in its own Material Inward / Inward (NB) / Material Outward / Issue tab of the ERP tab strip, NEXT TO Print History,
+   instead of taking over the Print History tab: erp-shell.js › erpShellNoteScreen records the screen the loader has just put on
+   show. Not for Make PDF (the record is loaded into the form only for a moment to print it). The tab is the form's own tab, so an
+   Inward tab already open is reused (one Inward form per page; its unsaved draft is stashed by the loader as before). */
+function sarvEditTab_(kind,e,opts){
+  if(opts&&opts.forPdf)return;
+  try{
+    if(typeof window.erpShellNoteScreen!=='function'||typeof GB_MOD==='undefined')return;
+    const store=(e&&e.store)||sarvStore, mod=GB_MOD[store]; if(!mod)return;
+    const et=String((e&&e.entry_type)||'').toUpperCase();
+    const leaf=kind==='outward'?(et==='ISSUE'?'Issue':'Material Outward'):(et==='INWARD NB'?GB_LEAF.IN_NB:GB_LEAF.IN);
+    window.erpShellNoteScreen(mod,leaf);
+  }catch(x){console.warn('[SARV] edit tab not opened:',x.message||x);}
+}
 /* EDIT OF A STORE INTER-TRANSFER (2026-12-23): the record goes to its own page, store-transfer.html of the record's store (the ERP panel STORE_TRANSFER_S1 / _S2), through
    localStorage sarv_tf_edit_v1 {at, store, kind OUT|IN, id, no, rcrId} (+ a postMessage for a page already open). The page loads it into its Send form / Receive sheet,
    saves it under the same number and uses up the one-time approval (rcrId) itself. */
@@ -22085,6 +22101,7 @@ async function loadInwardForEdit(id,no,opts){
   const e=h.data, lines=lq.data||[];
 
   activatePanel('inwardPanel');
+  sarvEditTab_('inward',e,opts);        // EDIT IN ITS OWN ERP TAB: its own Inward tab next to Print History
   // An existing record shows ITS OWN Nature of Inward, so a Nature pinned by the
   // Home chooser is dropped before the record is loaded over the form.
   releaseHomeNatureLocks();
@@ -22436,6 +22453,7 @@ async function loadOutwardForEdit(id,no,opts){
   const e=h.data, lines=lq.data||[];
 
   activatePanel('outwardPanel');
+  sarvEditTab_('outward',e,opts);       // EDIT IN ITS OWN ERP TAB: its own Outward / Issue tab next to Print History
   // Same rule as the Inward side — the record's own Nature of Dispatch wins over
   // anything the Home chooser pinned for a fresh entry.
   releaseHomeNatureLocks();
@@ -25763,6 +25781,7 @@ let PR_TEAL=[13,92,83];
     +'<div style="page-break-inside:avoid;break-inside:avoid;">'
     +'<div style="font-weight:bold;margin:10px 0 4px;font-size:11px;">IMPORTANT NOTES:</div>'
     +'<div style="background:'+POH.hi+';border:1px solid '+POH.hiBorder+';padding:6px 8px;font-weight:700;font-size:11px;white-space:pre-wrap;-webkit-print-color-adjust:exact;print-color-adjust:exact;">'
+    +(String(d.importantNotes||'').trim()?'<div style="margin-bottom:3px;">PO Remarks: '+pEsc(String(d.importantNotes).split(/\r?\n/).map(x=>x.trim()).filter(Boolean).join(' / '))+'</div>':'')   // (2026-12-24) PO Remarks / Notes
     +'<div style="margin-bottom:3px;">'+poGmRole_(sigs.gmCeo)+': '+pEsc(sigRemark_(sigs.gmCeo)||'—')+'</div>'
     +'<div style="margin-bottom:3px;">MD: '+pEsc(sigRemark_(sigs.md)||'—')+'</div>'
     +'<div>'+pEsc(SARV_PO_ANTI_CORRUPTION_NOTE)+'</div>'
@@ -26111,7 +26130,10 @@ let PR_TEAL=[13,92,83];
    // anti-corruption declaration (SARV_PO_ANTI_CORRUPTION_NOTE) that must
    // appear on every PO.
    const poSigs=d.signatures||{};
+   // (2026-12-24) the PO Remarks / Notes (purchase_orders.important_notes, d.importantNotes) print FIRST: saved on the PO, never printed before
+   const poNoteTxt=String(d.importantNotes||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
    const notesLines=[]
+     .concat(poNoteTxt.length?doc.splitTextToSize('PO Remarks: '+poNoteTxt.join(' / '),W-4):[])
      .concat(doc.splitTextToSize(poGmRole_(poSigs.gmCeo)+': '+(sigRemark_(poSigs.gmCeo)||'—'),W-4))
      .concat(doc.splitTextToSize('MD: '+(sigRemark_(poSigs.md)||'—'),W-4))
      .concat(doc.splitTextToSize(SARV_PO_ANTI_CORRUPTION_NOTE,W-4));
@@ -43382,7 +43404,7 @@ const SARV_APPDEF_APPS=[['HOME_ERP_APP','ERP'],['HOME_APPROVAL_APP','Approvals']
   ['HOME_ISSUE_BILL_CHECK','Issue Bill Check'],['HOME_YARN_UNLOADING','Yarn Unloading'],['HOME_GATE1','Gate-1 (Unit-1)'],['HOME_GATE2','Gate-2 (Unit-2)'],
   ['HOME_CATALOG_MAKER','Catalog Maker'],['HOME_EMISSION_LIVE','Stack Emission (Live)'],['HOME_SOLAR_LIVE','Solar Plant (Live)'],
   ['HOME_AMAZON_BARCODE','Amazon Barcode'],['HOME_WASTE_SALE','Waste Sale Entry'],['HOME_FMS_TRACKING','FMS-Tracking'],
-  ['HOME_DESIGN_FRAMES','Design Frames'],['HOME_WAREHOUSE_STOCK','Warehouse Stock'],['HOME_STORE_TRANSFER_S1','Store 1 Inter-Transfer'],['HOME_STORE_TRANSFER_S2','Store 2 Inter-Transfer'],['HOME_PRINT_CHECKLIST','Print Check List'],['HOME_SCANNER_APP','Scanner'],['HOME_PRINTING_LOT_APP','Printing Lot Card (app)'],['HOME_FABRIC_MASTER_APP','Fabric Master (app)'],['HOME_BRAND_MASTER_APP','Brand Master (app)'],['HOME_YARN_PLAN_APP','Yarn Planning (app)'],['HOME_PDF_VIEWER','PDF Viewer'],['HOME_PREVIOUS_STOCK','Previous Stock (app)']];
+  ['HOME_DESIGN_FRAMES','Design Frames'],['HOME_WAREHOUSE_STOCK','Warehouse Stock'],['HOME_STORE_TRANSFER_S1','Store 1 Inter-Transfer'],['HOME_STORE_TRANSFER_S2','Store 2 Inter-Transfer'],['HOME_PRINT_CHECKLIST','Print Check List'],['HOME_SCANNER_APP','Scanner'],['HOME_PRINTING_LOT_APP','Printing Lot Card (app)'],['HOME_FABRIC_MASTER_APP','Fabric Master (app)'],['HOME_BRAND_MASTER_APP','Brand Master (app)'],['HOME_YARN_PLAN_APP','Yarn Planning (app)'],['HOME_PDF_VIEWER','PDF Viewer'],['HOME_PREVIOUS_STOCK','Previous Stock (app)'],['HOME_STOCK_VIEW','Stock View (app)']];
 // what a self-signup gets today when no setting is saved (shown greyed in a column that is not set)
 const SARV_APPDEF_TODAY=['HOME_COMPLAINT_APP','HOME_MY_TASKS','HOME_MY_REQUESTS'];
 const AD_ALL='*|*|*';
