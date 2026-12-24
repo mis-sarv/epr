@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<head><script src="offline-sync.js?v=20261224b"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -230,18 +230,37 @@ table.grid{border-collapse:separate;border-spacing:0;background:var(--card)}
 /* to-do */
 .todo{max-width:720px;margin:0 auto}
 .tadd{display:flex;gap:8px;margin-bottom:14px}
-.tadd input{flex:1;min-width:0;height:44px;border-radius:12px;border:0;outline:0;background:var(--card);padding:0 14px;font-size:16px}
+.tadd input,.tadd textarea{flex:1;min-width:0;min-height:44px;border-radius:12px;border:0;outline:0;background:var(--card);padding:11px 14px;font-size:16px;font-family:inherit;color:inherit;resize:none;overflow:hidden;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.tadd{align-items:flex-start}
 .tlist{background:var(--card);border-radius:12px;overflow:hidden}
 .trow{display:flex;align-items:center;gap:10px;padding:4px 8px 4px 14px;min-height:48px;position:relative}
 .trow+.trow::before{content:"";position:absolute;top:0;left:48px;right:0;height:.5px;background:var(--sep)}
 .tck{width:24px;height:24px;border-radius:50%;border:1.8px solid var(--label3);flex:none;display:flex;align-items:center;justify-content:center;color:#fff;transition:background .2s,border-color .2s}
 .trow.done .tck{background:var(--orange);border-color:var(--orange)}
-.trow input{flex:1;min-width:0;border:0;outline:0;background:none;font-size:16px;padding:8px 0}
+.trow input,.trow textarea.ttx{flex:1;min-width:0;border:0;outline:0;background:none;font-size:16px;padding:8px 0}
+/* (2026-12-24) a task's text has no length limit and WRAPS: a text area that grows with its text (tdGrow) */
+.trow textarea.ttx{width:100%;display:block;font-family:inherit;color:inherit;line-height:1.4;resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-height:38px}
+.trow.done textarea.ttx{color:var(--label2)}
 .trow.done input{color:var(--label3);text-decoration:line-through}
 .trow .rm{width:32px;height:32px;color:var(--label3);display:flex;align-items:center;justify-content:center}
 .trow{align-items:flex-start;padding-top:8px;padding-bottom:6px}.trow .tck{margin-top:8px}.trow .rm{margin-top:4px}
 .tmain{flex:1;min-width:0}.tmain input{width:100%;padding:8px 0 2px}
 .tmeta{font-size:11.5px;color:var(--label3);padding-bottom:4px;line-height:1.4}.tmeta .dn{color:var(--green);font-weight:600}
+/* (2026-12-24) the round circle SELECTS a task (blue); done = orange as before; the bar sits at the bottom of the screen */
+.trow.sel{background:rgba(0,122,255,.10)}
+.trow.sel .tck{background:var(--blue);border-color:var(--blue)}
+.todo.selm{padding-bottom:150px}
+.tselbar{position:fixed;left:0;right:0;margin:0 auto;width:calc(100% - 24px);max-width:720px;bottom:calc(10px + var(--sab,0px));z-index:50;background:var(--bar,var(--card));-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-radius:16px;box-shadow:0 6px 26px rgba(0,0,0,.18);padding:10px 12px;animation:tselIn .25s var(--spring,ease)}
+@keyframes tselIn{from{transform:translateY(20px);opacity:0}}
+.tselbar .tsh{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:14px}
+.tselbar .tsh b{flex:1}
+.tselbar .tsh button{height:30px;padding:0 12px;border-radius:15px;background:var(--fill);color:var(--blue);font-weight:600;font-size:13px}
+.tselbar .tsa{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tselbar .tsa button{height:44px;border-radius:12px;background:var(--fill);color:var(--blue);font-weight:600;font-size:13.5px;display:flex;align-items:center;justify-content:center;gap:4px}
+.tselbar .tsa button.dl{color:var(--red)}
+.tselbar .tsa button:disabled{opacity:.35}
+.tselbar .tsa button:active{opacity:.6}
+@media (prefers-reduced-motion:reduce){.tselbar{animation:none}}
 .tun{flex:none;margin-top:6px;height:28px;padding:0 11px;border-radius:14px;background:var(--fill);color:var(--orange);font-weight:600;font-size:13px}
 .score{display:flex;align-items:center;gap:14px;background:var(--card);border-radius:14px;padding:12px 16px;margin-bottom:10px}
 .score .sn{font-size:34px;font-weight:800;color:var(--orange);font-variant-numeric:tabular-nums;min-width:88px;line-height:1}
@@ -1352,6 +1371,10 @@ function tableEditor(it, ED){
 /* ══ TO-DO ═════════════════════════════════════════════════════════════ */
 /* A deleted task is NOT removed: it stays in the saved list with delAt and is only hidden (every screen reads live() below). */
 const tdLive = l => (l || []).filter(x => !x.delAt);
+/* (2026-12-24) a task's text has no length limit and wraps: its text area is as tall as its text */
+function tdGrowOne(ta){ if (!ta) return; ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; }
+function tdGrow(root){ (root || document).querySelectorAll('textarea.ttx, .tadd textarea').forEach(tdGrowOne); }
+window.addEventListener('resize', () => { const v = typeof TD_VIEW !== 'undefined' && TD_VIEW; if (v && v.ED && v.ED.body.isConnected) tdGrow(v.ED.body); });
 const tdStamp = d => { const t = new Date(d); return isNaN(t) ? '' : t.toLocaleString('en-IN', { day:'2-digit', month:'2-digit', year:'numeric', hour:'numeric', minute:'2-digit', hour12:true }); };
 const tdStars = x => Math.max(0, Math.min(5, parseInt(x.star, 10) || 0));
 /* most stars first; the same stars keep the order they were added in (newest first) */
@@ -1414,7 +1437,12 @@ TOOLS.push({
   edit(it, ED){
     const b = it.body; b.items = b.items || [];
     let q = '';
-    edTools(ED, '<button class="tb" data-xa="showdone">Show Completed</button><button class="tb" data-xa="all">Tick all</button>');   // Show Completed (2026-12-09) took the place of the old clear button: dnShowFor
+    edTools(ED, '<button class="tb" data-xa="showdone">Show Completed</button><button class="tb" data-xa="all">Tick all</button>');
+    /* MULTI-SELECT (2026-12-24, changed the same day at the user's word): the ROUND tick circle of a task SELECTS it (blue, the row is marked); a task
+       is completed from the bar (Complete), never by the circle any more; press and hold a task selects it too;
+       a bar at the bottom acts on every ticked task at once: Complete / Mark not done, Plan, Stars, Delete (own PIN once), each with Undo
+       where it can be undone. sel = Set of task ids while the mode is on, null when off. A new action = one button in selBar + one branch in selAct. */
+    let sel = null, holdT = 0, holdSwallow = false;   // Show Completed (2026-12-09) took the place of the old clear button: dnShowFor
     ED.body.classList.add('pad');
     const words = () => q.toLowerCase().split(/\s+/).filter(Boolean);
     const shown = () => tdLive(b.items).filter(x => { const t = String(x.t || '').toLowerCase(); return words().every(w => t.indexOf(w) >= 0); });
@@ -1423,14 +1451,15 @@ TOOLS.push({
       return '<div class="tmeta plan">Plan ' + esc(p) + (od ? ' · <span class="od">Overdue</span>' : '') + '</div>'; };
     const starsH = x => '<div class="srow"><div class="stars" role="group" aria-label="Priority">' + [1, 2, 3, 4, 5].map(n => '<button type="button" data-xs="' + n + '" class="' + (tdStars(x) >= n ? 'on' : '') + '" aria-label="' + n + (n === 1 ? ' star' : ' stars') + '">★</button>').join('') + '</div>'
       + '<button type="button" class="tplanb" data-xp="1">' + (tdPlanTxt(x) ? 'Edit plan' : 'Plan') + '</button></div>';
-    const rowH = x => '<div class="trow' + (x.done ? ' done' : '') + '" data-x="' + x.id + '"><button class="tck" data-xt="1" aria-label="' + (x.done ? 'Mark not done' : 'Mark done') + '">' + (x.done ? IC.check : '') + '</button>'
-      + '<div class="tmain"><input value="' + esc(x.t) + '" maxlength="300"><div class="tmeta">' + meta(x) + '</div>' + planMeta(x) + starsH(x) + '</div>'
+    const rowH = x => '<div class="trow' + (x.done ? ' done' : '') + (sel && sel.has(x.id) ? ' sel' : '') + '" data-x="' + x.id + '">'
+      + '<button class="tck" data-xt="1" aria-pressed="' + (sel && sel.has(x.id) ? 'true' : 'false') + '" aria-label="Select task">' + ((sel && sel.has(x.id)) || x.done ? IC.check : '') + '</button>'
+      + '<div class="tmain"><textarea class="ttx" rows="1" aria-label="Task">' + esc(x.t) + '</textarea><div class="tmeta">' + meta(x) + '</div>' + planMeta(x) + starsH(x) + '</div>'
       + (x.done ? '<button class="tun" data-xu="1">Undo</button>' : '') + '<button class="rm" data-xd="1" aria-label="Delete task">' + IC.x + '</button></div>';
     // the score, add, plan and search boxes are drawn once; only the score and the lists are redrawn
     ED.body.innerHTML = '<div class="todo"><div data-sc></div>'
-      + '<div class="tadd"><input data-xn="1" placeholder="Add a task and press Enter" maxlength="300"><button class="btn" data-xa="add">' + IC.plus + 'Add</button></div>'
+      + '<div class="tadd"><textarea data-xn="1" rows="1" placeholder="Add a task and press Enter (Shift + Enter = new line)"></textarea><button class="btn" data-xa="add">' + IC.plus + 'Add</button></div>'
       + '<div class="tplan"><label>Plan date<input type="date" data-xpd></label><label>Time<input type="time" data-xpt></label><label>Hours<input type="number" data-xph min="0.25" max="999" step="0.25" inputmode="decimal" placeholder="e.g. 2"></label></div>'
-      + '<div class="tsearch"><input data-xq="1" type="search" placeholder="Search tasks" aria-label="Search tasks" autocomplete="off"></div><div data-tl></div></div>';
+      + '<div class="tsearch"><input data-xq="1" type="search" placeholder="Search tasks" aria-label="Search tasks" autocomplete="off"></div><div data-tl></div><div data-selbar></div></div>';
     const scBox = ED.body.querySelector('[data-sc]');
     const build = () => {
       const now = new Date(), sc = tdScore(b.items, now), sh = shown();
@@ -1445,7 +1474,71 @@ TOOLS.push({
         + (done.length ? '<div class="sec"><h3>Completed<span class="n">' + done.length + '</span></h3><div class="tlist">' + done.map(rowH).join('') + '</div></div>' : '')
         + (up.length ? '<div class="sec"><h3>Upcoming<span class="n">' + up.length + '</span></h3><div class="tlist">' + up.map(rowH).join('') + '</div></div>' : '')
         + (words().length && !sh.length ? '<div class="tnone">No task matches "' + esc(q.trim()) + '"</div>' : '');
+      selBar();
+      tdGrow(ED.body);
     };
+    const selItems = () => sel ? tdLive(b.items).filter(x => sel.has(x.id)) : [];
+    const selBar = () => {
+      const box = ED.body.querySelector('[data-selbar]'), root = ED.body.querySelector('.todo');
+      if (root) root.classList.toggle('selm', !!sel);
+      if (!box) return;
+      if (!sel) { box.innerHTML = ''; return; }
+      const l = selItems(), n = l.length, allDone = n && l.every(x => x.done), shownN = shown().length;
+      box.innerHTML = '<div class="tselbar" role="toolbar" aria-label="Selected tasks"><div class="tsh"><b>' + (n + (n === 1 ? ' task' : ' tasks') + ' selected') + '</b>'
+        + '<button data-xsa="all">' + (n && n === shownN ? 'Clear' : 'Select all') + '</button><button data-xsa="exit" aria-label="Clear the selection" title="Clear the selection">\u2715</button></div>'
+        + '<div class="tsa"><button data-xsa="done"' + (n ? '' : ' disabled') + '>' + (allDone ? 'Not done' : '\u2713 Complete') + '</button><button data-xsa="plan"' + (n ? '' : ' disabled') + '>Plan</button>'
+        + '<button data-xsa="star"' + (n ? '' : ' disabled') + '>\u2605 Stars</button><button data-xsa="del" class="dl"' + (n ? '' : ' disabled') + '>Delete</button></div></div>';
+    };
+    const selOn = id => { sel = sel || new Set(); if (id) sel.add(id); build(); buzz(8); };
+    const selOff = () => { sel = null; build(); };
+    // what a bulk change can be undone to: each task's fields as they were
+    const snap = (l, keys) => l.map(x => { const o = { x }; keys.forEach(k => { o[k] = Object.prototype.hasOwnProperty.call(x, k) ? x[k] : undefined; }); return o; });
+    const restore = (s, keys) => { s.forEach(o => keys.forEach(k => { if (o[k] === undefined) delete o.x[k]; else o.x[k] = o[k]; })); build(); queueSave(it); };
+    const selAct = async k => {
+      if (k === 'exit') return selOff();
+      if (k === 'all') { const ids = shown().map(x => x.id); if (sel.size && ids.every(id => sel.has(id))) sel = null; else ids.forEach(id => sel.add(id)); build(); return; }
+      const l = selItems(); if (!l.length) return;
+      const nm = l.length + (l.length === 1 ? ' task' : ' tasks');
+      if (k === 'done') {
+        const on = !l.every(x => x.done), s = snap(l, ['done', 'doneAt']);
+        setDone(l, on); selOff(); buzz(6);
+        toastAct(nm + (on ? ' completed' : ' back to pending'), 'Undo', () => restore(s, ['done', 'doneAt'])); return;
+      }
+      if (k === 'plan') {
+        const one = l.length === 1 ? l[0] : null;
+        const r = await planSheet(one || { t: nm + ' (the same plan goes on each)' }); if (!r) return;
+        const keys = ['planDate', 'planTime', 'hours'], s = snap(l, keys);
+        l.forEach(x => {
+          if (r.planDate) { x.planDate = r.planDate; if (r.planTime) x.planTime = r.planTime; else delete x.planTime; } else { delete x.planDate; delete x.planTime; }
+          if (r.hours) x.hours = r.hours; else delete x.hours;
+        });
+        build(); queueSave(it); toastAct(r.planDate || r.hours ? nm + ' planned' : 'Plan cleared on ' + nm, 'Undo', () => restore(s, keys)); return;
+      }
+      if (k === 'star') {
+        const items = [{ t: 'No star' }, { t: '\u2605' }, { t: '\u2605\u2605' }, { t: '\u2605\u2605\u2605' }, { t: '\u2605\u2605\u2605\u2605' }, { t: '\u2605\u2605\u2605\u2605\u2605' }, { t: 'Cancel', s: 'c' }];
+        const i = await iosMenu({ title: 'Stars for ' + nm, items }); if (i < 0 || i > 5) return;
+        const s = snap(l, ['star']);
+        l.forEach(x => { if (i) x.star = i; else delete x.star; });
+        build(); queueSave(it); buzz(5); toastAct(i ? nm + ': ' + i + (i === 1 ? ' star' : ' stars') : 'Stars removed from ' + nm, 'Undo', () => restore(s, ['star'])); return;
+      }
+      if (k === 'del') {
+        if (!(await confirmPin('Delete ' + nm + '?', 'They are hidden from the list but stay in your saved data. Enter your PIN.', 'Delete'))) return;
+        const at = nowIso(); l.forEach(x => { x.delAt = at; }); selOff(); queueSave(it); toast(nm + ' deleted');
+      }
+    };
+    // Android Back / Esc leave the select mode first
+    const prevBack = window.sarvBackHook;
+    window.sarvBackHook = function () { if (sel && ED.body.isConnected && TD_VIEW && TD_VIEW.build === build) { selOff(); return true; } return typeof prevBack === 'function' ? prevBack() : false; };   // only the list on screen
+    ED.body.addEventListener('keydown', e => { if (e.key === 'Escape' && sel) { e.preventDefault(); e.stopPropagation(); selOff(); } });
+    // press and hold a task (0.55 s) = select mode with that task ticked
+    ED.body.addEventListener('pointerdown', e => {
+      const r = e.target.closest('[data-x]'); if (!r || sel || e.target.closest('button,[data-xs],[data-xp]')) return;
+      const x0 = e.clientX, y0 = e.clientY; clearTimeout(holdT);
+      const cancel = () => { clearTimeout(holdT); ED.body.removeEventListener('pointermove', mv); ED.body.removeEventListener('pointerup', cancel); };
+      const mv = ev => { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 10) cancel(); };
+      ED.body.addEventListener('pointermove', mv); ED.body.addEventListener('pointerup', cancel);
+      holdT = setTimeout(() => { cancel(); holdSwallow = true; const ae = document.activeElement; if (ae && ae.blur) ae.blur(); selOn(r.dataset.x); }, 550);
+    });
     const add = () => {
       const n = ED.body.querySelector('[data-xn]'), v = n.value.trim(); if (!v) return;
       const d = ED.body.querySelector('[data-xpd]'), t = ED.body.querySelector('[data-xpt]'), h = ED.body.querySelector('[data-xph]'), hn = parseFloat(h.value);
@@ -1460,6 +1553,8 @@ TOOLS.push({
     // marking complete can always be taken back: the toast has Undo, every completed row has Undo, and so has its circle
     const setDone = (list, on) => { const at = nowIso(); list.forEach(x => { x.done = on; x.doneAt = on ? at : null; }); build(); queueSave(it); };
     const clickX = async e => {
+      if (holdSwallow) { holdSwallow = false; e.preventDefault(); return; }   // the click that ends a press-and-hold
+      const sa = e.target.closest('[data-xsa]'); if (sa) return selAct(sa.dataset.xsa);
       const a = e.target.closest('[data-xa]');
       if (a) {
         const k = a.dataset.xa, now = new Date();
@@ -1477,7 +1572,13 @@ TOOLS.push({
         if (r.hours) x.hours = r.hours; else delete x.hours;
         build(); queueSave(it); return;
       }
-      if (e.target.closest('[data-xt]') || e.target.closest('[data-xu]')) {
+      if (e.target.closest('[data-xt]')) {   // the round circle = select / unselect (complete from the bar)
+        sel = sel || new Set();
+        if (sel.has(x.id)) sel.delete(x.id); else sel.add(x.id);
+        if (!sel.size) sel = null;
+        build(); buzz(4); return;
+      }
+      if (e.target.closest('[data-xu]')) {   // Undo on a completed row: back to pending at once
         const on = !x.done; setDone([x], on);
         if (on) toastAct('Task completed', 'Undo', () => setDone([x], false)); else toast('Back to pending');
         buzz(6); return;
@@ -1488,10 +1589,11 @@ TOOLS.push({
       }
     };
     ED.body.addEventListener('click', clickX); ED.tb.addEventListener('click', clickX);
-    ED.body.addEventListener('keydown', e => { const d = e.target.dataset; if (e.key === 'Enter' && (d.xn != null || d.xpd != null || d.xpt != null || d.xph != null)) { e.preventDefault(); add(); } });   // Enter in the plan boxes adds the task too
+    ED.body.addEventListener('keydown', e => { const d = e.target.dataset; if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (d.xn != null || d.xpd != null || d.xpt != null || d.xph != null)) { e.preventDefault(); add(); } });   // Enter in the plan boxes adds the task too
     ED.body.addEventListener('input', e => {
       if (e.target.dataset.xq != null) { q = e.target.value; build(); return; }
-      const x = find(e); if (x && e.target.tagName === 'INPUT') { x.t = e.target.value; queueSave(it); }
+      if (e.target.tagName === 'TEXTAREA') tdGrowOne(e.target);
+      const x = find(e); if (x && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') && e.target.dataset.xn == null) { x.t = e.target.value; queueSave(it); }
     });
     TD_VIEW = { ED, sc:scBox, build };
     build();

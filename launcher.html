@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224a"></script><script src="sync-button.js?v=20261208a" defer></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261224b"></script><script src="sync-button.js?v=20261208a" defer></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script>
@@ -2275,7 +2275,7 @@ async function doLogout(){
     const GATE_WHY = {
       NO_TOKEN:        'That app cannot be opened directly. Please log in here.',
       NO_SESSION:      'Your session was not found on the server. Please log in again.',
-      SESSION_REVOKED: 'Your session was closed. Only one login is allowed at a time, so logging in elsewhere ends the previous one.',
+      SESSION_REVOKED: 'Your session was closed: this login is allowed on 2 devices at a time and it was used on another device, so the device used least recently was logged out. Please log in again.',
       SESSION_EXPIRED: 'Your session expired. Please log in again.',
       USER_INACTIVE:   'Your account has been deactivated by the Admin. Please contact them.'
     };
@@ -2322,7 +2322,7 @@ async function doLogout(){
     if (c.d){
       // The server says the session is over: clean up and show the login, with the reason
       [K_SSO,K_ROLE,K_ROLES,K_USER,K_SALES].forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
-      const GW = { SESSION_REVOKED:'Your session was closed: this login was used on more devices than allowed (3 at a time), so the oldest one ended. Please log in again.',
+      const GW = { SESSION_REVOKED:'Your session was closed: this login is allowed on 2 devices at a time and it was used on another device, so the device used least recently was logged out. Please log in again.',
                    SESSION_EXPIRED:'Your session expired. Please log in again.', USER_INACTIVE:'Your account has been deactivated by the Admin. Please contact them.' };
       if (!gateNote && GW[c.d.error]) gateNote = GW[c.d.error];
     } else {

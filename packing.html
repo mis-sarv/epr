@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261224b"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
@@ -5865,7 +5865,9 @@ window.addEventListener('focus', pkDkvWake_);
 //   Choosing a card CLAIMS that Dharam Kanta slip (pk_dk_claim_save): nobody else can choose it at the same time, and once the
 //   person's first packing slip is on it (Finish / Submit to Packing Incharge marks it firm) only that person loads further
 //   packing slips on that Dharam Kanta slip (as many as wanted). A claim with no packing slip is free again after 30 minutes.
-//   The Admin / MD / Packing Incharge are never blocked and can free a claim.
+//   (2026-12-24, ../sql/PACKING_DK_CLAIM_ONE_MIGRATION.sql) ONE tempo per person (choosing another frees his earlier one without a
+//   slip), nobody passes another person's tempo (the Admin / MD / Packing Incharge only FREE it on purpose), the weights open only on a
+//   chosen card, and the claim is touched every 2 minutes + told when the first weight is typed (then it holds 3 hours): pkTpKeep_.
 //   The chosen card then asks two LIVE camera photos (in-page camera): Empty Tempo and Tempo No. Plate, both compulsory; they go
 //   in the slip's form data (dispatch.tempoPhotos: Approve PS shows them in its Tempo Photo check) and are kept with the claim.
 //   Typing a Tempo No. still works, but Finish then asks for the card + photos (pkTpReady_). SELF needs neither.
@@ -5919,9 +5921,11 @@ async function pkTpLoad_(quiet) {
 function pkTpClaimTxt_(c) {
     if (!c || !c.live) return null;
     if (c.byMe) return { cls: 'me', t: c.firm ? 'You are loading this tempo' : 'Chosen by you' };
+    // ONE PERSON PER TEMPO (2026-12-24, ../sql/PACKING_DK_CLAIM_ONE_MIGRATION.sql): another person's tempo is closed for everyone,
+    // the Admin / MD / Packing Incharge too; they can only FREE it on purpose (a tap on the card asks them).
     var boss = PK_TP.me && PK_TP.me.boss;
-    var t = (c.firm ? 'Loading by ' : 'Chosen by ') + (c.by || 'someone') + (c.firm ? '' : (c.freeAt ? ' · free at ' + new Date(c.freeAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''));
-    return { cls: boss ? 'boss' : 'off', t: t + (boss ? ' (you may still load)' : '') };
+    var t = (c.firm ? 'Loading by ' : (c.startedAt ? 'Loading by ' : 'Chosen by ')) + (c.by || 'someone');
+    return { cls: 'off', t: t + (boss ? ' · tap to free it' : '') };
 }
 async function pkTpOpen(msg) {
     var ov = document.getElementById('pk-tp-ov');
@@ -6088,9 +6092,12 @@ async function pkTpPhotos_(rows) {
         await Promise.all(todo.slice(i, i + 3).map(one));
     }
 }
-async function pkTpClaim_(slip, vehicle, firm, photos) {
+async function pkTpClaim_(slip, vehicle, firm, photos, started) {
     try {
-        var r = await pkTpRpc_('pk_dk_claim_save', { p_token: pkDkToken_(), p_slip: slip, p_vehicle: vehicle, p_firm: !!firm, p_photos: photos || [] });
+        var a = { p_token: pkDkToken_(), p_slip: slip, p_vehicle: vehicle, p_firm: !!firm, p_photos: photos || [] };
+        if (started && !PK_TP.noStarted) a.p_started = true;
+        var r = await pkTpRpc_('pk_dk_claim_save', a);
+        if (r.error && a.p_started && /p_started|PGRST202|Could not find the function/i.test(String(r.error.message || r.error.code || ''))) { PK_TP.noStarted = true; delete a.p_started; r = await pkTpRpc_('pk_dk_claim_save', a); }
         if (r.error) throw r.error;
         return r.data || {};
     } catch (e) {
@@ -6102,8 +6109,12 @@ async function pkTpClaim_(slip, vehicle, firm, photos) {
 function pkTpTakenMsg_(d) {
     var c = d.claim || {};
     return 'This tempo is ' + (c.firm ? 'being loaded' : 'chosen') + ' by ' + (c.by || 'another person') + '.\n\n'
-        + (c.firm ? 'Only ' + (c.by || 'that person') + ' loads the packing slips on this Dharam Kanta slip.' : 'It is free again ' + (c.freeAt ? 'at ' + new Date(c.freeAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'in 30 minutes') + ' if no packing slip is loaded on it.')
+        + (c.firm || c.startedAt ? 'Only ' + (c.by || 'that person') + ' loads the packing slips on this Dharam Kanta slip.' : 'Nobody else can choose it while ' + (c.by || 'that person') + ' has it on the form.')
         + '\nThe Packing Incharge can free it.';
+}
+async function pkTpFree_(slip) {
+    try { var fr = await sarvPublic().rpc('pk_dk_claim_release', { p_token: pkDkToken_(), p_slip: slip }); if (fr.error) throw fr.error; if (fr.data && fr.data.success === false) throw new Error(fr.data.error); return true; }
+    catch (e) { alert('Not freed: ' + (e.message || e)); return false; }
 }
 async function pkTpAct_(act, arg, btn) {
     if (PK_TP.busy) return;
@@ -6115,7 +6126,13 @@ async function pkTpAct_(act, arg, btn) {
     if (act === 'pick') {
         var x = row(arg); if (!x) return;
         var ct = pkTpClaimTxt_(x.claim);
-        if (ct && ct.cls === 'off') { alert(pkTpTakenMsg_({ claim: x.claim })); return; }
+        if (ct && ct.cls === 'off') {
+            if (!(PK_TP.me && PK_TP.me.boss)) { alert(pkTpTakenMsg_({ claim: x.claim })); return; }
+            if (!confirm(pkTpTakenMsg_({ claim: x.claim }) + '\n\nFREE this tempo from ' + ((x.claim && x.claim.by) || 'that person') + ' now? Their choice ends and you can then choose it.')) return;
+            if (!(await pkTpFree_(x.slip))) return;
+            x.claim = null;
+        }
+        if (PK_TP.sel && PK_TP.sel.slip !== x.slip && !confirm('One tempo at a time: tempo ' + (PK_TP.sel.vehicle || '') + ' (' + PK_TP.sel.slip + ') on this slip is freed when you choose ' + (x.vehicle || '') + '.\n\nContinue?')) return;
         if (!PK_TP.sel || PK_TP.sel.slip !== x.slip) PK_TP.photos = {};
         PK_TP.openSlip = x.slip; PK_TP.pending = x;
         pkTpPaint_();   // the photo slots open at once
@@ -6134,8 +6151,7 @@ async function pkTpAct_(act, arg, btn) {
     }
     if (act === 'free') {
         if (!confirm('Free tempo ' + ((row(arg) || {}).vehicle || '') + ' (' + arg + ')? Another person can then choose it.')) return;
-        try { var fr = await sarvPublic().rpc('pk_dk_claim_release', { p_token: pkDkToken_(), p_slip: arg }); if (fr.error) throw fr.error; if (fr.data && fr.data.success === false) throw new Error(fr.data.error); }
-        catch (e) { alert('Not freed: ' + (e.message || e)); return; }
+        if (!(await pkTpFree_(arg))) return;
         if (PK_TP.sel && PK_TP.sel.slip === arg) pkTpSet_(null);
         PK_TP.openSlip = ''; await pkTpLoad_(); return pkTpPaint_();
     }
@@ -6173,8 +6189,38 @@ function pkTpSet_(sel, list) {
         by: (typeof session !== 'undefined' && session && (session.fullName || session.username)) || '',
         empty: ((list || []).find(function (x) { return x.kind === 'EMPTY'; }) || {}).url || '', plate: ((list || []).find(function (x) { return x.kind === 'PLATE'; }) || {}).url || '' } : null;
     if (!sel) PK_TP.photos = {};
+    if (!sel || PK_TP.started !== sel.slip) PK_TP.started = '';
     pkTpPaintBox_();
+    try { updateWeightGate(); } catch (e) {}
 }
+// KEEP THE TEMPO (2026-12-24): while its card is on the form the claim is touched every 2 minutes (and when the page comes back), and the
+// FIRST weight typed tells the server loading has started (it then holds 3 hours without a touch), so nobody else can take it meanwhile.
+// Another person holding it after all (the Packing Incharge freed it) = the card is dropped and the weights lock.
+async function pkTpKeep_(started) {
+    var s = PK_TP.saved;
+    if (!s || !s.dkSlip || !pkTpOn_() || PK_TP.keeping || PK_TP.state === 'nomig') return;
+    var t = document.getElementById('tempo-no');
+    if (!t || vehCleanTempo(t.value) !== vehCleanTempo(s.vehicle)) return;
+    PK_TP.keeping = true;
+    try {
+        var d = await pkTpClaim_(s.dkSlip, s.vehicle, false, [], started || PK_TP.started === s.dkSlip);
+        if (d.success) { if (started) PK_TP.started = s.dkSlip; return; }
+        if (d.error === 'TAKEN' || d.error === 'NOT_OPEN') {
+            var who = (d.claim && d.claim.by) || 'another person';
+            pkTpSet_(null);
+            alert(d.error === 'TAKEN'
+                ? 'Tempo ' + s.vehicle + ' (' + s.dkSlip + ') is now with ' + who + '. Choose another tempo; the weights stay locked until you do.'
+                : 'The Dharam Kanta slip ' + s.dkSlip + ' of ' + s.vehicle + ' is not open any more. Choose the tempo again.');
+        }
+    } finally { PK_TP.keeping = false; }
+}
+setInterval(function () { if (!document.hidden) pkTpKeep_(false); }, 120000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) pkTpKeep_(false); });
+document.addEventListener('input', function (e) {
+    if (!e.target || !e.target.classList || !e.target.classList.contains('sub-wt')) return;
+    var s = PK_TP.saved;
+    if (s && PK_TP.started !== s.dkSlip && Number(e.target.value) > 0) pkTpKeep_(true);
+}, true);
 function pkTpPaintBox_() {
     var box = document.getElementById('tempo-tp-box'); if (!box) return;
     var s = PK_TP.saved;
@@ -7622,10 +7668,15 @@ function pkWtTempoOk_() {
     var el = document.getElementById('tempo-no');
     var v = String((el && el.value) || '').trim();
     if (!v) return false;
-    return !vehicleCleanMap.size || !!tempoFromList_(v);
+    if (!(!vehicleCleanMap.size || !!tempoFromList_(v))) return false;
+    // TEMPO CARDS (2026-12-24): a real tempo also needs its card chosen on this form (the lock), else another person could load it too
+    if (typeof pkTpOn_ === 'function' && pkTpOn_() && PK_TP.state !== 'nomig' && vehCleanTempo(v) !== VEH_SELF
+        && !(PK_TP.saved && vehCleanTempo(PK_TP.saved.vehicle) === vehCleanTempo(v))) return false;
+    return true;
 }
 function pkWtPlaceholder_(tempoOk, partyFilled, orderFilled) {
-    return !tempoOk ? 'Select Tempo No.' : !partyFilled ? 'Fill in the party' : !orderFilled ? 'Select an Order ID' : '0.00';
+    var tv = ((document.getElementById('tempo-no') || {}).value || '').trim();
+    return !tempoOk ? (tv ? 'Choose the tempo card' : 'Select Tempo No.') : !partyFilled ? 'Fill in the party' : !orderFilled ? 'Select an Order ID' : '0.00';
 }
 function updateWeightGate() {
     var partyFilled = !!document.getElementById('party-name').value.trim();

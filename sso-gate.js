@@ -56,7 +56,7 @@
   var WHY = {
     NO_TOKEN:        'You did not come from the Apps page. Please log in there.',
     NO_SESSION:      'Your ERP session was not found on the server. Please log in again.',
-    SESSION_REVOKED: 'This session has ended. Only one login is allowed at a time, so logging in somewhere else (another phone or desktop) closes this one.',
+    SESSION_REVOKED: 'This session has ended: this login is allowed on 2 devices at a time, and logging in on a third device closed it (the device used least recently is logged out).',
     SESSION_EXPIRED: 'Your session has expired. Please log in again.',
     USER_INACTIVE:   'Your account is inactive. Please contact the Admin.',
     NO_APP_ACCESS:   'This app is turned off for your login. Ask the Admin to switch it <b>ON</b> under <i>Master Data › Settings › Admin Panel › Users › Apps</i>.',

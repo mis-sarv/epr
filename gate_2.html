@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224a"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261224b"></script><script src="sync-button.js?v=20261208a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
@@ -3463,8 +3463,12 @@
                 // 3. what other phones saved
                 if (!fatal || fatal.indexOf('ERR:') === 0) {
                     let cur = readLS(GATE_CURSOR_KEY, null);
+                    /* OVERLAP (2026-12-24): an entry's updated_at is the moment its save STARTED; a slow save (photos) can be stamped BEFORE an entry
+                       that was already pulled, so a strict "since the cursor" read skipped it until it changed again (changes showed minutes late).
+                       The first page reads the last GATE_PULL_OVERLAP_MS again; rows already merged are skipped in gateMergeRemote (same updatedAt). */
                     for (let page = 0; page < 20; page++) {
-                        const r = await gateRpc('gate_entries_list', gateArgs({ p_since: cur, p_limit: 300 }));
+                        const since = page === 0 && cur && !isNaN(Date.parse(cur)) ? new Date(Date.parse(cur) - GATE_PULL_OVERLAP_MS).toISOString() : cur;
+                        const r = await gateRpc('gate_entries_list', gateArgs({ p_since: since, p_limit: 300 }));
                         if (!r.ok) { fatal = r.error === 'NET' || r.error === 'NO_MIGRATION' ? r.error : 'ERR:' + r.error; break; }
                         if (gateMergeRemote(r.data.rows || [])) changed = true;
                         if (r.data.cursor) { cur = r.data.cursor; writeLS(GATE_CURSOR_KEY, cur); }
@@ -3510,10 +3514,12 @@
         }
 
         // Remote rows into the phone's copy. A row this phone changed and has not sent yet is never overwritten.
+        const GATE_PULL_OVERLAP_MS = 3 * 60 * 1000;   // see OVERLAP in gateSync
         function gateMergeRemote(rows) {
             let changed = false;
             rows.forEach(x => {
                 const uid = x.uid, local = gateEntries.find(e => e.uid === uid);
+                if (local && !local._dirty && !x.deleted && x.updatedAt && local._syncedAt === x.updatedAt) return;   // read again by the OVERLAP, nothing new
                 if (x.deleted) { if (local) { gateEntries = gateEntries.filter(e => e.uid !== uid); changed = true; } return; }
                 if (gateDeleteQueue.some(d => d.uid === uid)) return;
                 const data = x.data || {};
