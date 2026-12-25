@@ -31,7 +31,9 @@
       NEW (2026-12-10, fms-flows-gate.js + sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql), the flows that start at the GATE / Store:
       GATE INWARD   Gate Inward → In Kanta Gross → Approval → Unloader → Store Bill Entry → Out Kanta Tare → Gate Out  (IN / NB / Sample / Transfer chips)
       STORE TO GATE OUTWARD   Store Entry → Gate Outward                                    (Nature of Dispatch chips, Unit = Store)
-      DISPATCH TO GATE OUTWARD   DK → Quick Pack → Packing Slip → Out DK → Tempo Bill → Triplicate → Gate Out No. → Receiving Copy
+      DISPATCH TO GATE OUTWARD   DK → Quick Pack → Packing Slip → Out DK → Tempo Bill → Triplicate → Gate Out No. → Receiving Copy (packing vehicles only)
+      WASTE SALE OUTWARD (2026-12-25, #wasteout, sql/FMS_TRACKING_WASTE_OUT_MIGRATION.sql)   DK (Tare) → Waste Sale Bill → Out DK (WSG) → Waste Tempo-Bill →
+                    Tempo-Bill Freight → Gate Out: the Waste Sale vehicles, split out of Dispatch to Gate Outward (the same report fmt_dispatch_out, FLOW_KEEP)
       VISITOR       Visitor In → Approver Done → Gate Out
       RETURNABLE    Outward → Target Return → Follow-up Revise Dates → Gate Inward No. → Unloader → Store Bill Entry
       FOLLOW-UP (fms-followup.js) on any step of any FMS: Call / WhatsApp / Notify / Note to the person it is stuck on, with history and a
@@ -249,7 +251,7 @@ textarea.inp{resize:vertical;display:block}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" style="display:none"></div>
 <div class="toast" id="toast"></div>
 
-<script src="fms-flows-gate.js?v=20261218a"></script>
+<script src="fms-flows-gate.js?v=20261225a"></script>
 <script src="fms-followup.js?v=20261216a"></script>
 <script src="fms-manual.js?v=20261216a"></script>
 <script src="fms-docs.js?v=20261216a"></script>
@@ -697,15 +699,15 @@ const HOME_MS = 5 * 60000;   // the home counts: four reports, so less often
 const S = { prog: {}, fail: {}, calls: {}, flow: null, view: 'list', quick: 'all', showDead: false, fx: {}, fu: {}, rows: {}, err: {}, at: {}, run: {}, ev: [], cfg: null, me: null, maintFrom: null, sig: '', pushed: false, gen: 0 };
 
 /* ── load ── */
-const GATE_FLOW = { ginward: 1, storeout: 1, dispatchout: 1, visitor: 1, returnable: 1 };
-const SQL_OF = f => f === 'stransfer' ? 'sql/FMS_TRACKING_STORE_TRANSFER_MIGRATION.sql' : f === 'shutdown' ? 'sql/FMS_TRACKING_SHUTDOWN_MIGRATION.sql' : GATE_FLOW[f] ? 'sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql' : FLOWS[f].complaint ? 'sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql' : 'sql/FMS_TRACKING_MIGRATION.sql';
+const GATE_FLOW = { ginward: 1, storeout: 1, dispatchout: 1, wasteout: 1, visitor: 1, returnable: 1 };
+const SQL_OF = f => f === 'wasteout' ? 'sql/FMS_TRACKING_WASTE_OUT_MIGRATION.sql' : f === 'stransfer' ? 'sql/FMS_TRACKING_STORE_TRANSFER_MIGRATION.sql' : f === 'shutdown' ? 'sql/FMS_TRACKING_SHUTDOWN_MIGRATION.sql' : GATE_FLOW[f] ? 'sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql' : FLOWS[f].complaint ? 'sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql' : 'sql/FMS_TRACKING_MIGRATION.sql';
 function ask(f, o) { return askWith(f, $('fFrom').value, $('fTo').value, $('fUnit').value, o); }
 // ONE database call for one date window
 function askOnce(f, from, to, unit) {
   if (f === 'inward') return rpc('fmt_inward', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
   if (f === 'ginward') return rpc('fmt_gate_inward', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
   if (f === 'storeout') return rpc('fmt_store_out', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
-  if (f === 'dispatchout') return rpc('fmt_dispatch_out', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
+  if (f === 'dispatchout' || f === 'wasteout') return rpc('fmt_dispatch_out', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });   // one report, split by FLOW_KEEP
   if (f === 'visitor') return rpc('fmt_visitor', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
   if (f === 'shutdown') return rpc('fmt_shutdown', { p_from: from, p_to: to, p_unit: unit ? 'UNIT-' + unit : null });
   if (f === 'stransfer') return rpc('fmt_store_transfer', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
@@ -784,7 +786,19 @@ const FLOW_FLOOR = { stransfer: { from: '2026-12-12', at: r => r.startAt } };
 /* ROW FILTER PER FMS (2026-12-18): "Store Out to Return Inward" shows only the outwards whose Nature of Dispatch is Repair (the server also lists the
    other returnable natures and any outward with a Target Return date). Same door as the floor above, so the home counts, Score Master and
    follow-ups agree with the list. A new filter = one line here. */
-const FLOW_KEEP = { returnable: r => String(r.nature || '').trim().toLowerCase() === 'repair' };
+const FLOW_KEEP = { returnable: r => String(r.nature || '').trim().toLowerCase() === 'repair',
+  // (2026-12-25) the Waste Sale vehicles are their own FMS "Waste Sale Outward"; Dispatch to Gate Outward keeps the packing ones (fms-flows-gate.js isWasteTrip)
+  dispatchout: r => !FMS_GATE.isWasteTrip(r), wasteout: r => FMS_GATE.isWasteTrip(r),
+  // (2026-12-25) PR to Bill-Check: no Store Inter-Transfer receive and no Repair Return (not purchases; sql/FMS_TRACKING_INWARD_HIDE_TR_REP_MIGRATION.sql)
+  inward: r => !inwHidden_(r) };
+/* a Store Inter-Transfer receive (Nature Transfer / note Inter-Transfer; without the SQL: its TF/IN or TG/IN number) or a Repair Return
+   (Nature Repaired / Return, or the gate entry came through Pending Returnable = refType REPAIR) */
+const inwHidden_ = r => {
+  const nat = String(r.nature || '').trim().toLowerCase();
+  if (r.interTransfer || nat === 'transfer' || /\/T[FG]\/IN\//i.test(String(r.docNo || ''))) return true;
+  if (nat === 'repaired' || nat === 'repair' || nat === 'return' || r.gateRefType === 'REPAIR' || String(r.refType || '').toUpperCase() === 'REPAIR') return true;
+  return false;
+};
 const istDay = v => { try { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); } catch (e) { return ''; } };
 function askWith(f, from, to, unit, o) {
   o = o || {};

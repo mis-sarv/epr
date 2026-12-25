@@ -182,6 +182,7 @@ body:has(.sv-ov) #sv-fsearch{display:none}
 .sv-ov{bottom:var(--kb,0px);transition:background .26s,bottom .22s cubic-bezier(.32,.72,0,1)}
 .sv-sheet{max-height:calc(92dvh - var(--kb,0px))}
 .sv-sb .sv-kind{margin:2px 16px 0}
+#sv-kindhome{margin-top:6px}
 .sv-sfoot{flex:0 0 auto;padding:8px 14px calc(10px + var(--sab));border-top:.5px solid var(--sep);background:var(--bg)}
 body.sv-kbopen .sv-sfoot{padding-bottom:8px}
 .sv-sfoot .sv-sbar{margin:0;height:48px;border-radius:999px;padding:0 6px 0 16px;background:var(--card);border:.5px solid var(--sep);box-shadow:0 6px 20px -10px rgba(0,0,0,.35)}
@@ -257,6 +258,7 @@ body.sv-kbopen #sarvAppBack{display:none !important}
       <div class="sv-seg" role="tablist" aria-label="Store">
         <button data-store="STORE 1">Store 1</button><button data-store="STORE 2">Store 2</button><button data-store="">Both</button>
       </div>
+      <div class="sv-seg sv-kind" id="sv-kindhome" role="tablist" aria-label="Stock or non-stock"></div>
       <div id="sv-chips"></div>
     </div>
     <div id="sv-pull"></div>
@@ -273,7 +275,7 @@ body.sv-kbopen #sarvAppBack{display:none !important}
 <script src="fabric-fields.js?v=20261218h"></script>
 <script src="brand-fields.js?v=20261218a"></script>
 <script src="store-core.js?v=20261225c"></script>
-<script src="stock-view.js?v=20261225j"></script>
+<script src="stock-view.js?v=20261225k"></script>
 <script src="app-back.js?v=20261203a"></script>
 <script>
 /* BOTTOM SEARCH BAR: keep it just above the phone keyboard. Android Chrome shrinks the page itself (interactive-widget=resizes-content);

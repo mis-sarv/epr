@@ -188,7 +188,18 @@
   }
 
   /* ── the main screen ── */
-  function shown() { return L.svFilter(S.rows, { store: S.store, q: S.q, filters: S.filters, showInactive: S.showInactive, attrs: S.attrs, match: match }); }
+  /* STOCK / NON-STOCK on the home page (2026-12-25): the same All / Stock / Non-Stock choice as the category sheet (S.catKind, kept on
+     the device), so the summary tiles, the category buttons, a search and the CSV follow it. shownAll() = before that choice. */
+  var KINDS = [{ k: 'all', l: 'All' }, { k: 'stock', l: 'Stock' }, { k: 'nostock', l: 'Non-Stock' }];
+  function kindOk(r) { return S.catKind === 'stock' ? !r.noStock : S.catKind === 'nostock' ? r.noStock : true; }
+  function shownAll() { return L.svFilter(S.rows, { store: S.store, q: S.q, filters: S.filters, showInactive: S.showInactive, attrs: S.attrs, match: match }); }
+  function shown() { return shownAll().filter(kindOk); }
+  function paintKind(all) {
+    var seg = $('sv-kindhome'); if (!seg) return;
+    if (!KINDS.some(function (x) { return x.k === S.catKind; })) S.catKind = 'all';
+    var nNs = all.filter(function (r) { return r.noStock; }).length, cnt = { all: all.length, stock: all.length - nNs, nostock: nNs };
+    seg.innerHTML = KINDS.map(function (x) { return '<button data-kind="' + x.k + '" role="tab" aria-selected="' + (S.catKind === x.k) + '"' + (S.catKind === x.k ? ' class="on"' : '') + '>' + x.l + ' · ' + fq(cnt[x.k]) + '</button>'; }).join('');
+  }
   function storeName(s) { return s === 'STORE 1' ? 'Store 1' : s === 'STORE 2' ? 'Store 2' : 'Both stores'; }
   function paintTop() {
     var b = $('sv-refresh'); if (b) b.classList.toggle('spin', !!S.loading);
@@ -197,9 +208,10 @@
   }
   function paint() {
     paintTop();
-    [].forEach.call(document.querySelectorAll('.sv-seg button'), function (b) { b.classList.toggle('on', b.getAttribute('data-store') === S.store); });
+    [].forEach.call(document.querySelectorAll('.sv-seg button[data-store]'), function (b) { b.classList.toggle('on', b.getAttribute('data-store') === S.store); });
     var fl = $('sv-fbtn'); if (fl) { var n = S.filters.length + Object.keys(S.attrs).filter(function (k) { return S.attrs[k]; }).length + (S.showInactive ? 1 : 0); fl.querySelector('i').textContent = n ? n : ''; fl.classList.toggle('on', !!n); }
-    var rows = shown(), cats = L.svCats(rows, S.store);
+    var all = shownAll(), rows = all.filter(kindOk), cats = L.svCats(rows, S.store);
+    paintKind(all);
     var chips = S.filters.map(function (k) { var f = L.SV_FILTERS.filter(function (x) { return x.key === k; })[0]; return f ? '<button class="sv-chip on" data-unf="' + esc(k) + '">' + esc(f.label) + ' ' + ICON.close + '</button>' : ''; }).join('')
       + ['make', 'size', 'mat'].map(function (k) { return S.attrs[k] ? '<button class="sv-chip on" data-unattr="' + k + '">' + esc(S.attrs[k]) + ' ' + ICON.close + '</button>' : ''; }).join('');
     $('sv-chips').innerHTML = chips;
@@ -263,9 +275,8 @@
     var inp = body.querySelector('input'), box = body.querySelector('.sv-cl'), sr = body.querySelector('.sv-sortrow'), seg = body.querySelector('.sv-kind');
     /* STOCK / NON-STOCK buttons (2026-12-25): All / Stock / Non-Stock items inside the category, each with its count; the choice is
        remembered on this device (S.catKind in the prefs) and works on top of the main filters and the search. */
-    var KINDS = [{ k: 'all', l: 'All' }, { k: 'stock', l: 'Stock' }, { k: 'nostock', l: 'Non-Stock' }];
     if (!KINDS.some(function (x) { return x.k === S.catKind; })) S.catKind = 'all';
-    seg.addEventListener('click', function (e) { var b = e.target.closest('[data-kind]'); if (!b) return; S.catKind = b.getAttribute('data-kind'); savePref(); body.scrollTop = 0; draw(); });
+    seg.addEventListener('click', function (e) { var b = e.target.closest('[data-kind]'); if (!b) return; S.catKind = b.getAttribute('data-kind'); savePref(); body.scrollTop = 0; draw(); paint(); });
     /* BOTTOM SEARCH (2026-12-25, like the main page): the sheet's search box moves out of the scrolling part into a footer of the
        sheet, so it stays at the bottom; the sheet ends above the phone keyboard (stock-view.html: .sv-ov bottom = --kb). */
     var sbar = body.querySelector('.sv-sbar'), foot = document.createElement('div');
@@ -509,6 +520,7 @@
     $('sv-main').hidden = false;
     $('sv-q').addEventListener('input', function () { S.q = this.value; paint(); });
     document.querySelector('.sv-seg').addEventListener('click', function (e) { var b = e.target.closest('[data-store]'); if (!b) return; S.store = b.getAttribute('data-store'); savePref(); paint(); });
+    var kh = $('sv-kindhome'); if (kh) kh.addEventListener('click', function (e) { var b = e.target.closest('[data-kind]'); if (!b) return; S.catKind = b.getAttribute('data-kind'); savePref(); paint(); if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' }); });
     $('sv-fbtn').addEventListener('click', openFilters);
     $('sv-refresh').addEventListener('click', function () { load(true); });
     $('sv-csv').addEventListener('click', csv);

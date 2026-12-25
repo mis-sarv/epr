@@ -1,7 +1,7 @@
 /* ════════════════════════════════════════════════════════════════════════════════════════════════
    FMS TRACKING: the five gate / store flows        (fms-tracking.html loads this BEFORE its own script)
    ────────────────────────────────────────────────────────────────────────────────────────────────
-   Gate Inward · Store to Gate Outward · Dispatch to Gate Outward · Visitor · Returnable.
+   Gate Inward · Store to Gate Outward · Dispatch to Gate Outward · Waste Sale Outward (2026-12-25) · Visitor · Returnable.
    Server: sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql (fmt_gate_inward / fmt_store_out / fmt_dispatch_out / fmt_visitor /
    fmt_returnable). Spec: docs/superpowers/specs/2026-12-10-fms-tracking-gate-flows-design.md.
    Same shape as FLOWS in fms-tracking.html: steps { code, label, doer, read(row) → { st, at, by, who, lines, items, planAt } }.
@@ -137,6 +137,66 @@
     hay: r => { const L = st_(r, 'SLIP') || {}; return [r.vehicle, r.dkNo, r.dispNo, r.outwardNo, r.party].concat((L.slips || []).flatMap(x => [x.no, x.party, x.to, x.by])); }
   };
 
+  /* ── 3b. WASTE SALE OUTWARD (2026-12-25, sql/FMS_TRACKING_WASTE_OUT_MIGRATION.sql) ─────────────────────────────────────
+     The Waste Sale vehicles, split out of "Dispatch to Gate Outward": the same report (fmt_dispatch_out, one row per Dharam
+     Kanta slip), the page keeps the waste rows here and the others there (isWasteTrip: FLOW_KEEP in fms-tracking.html).
+     A trip is WASTE when its Dharam Kanta slip was allotted to Waste Others, or its Out entry was made in Out From Waste Entry
+     (WSG), or (an older slip with no allotment) it carries Waste Sale bills and no packing slip.
+       DK (Tare) → Waste Sale Bill → Out DK (WSG) → Waste Tempo-Bill → Tempo-Bill Freight → Gate Out */
+  const isWasteTrip = r => {
+    const L = st_(r, 'SLIP') || {};
+    if (r.allot === 'WASTE' || r.dispKind === 'WASTE') return true;
+    if (r.allot === 'PACKING' || r.dispKind) return false;
+    return !(L.slips || []).length && (L.waste || []).length > 0;
+  };
+  const wasteBills = r => ((st_(r, 'SLIP') || {}).waste || []);
+  const wasteout = {
+    label: 'Waste Sale Outward', color: '#8e8e93', noun: 'vehicles', one: 'Dharam Kanta slip', head: 'Vehicle / DK',
+    about: 'DK → Waste Sale Bill → Out DK (WSG) → Waste Tempo-Bill → Freight → Gate Out',
+    info: r => { const tb = r.wasteTb || {};
+      return [['Vehicle', r.vehicle || '-'], ['Dharam Kanta slip', r.dkNo], ['Gate', gateName(r.gate)], ['Tare', num((st_(r, 'DK') || {}).tare) + ' Kg'],
+        ['Waste Sale bills', wasteBills(r).map(x => x.no).join(', ') || 'None yet'], ['Party', [...new Set(wasteBills(r).map(x => x.party).filter(Boolean))].join(', ') || r.party || '-'],
+        ['Out From Waste Entry', r.dispNo || 'Not at the gate yet'], ['Waste Tempo-Bill', tb.billNo ? tb.billNo + (tb.cancelled ? ' (cancelled)' : '') : 'Not made yet']]; },
+    steps: [
+      { code: 'DK', label: 'Dharam Kanta (Tare)', doer: 'Gate guard', read: r => { const s = st_(r, 'DK');
+          return { st: 'done', at: tim(s.at), by: s.by, lines: ['Slip ' + r.dkNo + ' · Tare ' + num(s.tare) + ' Kg' + (r.allot === 'WASTE' ? ' · allotted to Waste' : '')] }; } },
+      { code: 'WASTE_BILL', label: 'Waste Sale Bill', doer: 'Waste Sale', read: r => {
+          const items = wasteBills(r).map(x => ({ at: tim(x.at), by: x.by, txt: 'Waste Sale ' + x.no + ' · ' + (x.party || '-') + ' · ' + num(x.kg) + ' Kg' })).sort((a, b) => a.at - b.at);
+          const last = items.length ? items[items.length - 1] : null, out = st_(r, 'OUT_DK');
+          const lines = items.length ? [items.length + ' bill' + (items.length === 1 ? '' : 's') + ' · ' + num(wasteBills(r).reduce((t, x) => t + (Number(x.kg) || 0), 0)) + ' Kg'] : [];
+          if (out && !items.length) return { st: 'na', lines: ['No Waste Sale bill on this trip'], items };
+          if (out) return { st: 'done', at: last.at, by: [...new Set(items.map(x => x.by).filter(Boolean))].join(', '), lines, items };
+          return { st: 'wait', running: !!items.length, lines: items.length ? lines.concat(['Last at ' + fmt(last.at)]) : ['No bill yet'], items }; } },
+      { code: 'OUT_DK', label: 'Out DK (WSG)', doer: 'Gate guard', read: r => { const s = st_(r, 'OUT_DK');
+          if (!s) return { st: 'wait', lines: ['Not weighed out at the gate yet (Out From Waste Entry)'] };
+          const ap = s.approval === 'PENDING' ? 'approval waiting' : s.approval === 'APPROVED' ? 'approved' : s.approval === 'REJECTED' ? 'approval REJECTED' : '';
+          const ls = [(r.dispNo || '') + ' · Gross ' + num(s.gross) + ' · Net ' + num(s.net) + ' Kg' + (s.diff != null ? ' · Diff ' + num(s.diff) + ' Kg' : '') + (ap ? ' · ' + ap : '')];
+          if (s.approval === 'REJECTED') return { st: 'rej', at: tim(s.at), by: s.by, lines: ls };
+          if (s.approval === 'PENDING') return { st: 'wait', running: true, lines: ls };
+          return { st: 'done', at: tim(s.at), by: s.by, lines: ls }; } },
+      { code: 'WASTE_TB', label: 'Waste Tempo-Bill', doer: 'Waste Sale', read: r => { const tb = r.wasteTb;
+          if (r.self) return { st: 'na', lines: ['Own vehicle: no Tempo-Bill'] };
+          if (tb && tb.billNo && !tb.cancelled) return { st: 'done', at: tim(tb.at), by: String(tb.by || '').replace(/^AUTO · /, ''),
+            lines: [tb.billNo + (tb.auto ? ' · saved automatically' : '') + (tb.rev ? ' · revised ' + tb.rev + 'x' : '') + (tb.diff != null && Math.abs(Number(tb.diff)) > 25 ? ' · WEIGHT DIFFERENCE ' + num(tb.diff) + ' Kg' : '')] };
+          if (tb && tb.cancelled) return { st: 'wait', lines: [tb.billNo + ' was cancelled' + (tb.cancelReason ? ': ' + tb.cancelReason : '') + '; a new bill is made when the trip closes again'] };
+          return { st: 'wait', lines: [st_(r, 'OUT_DK') ? 'Made by itself once the trip closes (Kanta Gross in + a bill)' : 'After the Out DK'] }; } },
+      { code: 'WASTE_FREIGHT', label: 'Tempo-Bill Freight', doer: 'Waste Sale', read: r => { const tb = r.wasteTb;
+          if (r.self) return { st: 'na', lines: ['Own vehicle'] };
+          if (!tb || !tb.billNo || tb.cancelled) return { st: 'wait', lines: ['After the Waste Tempo-Bill'] };
+          const b = String(tb.freightBasis || '').toUpperCase();
+          if (!b || b === 'PENDING') return { st: 'wait', lines: ['Freight not entered yet (WasteEntry › Tempo-Bill)'] };
+          if (b === 'NONE') return { st: 'done', at: tim(tb.freightAt), by: tb.freightBy, lines: ['No freight'] };
+          return { st: 'done', at: tim(tb.freightAt), by: tb.freightBy, lines: [(b === 'PER_KG' ? 'Rs ' + num(tb.freightRate) + ' per Kg' : 'Fixed') + ' · Rs ' + num(tb.freight)] }; } },
+      { code: 'GATE_OUT', label: 'Gate Out', doer: 'Gate guard', read: r => { const s = st_(r, 'GATE_OUT');
+          return s ? { st: 'done', at: tim(s.at), by: s.by, lines: [[s.gateNo].filter(Boolean).join(' · ')].filter(Boolean) } : { st: 'wait' }; } }
+    ],
+    title: r => r.vehicle || '-',
+    sub: r => ['DK ' + r.dkNo, gateName(r.gate), r.dispNo ? r.dispNo : '', (r.wasteTb || {}).billNo || ''].filter(Boolean).join(' · '),
+    party: r => [...new Set(wasteBills(r).map(x => x.party).filter(Boolean))].join(', ') || 'No bill yet',
+    hay: r => [r.vehicle, r.dkNo, r.dispNo, (r.wasteTb || {}).billNo, r.party].concat(wasteBills(r).flatMap(x => [x.no, x.party, x.by]))
+  };
+  G.isWasteTrip = isWasteTrip;
+
   /* ── 4. VISITOR ────────────────────────────────────────────────────────────────────────── */
   const visitor = {
     label: 'Visitor', color: '#a2845e', noun: 'visitors', one: 'visitor entry', head: 'Visitor No.', about: 'Visitor in → Approver → Gate Out',
@@ -232,11 +292,12 @@
       (st_(r, 'gateOut') || {}).no, (st_(r, 'gateIn') || {}).no, (st_(r, 'storeIn') || {}).no]
   };
 
-  G.flows = { ginward, storeout, dispatchout, visitor, returnable, stransfer };
+  G.flows = { ginward, storeout, dispatchout, wasteout, visitor, returnable, stransfer };
   G.tat = {
     ginward:     { IN_KANTA: 1, APPR: 1, UNLOADER: 2, STORE: 4, OUT_TARE: 2, GATE_OUT: 1 },
     storeout:    { GATE_OUT: 2 },
     dispatchout: { QUICK_PACK: 2, SLIP: 6, OUT_DK: 2, TEMPO_BILL: 24, TRIPLICATE: 2, GATE_OUT: 1, RECEIVING: 168 },
+    wasteout:    { WASTE_BILL: 6, OUT_DK: 2, WASTE_TB: 2, WASTE_FREIGHT: 24, GATE_OUT: 1 },
     visitor:     { APPR: 1, GATE_OUT: 4 },
     returnable:  { TARGET: 24, REVISE: 0, GATE_IN: 720, UNLOADER: 2, STORE: 4 },
     stransfer:   { GATE_OUT: 2, GATE_IN: 8, STORE_IN: 4 }
