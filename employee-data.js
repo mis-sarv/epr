@@ -35,6 +35,10 @@
 
   /* ── data ──────────────────────────────────────────────────────────────── */
   function unitOf(r) { var m = String(r.unit || '').match(/(\d)/); return m ? 'UNIT-' + m[1] : ''; }
+  /* EMP. CODE + UNIT (2026-12-25, sql/HR_EMP_CODE_PER_UNIT_MIGRATION.sql): Unit-1's 1000 and Unit-2's 1000 are two people, so an employee is
+     found by code AND the chosen unit (byCode), the photo cache is keyed by unit + code (pk) and every call says the unit (x-hr-unit). */
+  var pk = function (r) { return (r.unitN || unitOf(r)) + '|' + r.emp_code; };
+  function byCode(code) { return S.rows.filter(function (x) { return x.emp_code === code && x.unitN === S.unit; })[0]; }
   var isOn = function (r) { return !/^(IN-?ACTIVE|LEFT)$/i.test(String(r.status || '')); };
   function prep(rows) { rows.forEach(function (r) { r.unitN = unitOf(r); r.hay = norm([r.name, r.emp_code, r.mobile].join(' ')); }); return rows; }
   function unitRows() { return S.rows.filter(function (r) { return r.unitN === S.unit && (S.showOff || isOn(r)); }); }
@@ -70,11 +74,11 @@
     catch (e) { return ''; }
   }
   async function photoOf(r) {
-    var k = r.emp_code; if (S.photos.has(k)) return S.photos.get(k);
+    var k = pk(r); if (S.photos.has(k)) return S.photos.get(k);
     var data = '';
     try {
       if (r.photo) data = await toDataUrl(r.photo);
-      else if (r.photoData) { var d = await rpc('ed_one', { p_code: k }); data = (d.row && d.row.photo) || ''; }
+      else if (r.photoData) { var d = await rpc('ed_one', { p_code: r.emp_code }); data = (d.row && d.row.photo) || ''; }
       if (data) data = await downscale(data, 900, 0.9);
     } catch (e) { data = ''; }
     S.photos.set(k, data); return data;
@@ -220,10 +224,10 @@
   function cardAssets(r, photo) { return { photo: photo || '', logo: S.logo || '' }; }
   function cardSvg(tid, r, photo, uid) { return IC.svg(IC.resolve(tid, cfg()), r, cardAssets(r, photo), uid); }
   async function openCard(code) {
-    var r = S.rows.filter(function (x) { return x.emp_code === code; })[0]; if (!r) return;
+    var r = byCode(code); if (!r) return;
     var win = { title: r.name, render: function () {
       var tid = defTpl();
-      setBody('<div class="cardwrap"><div class="idc" id="idc">' + cardSvg(tid, r, S.photos.get(code), 'main') + '</div></div>'
+      setBody('<div class="cardwrap"><div class="idc" id="idc">' + cardSvg(tid, r, S.photos.get(pk(r)), 'main') + '</div></div>'
         + '<div class="tstrip" id="tstrip" aria-label="Templates">' + IC.ORDER.map(function (id) { return '<button type="button" data-act="tplpick" data-t="' + id + '" class="' + (id === tid ? 'on' : '') + '">' + cardSvg(id, r, '', 't' + id) + '<i>' + esc(IC.TEMPLATES[id].name) + '</i></button>'; }).join('') + '</div>'
         + '<div style="text-align:center;color:var(--label2);font-size:13px;padding-bottom:4px">' + esc(IC.TEMPLATES[tid].name) + ' · ' + esc(IC.fileName(r)) + '</div>');
       setFoot('<button type="button" class="btn primary" data-act="pdf" data-code="' + esc(code) + '" style="flex:1">⬇ Download PDF</button>' + (S.me.canEdit ? '<button type="button" class="btn soft" data-act="edit" data-code="' + esc(code) + '">✎ Edit details</button>' : '') + (S.me.isAdmin ? '<button type="button" class="btn soft" data-act="tpl-edit" data-code="' + esc(code) + '">✎ Edit template</button>' : ''));
@@ -232,14 +236,14 @@
     // the logo and the photo arrive after the first paint
     var again = false;
     if (S.logo === '') { await logoData(); again = true; }
-    if (!S.photos.has(code)) { await photoOf(r); again = true; }
+    if (!S.photos.has(pk(r))) { await photoOf(r); again = true; }
     if (again && S.stack[S.stack.length - 1] === win) win.render();
   }
   async function downloadPdf(code) {
-    var r = S.rows.filter(function (x) { return x.emp_code === code; })[0]; if (!r) return;
+    var r = byCode(code); if (!r) return;
     try {
       toast('Making the PDF…');
-      var photo = S.photos.has(code) ? S.photos.get(code) : await photoOf(r); await logoData();
+      var photo = S.photos.has(pk(r)) ? S.photos.get(pk(r)) : await photoOf(r); await logoData();
       var name = await IC.toPdf(cardSvg(defTpl(), r, photo, 'pdf'), r);
       toast('Saved ' + name);
     } catch (e) { toast(errText(e), true); }
@@ -371,7 +375,8 @@
 
   function nextCode() {
     var best = null;
-    S.rows.forEach(function (e) { var m = /^(.*?)(\d+)$/.exec(String(e.emp_code || '')); if (m && (!best || +m[2] > +best[2])) best = m; });
+    // this unit's codes only: the other unit may use the same codes
+    S.rows.forEach(function (e) { if (e.unitN !== S.unit) return; var m = /^(.*?)(\d+)$/.exec(String(e.emp_code || '')); if (m && (!best || +m[2] > +best[2])) best = m; });
     return best ? best[1] + String(+best[2] + 1).padStart(best[2].length, '0') : '1001';
   }
   var STEPS = [
@@ -689,7 +694,7 @@
         chg.photo = link || '';
       }
       await rpc('ed_save', { p_code: A.code, p_emp: chg });
-      toast('Saved ' + A.code); var code = A.code; A = null; S.photos.delete(code);
+      toast('Saved ' + A.code); var code = A.code; A = null; S.photos.delete(S.unit + '|' + code);
       await loadAll(); S.stack.pop(); show();
     } catch (er) { toast(errText(er), true); if (btn) { btn.disabled = false; btn.textContent = 'Save changes'; } }
   }
@@ -699,7 +704,7 @@
   function ov(tid) { E.cfg.tpl = E.cfg.tpl || {}; var o = E.cfg.tpl[tid] = E.cfg.tpl[tid] || {}; o.pal = o.pal || {}; o.slots = o.slots || {}; return o; }
   function slotVal(spec, sid, k) { return spec.slots[sid][k]; }
   var COLS = [['t', 'Text'], ['t2', 'Muted'], ['p', 'Primary'], ['a', 'Accent'], ['#ffffff', 'White'], ['#000000', 'Black']];
-  function previewSvg() { var spec = IC.resolve(E.tid, E.cfg); return IC.svg(spec, E.emp, { photo: S.photos.get(E.emp.emp_code) || '', logo: S.logo || '' }, 'ed', { sel: E.sel || '' }); }
+  function previewSvg() { var spec = IC.resolve(E.tid, E.cfg); return IC.svg(spec, E.emp, { photo: S.photos.get(pk(E.emp)) || '', logo: S.logo || '' }, 'ed', { sel: E.sel || '' }); }
   function repaintPreview() { var p = $('edPv'); if (p) p.innerHTML = previewSvg(); }
   function slotHtml(spec, sid) {
     var s = spec.slots[sid], nm = IC.SLOT_NAMES[sid] || sid, num = function (k, l, st) { return '<div><label>' + l + '</label><input class="inp" type="number" step="' + (st || 0.1) + '" data-e="' + sid + '|' + k + '" value="' + esc(s[k] == null ? '' : s[k]) + '"></div>'; };
@@ -865,7 +870,7 @@
     else if (t.dataset && t.dataset.dd === 'sub_department' && A) { collect(); A.p.designation = ''; repaintForm(); }
     else if (t.id === 'edTpl' && E) { E.tid = t.value; paintEd(); }
     else if (t.id === 'edDef' && E) { E.cfg.def = t.value; }
-    else if (t.id === 'edEmp' && E) { var r = S.rows.filter(function (x) { return x.emp_code === t.value; })[0]; if (r) { E.emp = r; photoOf(r).then(repaintPreview); repaintPreview(); } }
+    else if (t.id === 'edEmp' && E) { var r = byCode(t.value); if (r) { E.emp = r; photoOf(r).then(repaintPreview); repaintPreview(); } }
     else if (t.dataset && t.dataset.e && E && (t.tagName === 'SELECT') && t.dataset.e.split('|')[1] === 'field') { var o = ov(E.tid), sid = t.dataset.e.split('|')[0]; o.slots[sid] = o.slots[sid] || {}; o.slots[sid].field = t.value; paintEd(); }
   });
   $('shX').addEventListener('click', closeAll); $('scrim').addEventListener('click', function () { var w = S.stack[S.stack.length - 1]; if (w && !w.noClose) closeAll(); });
@@ -883,7 +888,8 @@
   (async function start() {
     try { var user = await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'Employee Data' }); if (!user) return; }
     catch (e) { console.error('[Employee Data] gate', e); return; }
-    SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: false } });
+    SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: false }, global: { fetch: function (u, o) {
+      o = o || {}; var h = new Headers(o.headers || {}); if (S.unit) h.set('x-hr-unit', S.unit === 'UNIT-1' ? 'U1' : 'U2'); o.headers = h; return fetch(u, o); } } });
     if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
     paintHome(); openUnit();
     try { await loadAll(); } catch (e) { return; }

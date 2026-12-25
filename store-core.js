@@ -21392,6 +21392,16 @@ async function sarvReportsRead_(build,onPage){
   }
   return {data:rows,error:err,capped:!err};
 }
+/* TRANSFER IN / TRANSFER OUT in Print History (2026-12-25, the user's wish): a Store Inter-Transfer bill is shown with Type TRANSFER OUT
+   (the sending store's Outward) / TRANSFER IN (the receiving store's Inward NB) instead of OUTWARD / INWARD NB, and the Type filter has both.
+   What makes it a Transfer = what it IS (never the text of the series, which the Admin can change): Nature Transfer AND the note the Send /
+   Receive form writes ("Inter-Transfer ..."), or a TF / TG series number (a cancelled bill's note starts with CANCELLED). r.etype keeps the
+   saved entry type, so the NB switch and every other rule keep reading the real one. */
+function sarvRptTransfer_(nature,notes,no){
+  if(!/transfer/i.test(String(nature||'')))return false;
+  return /inter-transfer/i.test(String(notes||''))||/\/T[A-Z]\/(OUT|IN)\//i.test(String(no||''));
+}
+const SARV_RPT_POST={INWARD_ONLY:'INWARD','INWARD NB':'INWARD NB',OUTWARD_ONLY:'OUTWARD',TRANSFER_IN:'TRANSFER IN',TRANSFER_OUT:'TRANSFER OUT'};   // these choices keep only that shown Type
 window.loadReports=async function(){
   const tb=byId('searchResultsBody'),statusEl=byId('searchStatusText');
   if(!tb)return;
@@ -21409,15 +21419,16 @@ window.loadReports=async function(){
     const prog=(what)=>n=>{if(statusEl)statusEl.textContent='Loading '+what+'... '+n+' read';};
     // ── Inward entries ────────────────────────────────────────
     const nbOff=sarvNbOff_();   // NB SWITCH: the INWARD NB bills are left out of the list (and so of its CSV / PDF / Excel)
-    const fetchInward=['ALL','INWARD','INWARD_ONLY','INWARD NB',SARV_IR_TYPE,'PREVIOUS STOCK'].includes(typeF)&&!(nbOff&&typeF==='INWARD NB');
+    const fetchInward=['ALL','INWARD','INWARD_ONLY','INWARD NB',SARV_IR_TYPE,'PREVIOUS STOCK','TRANSFER_IN'].includes(typeF)&&!(nbOff&&typeF==='INWARD NB');
     if(fetchInward){
       const build=()=>{
-        let q=SB.from('inward_entries').select(`id,document_no,entry_type,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,rate,line_total,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
+        let q=SB.from('inward_entries').select(`id,document_no,entry_type,nature_of_inward,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,rate,line_total,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
         q=sarvStoreQ(q);   // this store's entries only (Store 1 / Store 2)
         if(typeF==='INWARD_ONLY')q=q.eq('entry_type','INWARD');
         else if(typeF==='INWARD NB')q=q.eq('entry_type','INWARD NB');
         else if(typeF===SARV_IR_TYPE)q=q.eq('entry_type',SARV_IR_TYPE);
         else if(typeF==='PREVIOUS STOCK')q=q.eq('entry_type','PREVIOUS STOCK');
+        else if(typeF==='TRANSFER_IN')q=q.ilike('nature_of_inward','%transfer%');
         else if(typeF==='INWARD')q=q.in('entry_type',['INWARD','INWARD NB',SARV_IR_TYPE,'PREVIOUS STOCK']);
         if(dateFrom)q=q.gte('receiving_date',dateFrom);
         if(dateTo)q=q.lte('receiving_date',dateTo);
@@ -21428,20 +21439,22 @@ window.loadReports=async function(){
       if(capped)problems.push('Inward list stopped at '+RPT_MAX+' entries: narrow the dates');
       if(data)data.forEach(e=>{
         const lines=e.inward_lines||[];
-        results.push({type:e.entry_type||'INWARD',kind:'inward',no:e.document_no,invoice:e.invoice_no||'—',date:e.receiving_date||e.created_at?.slice(0,10)||'',party:e.supplier_name||e.po_number||'—',receiver:'—',amount:lines.reduce((s,l)=>s+(+l.line_total||0),0),qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
+        const trIn=sarvRptTransfer_(e.nature_of_inward,e.notes,e.document_no);
+        results.push({type:trIn?'TRANSFER IN':(e.entry_type||'INWARD'),etype:e.entry_type||'INWARD',transfer:trIn,kind:'inward',no:e.document_no,invoice:e.invoice_no||'—',date:e.receiving_date||e.created_at?.slice(0,10)||'',party:e.supplier_name||e.po_number||'—',receiver:'—',amount:lines.reduce((s,l)=>s+(+l.line_total||0),0),qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
       });
       // RETURN EXPENSE ROWS: a Return bill's amount is its expense rows (its items are 0). Best-effort: no table = items only.
       await rexAddToAmounts_(results.filter(r=>r.kind==='inward'));
     }
     // ── Outward entries ───────────────────────────────────────
-    const fetchOutward=['ALL','OUTWARD','OUTWARD_ONLY','ISSUE'].includes(typeF);
+    const fetchOutward=['ALL','OUTWARD','OUTWARD_ONLY','ISSUE','TRANSFER_OUT'].includes(typeF);
     if(fetchOutward){
       const build=()=>{
-        let q=SB.from('outward_entries').select(`id,document_no,entry_type,outward_date,gate_pass_no,party_name,receiver_name,notes,created_at,outward_lines(qty,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
+        let q=SB.from('outward_entries').select(`id,document_no,entry_type,nature_of_dispatch,outward_date,gate_pass_no,party_name,receiver_name,notes,created_at,outward_lines(qty,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
         q=sarvStoreQ(q);
         if(typeF==='OUTWARD_ONLY')q=q.eq('entry_type','OUTWARD');
         else if(typeF==='ISSUE')q=q.eq('entry_type','ISSUE');
         else if(typeF==='OUTWARD')q=q.in('entry_type',['OUTWARD','ISSUE']);
+        else if(typeF==='TRANSFER_OUT')q=q.ilike('nature_of_dispatch','%transfer%');
         if(dateFrom)q=q.gte('outward_date',dateFrom);
         if(dateTo)q=q.lte('outward_date',dateTo);
         return q;
@@ -21451,10 +21464,12 @@ window.loadReports=async function(){
       if(capped)problems.push('Outward list stopped at '+RPT_MAX+' entries: narrow the dates');
       if(data)data.forEach(e=>{
         const lines=e.outward_lines||[];
-        results.push({type:e.entry_type||'OUTWARD',kind:'outward',no:e.document_no,invoice:e.gate_pass_no||'—',date:e.outward_date||e.created_at?.slice(0,10)||'',party:e.party_name||'—',receiver:e.receiver_name||'—',amount:0,qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
+        const trOut=sarvRptTransfer_(e.nature_of_dispatch,e.notes,e.document_no);
+        results.push({type:trOut?'TRANSFER OUT':(e.entry_type||'OUTWARD'),etype:e.entry_type||'OUTWARD',transfer:trOut,kind:'outward',no:e.document_no,invoice:e.gate_pass_no||'—',date:e.outward_date||e.created_at?.slice(0,10)||'',party:e.party_name||'—',receiver:e.receiver_name||'—',amount:0,qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
       });
     }
-    if(nbOff)for(let i=results.length-1;i>=0;i--)if(results[i].type==='INWARD NB')results.splice(i,1);
+    if(nbOff)for(let i=results.length-1;i>=0;i--)if((results[i].etype||results[i].type)==='INWARD NB'&&!results[i].transfer)results.splice(i,1);
+    if(SARV_RPT_POST[typeF])for(let i=results.length-1;i>=0;i--)if(results[i].type!==SARV_RPT_POST[typeF])results.splice(i,1);   // INWARD NB / OUTWARD alone no longer hold the Transfers
     // ── PDF links (from shared pdf_documents index) ─────────────
     try{
       const nos=[...new Set(results.map(r=>r.no).filter(Boolean))];
@@ -21500,7 +21515,7 @@ function sarvRenderReports_(){
   if(!tb)return;
   {
     const stF=byId('searchStatusFilter')?.value||'ALL';
-    const rptAll=sarvNbOff_()?sarvReportsAll.filter(r=>r.type!=='INWARD NB'):sarvReportsAll;   // NB SWITCH
+    const rptAll=sarvNbOff_()?sarvReportsAll.filter(r=>(r.etype||r.type)!=='INWARD NB'||r.transfer):sarvReportsAll;   // NB SWITCH
     const filtered=rptAll.filter(r=>scsFilterPass_(r,stF));
     sarvLastReportsFiltered=filtered;
     if(statusEl)statusEl.textContent=sarvStoreLabel()+' · '+filtered.length+' records found'
@@ -21508,7 +21523,7 @@ function sarvRenderReports_(){
       +(sarvReportsProblems.length?' · ⚠ '+sarvReportsProblems.join(' · '):'');
     if(statusEl)statusEl.style.color=sarvReportsProblems.length?'#b91c1c':'';
     if(!filtered.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:30px;color:#94a3b8;">No records found</td></tr>';return;}
-    const tc={'INWARD':'#0284c7','INWARD NB':'#dc2626','OUTWARD':'#166534','ISSUE':'#7c3aed','ISSUE RETURN':'#0e7490','PREVIOUS STOCK':'#b45309'};
+    const tc={'INWARD':'#0284c7','INWARD NB':'#dc2626','OUTWARD':'#166534','ISSUE':'#7c3aed','ISSUE RETURN':'#0e7490','PREVIOUS STOCK':'#b45309','TRANSFER IN':'#0f766e','TRANSFER OUT':'#c2410c'};
     /* RECORD CHANGE APPROVAL (sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql, 2026-12-01): Edit and Cancel are shown to EVERY
        user; pressing one asks the MD for approval (see the block above cancelStoreRecord). A server without the
        migration keeps the old rule: Edit / Delete rights from Admin Panel › Feature Access. */
@@ -21692,11 +21707,20 @@ async function sarvRcrRpcGm_(fn,args){
 }
 const SARV_RCR_GM_ERR={WRONG_PIN:'Wrong PIN. Try again.',TOO_MANY_ATTEMPTS:'Too many wrong PINs for this person. Wait 15 minutes, or ask the MD.',NOT_ON_HOLD:'This bill is no longer on hold.',
   NOT_STEP_USER:'This person cannot check bills at the step that holds this bill.',REQUEST_OPEN:'Another request is already open on this bill.',CANCELLED:'This bill is already cancelled.',
-  PIN_CHECK_UNAVAILABLE:'The PIN could not be checked. Try again.',GM_NO_MIG:'The GM / EA unlock is not set up on the server yet (the Admin must run sql/RCR_GM_HOLD_UNLOCK_MIGRATION.sql).'};
+  PIN_CHECK_UNAVAILABLE:'The PIN could not be checked. Try again.',MD_CHECKED:'The MD has already checked this bill in Bill Check: only the MD can allow the edit now. Press "Ask the MD".',GM_NO_MIG:'The GM / EA unlock is not set up on the server yet (the Admin must run sql/RCR_GM_HOLD_UNLOCK_MIGRATION.sql).'};
 // 'DONE' = the GM / EA unlocked it, 'MD' = ask the MD instead, null = closed
+/* GM UNLOCK AFTER THE MD (2026-12-25, the user's rule; sql/RCR_GM_UNLOCK_AFTER_MD_MIGRATION.sql): once the MD-1 Bill Check step is done
+   (OKAY / DEBIT) the GM / EA can no longer allow the edit with his / her PIN: the box stays (so it is clear why) but "Unlock edit" is OFF and
+   only "Ask the MD" works. The server says it (rcr_hold_info mdChecked, rcr_hold_unlock MD_CHECKED); before that SQL the page reads the
+   bill's own check state from the Print History list (scsMap) as well. */
+function sarvRcrMdChecked_(kind,id,info){
+  if(info&&info.mdChecked)return true;
+  try{const x=scsMap[kind+':'+id];const st=x&&x.steps&&x.steps.MD1&&String(x.steps.MD1.status||'').toUpperCase();return st==='OKAY'||st==='DEBIT';}catch(e){return false;}
+}
 function sarvRcrGmUnlock_(kind,id,no,info){
   return new Promise(resolve=>{
-    const gms=info.users||[], who=info.short||'GM';
+    const mdDone=sarvRcrMdChecked_(kind,id,info);
+    const gms=mdDone?[]:(info.users||[]), who=info.short||'GM';
     const ov=document.createElement('div');ov.className='sarv-ov';ov.style.zIndex='40100';
     const held=!!info.held;
     ov.innerHTML='<div class="card" style="max-width:440px;"><div class="hd">'+(held?escText(no)+' is on HOLD by the '+escText(who):'Edit '+escText(no)+': the '+escText(who)+' can allow it')+'</div><div class="bd">'
@@ -21704,19 +21728,20 @@ function sarvRcrGmUnlock_(kind,id,no,info){
       +(held&&info.remarks?escText(who)+' remark: '+escText(info.remarks)+(info.by?' ('+escText(info.by)+')':'')+'\n\n':'')
       +(held?'The '+escText(who)+' can allow the correction now by entering his / her own PIN. ':'If this bill was entered wrongly, the '+escText(who)+' can allow the correction now by entering his / her own PIN, without waiting for the MD. ')+'The edit then opens one time (within 24 hours) and the bill goes back for checking from the first step.</div>'
       +'<div class="err" data-f="err"></div>'
-      +(gms.length?'<div class="fg"><label>'+escText(who)+' <span class="req">*</span></label><select data-f="gm" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;">'
+      +(mdDone?'<div style="font-size:12px;color:#991b1b;background:#fef2f2;border:1px solid #fca5a5;border-radius:7px;padding:8px 10px;line-height:1.5;"><b>The MD has already checked this bill</b> in Bill Check, so the '+escText(who)+' can no longer allow the edit. Press <b>Ask the MD</b>: the MD approves it on the launcher.</div>'
+      :gms.length?'<div class="fg"><label>'+escText(who)+' <span class="req">*</span></label><select data-f="gm" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;">'
         +(gms.length>1?'<option value="">Choose the '+escText(who)+'</option>':'')+gms.map(x=>'<option value="'+escText(x.uid)+'">'+escText(x.name)+(x.emp?' ('+escText(x.emp)+')':'')+'</option>').join('')+'</select></div>'
         +'<div class="fg"><label>'+escText(who)+'\'s PIN <span class="req">*</span></label><input data-f="pin" data-pin="1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;letter-spacing:.3em;"></div>'
         :'<div style="font-size:12px;color:#b45309;">No user has the '+escText(who)+' Bill Check right. Ask the MD instead.</div>')
       +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b no" data-f="md">Ask the MD instead</button>'
-      +(gms.length?'<button type="button" class="b ok" data-f="ok">Unlock edit</button>':'')+'</div></div>';
+      +(mdDone?'<button type="button" class="b ok" data-f="ok" disabled style="opacity:.45;cursor:not-allowed;" title="The MD has checked this bill: only the MD can allow the edit">Unlock edit</button>':gms.length?'<button type="button" class="b ok" data-f="ok">Unlock edit</button>':'')+'</div></div>';
     document.body.appendChild(ov);
     const f=k=>ov.querySelector('[data-f="'+k+'"]');
     const done=v=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
     const err=m=>{const e=f('err');e.textContent=m;e.style.display=m?'block':'none';};
     let busy=false;
     const go=async()=>{
-      if(busy)return;
+      if(busy||mdDone)return;
       const gm=f('gm')?f('gm').value:'',pin=f('pin')?String(f('pin').value||'').trim():'';
       if(!gm){err('Choose the '+who+'.');return;}
       if(!/^[0-9]{4,8}$/.test(pin)){err('Enter the '+who+'\'s PIN (4 to 8 digits).');f('pin').focus();return;}
@@ -21732,7 +21757,7 @@ function sarvRcrGmUnlock_(kind,id,no,info){
     f('md').addEventListener('click',()=>done('MD'));
     if(f('ok'))f('ok').addEventListener('click',go);
     if(f('gm')&&gms.length===1)f('gm').value=gms[0].uid;
-    setTimeout(()=>{const t=(f('gm')&&!f('gm').value)?f('gm'):f('pin');if(t)t.focus();},30);
+    setTimeout(()=>{const t=mdDone?f('md'):(f('gm')&&!f('gm').value)?f('gm'):f('pin');if(t)t.focus();},30);
   });
 }
 async function sarvRcrAsk_(action,kind,id,no){

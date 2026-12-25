@@ -259,10 +259,29 @@
   /* category sheet: its items, its own search + sort */
   function openCat(cat) {
     var q = '';
-    var body = openSheet(cat, '<div class="sv-sbar"><span>' + ICON.search + '</span><input type="search" placeholder="Search in ' + esc(cat) + '" autocomplete="off" data-no-caps></div><div class="sv-sortrow"></div><div class="sv-cl"></div>');
-    var inp = body.querySelector('input'), box = body.querySelector('.sv-cl'), sr = body.querySelector('.sv-sortrow');
+    var body = openSheet(cat, '<div class="sv-sbar"><span>' + ICON.search + '</span><input type="search" placeholder="Search in ' + esc(cat) + '" autocomplete="off" data-no-caps></div><div class="sv-seg sv-kind" role="tablist" aria-label="Stock or non-stock"></div><div class="sv-sortrow"></div><div class="sv-cl"></div>');
+    var inp = body.querySelector('input'), box = body.querySelector('.sv-cl'), sr = body.querySelector('.sv-sortrow'), seg = body.querySelector('.sv-kind');
+    /* STOCK / NON-STOCK buttons (2026-12-25): All / Stock / Non-Stock items inside the category, each with its count; the choice is
+       remembered on this device (S.catKind in the prefs) and works on top of the main filters and the search. */
+    var KINDS = [{ k: 'all', l: 'All' }, { k: 'stock', l: 'Stock' }, { k: 'nostock', l: 'Non-Stock' }];
+    if (!KINDS.some(function (x) { return x.k === S.catKind; })) S.catKind = 'all';
+    seg.addEventListener('click', function (e) { var b = e.target.closest('[data-kind]'); if (!b) return; S.catKind = b.getAttribute('data-kind'); savePref(); body.scrollTop = 0; draw(); });
+    /* BOTTOM SEARCH (2026-12-25, like the main page): the sheet's search box moves out of the scrolling part into a footer of the
+       sheet, so it stays at the bottom; the sheet ends above the phone keyboard (stock-view.html: .sv-ov bottom = --kb). */
+    var sbar = body.querySelector('.sv-sbar'), foot = document.createElement('div');
+    foot.className = 'sv-sfoot';
+    sbar.insertAdjacentHTML('beforeend', '<button type="button" class="sv-fx" aria-label="Clear the search" title="Clear">✕</button>');
+    foot.appendChild(sbar); body.parentNode.appendChild(foot);
+    inp.setAttribute('enterkeyhint', 'search');
+    var cx = foot.querySelector('.sv-fx');
+    cx.addEventListener('click', function () { inp.value = ''; q = ''; cx.classList.remove('on'); draw(); inp.focus(); });
+    inp.addEventListener('input', function () { cx.classList.toggle('on', !!inp.value); body.scrollTop = 0; });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
     function draw() {
-      var rows = L.svFilter(S.rows, { store: S.store, q: q, filters: S.filters, showInactive: S.showInactive, attrs: S.attrs, cat: cat, match: match });
+      var all = L.svFilter(S.rows, { store: S.store, q: q, filters: S.filters, showInactive: S.showInactive, attrs: S.attrs, cat: cat, match: match });
+      var nNs = all.filter(function (r) { return r.noStock; }).length, cnt = { all: all.length, stock: all.length - nNs, nostock: nNs };
+      seg.innerHTML = KINDS.map(function (x) { return '<button data-kind="' + x.k + '" role="tab" aria-selected="' + (S.catKind === x.k) + '"' + (S.catKind === x.k ? ' class="on"' : '') + '>' + x.l + ' · ' + fq(cnt[x.k]) + '</button>'; }).join('');
+      var rows = all.filter(function (r) { return S.catKind === 'stock' ? !r.noStock : S.catKind === 'nostock' ? r.noStock : true; });
       sr.innerHTML = '<span>' + fq(rows.length) + ' item' + (rows.length === 1 ? '' : 's') + ' · ' + esc(storeName(S.store)) + '</span><select aria-label="Sort">' + L.SV_SORTS.map(function (s) { return '<option value="' + s.key + '"' + (s.key === S.sort ? ' selected' : '') + '>' + esc(s.label) + '</option>'; }).join('') + '</select>';
       sr.querySelector('select').addEventListener('change', function () { S.sort = this.value; savePref(); draw(); });
       box.innerHTML = listHtml(L.svSort(rows, S.sort, S.store));
@@ -276,23 +295,37 @@
     { key: 'stock', html: function (r) {
         if (r.noStock) return '<div class="sv-g"><div class="sv-kv"><span>Stock</span><b>Non-stock item (no balance is kept)</b></div></div>';
         var c = function (v) { return v < -0.0001 ? 'bad' : v > 0.0001 ? 'ok' : ''; };
-        return '<div class="sv-big"><div><span>Store 1</span><b class="' + c(r.s1) + '">' + fq(r.s1) + '</b></div><div><span>Store 2</span><b class="' + c(r.s2) + '">' + fq(r.s2) + '</b></div><div class="t"><span>Total</span><b class="' + c(r.tot) + '">' + fq(r.tot) + '</b></div></div>'
-          + '<div class="sv-g">' + kv('UOM', esc(r.it.uom || '-')) + kv('MSV (min stock)', r.msv == null ? 'not set' : fq(r.msv) + (r.msv > 0 && L.svBal(r, S.store) < r.msv ? ' <u class="w">below by ' + fq(r.msv - L.svBal(r, S.store)) + '</u>' : ''))
-          + kv('Std Order Qty', r.soq == null ? 'not set' : fq(r.soq)) + '</div>';
+        // the three cards are also the STORE FILTER of the Stock ledger below (tap = that store; openItem binds them)
+        var sel = function (st) { return (S.store || '') === st ? ' t' : ''; };
+        return '<div class="sv-big"><button data-lst="STORE 1" class="' + sel('STORE 1') + '"><span>Store 1</span><b class="' + c(r.s1) + '">' + fq(r.s1) + '</b></button><button data-lst="STORE 2" class="' + sel('STORE 2') + '"><span>Store 2</span><b class="' + c(r.s2) + '">' + fq(r.s2) + '</b></button><button data-lst="" class="' + sel('') + '"><span>Total</span><b class="' + c(r.tot) + '">' + fq(r.tot) + '</b></button></div>'
+          + '<div class="sv-bighint">Tap Store 1 / Store 2 / Total to see that store in the Stock ledger below</div>';
       } },
+    // the STOCK LEDGER right under the store cards (2026-12-25, the user's wish); its own heading row names the store + balance now
+    { key: 'moves', lazy: true, html: function () { return '<div class="sv-moves"><div class="sv-empty"><span class="sv-spin"></span>Reading the Stock ledger…</div></div>'; } },
+    /* PENDING PR / PO as a TABLE (2026-12-25): a strip On a PO / In a PR / Total pending, then one row per open document:
+       Document (PO / PR tag + number = tap for its PDF, status · party / purchaser · PR ref under it) | Date + Delivery / Needed by (red
+       "overdue" once that date passed with qty still pending) | Qty | Done | Pending; totals under the table. */
     { key: 'pend', title: 'Pending PR / PO', html: function (r) {
         if (S.pipeErr) return '<div class="sv-note">The PR / PO figures could not be read now. Pull down or tap Refresh.</div>';
-        var docs = r.docs || [];
-        var head = '<div class="sv-g">' + kv('On a PO (to come)', fq(r.po)) + kv('In a PR (no PO yet)', fq(r.pr)) + kv('Total pending', '<b class="blue">' + fq(r.pend) + '</b>') + '</div>';
-        if (!docs.length) return head + '<div class="sv-note">No open PR or PO for this item.</div>';
-        return head + '<div class="sv-docs">' + docs.map(function (d) {
-          var pdf = d.url ? '<button class="sv-pdf" data-pdf="' + esc(d.url) + '" data-name="' + esc(d.no) + '">' + ICON.pdf + ' PDF</button>' : '';
-          return '<div class="sv-doc"><div class="t"><u class="' + (d.type === 'PO' ? 'po' : 'pr') + '">' + esc(d.type) + '</u><b>' + esc(d.no) + '</b>' + pdf + '</div>'
-            + '<div class="s">' + [fdt(d.date), d.status, d.party, d.ref ? (d.type === 'PO' ? 'PR ' : 'Purchaser ') + d.ref : '', d.due ? (d.type === 'PO' ? 'Delivery ' : 'Needed by ') + fdt(d.due) : ''].filter(Boolean).map(esc).join(' · ') + '</div>'
-            + '<div class="q">Qty ' + fq(d.qty) + (d.unit ? ' ' + esc(d.unit) : '') + ' · Done ' + fq(d.done) + ' · <b>Pending ' + fq(d.pending) + '</b></div></div>';
-        }).join('') + '</div>';
+        var docs = r.docs || [], uom = r.it.uom || '', td = new Date(), p2 = function (n) { return String(n).padStart(2, '0'); };
+        var today = td.getFullYear() + '-' + p2(td.getMonth() + 1) + '-' + p2(td.getDate());
+        var strip = '<div class="sv-pstrip"><div><span>On a PO (to come)</span><b class="blue">' + fq(r.po) + '</b></div><div><span>In a PR (no PO yet)</span><b class="w">' + fq(r.pr) + '</b></div><div class="t"><span>Total pending</span><b>' + fq(r.pend) + (uom ? ' <small>' + esc(uom) + '</small>' : '') + '</b></div></div>';
+        if (!docs.length) return strip + '<div class="sv-note">No open PR or PO for this item.</div>';
+        var tq = 0, tdn = 0, tp = 0;
+        var rows = docs.map(function (d) {
+          tq += Number(d.qty) || 0; tdn += Number(d.done) || 0; tp += Number(d.pending) || 0;
+          var no = esc(d.no || '-'), tag = '<u class="' + (d.type === 'PO' ? 'po' : 'pr') + '">' + esc(d.type) + '</u> ';
+          var link = d.url ? '<button class="sv-lbill" data-pdf="' + esc(d.url) + '" data-name="' + esc(d.no) + '">' + no + ' ' + ICON.pdf + '</button>' : '<span class="sv-lno">' + no + '</span>';
+          var sub = [d.status, d.party, d.ref ? (d.type === 'PO' ? 'PR ' : 'Purchaser ') + d.ref : ''].filter(Boolean).map(esc).join(' · ');
+          var due = String(d.due || '').slice(0, 10), late = due && due < today && Number(d.pending) > 0;
+          return '<tr><td class="b">' + tag + link + (sub ? '<span class="sv-lsub">' + sub + '</span>' : '') + '</td>'
+            + '<td class="d2">' + esc(fdt(d.date) || '-') + (due ? '<span class="sv-lsub' + (late ? ' late' : '') + '">' + 'Due <span style="white-space:nowrap">' + esc(fdt(due)) + '</span>' + (late ? '<br>overdue' : '') + '</span>' : '') + '</td>'
+            + '<td class="n">' + fq(d.qty) + '</td><td class="n i">' + fq(d.done) + '</td><td class="n bal">' + fq(d.pending) + '</td></tr>';
+        }).join('');
+        return strip + '<div class="sv-ledger"><div class="sv-ltw"><table class="sv-led sv-pend"><thead><tr><th>Document</th><th>Date</th><th class="n">Qty</th><th class="n">Done</th><th class="n">Pending</th></tr></thead>'
+          + '<tbody>' + rows + '</tbody><tfoot><tr><td colspan="2">Total of ' + docs.length + ' document' + (docs.length === 1 ? '' : 's') + '</td><td class="n">' + fq(tq) + '</td><td class="n i">' + fq(tdn) + '</td><td class="n">' + fq(tp) + '</td></tr></tfoot></table></div>'
+          + '<div class="sv-note">Tap a document number for its PDF. Due = the PO delivery date / the date the PR is needed by. Qty = ordered on the PO / asked in the PR, Done = received / ordered so far, Pending = still to come' + (uom ? ' (' + esc(uom) + ')' : '') + '.</div></div>';
       } },
-    { key: 'moves', title: 'Last movements', lazy: true, html: function () { return '<div class="sv-moves"><div class="sv-empty"><span class="sv-spin"></span>Reading…</div></div>'; } },
     { key: 'info', title: 'Item details', html: function (r) {
         var it = r.it;
         return '<div class="sv-g">' + kv('Item Code', esc(it.item_code || '-')) + kv('Category', esc(it.category || '-')) + kv('Description', esc(it.description || '-'))
@@ -303,41 +336,106 @@
   function kv(k, v) { return '<div class="sv-kv"><span>' + esc(k) + '</span><b>' + v + '</b></div>'; }
   function openItem(id) {
     var r = S.rows.filter(function (x) { return x.id === String(id); })[0]; if (!r) return;
-    var body = openSheet(r.it.name || 'Item', SV_SECTIONS.map(function (s) { return (s.title ? '<div class="sv-h">' + esc(s.title) + '</div>' : '') + '<div data-sec="' + s.key + '">' + s.html(r) + '</div>'; }).join(''));
+    var body = openSheet(r.it.name || 'Item', SV_SECTIONS.map(function (s) { var h = s.html(r); if (!h) return ''; return (s.title ? '<div class="sv-h">' + esc(s.title) + '</div>' : '') + '<div data-sec="' + s.key + '">' + h + '</div>'; }).join(''));
     bindPdf(body);
-    loadMoves(r, body.querySelector('[data-sec="moves"]'));
+    var mvBox = body.querySelector('[data-sec="moves"]');
+    loadMoves(r, mvBox, 0, S.store || '');
+    // STORE CARDS = the ledger's store filter (only this sheet; the main page's Store switch is not changed)
+    [].forEach.call(body.querySelectorAll('.sv-big [data-lst]'), function (c) {
+      c.addEventListener('click', function () {
+        var st = c.getAttribute('data-lst');
+        [].forEach.call(body.querySelectorAll('.sv-big [data-lst]'), function (x) { x.classList.toggle('t', x === c); x.setAttribute('aria-pressed', x === c); });
+        if (mvBox) {
+          mvBox.innerHTML = '<div class="sv-empty"><span class="sv-spin"></span>Reading ' + esc(storeName(st)) + '…</div>';
+          loadMoves(r, mvBox, 0, st);
+          var h = mvBox.previousElementSibling, to = h && h.classList.contains('sv-h') ? h : mvBox; try { if (to.scrollIntoView) to.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) { }
+        }
+      });
+    });
   }
-  // the last 20 movements of the item (both stores), each with its bill PDF
-  async function loadMoves(r, box) {
+  /* LAST MOVEMENTS = a LEDGER (2026-12-25, the user's wish: "date-wise in - out - stock at a glance"): one table
+       Date | Bill No. (tap = its bill PDF) | In | Out | Balance
+     newest first; Balance = the stock left AFTER that entry, worked out backwards from the balance now (the same figure as the
+     top of the sheet), so the last row's balance is where the item stood before these entries (shown as "Balance before").
+     It follows the Store segment of the main page (Store 1 / Store 2 / Both; Both adds a Store column). The latest 20 entries,
+     "Show more" reads 50 / 150 / 400. Totals In / Out of the rows shown under the table. A cancelled bill has no lines (store_cancel),
+     so it is never in the ledger, the same as in the balance. */
+  var MV_STEPS = [20, 50, 150, 400];
+  function mvStoreQ(q, store) {
+    if (store === 'STORE 1') return q.eq('store', 'STORE 1');
+    if (store === 'STORE 2') return q.or('store.eq.STORE 2,store.is.null');   // a line with no store = Store 2 (data from before)
+    return q;
+  }
+  async function loadMoves(r, box, n, st) {
     if (!box) return;
+    n = n || MV_STEPS[0];
+    var store = st == null ? (S.store || '') : st, both = !store;
+    box.__mvReq = (box.__mvReq || 0) + 1; var req = box.__mvReq;   // a later card tap wins over an older answer
     try {
       var id = r.it.id;
       var q = await Promise.all([
-        SB.from('inward_lines').select('id,qty,uom,weight,store,inward_entries(document_no,entry_type,receiving_date,supplier_name,nature_of_inward,created_at,notes)').eq('item_id', id).order('id', { ascending: false }).limit(20),
-        SB.from('outward_lines').select('id,qty,uom,weight,store,machine_name,outward_entries(document_no,entry_type,outward_date,party_name,receiver_name,nature_of_dispatch,created_at,notes)').eq('item_id', id).order('id', { ascending: false }).limit(20)
+        mvStoreQ(SB.from('inward_lines').select('id,qty,uom,weight,store,inward_entries(document_no,entry_type,receiving_date,supplier_name,nature_of_inward,created_at,notes)').eq('item_id', id), store).order('id', { ascending: false }).limit(n),
+        mvStoreQ(SB.from('outward_lines').select('id,qty,uom,weight,store,machine_name,outward_entries(document_no,entry_type,outward_date,party_name,receiver_name,nature_of_dispatch,created_at,notes)').eq('item_id', id), store).order('id', { ascending: false }).limit(n)
       ]);
       if (q[0].error) throw q[0].error; if (q[1].error) throw q[1].error;
+      var more = (q[0].data || []).length >= n || (q[1].data || []).length >= n;
       var mv = [];
-      (q[0].data || []).forEach(function (l) { var h = l.inward_entries || {}; if (/^CANCELLED/i.test(h.notes || '')) return; mv.push({ dir: 'IN', no: h.document_no, type: h.entry_type || 'INWARD', date: h.receiving_date || h.created_at, at: h.created_at, who: h.supplier_name, nat: h.nature_of_inward, qty: l.qty, uom: l.uom, store: l.store || 'STORE 2' }); });
-      (q[1].data || []).forEach(function (l) { var h = l.outward_entries || {}; if (/^CANCELLED/i.test(h.notes || '')) return; mv.push({ dir: 'OUT', no: h.document_no, type: h.entry_type || 'OUTWARD', date: h.outward_date || h.created_at, at: h.created_at, who: h.receiver_name || h.party_name, nat: h.nature_of_dispatch, mach: l.machine_name, qty: l.qty, uom: l.uom, store: l.store || 'STORE 2' }); });
-      mv.sort(function (a, b) { return String(b.at || b.date || '').localeCompare(String(a.at || a.date || '')); });
-      mv = mv.slice(0, 20);
+      (q[0].data || []).forEach(function (l) { var h = l.inward_entries || {}; if (/^CANCELLED/i.test(h.notes || '')) return; mv.push({ dir: 'IN', no: h.document_no, type: h.entry_type || 'INWARD', date: h.receiving_date || h.created_at, at: h.created_at || h.receiving_date, who: h.supplier_name, nat: h.nature_of_inward, qty: Number(l.qty) || 0, uom: l.uom, store: l.store || 'STORE 2', lid: l.id }); });
+      (q[1].data || []).forEach(function (l) { var h = l.outward_entries || {}; if (/^CANCELLED/i.test(h.notes || '')) return; mv.push({ dir: 'OUT', no: h.document_no, type: h.entry_type || 'OUTWARD', date: h.outward_date || h.created_at, at: h.created_at || h.outward_date, who: h.receiver_name || h.party_name, nat: h.nature_of_dispatch, mach: l.machine_name, qty: Number(l.qty) || 0, uom: l.uom, store: l.store || 'STORE 2', lid: l.id }); });
+      mv.sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')) || (b.lid - a.lid); });
+      mv = mv.slice(0, n);
+      // the balance AFTER each row, backwards from the balance now
+      var bal = r.noStock ? null : L.svBal(r, store);
+      mv.forEach(function (m) { m.after = bal; if (bal != null) bal = Math.round((bal - (m.dir === 'IN' ? m.qty : -m.qty)) * 1000) / 1000; });
+      var before = bal;
       var nos = mv.map(function (m) { return m.no; }).filter(Boolean), pdf = {};
       if (nos.length) {
-        var p = await SB.from('pdf_documents').select('document_no,variant,public_url,created_at').in('document_no', nos).in('variant', ['SINGLE', 'TWO_PAGE']).order('created_at', { ascending: false });
-        (p.data || []).forEach(function (d) { if (!pdf[d.document_no] || d.variant === 'SINGLE') pdf[d.document_no] = d.public_url; });
+        var uniq = nos.filter(function (x, i) { return nos.indexOf(x) === i; });
+        for (var i = 0; i < uniq.length; i += 150) {   // in pieces: a long list of numbers would make the URL too long
+          var p = await SB.from('pdf_documents').select('document_no,variant,public_url,created_at').in('document_no', uniq.slice(i, i + 150)).in('variant', ['SINGLE', 'TWO_PAGE']).order('created_at', { ascending: false });
+          (p.data || []).forEach(function (d) { if (!pdf[d.document_no] || d.variant === 'SINGLE') pdf[d.document_no] = d.public_url; });
+        }
       }
-      box.innerHTML = mv.length ? '<div class="sv-docs">' + mv.map(function (m) {
-        var b = pdf[m.no] ? '<button class="sv-pdf" data-pdf="' + esc(pdf[m.no]) + '" data-name="' + esc(m.no) + '">' + ICON.pdf + ' Bill</button>' : '';
-        return '<div class="sv-doc"><div class="t"><u class="' + (m.dir === 'IN' ? 'in' : 'out') + '">' + (m.dir === 'IN' ? 'IN' : 'OUT') + '</u><b>' + esc(m.no || '-') + '</b>' + b + '</div>'
-          + '<div class="s">' + [fdt(m.date), m.type, m.store === 'STORE 1' ? 'Store 1' : 'Store 2', m.nat, m.who, m.mach].filter(Boolean).map(esc).join(' · ') + '</div>'
-          + '<div class="q ' + (m.dir === 'IN' ? 'ok' : 'bad') + '">' + (m.dir === 'IN' ? '+' : '−') + fq(m.qty) + ' ' + esc(m.uom || '') + '</div></div>';
-      }).join('') + '</div><div class="sv-note">The last ' + mv.length + ' movements of both stores. The whole history is in ERP › Item Tracker.</div>' : '<div class="sv-note">No movement yet.</div>';
+      if (req !== box.__mvReq) return;
+      if (!mv.length) { box.innerHTML = '<div class="sv-note">No movement yet' + (both ? '' : ' in ' + storeName(store)) + '.</div>'; return; }
+      var uom = r.it.uom || mv[0].uom || '', tin = 0, tout = 0, lastDay = '';
+      var body = mv.map(function (m) {
+        if (m.dir === 'IN') tin += m.qty; else tout += m.qty;
+        var day = fdt(m.date), newDay = day !== lastDay; lastDay = day;
+        var no = esc(m.no || '-');
+        var bill = pdf[m.no] ? '<button class="sv-lbill" data-pdf="' + esc(pdf[m.no]) + '" data-name="' + esc(m.no) + '">' + no + ' ' + ICON.pdf + '</button>' : '<span class="sv-lno">' + no + '</span>';
+        var sub = [m.type === 'INWARD' || m.type === 'OUTWARD' ? '' : m.type, m.nat, m.who, m.mach].filter(Boolean).map(esc).join(' · ');
+        var balCls = m.after == null ? '' : m.after < -0.0001 ? 'bad' : m.after > 0.0001 ? '' : 'zero';
+        return '<tr class="' + (m.dir === 'IN' ? 'in' : 'out') + (newDay ? ' nd' : '') + '">'
+          + '<td class="d">' + (newDay ? esc(day) : '') + '</td>'
+          + '<td class="b">' + (both ? '<u class="sv-lst ' + (m.store === 'STORE 1' ? 's1' : 's2') + '">' + (m.store === 'STORE 1' ? 'S1' : 'S2') + '</u>' : '') + bill + (sub ? '<span class="sv-lsub">' + sub + '</span>' : '') + '</td>'
+          + '<td class="n i">' + (m.dir === 'IN' ? '+' + fq(m.qty) : '') + '</td>'
+          + '<td class="n o">' + (m.dir === 'OUT' ? '−' + fq(m.qty) : '') + '</td>'
+          + '<td class="n bal ' + balCls + '">' + (m.after == null ? '—' : fq(m.after)) + '</td></tr>';
+      }).join('');
+      var cols = 5;   // Both: the store is a small S1 / S2 tag in the bill cell, so the table never runs past a phone screen
+      var nextN = MV_STEPS.filter(function (x) { return x > n; })[0];
+      var nowBal = r.noStock ? null : L.svBal(r, store);
+      // STOCK LEVELS in the ledger's head (2026-12-25, in place of the separate "Stock levels" card): UOM, MSV (red "below by" when the
+      // balance is under it), Std Order Qty, then the balance now
+      var lv = '<div class="sv-lvl"><span>UOM <b>' + esc(uom || '-') + '</b></span>'
+        + '<span>MSV <b>' + (r.msv == null ? 'not set' : fq(r.msv)) + '</b>' + (nowBal != null && r.msv > 0 && nowBal < r.msv ? ' <u class="w">below by ' + fq(r.msv - nowBal) + '</u>' : '') + '</span>'
+        + '<span>Std Order Qty <b>' + (r.soq == null ? 'not set' : fq(r.soq)) + '</b></span></div>';
+      box.innerHTML = '<div class="sv-ledger">' + lv + '<div class="sv-lhead"><b>' + esc(storeName(store)) + '</b><span>Balance now <b>' + (r.noStock ? 'non-stock' : fq(nowBal) + ' ' + esc(uom)) + '</b></span></div>'
+        + '<div class="sv-ltw"><table class="sv-led"><thead><tr><th>Date</th><th>Bill No. <span>(tap = PDF)</span></th>' + '<th class="n">In</th><th class="n">Out</th><th class="n">Balance</th></tr></thead>'
+        + '<tbody>' + body + '</tbody>'
+        + '<tfoot><tr><td colspan="2">Total of these ' + mv.length + ' entr' + (mv.length === 1 ? 'y' : 'ies') + '</td><td class="n i">+' + fq(tin) + '</td><td class="n o">−' + fq(tout) + '</td><td class="n">' + (tin - tout >= 0 ? '+' : '−') + fq(Math.abs(tin - tout)) + '</td></tr>'
+        + (before == null ? '' : '<tr class="bf"><td colspan="' + (cols - 1) + '">Balance before these entries</td><td class="n">' + fq(before) + '</td></tr>') + '</tfoot></table></div>'
+        + (more && nextN ? '<button class="sv-lmore" data-mvmore="' + nextN + '">Show more (last ' + nextN + ')</button>' : '')
+        + '<div class="sv-note">Newest first. Balance = the stock left after that entry (' + esc(uom || 'qty') + '). In green = received, Out red = issued / sent. Tap the Store 1 / Store 2 / Total cards at the top to change the store.'
+        + (more && !nextN ? ' Older entries: ERP › Item Tracker.' : '') + '</div></div>';
       bindPdf(box);
+      var mb = box.querySelector('[data-mvmore]');
+      if (mb) mb.addEventListener('click', function () { mb.disabled = true; mb.textContent = 'Reading…'; loadMoves(r, box, Number(mb.getAttribute('data-mvmore')), store); });
     } catch (e) { box.innerHTML = '<div class="sv-note">' + (S.offline ? 'Offline: the movements are not kept on the phone.' : 'Could not read the movements: ' + esc(e.message || e)) + '</div>'; }
   }
   function bindPdf(el) {
-    [].forEach.call(el.querySelectorAll('.sv-pdf[data-pdf]'), function (b) {
+    [].forEach.call(el.querySelectorAll('.sv-pdf[data-pdf],.sv-lbill[data-pdf]'), function (b) {
       if (b.__b) return; b.__b = 1;
       b.addEventListener('click', function () {
         var u = b.getAttribute('data-pdf'), n = (b.getAttribute('data-name') || 'document') + '.pdf';
@@ -384,7 +482,7 @@
     toast(rows.length + ' items saved as CSV.');
   }
 
-  function savePref() { lsSet(PREF, { store: S.store, filters: S.filters, sort: S.sort, attrs: S.attrs, showInactive: S.showInactive }); }
+  function savePref() { lsSet(PREF, { store: S.store, filters: S.filters, sort: S.sort, attrs: S.attrs, showInactive: S.showInactive, catKind: S.catKind }); }
 
   /* ── pull down to refresh (phone) ── */
   function pull() {
@@ -405,7 +503,7 @@
     var mine = ''; try { mine = (await sarvUserStore_()) || ''; } catch (e) { }
     S.store = p.store != null ? p.store : (mine && !(typeof isAdmin === 'function' && isAdmin()) ? mine : '');
     S.filters = Array.isArray(p.filters) ? p.filters.filter(function (k) { return L.SV_FILTERS.some(function (f) { return f.key === k; }); }) : [];
-    S.sort = p.sort || 'name'; S.attrs = p.attrs || {}; S.showInactive = !!p.showInactive;
+    S.sort = p.sort || 'name'; S.attrs = p.attrs || {}; S.showInactive = !!p.showInactive; S.catKind = p.catKind || 'all';
     var c = lsGet(CACHE); if (c && c.rows) { S.rows = c.rows; S.at = c.at; S.pipeErr = c.pipeErr || ''; }   // show the last data at once, then read fresh
     $('sv-boot').remove();
     $('sv-main').hidden = false;

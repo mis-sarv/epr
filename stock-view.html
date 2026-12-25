@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script src="offline-sync.js?v=20261224l"></script>
+<script src="offline-sync.js?v=20261225a"></script>
 <script src="sync-button.js?v=20261224j" defer></script>
 <script src="sso-preboot.js"></script>
 <script src="sso-gate.js"></script>
@@ -48,7 +48,7 @@ html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-syst
 body{min-height:100dvh;overflow-x:hidden}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;text-align:inherit}
 input,select{font:inherit;color:inherit}
-#sv-app{max-width:760px;margin:0 auto;padding-bottom:calc(30px + var(--sab))}
+#sv-app{max-width:760px;margin:0 auto;padding-bottom:calc(96px + var(--sab))}
 #sv-boot{padding:90px 24px;text-align:center;color:var(--sub)}
 .sv-spin{display:inline-block;width:18px;height:18px;border:2.5px solid var(--fill);border-top-color:var(--tint);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-4px;margin-right:8px}
 @keyframes sp{to{transform:rotate(360deg)}}
@@ -131,8 +131,10 @@ i.blue{color:var(--blue)} i.z{color:var(--sub)}
 .sv-sortrow select{border:0;background:var(--fill);border-radius:8px;padding:5px 8px;font-size:13px;color:var(--tint);font-weight:600;max-width:60%}
 /* detail */
 .sv-big{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:4px 16px 0}
-.sv-big div{background:var(--card);border-radius:12px;padding:10px;text-align:center;box-shadow:var(--shadow)}
-.sv-big div.t{background:var(--tint-bg)}
+.sv-big > *{background:var(--card);border-radius:12px;padding:10px;text-align:center;box-shadow:var(--shadow);border:1.5px solid transparent;transition:transform .12s,background .15s}
+.sv-big > button:active{transform:scale(.97)}
+.sv-big > .t{background:var(--tint-bg);border-color:var(--tint)}
+.sv-bighint{font-size:11.5px;color:var(--sub);text-align:center;margin:6px 16px 0}
 .sv-big span{display:block;font-size:11.5px;color:var(--sub)}
 .sv-big b{display:block;font-size:22px;margin-top:2px;font-variant-numeric:tabular-nums}
 .sv-g{background:var(--card);border-radius:12px;margin:10px 16px 0;overflow:hidden;box-shadow:var(--shadow)}
@@ -164,7 +166,74 @@ i.blue{color:var(--blue)} i.z{color:var(--sub)}
 .sv-toast{max-width:520px;width:100%;background:var(--card2);color:var(--txt);border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);animation:tin .3s}
 .sv-toast.error{background:var(--bad);color:#fff}.sv-toast.warn{background:#FF9500;color:#000}
 @keyframes tin{from{transform:translateY(-30px);opacity:0}}
-@media (prefers-reduced-motion:reduce){.sv-sheet,.sv-ov,.sv-cat{transition:none!important}}
+/* BOTTOM SEARCH BAR (2026-12-25, like the launcher's Find an app): fixed at the bottom middle; with the phone keyboard open it
+   rides just above the keyboard (--kb = the keyboard height from visualViewport, set by the script at the end of the body) */
+#sv-fsearch{position:fixed;left:50%;bottom:calc(14px + var(--sab) + var(--kb,0px));transform:translateX(-50%);z-index:60;width:min(560px,calc(100vw - 28px));transition:bottom .22s cubic-bezier(.32,.72,0,1)}
+#sv-fsearch.kb{bottom:calc(8px + var(--kb,0px))}
+#sv-fsearch .sv-fbar{display:flex;align-items:center;gap:8px;height:52px;padding:0 8px 0 16px;border-radius:999px;background:var(--card);border:.5px solid var(--sep);box-shadow:0 14px 40px -12px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.08);color:var(--txt)}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){#sv-fsearch .sv-fbar{background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}}
+#sv-fsearch .sv-fbar:focus-within{border-color:var(--tint);box-shadow:0 14px 40px -12px rgba(0,0,0,.45),0 0 0 3px var(--tint-bg)}
+#sv-fsearch .sv-fbar > span{color:var(--sub);display:flex;flex:0 0 auto}
+#sv-fsearch input{flex:1;min-width:0;height:100%;border:0;background:none;outline:0;font-size:16px}
+#sv-fsearch .sv-fx{flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:var(--fill);color:var(--sub);display:none;align-items:center;justify-content:center;font-size:15px;font-weight:700}
+#sv-fsearch .sv-fx.on{display:flex}
+body:has(.sv-ov) #sv-fsearch{display:none}
+/* a sheet's own search (category sheet) is a footer of the sheet, same pill look; the sheet ends above the keyboard */
+.sv-ov{bottom:var(--kb,0px);transition:background .26s,bottom .22s cubic-bezier(.32,.72,0,1)}
+.sv-sheet{max-height:calc(92dvh - var(--kb,0px))}
+.sv-sb .sv-kind{margin:2px 16px 0}
+.sv-sfoot{flex:0 0 auto;padding:8px 14px calc(10px + var(--sab));border-top:.5px solid var(--sep);background:var(--bg)}
+body.sv-kbopen .sv-sfoot{padding-bottom:8px}
+.sv-sfoot .sv-sbar{margin:0;height:48px;border-radius:999px;padding:0 6px 0 16px;background:var(--card);border:.5px solid var(--sep);box-shadow:0 6px 20px -10px rgba(0,0,0,.35)}
+.sv-sfoot .sv-sbar:focus-within{border-color:var(--tint);box-shadow:0 0 0 3px var(--tint-bg)}
+.sv-sfoot .sv-fx{flex:0 0 auto;width:34px;height:34px;border-radius:50%;background:var(--fill);color:var(--sub);display:none;align-items:center;justify-content:center;font-size:15px;font-weight:700}
+.sv-sfoot .sv-fx.on{display:flex}
+/* the Back / Apps pill sits above the bar (only while it was never dragged somewhere else) */
+#sarvAppBack:not([style*="bottom: auto"]){bottom:calc(78px + var(--sab) + var(--kb,0px)) !important}
+body.sv-kbopen #sarvAppBack{display:none !important}
+/* STOCK LEDGER of one item (stock-view.js loadMoves): Date | Bill No. (tap = PDF) | In | Out | Balance */
+.sv-ledger{margin:12px 16px 0}
+.sv-lhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:0 4px 6px;font-size:13px;color:var(--sub)}
+.sv-lhead > b{color:var(--txt);font-size:14px}.sv-lhead span b{color:var(--txt)}
+.sv-ltw{background:var(--card);border-radius:12px;overflow-x:auto;box-shadow:var(--shadow)}
+.sv-led{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+.sv-led th{position:sticky;top:0;background:var(--card2);color:var(--sub);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;text-align:left;padding:8px 8px;white-space:nowrap;border-bottom:.5px solid var(--sep)}
+.sv-led th span{text-transform:none;font-weight:600;letter-spacing:0}
+.sv-led td{padding:8px;vertical-align:top;border-bottom:.5px solid var(--sep)}
+.sv-led tr.nd td{border-top:1px solid var(--sep)}
+.sv-led td.d{white-space:nowrap;font-weight:700;font-size:12.5px;color:var(--txt);width:1%}
+.sv-led td.b{min-width:0;overflow-wrap:anywhere}
+.sv-led td.st{font-size:11.5px;font-weight:700;color:var(--sub);width:1%}
+.sv-led .n{text-align:right;white-space:nowrap;width:1%}
+.sv-led td.i{color:var(--ok);font-weight:700}.sv-led td.o{color:var(--bad);font-weight:700}
+.sv-led td.bal{font-weight:800;color:var(--txt);background:var(--tint-bg)}
+.sv-led td.bal.bad{color:var(--bad)}.sv-led td.bal.zero{color:var(--sub)}
+.sv-lbill{display:inline-flex;align-items:center;gap:4px;color:var(--blue);font-weight:700;font-size:13px;text-align:left;text-decoration:underline;text-decoration-color:rgba(10,102,214,.35);text-underline-offset:2px;overflow-wrap:anywhere}
+.sv-lbill svg{flex:0 0 auto;width:14px;height:14px}
+.sv-lbill:active{opacity:.6}
+.sv-lno{font-weight:700;font-size:13px;color:var(--txt)}
+.sv-lst{display:inline-block;font-size:10px;font-weight:800;border-radius:5px;padding:0 5px;margin-right:5px;vertical-align:1px}.sv-lst.s1{background:rgba(52,199,89,.16);color:var(--ok)}.sv-lst.s2{background:var(--bluebg);color:var(--blue)}
+.sv-lsub{display:block;font-size:11.5px;color:var(--sub);margin-top:2px;line-height:1.3}
+.sv-led tfoot td{font-weight:800;background:var(--card2);border-bottom:0}
+.sv-led tfoot tr.bf td{font-weight:700;color:var(--sub);background:var(--card)}
+.sv-lvl{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.sv-lvl span{background:var(--card);border-radius:9px;padding:5px 9px;font-size:12px;color:var(--sub);box-shadow:var(--shadow)}
+.sv-lvl span b{color:var(--txt);font-weight:700;margin-left:2px}
+.sv-pstrip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 16px 10px}
+.sv-pstrip div{background:var(--card);border-radius:12px;padding:9px 8px;text-align:center;box-shadow:var(--shadow)}
+.sv-pstrip div.t{background:var(--tint-bg)}
+.sv-pstrip span{display:block;font-size:11px;color:var(--sub)}
+.sv-pstrip b{display:block;font-size:18px;margin-top:2px;font-variant-numeric:tabular-nums}
+.sv-pstrip b small{font-size:11px;color:var(--sub);font-weight:600}
+.sv-pstrip b.blue{color:var(--blue)}.sv-pstrip b.w{color:var(--warn)}
+.sv-led td.d2{white-space:nowrap;font-size:12.5px;font-weight:600;width:1%}
+.sv-led td.d2 .sv-lsub{white-space:normal}
+.sv-pend th,.sv-pend td{padding:8px 5px}.sv-pend th:first-child,.sv-pend td:first-child{padding-left:9px}.sv-pend th:last-child,.sv-pend td:last-child{padding-right:9px}
+.sv-lsub.late{color:var(--bad);font-weight:700}
+.sv-pend .sv-lbill,.sv-pend .sv-lno{display:inline}
+.sv-lmore{display:block;width:100%;margin-top:10px;height:42px;border-radius:12px;background:var(--fill);color:var(--tint);font-weight:700;font-size:14.5px;text-align:center}
+.sv-lmore:disabled{opacity:.6}
+@media (prefers-reduced-motion:reduce){.sv-sheet,.sv-ov,.sv-cat,#sv-fsearch{transition:none!important}}
 </style>
 </head>
 <body>
@@ -188,21 +257,52 @@ i.blue{color:var(--blue)} i.z{color:var(--sub)}
       <div class="sv-seg" role="tablist" aria-label="Store">
         <button data-store="STORE 1">Store 1</button><button data-store="STORE 2">Store 2</button><button data-store="">Both</button>
       </div>
-      <div class="sv-sbar"><span><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
-        <input id="sv-q" type="search" placeholder="Search any item, code, make…" autocomplete="off" data-no-caps aria-label="Search items"></div>
       <div id="sv-chips"></div>
     </div>
     <div id="sv-pull"></div>
     <div id="sv-sum"></div>
     <div id="sv-body"></div>
+    <!-- the search bar, fixed at the bottom (moves above the phone keyboard) -->
+    <div id="sv-fsearch"><div class="sv-fbar"><span><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+        <input id="sv-q" type="search" enterkeyhint="search" placeholder="Search any item, code, make…" autocomplete="off" data-no-caps aria-label="Search items">
+        <button type="button" class="sv-fx" id="sv-qx" aria-label="Clear the search" title="Clear">✕</button></div></div>
   </div>
 </div>
 
 <script src="series-cfg.js?v=20261223a"></script>
 <script src="fabric-fields.js?v=20261218h"></script>
 <script src="brand-fields.js?v=20261218a"></script>
-<script src="store-core.js?v=20261225a"></script>
-<script src="stock-view.js?v=20261224a"></script>
+<script src="store-core.js?v=20261225c"></script>
+<script src="stock-view.js?v=20261225j"></script>
 <script src="app-back.js?v=20261203a"></script>
+<script>
+/* BOTTOM SEARCH BAR: keep it just above the phone keyboard. Android Chrome shrinks the page itself (interactive-widget=resizes-content);
+   iOS Safari does not, so the keyboard height is read from visualViewport and given to the bar as --kb. Enter / Search closes the keyboard. */
+(function () {
+  var root = document.documentElement, bar = document.getElementById('sv-fsearch'), q = document.getElementById('sv-q'), x = document.getElementById('sv-qx');
+  if (!bar || !q) return;
+  var vv = window.visualViewport, raf = 0;
+  function kb() {
+    raf = 0;
+    var h = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    if (h < 60) h = 0;   // a toolbar showing / hiding is not the keyboard
+    root.style.setProperty('--kb', h + 'px');
+    bar.classList.toggle('kb', h > 0);
+    document.body.classList.toggle('sv-kbopen', h > 0 || document.activeElement === q);
+  }
+  function soon() { if (!raf) raf = requestAnimationFrame(kb); }
+  if (vv) { vv.addEventListener('resize', soon); vv.addEventListener('scroll', soon); }
+  window.addEventListener('resize', soon);
+  q.addEventListener('focus', function () { soon(); setTimeout(soon, 120); setTimeout(soon, 350); });
+  q.addEventListener('blur', function () { setTimeout(soon, 60); setTimeout(soon, 350); });
+  function paintX() { x.classList.toggle('on', !!q.value); }
+  q.addEventListener('input', paintX);
+  // a new search shows its first results: back to the top of the list (the keyboard covers the bottom)
+  q.addEventListener('input', function () { if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); q.blur(); } });
+  x.addEventListener('click', function () { q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); paintX(); q.focus(); });
+  paintX(); kb();
+})();
+</script>
 </body>
 </html>

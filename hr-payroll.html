@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224l"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261225a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
@@ -62,6 +62,11 @@ a{color:var(--blue)}
 .msel label{color:#9EC8E8;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
 .msel select{background:transparent;border:none;color:#fff;font-weight:700;font-size:14px;padding:4px;cursor:pointer;outline:none}
 .msel select option{color:var(--text)}
+.hdr-mid{gap:10px;flex-wrap:wrap}
+.unitsw{display:flex;gap:2px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:3px}
+.usw{color:#cfe3f3;text-decoration:none;font-size:12.5px;font-weight:700;padding:5px 11px;border-radius:6px;white-space:nowrap}
+.usw:hover{background:rgba(255,255,255,.10)}
+.usw.on{background:#fff;color:#0b3a5c}
 .hdr-right{display:flex;align-items:center;gap:8px}
 .hdr-user{color:#cfe3f3;font-size:12px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hbtn{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:7px;padding:7px 12px;font-size:12px;font-weight:700;text-decoration:none;cursor:pointer}
@@ -253,6 +258,7 @@ textarea.paste{width:100%;min-height:120px;padding:10px;border:1.5px dashed var(
     <div class="brand"><h1>SARV INDIA HOME FURNISHING</h1><span>HR & Payroll</span></div>
     <div class="hdr-mid">
       <div class="msel"><label for="monthSel">Month</label><select id="monthSel" onchange="setMonth(this.value)"></select></div>
+      <div class="unitsw" id="unitSw" role="group" aria-label="Unit"></div>
     </div>
     <div class="hdr-right">
       <span class="hdr-user" id="hdrUser"></span>
@@ -334,12 +340,38 @@ function errText(e){
   for (const k in ERR_TEXT) if (e.indexOf(k) >= 0) return ERR_TEXT[k];
   return e;
 }
+/* UNIT-WISE (2026-12-25, sql/HR_UNIT_PAYROLL_MIGRATION.sql + HR_EMP_CODE_PER_UNIT_MIGRATION.sql): the launcher has two buttons, hr-payroll.html?unit=1 and ?unit=2.
+   An employee is Emp. Code + Unit: Unit-1's 1000 and Unit-2's 1000 are two people, so every screen is one unit's (no "both units" view).
+   HR_UNIT ('U1' / 'U2', '' = both units, e.g. opened from the ERP) goes with EVERY call as the header x-hr-unit, so the server
+   lists only that unit's employees and keeps ONE salary run per month AND unit (Compute / Lock of Unit-1 never touch Unit-2). */
+const HR_UNIT = (function(){
+  let v = ''; try { v = new URLSearchParams(location.search).get('unit') || ''; } catch (e) {}
+  v = String(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return (v === '1' || v === 'U1' || v === 'UNIT1' || v === 'I' || v === 'UNITI') ? 'U1' : (v === '2' || v === 'U2' || v === 'UNIT2' || v === 'II' || v === 'UNITII') ? 'U2' : '';
+})();
+const HR_UNIT_LABEL = HR_UNIT === 'U1' ? 'Unit-1' : HR_UNIT === 'U2' ? 'Unit-2' : 'Both units';
+// the same loose reading as the server's hr_unit_key_ (UNIT-1 / UNIT I / U1 / 1 = U1, everything else = U2)
+const hrUnitKey = t => /^(UNIT1|UNITI|U1|1|UNIT01|UNITONE)$/.test(String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '')) ? 'U1' : 'U2';
+// the Unit text a NEW employee gets on this unit's page: the Dropdown Master value of that unit, else UNIT-1 / UNIT-2
+function hrUnitText(){
+  if (!HR_UNIT) return '';
+  const hit = (typeof ddList === 'function' ? ddList('unit') : []).find(v => hrUnitKey(v) === HR_UNIT);
+  return hit || (HR_UNIT === 'U1' ? 'UNIT-1' : 'UNIT-2');
+}
+function hrUnitPaint(){
+  try { document.title = 'HR & Payroll · ' + HR_UNIT_LABEL; } catch (e) {}
+  const box = $('unitSw'); if (!box) return;
+  const href = u => { const q = new URLSearchParams(location.search); if (u) q.set('unit', u); else q.delete('unit'); const qs = q.toString(); return location.pathname.split('/').pop() + (qs ? '?' + qs : '') + location.hash; };
+  box.innerHTML = [['1', 'Unit-1', 'U1'], ['2', 'Unit-2', 'U2']].map(([u, l, k]) =>
+    '<a class="usw' + (HR_UNIT === k ? ' on' : '') + '" href="' + esc(href(u)) + '"' + (HR_UNIT === k ? ' aria-current="page"' : '') + '>' + l + '</a>').join('')
+    + (HR_UNIT ? '' : '<span class="usw on" title="Opened without a unit: both units together. The launcher has one button per unit.">Both</span>');
+}
 async function rpc(fn, args){
   let r;
   try {
     r = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: 'Bearer ' + SUPABASE_ANON },
+      headers: Object.assign({ 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: 'Bearer ' + SUPABASE_ANON }, HR_UNIT ? { 'x-hr-unit': HR_UNIT } : {}),
       body: JSON.stringify(Object.assign({ p_token: SARV_GATE.token }, args || {}))
     });
   } catch (e) { throw new Error('Could not reach the server. Please check the internet connection.'); }
@@ -458,13 +490,30 @@ const VIEWS = [
 (async function boot(){
   // Resolves only when the user may enter; otherwise the gate shows the reason.
   await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'HR & Payroll' });
+  // EMP. CODE + UNIT (2026-12-25, sql/HR_EMP_CODE_PER_UNIT_MIGRATION.sql): the same Emp. Code may be two people, one per unit, so the
+  // page ALWAYS works in one unit. Opened without ?unit= (the ERP's HR leaves): the unit chosen last in this tab, else a chooser.
+  if (!HR_UNIT) {
+    let last = ''; try { last = sessionStorage.getItem('hr_unit_last') || ''; } catch (e) {}
+    const go = u => { const q = new URLSearchParams(location.search); q.set('unit', u); location.replace(location.pathname.split('/').pop() + '?' + q.toString() + location.hash); };
+    if (last === '1' || last === '2') { go(last); return; }
+    $('nav').innerHTML = '';
+    $('view').innerHTML = '<div class="card" style="max-width:520px;margin:40px auto;text-align:center"><h3 style="margin-bottom:6px">Which unit?</h3>'
+      + '<p class="muted" style="margin-bottom:16px">Each unit has its own employees, attendance and salary sheet (the same Emp. Code can be used in both units).</p>'
+      + '<div style="display:flex;gap:12px;justify-content:center"><button class="btn pri" style="min-width:140px;padding:14px" data-u="1">Unit-1</button><button class="btn pri" style="min-width:140px;padding:14px" data-u="2">Unit-2</button></div></div>';
+    $('view').querySelectorAll('[data-u]').forEach(b => b.addEventListener('click', () => go(b.dataset.u)));
+    if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
+    return;
+  }
+  try { sessionStorage.setItem('hr_unit_last', HR_UNIT === 'U1' ? '1' : '2'); } catch (e) {}
   try {
     BOOT = await rpc('hr_bootstrap');
     P = BOOT.perms || {};
     $('hdrUser').textContent = (BOOT.user && BOOT.user.name) || '';
+    hrUnitPaint();
     $('erpBtn').style.display = SARV_GATE.can('HOME_ERP_APP') ? '' : 'none';
     buildMonthSelect();
     buildNav();
+    await hrCfLoad();
     await loadEmployees();
     window.addEventListener('hashchange', route);
     route();
@@ -537,8 +586,9 @@ window.addEventListener('beforeunload', e => {
 
 async function loadEmployees(){
   const d = await rpc('hr_list_employees');
-  S.emps = d.rows || []; S.empMap = {};
+  S.emps = d.rows || []; S.empMap = {}; S.otherMap = {};
   S.emps.forEach(e => { S.empMap[e.emp_code] = e; });
+  (d.others || []).forEach(e => { S.otherMap[e.emp_code] = e; });   // the other unit's codes: Emp. Code is ONE series for both units
   $('empList').innerHTML = S.emps.map(e => '<option value="' + esc(e.emp_code) + '">' + esc(e.name) + (e.department ? ' · ' + esc(e.department) : '') + '</option>').join('');
   const depts = [...new Set(S.emps.map(e => e.department).filter(Boolean))].sort();
   $('deptList').innerHTML = depts.map(d => '<option value="' + esc(d) + '">').join('');
@@ -773,6 +823,48 @@ const EMP_FIELDS = [
   ['uan', 'UAN'], ['esic_no', 'ESIC No.'], ['bank_name', 'Bank'], ['bank_ac', 'Bank A/c No.'], ['ifsc', 'IFSC'],
   ['remarks', 'Remarks']
 ];
+/* ═══ CUSTOM EMPLOYEE COLUMNS (2026-12-25, sql/HR_CUSTOM_FIELDS_MIGRATION.sql) ═══
+   Columns the HR team adds in Employees › Sheet edit › + Column. Each becomes an EMP_FIELDS entry at the end of its
+   section, so the New / Edit Employee form, the Profile, Export, Import › Employee Master and the Sheet edit show it
+   with no further code. The server keeps the value in hr_employees.extra[key] and gives it back as a top-level key
+   (hr_cf_hoist_ / hr_cf_sink_), so a custom key is read and saved exactly like a real column. A required column is
+   required on a NEW employee only (reqNew), so old records stay editable. */
+let HR_CF = { on: false, list: [], canManage: false };
+const HR_CF_TYPES = [['text', 'Text'], ['num', 'Number'], ['digits', 'Digits (fixed length)'], ['date', 'Date'], ['time', 'Time'], ['check', 'Yes / No (tick)'], ['select', 'Dropdown list']];
+const HR_CF_IMP = { date: 'date', time: 'time', check: 'flag' };
+function hrCfDef_(f){
+  const o = f.options || {}, base = { cf: 1 };
+  if (f.required) base.reqNew = 1;
+  if (f.type === 'select') { const a = [''].concat(o.list || []); a.cf = 1; if (f.required) a.reqNew = 1; return [f.key, f.label, 'select', a]; }
+  if (f.type === 'digits') base.len = o.len;
+  if (f.type === 'num') { if (o.min != null) base.min = o.min; if (o.max != null) base.max = o.max; if (o.int) base.int = 1; }
+  if (f.type === 'text' && o.max) base.max = o.max;
+  return [f.key, f.label, f.type, base];
+}
+const hrCfIs_ = f => f.length > 1 && f[3] && f[3].cf;
+function hrCfApply(list){
+  for (let i = EMP_FIELDS.length - 1; i >= 0; i--) if (hrCfIs_(EMP_FIELDS[i])) EMP_FIELDS.splice(i, 1);
+  (list || []).filter(f => f.active !== false).forEach(f => {
+    let at = EMP_FIELDS.findIndex(x => x.length === 1 && x[0] === f.section);
+    if (at < 0) at = EMP_FIELDS.findIndex(x => x.length === 1 && x[0] === 'Job');
+    let end = EMP_FIELDS.findIndex((x, i) => i > at && x.length === 1); if (end < 0) end = EMP_FIELDS.length;
+    EMP_FIELDS.splice(end, 0, hrCfDef_(f));
+  });
+  // Import › Employee Master: one column per custom field (before the salary pair); a blank cell keeps what is saved
+  try {
+    const imp = IMPORTS.EMPLOYEES, flds = imp.fields.filter(x => !x.cf);
+    const at = flds.findIndex(x => x[0] === 'duty_hours');
+    const add = (list || []).filter(f => f.active !== false).map(f => { const x = [f.key, f.label, [f.label, f.key.replace(/^cf_/, '').replace(/_/g, ' ').toUpperCase()], HR_CF_IMP[f.type]]; x.cf = 1; return x; });
+    flds.splice(at < 0 ? flds.length : at, 0, ...add); imp.fields = flds;
+    if (!imp._cfBuild) { const b = imp.build; imp._cfBuild = b; imp.build = (r, ctx) => { Object.keys(r).forEach(k => { if (/^cf_/.test(k) && (r[k] === '' || r[k] == null)) delete r[k]; }); return b(r, ctx); }; }
+  } catch (e) { console.warn('[HR] custom columns in import:', e.message || e); }
+}
+async function hrCfLoad(){
+  try { const d = await rpc('hr_custom_fields_list'); HR_CF = { on: true, list: d.fields || [], canManage: !!d.canManage }; }
+  catch (e) { HR_CF = { on: false, list: [], canManage: false }; if (!e.setup) console.warn('[HR] custom columns:', e.message || e); }
+  hrCfApply(HR_CF.list);
+  return HR_CF;
+}
 /* The form's fixed lists come from ERP › Master Data › Dropdown Master (table
    sales_dropdowns, which the anon key may read, as printing-lot.html does).
    Same rule as the ERP: the key's rows if it has any, otherwise `def`. Each
@@ -877,7 +969,8 @@ function ddCheck(el, k){
    keeping its prefix and zero padding (1009 → 1010, EMP-009 → EMP-010). */
 function nextEmpCode(){
   let best = null;
-  S.emps.forEach(e => { const m = /^(.*?)(\d+)$/.exec(String(e.emp_code || '')); if (m && (!best || +m[2] > +best[2])) best = m; });
+  // this unit's codes only: the other unit may use the same codes
+  S.emps.forEach(e => { const m =/^(.*?)(\d+)$/.exec(String(e.emp_code || '')); if (m && (!best || +m[2] > +best[2])) best = m; });
   return best ? best[1] + String(+best[2] + 1).padStart(best[2].length, '0') : '1001';
 }
 /* One rule set for the Employee form and Import › Employee Master. keepOf(k)
@@ -886,7 +979,7 @@ function nextEmpCode(){
    nothing is required; on the form Code and Name always are. */
 function empRuleError(p, isNew, keepOf, blankKeeps){
   for (const [k, label, type, opt] of EMP_FIELDS.filter(f => f.length > 1)) {
-    const o = (opt && !Array.isArray(opt)) ? opt : {}, v = p[k];
+    const o = (opt && !Array.isArray(opt)) ? opt : (opt && opt.reqNew ? { reqNew: 1 } : {}), v = p[k];
     if (v == null || v === '') { if ((o.req && !blankKeeps) || ((o.req || o.reqNew) && isNew)) return label + ' is required.'; continue; }
     if (type === 'digits' && !new RegExp('^\\d{' + o.len + '}$').test(v)) return label + ' must be exactly ' + o.len + ' digits ("' + v + '").';
     if (type === 'pan' && !/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) return 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter, e.g. ABCDE1234F ("' + v + '").';
@@ -927,7 +1020,7 @@ function renderEmployees(){
     <label style="font-size:12px;display:flex;gap:5px;align-items:center"><input type="checkbox" ${EMPF.missing ? 'checked' : ''} onchange="EMPF.missing=this.checked?1:0;drawEmps()"> No salary yet</label>
     <span class="sp"></span>
     <button class="btn" onclick="exportEmps('csv')">Export CSV</button><button class="btn" onclick="exportEmps('pdf')">Export PDF</button>
-    ${can('HR_EMPLOYEES') ? '<button class="btn pri" onclick="editEmployee()">+ New Employee</button>' : ''}
+    ${can('HR_EMPLOYEES') ? '<button class="btn" onclick="window.HrSheet && HrSheet.open()" title="Edit many employees at once, like an Excel sheet">Sheet edit</button><button class="btn pri" onclick="editEmployee()">+ New Employee</button>' : ''}
   </div>
   <div id="empTbl"></div>`;
   drawEmps();
@@ -1012,9 +1105,10 @@ function fieldHtml(f, v, isNew){
   if (type === 'select') input = `<select id="${id}">${opt.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o];
     return '<option value="' + esc(val) + '"' + (val === (v || '') ? ' selected' : '') + '>' + esc(lab) + '</option>'; }).join('')}</select>`;
   else if (type === 'class') input = `<select id="${id}">${(BOOT.classes || []).map(c => '<option' + (c.code === (v || 'MONTHLY') ? ' selected' : '') + '>' + esc(c.code) + '</option>').join('')}</select>`;
+  else if (type === 'num') input = `<input id="${id}" type="text" inputmode="decimal" value="${esc(v == null ? '' : v)}" placeholder="${esc(opt && opt.min != null && opt.max != null ? opt.min + ' to ' + opt.max : 'Number')}" oninput="this.value=this.value.replace(/[^0-9.]/g,'')">`;
   else if (type === 'time') input = `<input id="${id}" type="time" value="${esc(v == null ? '' : String(v).slice(0, 5))}">`;
   else input = `<input id="${id}" type="${type === 'date' ? 'date' : 'text'}" value="${esc(v == null ? '' : String(v).slice(0, type === 'date' ? 10 : 500))}" ${opt && opt.list ? 'list="' + opt.list + '"' : ''}${ph ? ' placeholder="' + esc(ph) + '"' : ''}>`;
-  return `<div class="fg"><label for="${id}">${label}${opt && opt.req ? ' *' : ''}</label>${input}</div>`;
+  return `<div class="fg"><label for="${id}">${label}${opt && (opt.req || (opt.reqNew && isNew)) ? ' *' : ''}</label>${input}</div>`;
 }
 /* ═══════════════════ EMPLOYEE WIZARD (section-wise, vertical pipeline) 2026-12-05 ═══
    The New / Edit Employee form opens one section at a time with a vertical
@@ -1369,7 +1463,12 @@ function hrWizCollect(){
 }
 // Per-field rule (shared shape with empRuleError) for section validation.
 function hrFieldErr(f, p, isNew, keepOf){
-  const [k, label, type, opt] = f, o = (opt && !Array.isArray(opt)) ? opt : {}, v = p[k];
+  const [k, label, type, opt] = f, o = (opt && !Array.isArray(opt)) ? opt : (opt && opt.reqNew ? { reqNew: 1 } : {}), v = p[k];
+  if (type === 'num' && v != null && v !== '') { const n = Number(String(v).replace(/,/g, ''));
+    if (isNaN(n)) return label + ' must be a number ("' + v + '").';
+    if (o.min != null && n < o.min) return label + ' must be ' + o.min + ' or more.';
+    if (o.max != null && n > o.max) return label + ' must be at most ' + o.max + '.';
+    if (o.int && n !== Math.trunc(n)) return label + ' must be a whole number.'; }
   if (v == null || v === '') { if (o.req || ((o.req || o.reqNew) && isNew)) return label + ' is required.'; return ''; }
   if (type === 'digits' && !new RegExp('^\\d{' + o.len + '}$').test(v)) return label + ' must be exactly ' + o.len + ' digits ("' + v + '").';
   if (k === 'aadhaar' && window.AadhaarTools && v !== keepOf(k)) {     // a CHANGED number is checked (Verhoeff), so older saved numbers never block an edit
@@ -1417,7 +1516,7 @@ window.hrWizGo = function(i){ if (i > HR_WIZ.step) return; hrWizCollect(); HR_WI
 async function editEmployee(code){
   await loadDropdowns();
   await loadEmployees().catch(() => {});                 // for the Reporting To list
-  const e = code ? (S.empMap[code] || {}) : { emp_code: nextEmpCode(), status: 'ACTIVE', salary_class: 'MONTHLY', emp_category: 'ON ROLL', emp_type: 'COMPANY' };
+  const e = code ? (S.empMap[code] || {}) : { emp_code: nextEmpCode(), status: 'ACTIVE', salary_class: 'MONTHLY', emp_category: 'ON ROLL', emp_type: 'COMPANY', unit: hrUnitText() };
   const ex = (e && e.extra && typeof e.extra === 'object') ? e.extra : {};
   HR_PHOTOS = { photo: ex.photo || '', aadhaar_front: ex.aadhaar_front || '', aadhaar_back: ex.aadhaar_back || '' };
   HR_NOMS = Array.isArray(ex.nominees) ? ex.nominees.map(n => ({ name: n.name || '', relation: n.relation || '', contact: n.contact || '', aadhaar: n.aadhaar || '' })) : [];
@@ -1968,12 +2067,12 @@ async function renderSalary(){
   const run = PAY.run, locked = run && run.status === 'LOCKED';
   const miss = (run && run.missing) || [];
   $('view').innerHTML = `
-  <div class="toolbar"><h2>Salary Sheet · ${monthLabel(S.month)}</h2>
+  <div class="toolbar"><h2>Salary Sheet · ${monthLabel(S.month)} · ${esc(HR_UNIT_LABEL)}</h2>
     ${run ? (locked ? '<span class="badge green">LOCKED by ' + esc(run.locked_by || '') + '</span>' : '<span class="badge amber">DRAFT</span>') : '<span class="badge grey">NOT COMPUTED</span>'}
     <span class="muted" style="font-size:12px">${run && run.computed_at ? 'computed ' + new Date(run.computed_at).toLocaleString('en-IN') + ' by ' + esc(run.computed_by || '') + ' · ' + daysIn(S.month) + '-day month' : ''}</span>
     <span class="sp"></span>
-    ${can('HR_PAYROLL') && !locked ? '<button class="btn pri" onclick="computeMonth(this)">' + (run ? '↻ Recompute' : 'Compute salary') + '</button>' : ''}
-    ${can('HR_LOCK') && run ? (locked ? '<button class="btn warn" onclick="lockMonth(this,false)">Unlock</button>' : '<button class="btn ok" onclick="lockMonth(this,true)">Lock month</button>') : ''}
+    ${can('HR_PAYROLL') && !locked ? '<button class="btn pri" onclick="computeMonth(this)">' + (run ? '↻ Recompute' : 'Compute salary') + (HR_UNIT ? ' (' + HR_UNIT_LABEL + ')' : '') + '</button>' : ''}
+    ${can('HR_LOCK') && run ? (locked ? '<button class="btn warn" onclick="lockMonth(this,false)">Unlock' + (HR_UNIT ? ' (' + HR_UNIT_LABEL + ')' : '') + '</button>' : '<button class="btn ok" onclick="lockMonth(this,true)">Lock month' + (HR_UNIT ? ' (' + HR_UNIT_LABEL + ')' : '') + '</button>') : ''}
   </div>
   ${miss.length ? '<div class="note red"><b>' + miss.length + ' employee(s) are not on this sheet</b> because they have no salary structure (duty hours + salary): '
     + miss.slice(0, 12).map(m => '<a href="javascript:void 0" onclick="openEmployee(\'' + esc(m.emp_code) + '\')">' + esc(m.emp_code) + ' ' + esc(m.name) + '</a>').join(', ') + (miss.length > 12 ? ' and ' + (miss.length - 12) + ' more' : '') + '.</div>' : ''}
@@ -2032,16 +2131,17 @@ function drawSal(){
   $('salTbl').innerHTML = h + '</tbody></table>';
 }
 async function computeMonth(btn){
-  if (PAY && PAY.run && !confirm('Recompute ' + monthLabel(S.month) + ' from the current attendance, salary rows, advances and PF/ESI? Net Cash Paid (AI) is kept.')) return;
+  if (PAY && PAY.run && !confirm('Recompute ' + monthLabel(S.month) + ' (' + HR_UNIT_LABEL + ') from the current attendance, salary rows, advances and PF/ESI? Net Cash Paid (AI) is kept.')) return;
   await busy(btn, async () => {
     const r = await rpc('hr_compute_month', { p_month: S.month });
-    toast(r.count + ' employees computed · Cash ' + fmtR(r.totals.cash) + (r.missing.length ? ' · ' + r.missing.length + ' without salary left out' : ''), 'ok');
+    const cash = r.units ? ['U1', 'U2'].reduce((a, k) => a + Number(((r.units[k] || {}).totals || {}).cash || 0), 0) : (r.totals || {}).cash;
+    toast(HR_UNIT_LABEL + ': ' + r.count + ' employees computed · Cash ' + fmtR(cash) + ((r.missing || []).length ? ' · ' + r.missing.length + ' without salary left out' : ''), 'ok');
     await refreshRuns(); renderSalary();
   });
 }
 async function lockMonth(btn, lock){
-  const msg = lock ? 'Lock ' + monthLabel(S.month) + '? Attendance, advances, PF/ESI and the salary sheet of this month become read-only.'
-                   : 'Unlock ' + monthLabel(S.month) + '? It can then be changed and recomputed. This is recorded in the audit log.';
+  const msg = lock ? 'Lock ' + monthLabel(S.month) + ' for ' + HR_UNIT_LABEL + '? Attendance, advances, PF/ESI and the salary sheet of this month become read-only' + (HR_UNIT ? ' for ' + HR_UNIT_LABEL + ' (the other unit stays open).' : ' for both units.')
+                   : 'Unlock ' + monthLabel(S.month) + ' for ' + HR_UNIT_LABEL + '? It can then be changed and recomputed. This is recorded in the audit log.';
   if (!confirm(msg)) return;
   await busy(btn, async () => { await rpc('hr_lock_month', { p_month: S.month, p_lock: lock }); toast(lock ? 'Month locked' : 'Month unlocked', 'ok'); await refreshRuns(); renderSalary(); });
 }
@@ -2100,7 +2200,7 @@ function payslipHtml(l){
   const e = S.empMap[l.emp_code] || {}, st = BOOT.settings || {};
   const row = (k, v) => '<tr><td>' + k + '</td><td class="n">' + fmtM(v) + '</td></tr>';
   const payable = l.net_cash_paid != null ? l.net_cash_paid : l.cash;
-  return '<div class="slip"><div class="hd"><div><h1>' + esc(st.company || 'SARV INDIA HOME FURNISHING') + '</h1><div>' + esc(st.unit || '') + ' · Salary slip</div></div>'
+  return '<div class="slip"><div class="hd"><div><h1>' + esc(st.company || 'SARV INDIA HOME FURNISHING') + '</h1><div>' + esc(e.unit || st.unit || '') + ' · Salary slip</div></div>'
     + '<div class="m">' + monthLabel(l.pay_month) + '</div></div>'
     + '<div class="info"><div><span>Emp. Code</span><b>' + esc(l.emp_code) + '</b></div><div><span>Name</span><b>' + esc(l.name) + '</b></div>'
     + '<div><span>Father</span>' + esc(e.father_name || '') + '</div><div><span>Department</span>' + esc(l.department || '') + '</div>'
@@ -2176,14 +2276,14 @@ const IMPORTS = {
      Attendance screen is read-only and there is no month-grid import, so
      every hour on the salary sheet traces back to a machine punch. */
   ATT_LONG: { label: 'Attendance: machine data', sheet: 'MACHINE DATA', need: 'HR_ATTENDANCE', headerRow: 1, batch: 1000,
-    hint: 'The only way attendance is entered. One row per punch day from the biometric machine: Date, CODE, TOTAL HOURS (8.5 or 08:30), optional InTime / OutTime / Shift / PRESENT. A row marked A with no hours is saved as 0. Importing a day again overwrites it, which is how a wrong day is corrected.',
+    hint: 'The only way attendance is entered. One row per punch day from the biometric machine: Date, CODE, TOTAL HOURS (8.5 or 08:30), optional InTime / OutTime / Shift / PRESENT. A row marked A with no hours is saved as 0. Importing a day that is already saved asks first: Replace (how a wrong day is corrected) or Exclude, row by row.',
     fields: [['emp_code', 'Emp. Code', ['CODE', 'EMP. CODE', 'EMP CODE', 'EMPCODE'], 'code', 1], ['att_date', 'Date', ['DATE', 'ATT DATE', 'PUNCH DATE'], 'date', 1],
       ['hours', 'Total hours', ['TOTAL HOURS', 'TOTALHOURS', 'HOURS', 'WORK HOURS', 'W.HRS'], 'hours'], ['in_time', 'In time', ['INTIME', 'IN TIME', 'IN']],
       ['out_time', 'Out time', ['OUTTIME', 'OUT TIME', 'OUT']], ['shift', 'Shift', ['SHIFT']], ['present', 'Present (P/A)', ['PRESENT', 'STATUS']]],
     build(r){ if (r.hours == null && /^A/i.test(r.present || '')) r.hours = 0; if (r.hours == null) return null; delete r.present; return r; },
     run: rows => rpc('hr_save_attendance', { p_rows: rows, p_source: 'IMPORT' }) },
   TXNS: { label: 'Advances / food / debit', sheet: 'EMP. EXP', need: 'HR_TXN', headerRow: 1, batch: 300,
-    hint: 'MONTH, DATE, ENTRY TYPE, EMP. CODE, Advance Amount, STATUS, DETAIL, DEBIT BY. Only rows with STATUS = PAID are cut from salary; others come in as PENDING. Entries already saved (same code, date, type, amount, detail) are skipped, so a tab can be imported again safely.',
+    hint: 'MONTH, DATE, ENTRY TYPE, EMP. CODE, Advance Amount, STATUS, DETAIL, DEBIT BY. Only rows with STATUS = PAID are cut from salary; others come in as PENDING. Entries already saved for the same code + date + type are shown before saving: Exclude keeps them, Replace deletes them and saves the file entries (an unchanged entry starts on Exclude), so a tab can be imported again safely.',
     fields: [['pay_month', 'Month', ['MONTH'], 'text'], ['txn_date', 'Date', ['DATE'], 'date', 1], ['entry_type', 'Entry type', ['ENTRY TYPE', 'TYPE'], 'text', 1],
       ['emp_code', 'Emp. Code', ['EMP. CODE', 'EMP CODE', 'CODE'], 'code', 1], ['amount', 'Amount', ['ADVANCE AMOUNT', 'AMOUNT', 'AMT'], 'num', 1],
       ['status', 'Status', ['STATUS']], ['detail', 'Detail', ['DETAIL', 'DETAILS', 'REMARKS']], ['debit_by', 'Debit by', ['DEBIT BY']]],
@@ -2211,7 +2311,7 @@ const IMPORTS = {
      ON ROLL-<Month> sheet (title in row 1, header row 2) is wide enough for the
      letters G / AC / AD / AE / AG to win. impText finds the header row itself. */
   STATUTORY: { label: 'PF / ESI / LWF (ON ROLL register)', sheet: 'ON ROLL-<Month>-26 or PF / ESI / LWF › Export CSV', need: 'HR_TXN', headerRow: 1, month: 'Month of the register', batch: 500,
-    hint: 'Either layout works. The PF / ESI / LWF screen\'s Export CSV: EMP. CODE, PF, ESI, LWF, CHEQUE (NAME is ignored). Or the old ON ROLL sheet: header row 2, G = CODE CASWAL, AC = PF amount, AD = ESI, AE = LWF, AG = NET / cheque. The header row is found by itself; change it below if needed. Re-importing a month overwrites its values.',
+    hint: 'Either layout works. The PF / ESI / LWF screen\'s Export CSV: EMP. CODE, PF, ESI, LWF, CHEQUE (NAME is ignored). Or the old ON ROLL sheet: header row 2, G = CODE CASWAL, AC = PF amount, AD = ESI, AE = LWF, AG = NET / cheque. The header row is found by itself; change it below if needed. Re-importing a month asks first: Replace or Exclude each employee already saved.',
     fields: [['emp_code', 'Emp. Code', ['EMP. CODE', 'EMP CODE', 'CODE', 'CODE CASWAL', 'CODE CASUAL'], 'code', 1, 'G'], ['pf', 'PF (AB)', ['PF', 'PF AMOUNT', 'PF AMT'], 'num', 0, 'AC'],
       ['esi', 'ESI (AC)', ['ESI', 'ESI AMOUNT', 'ESIC'], 'num', 0, 'AD'], ['lwf', 'LWF / Welfare (AD)', ['LWF', 'WELFARE', 'WF'], 'num', 0, 'AE'],
       ['cheque_amt', 'Cheque / net (AG)', ['CHEQUE', 'CHEQ', 'CHEQUE AMOUNT', 'NET', 'NET AMOUNT', 'NET PAY'], 'num', 0, 'AG']],
@@ -2312,7 +2412,13 @@ function toTime(v){
 }
 const toCategory = v => { const s = normHead(v); if (!s) return null; return /CAS/.test(s) ? 'CASUAL' : /ROLL/.test(s) ? 'ON ROLL' : undefined; };
 const toEmpType = v => { const s = normHead(v); if (!s) return null; return /CONTRACT|THEKED/.test(s) ? 'CONTRACTOR' : /COMPANY|COMP|OWN/.test(s) ? 'COMPANY' : undefined; };
+/* a real calendar date only: 31/02 or 13/13 is "unreadable" (undefined), never saved as a wrong day */
 function toISODate(v){
+  const d = toISODate0_(v); if (!d) return d;
+  const [y, m, dd] = d.split('-').map(Number);
+  return (m >= 1 && m <= 12 && dd >= 1 && dd <= new Date(y, m, 0).getDate()) ? d : undefined;
+}
+function toISODate0_(v){
   const s = String(v == null ? '' : v).trim(); if (!s) return null;
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s); if (m) return m[1] + '-' + pad(m[2]) + '-' + pad(m[3]);
   m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/.exec(s);
@@ -2404,22 +2510,58 @@ function impMapAuto(){
     IMP.map[k] = idx;
   });
 }
+/* ═══ IMPORT CHECKS (2026-12-25) ═══════════════════════════════════════════════════════════════
+   1. Every row is checked BEFORE anything is saved; a row that breaks a rule (unreadable date / time, missing column,
+      an Emp. Code that is not an employee of this unit, the same Emp. Code + date twice in the file, the Employee
+      form's rules ...) goes to "Rows with errors" with its reason and is never sent. "Download error rows" gives a
+      CSV with the file's own header and those rows as they were + an ERROR column: fix only them and import that file.
+      Rows the server refuses while saving are added to the same list.
+   2. Rows that are ALREADY saved (same Emp. Code + same date / month: sql/HR_IMPORT_EXISTING_MIGRATION.sql,
+      hr_import_existing) are shown in a popup before saving, saved value next to the file value, each row Replace or
+      Exclude (changed rows start on Replace, identical ones on Exclude). Replace = the server's own overwrite
+      (attendance day, PF / ESI month, salary row, employee); for Advances / food / debit (an entry, not a value) Replace
+      deletes the entries already saved for that Emp. Code + date + type and saves the file's.
+   A new import kind = its IMP_DUP line (key columns, compared columns, the server kind). */
+const IMP_DUP = {
+  EMPLOYEES: { local: true, key: ['emp_code'], label: 'Emp. Code' },
+  STRUCTURES: { kind: 'STRUCTURES', key: ['emp_code', 'effective_from'], cmp: [['duty_hours', 'Duty hr'], ['monthly_salary', 'Salary']], label: 'Applies from' },
+  ATT_LONG: { kind: 'ATTENDANCE', key: ['emp_code', 'att_date'], cmp: [['hours', 'Hours'], ['in_time', 'In'], ['out_time', 'Out'], ['shift', 'Shift']], label: 'Date' },
+  TXNS: { kind: 'TRANSACTIONS', key: ['emp_code', 'txn_date', 'entry_type'], cmp: [['amount', 'Amount'], ['status', 'Status'], ['detail', 'Detail']], multi: true, label: 'Date · type' },
+  STATUTORY: { kind: 'STATUTORY', key: ['emp_code', 'pay_month'], month: true, cmp: [['pf', 'PF'], ['esi', 'ESI'], ['lwf', 'LWF'], ['cheque_amt', 'Cheque']], label: 'Month' }
+};
+const impKeyRow_ = (dup, r, ctx) => dup.month ? Object.assign({ pay_month: ctx.month }, r) : r;
+const impKeyOf_ = (dup, r, ctx) => { const x = impKeyRow_(dup, r, ctx); return dup.key.map(k => k === 'emp_code' ? String(x[k] || '').toUpperCase() : /date|month|from/.test(k) ? String(x[k] || '').slice(0, 10) : String(x[k] == null ? '' : x[k]).trim().toUpperCase()).join('|'); };
+const impNorm_ = (k, v) => {
+  if (v == null || v === '') return '';
+  if (typeof v === 'boolean') return v ? 'YES' : 'NO';
+  if (/time/.test(k)) return String(v).slice(0, 5);
+  if (/date|_from|month/.test(k)) return String(v).slice(0, 10);
+  const n = Number(String(v).replace(/,/g, '')); if (String(v).trim() !== '' && !isNaN(n)) return String(+n.toFixed(4));
+  return String(v).trim().toUpperCase();
+};
+const impShowVal_ = (k, v) => /date|_from|month/.test(k) && v ? (k === 'pay_month' ? monthLabel(String(v).slice(0, 10)) : dmy(String(v).slice(0, 10))) : (v == null || v === '' ? '—' : (typeof v === 'boolean' ? (v ? 'YES' : 'NO') : String(v)));
+
 function impBuild(){
-  const def = IMPORTS[IMP.kind], ctx = { month: IMP.month }, out = [], errs = [];
+  const def = IMPORTS[IMP.kind], dup = IMP_DUP[IMP.kind], ctx = { month: IMP.month }, out = [], meta = [], errs = [], seen = {};
   (IMP.raw || []).slice(IMP.headerRow).forEach((raw, n) => {
     const rowNo = IMP.headerRow + n + 1;
     try {
-      if (def.expand) { out.push(...def.expand(raw, IMP.map, ctx)); return; }
+      const add = b => {
+        if (IMP.kind !== 'EMPLOYEES' && b.emp_code && !S.empMap[b.emp_code]) throw new Error('Emp. Code ' + b.emp_code + ' is not an employee of ' + (HR_UNIT_LABEL || 'this unit') + ' (import the Employee Master first)');
+        if (dup && !dup.multi) { const k = impKeyOf_(dup, b, ctx); if (seen[k]) throw new Error('the same ' + dup.key.map(x => x === 'emp_code' ? 'Emp. Code' : x.replace(/_/g, ' ')).join(' + ') + ' is already at row ' + seen[k] + ' of this file'); seen[k] = rowNo; }
+        out.push(b); meta.push({ rowNo, raw });
+      };
+      if (def.expand) { def.expand(raw, IMP.map, ctx).forEach(add); return; }
       const r = {};
-      def.fields.forEach(([k, , , type]) => {
+      def.fields.forEach(([k, label, , type]) => {
         const i = IMP.map[k]; if (i == null || i < 0) return;
         const v = raw[i];
         if (type === 'code') r[k] = normCode(v);
         else if (type === 'num') r[k] = toNum(v);
         else if (type === 'hours') r[k] = toHours(v);
         else if (type === 'flag') { const b = toFlag(v); if (b != null) r[k] = b; }
-        else if (type === 'date') { const d = toISODate(v); if (d === undefined) throw new Error(k + ' "' + v + '" is not a date'); r[k] = d; }
-        else if (type === 'time') { const t = toTime(v); if (t === undefined) throw new Error(k + ' "' + v + '" is not a time (use 08:00 or 8 PM)'); if (t) r[k] = t; }
+        else if (type === 'date') { const d = toISODate(v); if (d === undefined) throw new Error(label + ' "' + v + '" is not a real date (use DD/MM/YYYY)'); r[k] = d; }
+        else if (type === 'time') { const t = toTime(v); if (t === undefined) throw new Error(label + ' "' + v + '" is not a time (use 08:00 or 8 PM)'); if (t) r[k] = t; }
         else if (type === 'category') { const c = toCategory(v); if (c === undefined) throw new Error('"' + v + '" must be ON ROLL or CASUAL'); if (c) r[k] = c; }
         else if (type === 'etype') { const c = toEmpType(v); if (c === undefined) throw new Error('"' + v + '" must be COMPANY or CONTRACTOR'); if (c) r[k] = c; }
         else r[k] = String(v == null ? '' : v).trim();
@@ -2428,10 +2570,63 @@ function impBuild(){
       const missing = def.fields.filter(f => f[4] && f[3] !== 'col' && (r[f[0]] == null || r[f[0]] === '')).map(f => f[1]);
       if (missing.length) throw new Error('missing ' + missing.join(', '));
       const b = def.build ? def.build(r, ctx) : r;
-      if (b) out.push(b);
-    } catch (e) { errs.push('Row ' + rowNo + ': ' + e.message); }
+      if (b) add(b);
+    } catch (e) { errs.push({ rowNo, raw, msg: e.message || String(e) }); }
   });
-  return { rows: out, errs };
+  return { rows: out, meta, errs };
+}
+/* the error rows as a CSV the importer reads again: the file's header row, the rows as they were, + ERROR */
+function impErrCsv(list){
+  const head = impHeaders().slice(), width = Math.max(head.length, ...list.map(e => (e.raw || []).length));
+  while (head.length < width) head.push('');
+  downloadCSV(IMPORTS[IMP.kind].label.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase() + '-error-rows.csv', head.concat(['ERROR']),
+    list.slice().sort((a, b) => a.rowNo - b.rowNo).map(e => { const r = (e.raw || []).slice(); while (r.length < width) r.push(''); return r.concat([e.msg]); }));
+}
+/* The format a column wants, shown under its name in the check tables and the column list (2026-12-25).
+   From the import field's type; the Employee Master also reads the Employee form's own rules (digits length, PAN,
+   Dropdown Master lists, list choices) and the custom columns. A field that needs its own text = one IMP_FMT line. */
+const IMP_FMT = {
+  entry_type: 'ADVANCE / FOOD / DEBIT / LOAN EMI / INCENTIVE / ARREAR', status: 'PAID / PENDING (blank = PENDING)',
+  present: 'P / A (A with no hours = 0)', pay_month: 'Month name, e.g. JUNE', in_time: 'HH:MM, e.g. 09:00', out_time: 'HH:MM, e.g. 18:00',
+  shift: 'Text', detail: 'Text', debit_by: 'Text', effective_from: 'DD/MM/YYYY (blank = the month above)'
+};
+function impFmt(k, type){
+  if (IMP_FMT[k] && !(IMP.kind === 'EMPLOYEES' && k === 'status')) return IMP_FMT[k];
+  if (IMP.kind === 'EMPLOYEES' || /^cf_/.test(k)) {
+    const f = EMP_FIELDS.find(x => x.length > 1 && x[0] === k);
+    if (f) { const t = f[2], o = f[3];
+      if (t === 'digits') return (o && o.len ? o.len : '') + ' digits';
+      if (t === 'pan') return 'ABCDE1234F';
+      if (t === 'dd') return 'From Dropdown Master list';
+      if (t === 'select') { const l = (o || []).map(x => Array.isArray(x) ? x[1] : x).filter(Boolean); return l.length <= 6 ? l.join(' / ') : 'One of ' + l.length + ' choices'; }
+      if (t === 'class') return (BOOT.classes || []).map(c => c.code).join(' / ') || 'Salary class';
+      if (t === 'num') return o && o.min != null && o.max != null ? 'Number ' + o.min + ' to ' + o.max : 'Number';
+      if (t === 'check') return 'YES / NO';
+      if (t === 'date') return 'DD/MM/YYYY';
+      if (t === 'time') return 'HH:MM or 8 PM';
+    }
+  }
+  return { code: 'e.g. 1001', date: 'DD/MM/YYYY', time: 'HH:MM or 8 PM', hours: 'Hours: 8.5 or 08:30', num: 'Number, e.g. 1500',
+    flag: 'YES / NO', category: 'ON ROLL / CASUAL', etype: 'COMPANY / CONTRACTOR' }[type]
+    || (k === 'duty_hours' ? 'Whole number 1 to 24' : k === 'monthly_salary' ? 'Number, e.g. 15000' : 'Text');
+}
+const impFieldOf = k => IMPORTS[IMP.kind].fields.find(f => f[0] === k);
+// one header cell: the name, then its format (and * = required) in small grey type
+function impTh(name, k, sub){
+  const f = k ? impFieldOf(k) : null;
+  const fmt = k ? impFmt(k, f ? f[3] : null) : '';
+  return '<th>' + esc(name) + (f && f[4] ? ' <span style="color:var(--red)">*</span>' : '')
+    + '<div style="font-weight:500;font-size:10.5px;color:#64748b;text-transform:none;letter-spacing:0;white-space:normal;line-height:1.3;margin-top:2px">'
+    + (sub ? esc(sub) + (fmt ? ' · ' : '') : '') + esc(fmt) + '</div></th>';
+}
+function impErrTable(list, max){
+  const hd = impHeaders(), width = Math.max(hd.length, ...list.map(e => (e.raw || []).length));
+  const cols = Array.from({ length: width }, (_, i) => i).filter(i => list.some(e => String((e.raw || [])[i] || '').trim() !== '') || String(hd[i] || '').trim() !== '').slice(0, 14);
+  return '<div class="tw" style="max-height:320px"><table class="t"><thead><tr><th>Row</th><th>Error</th>' + cols.map(i => { const k = Object.keys(IMP.map).find(x => IMP.map[x] === i), f = k && impFieldOf(k);
+    return k ? impTh(hd[i] || colLetter(i), k, f && normHead(f[1]) !== normHead(hd[i] || '') ? '→ ' + f[1] : '') : '<th>' + esc(hd[i] || colLetter(i)) + '<div style="font-weight:500;font-size:10.5px;color:#94a3b8">not read</div></th>'; }).join('') + '</tr></thead><tbody>'
+    + list.slice(0, max || 300).map(e => '<tr><td class="mono">' + e.rowNo + '</td><td style="color:var(--red);min-width:220px;white-space:normal">' + esc(errText(e.msg)) + '</td>'
+      + cols.map(i => '<td>' + esc((e.raw || [])[i] == null ? '' : e.raw[i]) + '</td>').join('') + '</tr>').join('')
+    + '</tbody></table></div>' + (list.length > (max || 300) ? '<div class="muted" style="font-size:12px;margin-top:4px">First ' + (max || 300) + ' of ' + list.length + ' shown; the download has them all.</div>' : '');
 }
 function drawImportBody(){
   const def = IMPORTS[IMP.kind], hd = impHeaders(), width = Math.max(0, ...(IMP.raw || []).map(r => r.length));
@@ -2439,42 +2634,178 @@ function drawImportBody(){
   const opts = sel => '<option value="-1">— not in file —</option>' + Array.from({ length: width }, (_, i) =>
     '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + colLetter(i) + ': ' + esc(String(hd[i] || '').slice(0, 30)) + '</option>').join('');
   const { rows, errs } = impBuild();
-  const unknown = rows.filter(r => r.emp_code && !S.empMap[r.emp_code] && IMP.kind !== 'EMPLOYEES');
-  const unknownCodes = [...new Set(unknown.map(r => r.emp_code))];
+  IMP.errs = errs;
+  const tab = IMP.tab === 'err' && errs.length ? 'err' : 'ok';
   const pk = rows.length ? Object.keys(rows[0]) : [];
   $('impBody').innerHTML = `
     <div class="fsec">Columns</div>
-    <div class="fgrid">${def.fields.map(f => '<div class="fg"><label>' + f[1] + (f[4] ? ' *' : '') + '</label><select onchange="IMP.map[\'' + f[0] + '\']=+this.value;drawImportBody()">' + opts(IMP.map[f[0]]) + '</select></div>').join('')}</div>
-    <div class="fsec">Preview · ${IMP.raw.length - IMP.headerRow} data row(s) in file → <b>${rows.length}</b> record(s) to save${errs.length ? ' · <span style="color:var(--red)">' + errs.length + ' row(s) with problems</span>' : ''}</div>
-    ${unknownCodes.length ? '<div class="note warn">' + unknownCodes.length + ' code(s) are not in Employees yet and will fail: ' + esc(unknownCodes.slice(0, 15).join(', ')) + (unknownCodes.length > 15 ? '…' : '') + '. Import the Employee Master first.</div>' : ''}
-    ${errs.length ? '<div class="note red" style="max-height:120px;overflow:auto">' + errs.slice(0, 50).map(esc).join('<br>') + '</div>' : ''}
-    <div class="tw" style="max-height:300px"><table class="t"><thead><tr>${pk.map(k => '<th>' + esc(k) + '</th>').join('')}</tr></thead><tbody>
-      ${rows.slice(0, 10).map(r => '<tr>' + pk.map(k => '<td>' + esc(typeof r[k] === 'boolean' ? (r[k] ? 'YES' : 'NO') : r[k]) + '</td>').join('') + '</tr>').join('')}</tbody></table></div>
+    <div class="fgrid">${def.fields.map(f => '<div class="fg"><label>' + f[1] + (f[4] ? ' *' : '') + ' <span style="font-weight:500;color:#64748b;font-size:11px">· ' + esc(impFmt(f[0], f[3])) + '</span></label><select onchange="IMP.map[\'' + f[0] + '\']=+this.value;drawImportBody()">' + opts(IMP.map[f[0]]) + '</select></div>').join('')}</div>
+    <div class="fsec">Check before saving · ${IMP.raw.length - IMP.headerRow} data row(s) in the file</div>
+    <div class="toolbar" style="margin-bottom:8px">
+      <button class="btn sm${tab === 'ok' ? ' pri' : ''}" onclick="IMP.tab='ok';drawImportBody()">Ready to save · ${rows.length}</button>
+      <button class="btn sm${tab === 'err' ? ' pri' : ''}" ${errs.length ? '' : 'disabled'} onclick="IMP.tab='err';drawImportBody()" style="${errs.length ? 'color:' + (tab === 'err' ? '#fff' : 'var(--red)') : ''}">Rows with errors · ${errs.length}</button>
+      <span class="sp"></span>
+      ${errs.length ? '<button class="btn sm" onclick="impErrCsv(IMP.errs)" title="The file\'s header + only these rows + an ERROR column: fix them and import that file">Download error rows (.csv)</button>' : ''}
+    </div>
+    ${errs.length ? '<div class="note warn">' + errs.length + ' row(s) have errors and will NOT be saved. Download them, correct only those rows, and import that file again.</div>' : ''}
+    ${tab === 'err' ? impErrTable(errs) : `<div class="tw" style="max-height:300px"><table class="t"><thead><tr>${pk.map(k => { const f = impFieldOf(k); return impTh(f ? f[1] : k.replace(/_/g, ' '), k); }).join('')}</tr></thead><tbody>
+      ${rows.slice(0, 20).map(r => '<tr>' + pk.map(k => '<td>' + esc(typeof r[k] === 'boolean' ? (r[k] ? 'YES' : 'NO') : r[k]) + '</td>').join('') + '</tr>').join('')}</tbody></table></div>
+      ${rows.length > 20 ? '<div class="muted" style="font-size:12px;margin-top:4px">First 20 of ' + rows.length + ' shown.</div>' : ''}`}
     <div class="prog" id="impProg" style="display:none"><div></div></div>
     <div class="toolbar" style="margin-top:12px"><span class="sp"></span><span class="muted" id="impStat" style="font-size:12px"></span>
-      <button class="btn pri" ${rows.length ? '' : 'disabled'} onclick="runImport(this)">Import ${rows.length} record(s)</button></div>`;
+      <button class="btn pri" ${rows.length ? '' : 'disabled'} onclick="runImport(this)">Check & import ${rows.length} record(s)</button></div>
+    <div id="impResult"></div>`;
 }
+/* a choice in the page's modal; Esc / closing it = 'cancel' */
+function impAsk(title, body, buttons, wide){
+  return new Promise(res => {
+    let done = false; const fin = v => { if (done) return; done = true; mo.disconnect(); closeModal(); res(v); };
+    window.__impPick = fin;
+    openModal(title, body, buttons.map(b => '<button class="btn' + (b.pri ? ' pri' : '') + '" onclick="__impPick(\'' + b.v + '\')">' + esc(b.t) + '</button>').join(''), wide);
+    const mo = new MutationObserver(() => { if (!$('mbg').classList.contains('on')) fin('cancel'); });
+    mo.observe($('mbg'), { attributes: true, attributeFilter: ['class'] });
+  });
+}
+/* the rows already saved: one group per key, with the saved and the file values */
+async function impFindExisting(rows, meta, ctx){
+  const dup = IMP_DUP[IMP.kind]; if (!dup) return { groups: [], ok: true };
+  const groups = {}, order = [];
+  rows.forEach((r, i) => { const k = impKeyOf_(dup, r, ctx); if (!groups[k]) { groups[k] = { key: k, code: r.emp_code, idx: [], saved: [] }; order.push(k); } groups[k].idx.push(i); });
+  if (dup.local) {
+    order.forEach(k => { const g = groups[k], e = S.empMap[g.code]; if (e) g.saved.push(e); });
+  } else {
+    const keys = order.map(k => { const r = impKeyRow_(dup, rows[groups[k].idx[0]], ctx), o = {}; dup.key.forEach(x => o[x] = r[x]); return o; });
+    for (const part of chunk(keys, 3000)) {
+      const d = await rpc('hr_import_existing', { p_kind: dup.kind, p_keys: part });   // throws {setup} without the SQL
+      (d.rows || []).forEach(s => { const g = groups[impKeyOf_(dup, s, ctx)]; if (g) g.saved.push(s); });
+    }
+  }
+  const out = order.map(k => groups[k]).filter(g => g.saved.length);
+  out.forEach(g => {
+    const fileRows = g.idx.map(i => rows[i]);
+    if (dup.local) {
+      const e = g.saved[0], r = fileRows[0];
+      g.diff = Object.keys(r).filter(k => !/^(emp_code|duty_hours|monthly_salary|effective_from)$/.test(k) && r[k] != null && r[k] !== '' && impNorm_(k, r[k]) !== impNorm_(k, e[k]))
+        .map(k => [k, e[k], r[k]]);
+      g.same = !g.diff.length;
+    } else if (dup.multi) {
+      const sig = list => list.map(x => dup.cmp.map(c => impNorm_(c[0], x[c[0]])).join('~')).sort().join('|');
+      g.same = sig(g.saved) === sig(fileRows);
+    } else {
+      const s = g.saved[0], r = fileRows[0];
+      g.same = dup.cmp.every(c => !(c[0] in r) || r[c[0]] == null || r[c[0]] === '' || impNorm_(c[0], r[c[0]]) === impNorm_(c[0], s[c[0]]));
+    }
+    g.act = g.same ? 'x' : 'r';
+  });
+  return { groups: out, ok: true };
+}
+function impDupHtml(groups, filter){
+  const dup = IMP_DUP[IMP.kind], shown = groups.filter(g => filter === 'ch' ? !g.same : filter === 'same' ? g.same : true).slice(0, 400);
+  const vals = (list, k) => list.map(x => (dup.cmp || []).filter(c => k || (c[0] in x)).map(c => c[1] + ' ' + impShowVal_(c[0], x[c[0]])).join(' · ')).join('<br>');
+  const keyTxt = g => g.key.split('|').slice(1).map((v, i) => impShowVal_(dup.key[i + 1] || '', v)).join(' · ');
+  const nm = code => (S.empMap[code] || {}).name || '';
+  const nCh = groups.filter(g => !g.same).length;
+  return `<div class="note warn" style="margin-top:0">${groups.length} row(s) of this file are ALREADY saved for the same Emp. Code${dup.key.length > 1 ? ' + ' + esc(dup.label.toLowerCase()) : ''}. Choose for each: <b>Replace</b> saves the file's value over it, <b>Exclude</b> leaves what is saved and skips the row.${IMP.kind === 'TXNS' ? ' For advances / food / debit, Replace deletes the entries already saved for that Emp. Code + date + type (unless their month is locked) and saves the file\'s.' : ''}</div>
+    <div class="toolbar" style="margin:6px 0">
+      <button class="btn sm" onclick="impDupAll('r')">Replace all</button><button class="btn sm" onclick="impDupAll('x')">Exclude all</button>
+      <button class="btn sm" onclick="impDupAll('same')">Exclude only unchanged</button><span class="sp"></span>
+      <select class="sel" onchange="impDupFilter(this.value)"><option value="">All · ${groups.length}</option><option value="ch"${filter === 'ch' ? ' selected' : ''}>Changed · ${nCh}</option><option value="same"${filter === 'same' ? ' selected' : ''}>Same as saved · ${groups.length - nCh}</option></select>
+    </div>
+    <div class="tw" style="max-height:52vh"><table class="t"><thead><tr><th>Emp. Code</th><th>Name</th>${dup.key.length > 1 ? '<th>' + esc(dup.label) + '</th>' : ''}<th>Already saved</th><th>In the file</th><th></th><th>Action</th></tr></thead><tbody>
+    ${shown.map(g => { const i = groups.indexOf(g), fr = g.idx.map(x => IMP._rows[x]);
+      const savedTxt = dup.local ? g.diff.map(d => esc(d[0]) + ' ' + esc(impShowVal_(d[0], d[1]))).join('<br>') || 'same' : vals(g.saved, true);
+      const fileTxt = dup.local ? g.diff.map(d => esc(d[0]) + ' ' + esc(impShowVal_(d[0], d[2]))).join('<br>') || 'same' : vals(fr, false);
+      return '<tr><td class="mono">' + esc(g.code) + '</td><td>' + esc(nm(g.code)) + '</td>' + (dup.key.length > 1 ? '<td>' + esc(keyTxt(g)) + '</td>' : '')
+        + '<td style="white-space:normal">' + savedTxt + '</td><td style="white-space:normal">' + fileTxt + '</td>'
+        + '<td>' + (g.same ? '<span class="badge">Same</span>' : '<span class="badge" style="background:#fef3c7;color:#92400e">Changed</span>') + '</td>'
+        + '<td style="white-space:nowrap"><label style="margin-right:8px"><input type="radio" name="impd' + i + '" ' + (g.act === 'r' ? 'checked' : '') + ' onchange="impDupSet(' + i + ',\'r\')"> Replace</label>'
+        + '<label><input type="radio" name="impd' + i + '" ' + (g.act === 'x' ? 'checked' : '') + ' onchange="impDupSet(' + i + ',\'x\')"> Exclude</label></td></tr>'; }).join('')}
+    </tbody></table></div>${groups.length > shown.length ? '<div class="muted" style="font-size:12px;margin-top:4px">' + shown.length + ' of ' + groups.length + ' shown; Replace all / Exclude all act on every row.</div>' : ''}
+    <div class="muted" id="impDupCount" style="font-size:12px;margin-top:6px"></div>`;
+}
+window.impDupSet = (i, a) => { IMP._dups[i].act = a; impDupCount(); };
+window.impDupAll = a => { IMP._dups.forEach(g => { g.act = a === 'same' ? (g.same ? 'x' : 'r') : a; }); $('mdlBody').innerHTML = impDupHtml(IMP._dups, IMP._dupF); impDupCount(); };
+window.impDupFilter = f => { IMP._dupF = f; $('mdlBody').innerHTML = impDupHtml(IMP._dups, f); impDupCount(); };
+function impDupCount(){ const el = $('impDupCount'); if (!el) return; const r = IMP._dups.filter(g => g.act === 'r').length; el.textContent = r + ' to replace · ' + (IMP._dups.length - r) + ' to exclude'; }
+
 async function runImport(btn){
-  const def = IMPORTS[IMP.kind], ctx = { month: IMP.month };
-  let { rows } = impBuild();
+  const def = IMPORTS[IMP.kind], dup = IMP_DUP[IMP.kind], ctx = { month: IMP.month };
+  let { rows, meta, errs } = impBuild();
   if (!rows.length) return;
-  if (!confirm('Save ' + rows.length + ' record(s) from "' + def.label + '"' + (def.month ? ' for ' + monthLabel(IMP.month) : '') + '?')) return;
+  if (!errs.length && !confirm('Save ' + rows.length + ' record(s) from "' + def.label + '"' + (def.month ? ' for ' + monthLabel(IMP.month) : '') + '? Rows already saved are shown first.')) return;
+  // 1. error rows: say so before anything is saved
+  if (errs.length) {
+    let a;
+    do {
+      a = await impAsk('Rows with errors', '<div class="note warn" style="margin-top:0"><b>' + errs.length + ' row(s)</b> have errors and will NOT be saved. <b>' + rows.length + '</b> row(s) are fine.</div>' + impErrTable(errs, 50),
+        [{ t: 'Download error rows (.csv)', v: 'dl' }, { t: 'Cancel', v: 'cancel' }, { t: 'Save the ' + rows.length + ' good row(s)', v: 'go', pri: 1 }], true);
+      if (a === 'dl') impErrCsv(errs);
+    } while (a === 'dl');
+    if (a !== 'go') return;
+  }
+  const allErrs = errs.slice();
   await busy(btn, async () => {
-    if (def.dedupe) { const before = rows.length; rows = await def.dedupe(rows); if (before !== rows.length) toast((before - rows.length) + ' entr' + (before - rows.length === 1 ? 'y was' : 'ies were') + ' already saved and skipped'); }
+    // 2. rows already saved: Replace / Exclude
+    let excluded = 0, replaced = 0, deleteIds = [], noCheck = false;
+    try {
+      IMP._rows = rows;
+      const { groups } = await impFindExisting(rows, meta, ctx);
+      if (groups.length) {
+        IMP._dups = groups; IMP._dupF = '';
+        const pa = impAsk('Already saved · ' + groups.length + ' row(s)', impDupHtml(groups, ''), [{ t: 'Cancel import', v: 'cancel' }, { t: 'Continue', v: 'go', pri: 1 }], true); impDupCount(); const a = await pa;
+        if (a !== 'go') { $('impStat').textContent = 'Import cancelled: nothing saved.'; return; }
+        const drop = new Set();
+        groups.forEach(g => { if (g.act === 'x') { g.idx.forEach(i => drop.add(i)); excluded += g.idx.length; } else { replaced += g.idx.length; if (dup.multi) deleteIds.push(...g.saved.map(s => ({ id: s.id, g }))); } });
+        if (drop.size) { rows = rows.filter((_, i) => !drop.has(i)); meta = meta.filter((_, i) => !drop.has(i)); }
+      }
+    } catch (e) {
+      if (!e.setup) throw e;
+      noCheck = true;                                             // server without hr_import_existing: the old behaviour
+      if (def.dedupe) { const before = rows.length, kept = await def.dedupe(rows); const ks = new Set(kept); meta = meta.filter((_, i) => ks.has(rows[i])); rows = kept; if (before !== rows.length) toast((before - rows.length) + ' entr' + (before - rows.length === 1 ? 'y was' : 'ies were') + ' already saved and skipped'); }
+    }
+    // Advances / food / debit Replace: the saved entries of those keys go first; a key whose delete fails is not saved again
+    if (deleteIds.length) {
+      const badKeys = new Set();
+      for (const d of deleteIds) {
+        try { await rpc('hr_delete_transaction', { p_id: d.id }); }
+        catch (e) { badKeys.add(d.g.key); d.g.err = e.message || String(e); }
+      }
+      if (badKeys.size) {
+        const keep = []; const km = [];
+        rows.forEach((r, i) => { const k = impKeyOf_(dup, r, ctx); if (badKeys.has(k)) { const g = IMP._dups.find(x => x.key === k); allErrs.push({ rowNo: meta[i].rowNo, raw: meta[i].raw, msg: 'could not replace the saved entry: ' + (g && g.err) }); } else { keep.push(r); km.push(meta[i]); } });
+        rows = keep; meta = km;
+      }
+    }
+    if (!rows.length) { $('impStat').textContent = 'Nothing left to save.'; impShowResult(0, excluded, replaced, allErrs, noCheck); return; }
+    // 3. save in batches; the rows the server refuses join the error list
     const pg = $('impProg'); pg.style.display = ''; const bar = pg.firstChild;
-    let saved = 0, done = 0; const errs = [];
-    for (const part of chunk(rows, def.batch)) {
+    let saved = 0, done = 0;
+    for (const [pi, part] of chunk(rows, def.batch).entries()) {
+      const pm = meta.slice(pi * def.batch, pi * def.batch + part.length);
       const r = await def.run(part, ctx);
-      saved += r.saved || 0; errs.push(...(r.errors || []));
+      saved += r.saved || 0;
+      const used = new Set();
+      (r.errors || []).forEach(e => {
+        const k = dup ? impKeyOf_(dup, e.row || {}, ctx) : String((e.row || {}).emp_code || '');
+        let j = part.findIndex((x, i) => !used.has(i) && (dup ? impKeyOf_(dup, x, ctx) : String(x.emp_code || '')) === k);
+        if (j >= 0) { used.add(j); allErrs.push({ rowNo: pm[j].rowNo, raw: pm[j].raw, msg: 'Server: ' + errText(e.error) }); }
+        else allErrs.push({ rowNo: 0, raw: [], msg: 'Server: ' + errText(e.error) });
+      });
+      const lost = part.length - (r.saved || 0) - (r.errors || []).length;
+      if (lost > 0) allErrs.push({ rowNo: 0, raw: [], msg: lost + ' more row(s) of this batch were refused (the server lists the first 50)' });
       done += part.length; bar.style.width = Math.round(done / rows.length * 100) + '%';
       $('impStat').textContent = done + ' / ' + rows.length;
     }
     await loadEmployees();
-    $('impStat').innerHTML = '<b style="color:var(--green)">' + saved + ' saved</b>' + (errs.length ? ' · <b style="color:var(--red)">' + errs.length + ' failed</b>' : '');
-    if (errs.length) $('impBody').insertAdjacentHTML('beforeend', '<div class="note red" style="max-height:180px;overflow:auto;margin-top:10px"><b>Failed rows (first 50):</b><br>'
-      + errs.slice(0, 50).map(e => esc((e.row && (e.row.emp_code || '')) + ' ' + (e.row && (e.row.att_date || e.row.txn_date || '') || '') + ': ' + errText(e.error))).join('<br>') + '</div>');
-    toast(saved + ' record(s) saved' + (errs.length ? ', ' + errs.length + ' failed' : ''), errs.length ? 'err' : 'ok');
+    impShowResult(saved, excluded, replaced, allErrs, noCheck);
   });
+}
+function impShowResult(saved, excluded, replaced, errs, noCheck){
+  IMP.errs = errs;
+  $('impStat').innerHTML = '<b style="color:var(--green)">' + saved + ' saved</b>' + (replaced ? ' · ' + replaced + ' replaced' : '') + (excluded ? ' · ' + excluded + ' excluded' : '') + (errs.length ? ' · <b style="color:var(--red)">' + errs.length + ' with errors</b>' : '');
+  $('impResult').innerHTML = (noCheck ? '<div class="note" style="margin-top:10px">The check for rows already saved needs the server file sql/HR_IMPORT_EXISTING_MIGRATION.sql; until it is run, the old rules apply (a day / month is overwritten, an identical advance is skipped).</div>' : '')
+    + (errs.length ? '<div class="fsec">Rows with errors · ' + errs.length + ' (not saved)</div><div class="toolbar" style="margin-bottom:6px"><span class="muted" style="font-size:12px">Correct only these rows and import that file again.</span><span class="sp"></span><button class="btn sm pri" onclick="impErrCsv(IMP.errs.filter(e => e.rowNo))">Download error rows (.csv)</button></div>' + impErrTable(errs) : '');
+  toast(saved + ' record(s) saved' + (errs.length ? ', ' + errs.length + ' with errors' : ''), errs.length ? 'err' : 'ok');
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -2537,6 +2868,7 @@ async function saveSettings(btn){
   await busy(btn, async () => { await rpc('hr_save_settings', { p_settings: st, p_classes: classes }); await refreshRuns(); toast('Settings saved. Recompute open months to apply them.', 'ok'); renderSettings(); });
 }
 </script>
+<script src="hr-sheet.js?v=20261225d"></script>
 <!-- Floating "← Apps" button (hidden inside iframes / without a session). See app-back.js. -->
 <script src="app-back.js?v=20261203a"></script>
 <!-- Yellow spotlight that follows the mouse (desktop only). See cursor-glow.js. -->

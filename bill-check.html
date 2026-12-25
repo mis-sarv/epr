@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224l"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261225a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -1049,10 +1049,28 @@ async function attRecv(r, ctx){
   if (!rv) return { slides:[], empty:other + ' has not received this Transfer yet: no Inward is made against ' + r.no + '.' };
   let pd = {};
   try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=eq.' + encodeURIComponent(rv.no))).forEach(p => { if (p.public_url) pd[p.variant] = p.public_url; }); } catch (e) {}
-  const url = pd.SINGLE || pd.TWO_PAGE;
-  if (!url) return { slides:[], empty:other + ' received it (Inward ' + rv.no + ', ' + fmtDate(rv.date) + ') but that Inward PDF is not in the index yet.' };
-  const doc = await pdfDoc(url), slides = [];
-  for (let p = 1; p <= doc.numPages; p++) slides.push({ type:'pdf', doc, page:p, open:url, caption:'Receiving Slip · ' + other + ' Inward ' + rv.no + ' · received ' + fmtDate(rv.date) + (doc.numPages > 1 ? ' · page ' + p + ' of ' + doc.numPages : '') });
+  const url = pd.SINGLE || pd.TWO_PAGE, slides = [];
+  if (url) {
+    const doc = await pdfDoc(url);
+    for (let p = 1; p <= doc.numPages; p++) slides.push({ type:'pdf', doc, page:p, open:url, caption:'Receiving Slip · ' + other + ' Inward ' + rv.no + ' · received ' + fmtDate(rv.date) + (doc.numPages > 1 ? ' · page ' + p + ' of ' + doc.numPages : '') });
+  }
+  /* KANTA PHOTO of the receipt (2026-12-25): the photos of the weighing scale taken in Store Inter-Transfer › Receive (compulsory with Fabric) are the
+     receiving Inward's Original Invoice PDF (variant INVOICE, each page footed "<Receipt No.> · KANTA PHOTO i of n"). They come right after the
+     Receiving Slip and count as attachments to look at. A page whose footer does not say KANTA is shown too (a photo added some other way). */
+  const kurl = pd.INVOICE;
+  if (kurl) {
+    try {
+      const kd = await pdfDoc(kurl);
+      for (let p = 1; p <= kd.numPages; p++) {
+        let txt = '';
+        try { const pg = await kd.getPage(p); txt = (await pg.getTextContent()).items.map(x => x.str).join(' '); } catch (e) {}
+        const k = (txt.match(/KANTA PHOTO\s*(\d+)\s*of\s*(\d+)/i) || []);
+        slides.push({ type:'pdf', doc:kd, page:p, open:kurl, by:footWho_(txt), byWord:'Uploaded by',
+          caption:(k[0] ? 'Kanta Photo ' + k[1] + ' of ' + k[2] : 'Receipt photo · page ' + p + ' of ' + kd.numPages) + ' · ' + other + ' Inward ' + rv.no + ' · received ' + fmtDate(rv.date) });
+      }
+    } catch (e) { if (!slides.length) throw e; }
+  }
+  if (!slides.length) return { slides:[], empty:other + ' received it (Inward ' + rv.no + ', ' + fmtDate(rv.date) + ') but that Inward PDF is not in the index yet.' };
   return { slides };
 }
 /* The Accountant Copy as the latest step left it (GM / MD-1 / MD-2 sign + remarks). Nothing before the GM checks. */

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261224l"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261225a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
@@ -261,6 +261,9 @@
         .verify-compact:active { background: #f1f5f9; }
         .vc-slip { font-weight: 700; font-size: 13px; color: var(--primary); min-width: 60px; }
         .vc-party { font-size: 12px; color: var(--text-main); font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* DIRECT SALE: the Details of Purchaser in brackets after the party (wraps, so it is read in full) */
+        .vc-party:has(.vc-ds) { white-space: normal; overflow-wrap: anywhere; }
+        .vc-ds { font-weight: 500; color: var(--text-muted, #64748b); }
         .vc-meta { font-size: 10px; color: var(--text-muted); white-space: nowrap; }
         .vc-badges { display: flex; gap: 4px; }
         .vc-inv { font-size: 10px; font-weight: 700; color: #6d28d9; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 4px; padding: 1px 6px; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
@@ -3724,6 +3727,8 @@ async function dispatchGet(params) {
                     id: s.id, slipNo: s.slip_no, packingType: s.packing_type,
                     slipDate: s.slip_date,
                     partyName: s.party_name, shipTo: s.ship_to,
+                    // DIRECT SALE: the Details of Purchaser (sale_remarks) are shown in brackets after the party on the Verify card
+                    saleType: s.sale_type || '', saleRemarks: s.sale_remarks || '',
                     totalQty: s.total_qty, totalPcs: s.total_pcs,
                     totalWeight: s.total_weight,
                     typeBreakdown: tbObj,
@@ -5932,9 +5937,10 @@ window.addEventListener('focus', pkDkvWake_);
 //   A tap on the Tempo No. box of a NEW Packing Slip (not an Edit, not a Direct Sale; also after a Quick Pack draft is loaded)
 //   opens a popup of every vehicle weighed at a gate Dharam Kanta for packing, as CARDS: Vehicle No., Dharam Kanta Slip No.,
 //   Tare Wt, the vehicle photo (the gate's Dharam Kanta photo, else Packing › Vehicles), and who is loading it.
-//   Choosing a card CLAIMS that Dharam Kanta slip (pk_dk_claim_save): nobody else can choose it at the same time, and once the
-//   person's first packing slip is on it (Finish / Submit to Packing Incharge marks it firm) only that person loads further
-//   packing slips on that Dharam Kanta slip (as many as wanted). A claim with no packing slip is free again after 30 minutes.
+//   Choosing a card CLAIMS that Dharam Kanta slip (pk_dk_claim_save): nobody else can choose it while the slip is being filled.
+//   (2026-12-25, the user's rule, ../sql/PACKING_DK_CLAIM_FREE_AFTER_SLIP_MIGRATION.sql) As soon as the slip is SAVED (Finish) or
+//   sent (Submit to Packing Incharge / Update Request) the claim is released (pkTpFreeAfterSave_), so anybody can choose the tempo
+//   for the next slip; there is no "firm" lock any more. A claim with no weight typed is free again after 30 minutes, 3 hours after the first.
 //   (2026-12-24, ../sql/PACKING_DK_CLAIM_ONE_MIGRATION.sql) ONE tempo per person (choosing another frees his earlier one without a
 //   slip), nobody passes another person's tempo (the Admin / MD / Packing Incharge only FREE it on purpose), the weights open only on a
 //   chosen card, and the claim is touched every 2 minutes + told when the first weight is typed (then it holds 3 hours): pkTpKeep_.
@@ -5990,11 +5996,11 @@ async function pkTpLoad_(quiet) {
 }
 function pkTpClaimTxt_(c) {
     if (!c || !c.live) return null;
-    if (c.byMe) return { cls: 'me', t: c.firm ? 'You are loading this tempo' : 'Chosen by you' };
+    if (c.byMe) return { cls: 'me', t: c.startedAt ? 'You are loading this tempo' : 'Chosen by you' };
     // ONE PERSON PER TEMPO (2026-12-24, ../sql/PACKING_DK_CLAIM_ONE_MIGRATION.sql): another person's tempo is closed for everyone,
     // the Admin / MD / Packing Incharge too; they can only FREE it on purpose (a tap on the card asks them).
     var boss = PK_TP.me && PK_TP.me.boss;
-    var t = (c.firm ? 'Loading by ' : (c.startedAt ? 'Loading by ' : 'Chosen by ')) + (c.by || 'someone');
+    var t = (c.startedAt ? 'Loading by ' : 'Chosen by ') + (c.by || 'someone');
     return { cls: 'off', t: t + (boss ? ' · tap to free it' : '') };
 }
 async function pkTpOpen(msg) {
@@ -6130,7 +6136,7 @@ function pkTpPhotosHtml_(x) {
     }).join('') + '</div>'
         + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;"><button type="button" class="tp-btn" data-tp="use" data-s="' + e(x.slip) + '"' + (all ? '' : ' disabled') + '>Use this tempo</button>'
         + '<button type="button" class="tp-btn g" data-tp="back">Choose another</button>'
-        + (x.claim && x.claim.live && (x.claim.byMe ? !x.claim.firm : (PK_TP.me && PK_TP.me.boss)) ? '<button type="button" class="tp-btn g" data-tp="free" data-s="' + e(x.slip) + '">Free this tempo</button>' : '')
+        + (x.claim && x.claim.live && (x.claim.byMe ? true : (PK_TP.me && PK_TP.me.boss)) ? '<button type="button" class="tp-btn g" data-tp="free" data-s="' + e(x.slip) + '">Free this tempo</button>' : '')
         + '</div>' + (all ? '' : '<div style="font-size:11.5px;color:#b45309;margin-top:6px;font-weight:700;">Take both live photos to use this tempo.</div>');
 }
 // the vehicle photo of each card: the gate's Dharam Kanta photo, else the Packing › Vehicles photo (read 2 at a time, kept for the page visit)
@@ -6178,8 +6184,8 @@ async function pkTpClaim_(slip, vehicle, firm, photos, started) {
 }
 function pkTpTakenMsg_(d) {
     var c = d.claim || {};
-    return 'This tempo is ' + (c.firm ? 'being loaded' : 'chosen') + ' by ' + (c.by || 'another person') + '.\n\n'
-        + (c.firm || c.startedAt ? 'Only ' + (c.by || 'that person') + ' loads the packing slips on this Dharam Kanta slip.' : 'Nobody else can choose it while ' + (c.by || 'that person') + ' has it on the form.')
+    return 'This tempo is ' + (c.startedAt ? 'being loaded' : 'chosen') + ' by ' + (c.by || 'another person') + '.\n\n'
+        + 'Nobody else can choose it while ' + (c.by || 'that person') + ' fills a packing slip on it; it is free again as soon as that slip is finished.'
         + '\nThe Packing Incharge can free it.';
 }
 async function pkTpFree_(slip) {
@@ -6302,7 +6308,7 @@ function pkTpPaintBox_() {
         + '<button type="button" onclick="pkTpOpen()" style="padding:6px 12px;border:1px solid #86efac;background:#fff;border-radius:7px;font-weight:800;font-size:12px;cursor:pointer;">Change</button></div>';
     box.style.display = '';
 }
-// Finish: a new slip on a real tempo needs its card (with both photos) and the lock; the first slip makes the lock firm
+// Finish: a new slip on a real tempo needs its card (with both photos) and the lock (still this person's); the save then frees it
 async function pkTpReady_(tempoEl) {
     var t = String((tempoEl && tempoEl.value) || '').toUpperCase().trim();
     if (!pkTpOn_() || !t || vehCleanTempo(t) === VEH_SELF) return true;
@@ -6312,13 +6318,28 @@ async function pkTpReady_(tempoEl) {
         pkTpOpen('Tempo ' + t + ': choose its card and take the two live photos.');
         return false;
     }
-    var d = await pkTpClaim_(s.dkSlip, s.vehicle, true, []);
+    var d = await pkTpClaim_(s.dkSlip, s.vehicle, false, [], true);
     if (d.success) return true;
     if (d.error === 'TAKEN') { alert(pkTpTakenMsg_(d) + '\n\nNothing was saved.'); return false; }
     if (d.error === 'NOT_OPEN') { alert('The Dharam Kanta slip ' + s.dkSlip + ' of ' + t + ' is not open any more. Choose the tempo again.'); pkTpSet_(null); return false; }
     if (d.error === 'NET' && PK_TP.me && PK_TP.me.boss) return true;   // the Admin / Incharge are never blocked
     alert('The tempo lock could not be checked: ' + (d.detail || d.error || 'unknown') + '\n\nCheck the connection and press Finish again.');
     return false;
+}
+// FREE AFTER THE SLIP (2026-12-25): the slip is saved / sent, so the tempo goes back to the cards for anybody. Waited for (4 s at most)
+// because the page reloads right after; an offline-queued slip cannot free it (it frees itself after its hold time).
+async function pkTpFreeAfterSave_() {
+    var s = PK_TP.saved;
+    if (!s || !s.dkSlip || PK_TP.state === 'nomig') return;
+    PK_TP.freeing = s.dkSlip;
+    try {
+        await Promise.race([
+            sarvPublic().rpc('pk_dk_claim_release', { p_token: pkDkToken_(), p_slip: s.dkSlip }).then(function (r) { if (r && r.error) console.warn('[Tempo free]', r.error.message || r.error); }),
+            new Promise(function (res) { setTimeout(res, 4000); })
+        ]);
+    } catch (e) { console.warn('[Tempo free]', e && (e.message || e)); }
+    try { localStorage.removeItem('pk_tp_cards_v1'); } catch (e) {}
+    PK_TP.at = 0;
 }
 // the in-page LIVE camera for the two photos (rear camera; the phone's camera app where the page gets no stream)
 var _pkTpCam = { stream: null, kind: '' };
@@ -8781,6 +8802,7 @@ async function apsSubmitFromForm_(btn) {
         unlockFinish(btn); return;
     }
     APS.submitKey = '';
+    await pkTpFreeAfterSave_();   // TEMPO CARDS: the slip is sent, the tempo is free for anybody's next slip
     if (mode === 'SUBMIT') {
         // the draft this form came from is done with
         if (currentDraftId) { try { await gasPost(withAuthPayload({ action: 'deleteDraft', draftId: currentDraftId })); } catch (e) {} }
@@ -9544,6 +9566,7 @@ async function handleFinish() {
     }
 
     // ═══ SUCCESS — keep locked, no going back ═══
+    await pkTpFreeAfterSave_();   // TEMPO CARDS: the slip is saved, the tempo is free for anybody's next slip
     setSavingStage('pdf');
     document.getElementById('slip-sr-no').value = result.slipNo || '';
 
@@ -10594,7 +10617,11 @@ function renderVerificationList(resetPage) {
         var compact =
             '<div class="verify-compact" onclick="toggleVerifyCard(this)">' +
                 '<span class="vc-slip">' + escapeHtmlJs(s.slipNo) + '</span>' +
-                '<span class="vc-party">' + escapeHtmlJs(s.partyName) + '</span>' +
+                (function () {   // DIRECT SALE (2026-12-25): DIRECT SALE (Details of Purchaser); the whole text in the tooltip
+                    var ds = (String(s.saleType || '').toUpperCase() === 'DIRECT' || String(s.partyName || '').trim().toUpperCase() === (typeof PK_DS_NAME !== 'undefined' ? PK_DS_NAME : 'DIRECT SALE')) && String(s.saleRemarks || '').trim();
+                    var txt = String(s.partyName || '') + (ds ? ' (' + String(s.saleRemarks).trim() + ')' : '');
+                    return '<span class="vc-party" title="' + escapeHtmlJs(txt) + '">' + escapeHtmlJs(String(s.partyName || '')) + (ds ? ' <span class="vc-ds">(' + escapeHtmlJs(String(s.saleRemarks).trim()) + ')</span>' : '') + '</span>';
+                })() +
                 // Slip Date + Actual Invoice No, readable without opening the card
                 (s.slipDate ? '<span class="vc-meta" title="Packing Slip Date">' + escapeHtmlJs(formatSlipDate(String(s.slipDate).slice(0, 10))) + '</span>' : '') +
                 (st.actualInvoiceNo

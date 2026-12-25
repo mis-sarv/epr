@@ -756,7 +756,7 @@
     var p = u.pathname;
     var auth = hdr(headers, 'authorization');
     var who = auth ? String(auth).slice(-24) : '';        // separate per signed-in user
-    var extra = '|' + hdr(headers, 'range') + '|' + hdr(headers, 'prefer') + '|' + hdr(headers, 'accept') + '|' + who;
+    var extra = '|' + hdr(headers, 'range') + '|' + hdr(headers, 'prefer') + '|' + hdr(headers, 'accept') + '|' + who + '|' + hdr(headers, 'x-hr-unit');   // HR & Payroll Unit-1 / Unit-2 keep their own copies
     if (p.indexOf('/rest/v1/rpc/') === 0) {
       var fn = p.slice('/rest/v1/rpc/'.length);
       if (WRITE_RPC.test(fn)) return null;
@@ -1098,7 +1098,7 @@
       }
       if (o.signal || (o.body != null && typeof o.body !== 'string')) return timed(url, prev(input, init));
       var h = o.headers;
-      var key = method + '|' + url + '|' + (o.body || '') + '|' + hdr(h, 'authorization') + '|' + hdr(h, 'range') + '|' + hdr(h, 'prefer') + '|' + hdr(h, 'accept');
+      var key = method + '|' + url + '|' + (o.body || '') + '|' + hdr(h, 'authorization') + '|' + hdr(h, 'range') + '|' + hdr(h, 'prefer') + '|' + hdr(h, 'accept') + '|' + hdr(h, 'x-hr-unit');
       var shared = inflight[key];
       if (!shared) {
         var ctl = window.AbortController ? new AbortController() : null, t = null, o2 = {};
