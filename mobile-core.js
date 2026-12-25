@@ -10367,9 +10367,14 @@ async function mobInAll_(build,values,size){
         }
         // Every PO line needs a price. An approved vendor that quoted 0 would
         // put a free line on the PO, so it is stopped here where it can be fixed.
+        // (2026-12-25) Only a STANDARD item needs it: an OPEN PO gets its rates later (OPEN PO tab) and a FOC
+        // item is free by design, exactly as Save Vendor Info already allows. The PO Type is the item's
+        // pdf_snapshot entry, which lines up with the grid by position.
         if(makesPo){
+            const snapIts = ((currentEntry && currentEntry.pdf_snapshot) || {}).items || [];
             const noRate = viDisplayItems.filter((_,i)=>{
                 const idx = itemVendorIndex[i];
+                if(normPoType_((snapIts[i] || {}).poType) !== 'STANDARD') return false;   // FOC / OPEN: rate 0 is allowed
                 return idx != null && idx >= 0 && !(pNum((currentItemRates[i]||{})['V'+(idx+1)]) > 0);
             }).map(it => it.name);
             if(noRate.length){ alert('The approved vendor\'s Rate is 0 for these items. Enter the rate in Vendor Rate & Info first:\n• ' + noRate.join('\n• ')); return; }
