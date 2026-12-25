@@ -174,11 +174,12 @@
   .scrim{position:fixed;inset:0;z-index:40;background:var(--scrim);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);opacity:0;pointer-events:none;transition:opacity .35s ease}
   .scrim.on{opacity:1;pointer-events:auto}
   .sheet{position:fixed;z-index:41;left:0;right:0;bottom:0;max-height:94dvh;display:flex;flex-direction:column;background:var(--sheet);border-radius:28px 28px 0 0;box-shadow:0 -10px 50px rgba(0,0,0,.28);
-    transform:translateY(105%);transition:transform .5s var(--spring);will-change:transform;overscroll-behavior:contain}
-  .sheet.on{transform:none}
+    transform:translateY(105%);transition:transform .5s var(--spring),visibility 0s .5s;will-change:transform;overscroll-behavior:contain;pointer-events:none;visibility:hidden}
+  /* closed = out of the way for the mouse too: on a PC the closed sheet sits invisible (opacity 0) in the middle of the screen and used to take every click meant for the form boxes, so only Tab could move the cursor */
+  .sheet.on{transform:none;pointer-events:auto;visibility:visible;transition:transform .5s var(--spring),visibility 0s}
   @media (min-width:760px){
-    .sheet{left:50%;right:auto;bottom:auto;top:50%;width:min(680px,92vw);max-height:90vh;border-radius:30px;transform:translate(-50%,-46%) scale(.9);opacity:0;transition:transform .5s var(--pop),opacity .3s ease;box-shadow:0 30px 90px rgba(0,0,0,.4)}
-    .sheet.on{transform:translate(-50%,-50%) scale(1);opacity:1}
+    .sheet{left:50%;right:auto;bottom:auto;top:50%;width:min(680px,92vw);max-height:90vh;border-radius:30px;transform:translate(-50%,-46%) scale(.9);opacity:0;transition:transform .5s var(--pop),opacity .3s ease,visibility 0s .5s;box-shadow:0 30px 90px rgba(0,0,0,.4)}
+    .sheet.on{transform:translate(-50%,-50%) scale(1);opacity:1;transition:transform .5s var(--pop),opacity .3s ease,visibility 0s}
     .grab{display:none}
   }
   .grab{width:44px;height:5px;border-radius:3px;background:var(--fill2);margin:9px auto 0;flex:none}
@@ -452,7 +453,8 @@
     const b = M.bm && M.bm.get(norm(name)); if (!b) return false;
     const f = brandFill(b); S.f.brand_name = b.c; S.brandPicked = b.c; S.catAmb = f.amb; S.repAmb = f.ambRep;
     BRAND_KEYS.forEach(k => { S.f[k] = f.vals[k]; });
-    const y = scrollY; paintLot(); scrollTo(0, y); try { document.activeElement && document.activeElement.blur(); } catch (e) { }
+    // picked by the user: close the keyboard; filled in the background (masters arrived late): the user keeps typing where he is
+    if (quiet) paintLotKeepFocus(); else { const y = scrollY; paintLot(); scrollTo(0, y); try { document.activeElement && document.activeElement.blur(); } catch (e) { } }
     BRAND_KEYS.forEach(k => { if (!f.vals[k]) return; const r = document.querySelector(`[data-row="${k}"]`); if (r) { r.classList.add('fresh'); setTimeout(() => r.classList.remove('fresh'), 1800); } });
     if (!quiet) { buzz(10); const miss = BRAND_KEYS.filter(k => !f.vals[k]).length; toast(miss ? 'Brand details filled (' + (BRAND_KEYS.length - miss) + ' of ' + BRAND_KEYS.length + ').' : 'Brand details filled.'); }
     return true;
@@ -609,8 +611,12 @@
 
   /* ═══════════ LIST ═══════════ */
   const stPill = s => s === 'COMPLETED' ? '<span class="pill ok">Completed</span>' : s === 'CANCELLED' ? '<span class="pill bad">Cancelled</span>' : s === 'DRAFT' ? '<span class="pill">Draft</span>' : '';
+  let listSig = '';
   function paintList() {
     const box = $('lots');
+    // same cards as already drawn: do not rebuild them (a card replaced under the finger loses the tap = "the button does not click")
+    const sig = JSON.stringify([LIST, listBusy, listQ, listLimit]);
+    if (sig === listSig && box.firstElementChild) return; listSig = sig;
     if (!LIST.length) { box.innerHTML = listBusy ? '<div class="skel"></div><div class="skel"></div><div class="skel"></div>' : `<div class="empty">${listQ ? 'No lot card matches.' : 'No lot card yet.'}</div>`; $('moreBtn').hidden = true; return; }
     box.innerHTML = LIST.map((r, i) => `<button type="button" class="lc" data-id="${esc(r.id)}" style="animation-delay:${Math.min(i, 8) * 35}ms"><div class="no">Lot ${esc(r.lot_no)} ${stPill(r.status)}</div>
       <div class="sub">${esc([r.party_name, r.brand_name].filter(Boolean).join(' · '))}</div>
@@ -634,8 +640,19 @@
   let qT = 0;
   $('q').addEventListener('input', e => { listQ = e.target.value; listLimit = 40; clearTimeout(qT); qT = setTimeout(loadList, 260); });
   $('moreBtn').addEventListener('click', () => { listLimit += 40; loadList(); });
-  $('lots').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) location.hash = 'lot=' + b.dataset.id; });
-  $('newBtn').addEventListener('click', () => { location.hash = 'new'; });
+  /* open a card: on the click, or on the finger lifting off when the list was redrawn in between (a click is not sent to a button that
+     was replaced after the finger went down, which made a card "not clickable" now and then) */
+  const openCard = id => { S.pushed = true; if (location.hash === '#lot=' + id) { route(); } else location.hash = 'lot=' + id; };
+  let tap = null, tapDone = 0;
+  $('lots').addEventListener('pointerdown', e => { const b = e.target.closest('[data-id]'); tap = b ? { id: b.dataset.id, x: e.clientX, y: e.clientY, t: Date.now() } : null; });
+  $('lots').addEventListener('pointerup', e => {
+    if (!tap) return; const t = tap; tap = null;
+    if (Math.abs(e.clientX - t.x) > 10 || Math.abs(e.clientY - t.y) > 10 || Date.now() - t.t > 900) return;
+    const b = e.target.closest('[data-id]'); if (b && b.dataset.id === t.id && b.isConnected) return;   // the normal click will do it
+    tapDone = Date.now(); openCard(t.id);
+  });
+  $('lots').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b && Date.now() - tapDone > 600) openCard(b.dataset.id); });
+  $('newBtn').addEventListener('click', () => { S.pushed = true; location.hash = 'new'; });
 
   /* ═══════════ ONE LOT CARD ═══════════ */
   const canEdit = () => ME.edit && S.status !== 'CANCELLED';
@@ -710,7 +727,15 @@
     if (k === 'stenter') paintLotKeepFocus();
   }
   function setPm(id, v) { S.pm.data[id] = v; S.pmPend[id] = v; pendSave(); rowState(`[data-prow="${id}"]`, 'pend'); schedule(); }
-  function paintLotKeepFocus() { const a = document.activeElement && document.activeElement.id; const y = scrollY; paintLot(); const el = a && $(a); if (el) { try { el.focus(); } catch (e) { } } scrollTo(0, y); }
+  /* a repaint while the user is typing (masters arriving, a brand picked, another phone's change) used to drop the cursor: the box was
+     re-made and lost focus (the keyboard closed, typing went nowhere = "the input is locked"). Now focus, caret and scroll are put back. */
+  function paintLotKeepFocus() {
+    const ae = document.activeElement, a = ae && ae.id, y = scrollY; let s0 = null, s1 = null;
+    try { if (ae && ae.tagName === 'INPUT') { s0 = ae.selectionStart; s1 = ae.selectionEnd; } } catch (e) { }
+    paintLot(); const el = a && $(a);
+    if (el && !el.disabled) { try { el.focus({ preventScroll: true }); if (s0 != null && el.tagName === 'INPUT') el.setSelectionRange(s0, s1); } catch (e) { } }
+    scrollTo(0, y);
+  }
   async function flush() {
     if (S.flushing || S.isNew) return;
     const fk = Object.keys(S.pend), pk = Object.keys(S.pmPend), gk = Object.keys(S.procPend);
@@ -780,6 +805,7 @@
   /* ── open a card / start a new one ── */
   function lotFrom(l) { S.extra = l.extra || {}; S.id = l.id; S.version = l.version; S.status = l.status || 'ACTIVE'; S.f = {}; F.forEach(f => { S.f[f.k] = l[f.k] == null ? '' : (f.t === 'date' ? String(l[f.k]).slice(0, 10) : l[f.k]); }); }
   async function openLot(id) {
+    const seq = S.openSeq = (S.openSeq || 0) + 1;      // a slow answer of an earlier card must not paint over the one opened last
     S.isNew = false; S.designs = []; S.pend = {}; S.pmPend = {}; S.procPend = {}; S.proc = { chem: [], wash: [] }; S.pm = { data: {}, saved_by: '', updated_at: '' }; show('lot');
     $('lbody').innerHTML = '<div class="skel" style="margin-top:20px"></div><div class="skel" style="margin-top:12px"></div>'; $('lbarIn').innerHTML = ''; $('ltitle').textContent = 'Lot card';
     const [lr, dr, er] = await Promise.all([
@@ -787,6 +813,7 @@
       SB.from('prl_lot_designs').select('id,title_label,image_path,source_ref,sort_order').eq('lot_id', id).order('sort_order'),
       SB.from('prl_production_entries').select('data,saved_by,updated_at').eq('lot_id', id).eq('section_key', 'printing').maybeSingle()
     ]).catch(() => [{ error: { message: 'fetch' } }, {}, {}]);
+    if (seq !== S.openSeq) return;
     if (!lr || lr.error || !lr.data) { toast(lr && lr.error ? 'The lot card did not open. Check the internet.' : ERR.NOT_FOUND, true); location.hash = ''; return; }
     lotFrom(lr.data); S.designs = (dr.data || []).map(d => d); S.pm = er && er.data ? { data: er.data.data || {}, saved_by: er.data.saved_by || '', updated_at: er.data.updated_at || '' } : S.pm;
     S.f.printing_repeat = String(S.pm.data.printing_repeat || '');
@@ -949,7 +976,7 @@
   /* ═══════════ screens + start ═══════════ */
   function show(v) {
     S.view = v; $('vList').hidden = v !== 'list'; $('vLot').hidden = v !== 'lot'; scrollTo(0, 0);
-    if (v === 'list') { stopPoll(); document.title = 'Printing Lot Card'; }
+    if (v === 'list') { stopPoll(); S.openSeq = (S.openSeq || 0) + 1; S.pushed = false; document.title = 'Printing Lot Card'; }
   }
   function route() {
     const h = location.hash.replace(/^#/, '');
@@ -958,7 +985,11 @@
     else { if (S.view === 'lot') flush(); show('list'); loadList(); }
   }
   addEventListener('hashchange', route);
-  $('lback').addEventListener('click', () => { if (location.hash) history.back(); else show('list'); });
+  $('lback').addEventListener('click', () => {
+    if (S.view === 'lot') { clearTimeout(S.saveT); flush(); }
+    if (location.hash && S.pushed) history.back();                       // opened from this app's list: one step back
+    else { history.replaceState(null, '', location.pathname + location.search); route(); }   // opened by a link: there is no list step behind us, so go to the list here
+  });
   addEventListener('scroll', () => { $('head').classList.toggle('scrolled', scrollY > 30); $('lhead').classList.toggle('scrolled', scrollY > 30); }, { passive: true });
   (function () {
     const root = document.documentElement, mq = matchMedia('(prefers-color-scheme: dark)');
@@ -996,10 +1027,20 @@
     SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: false } });
     const cm = read(K_MASTERS); if (cm) useMasters(cm); const cp = read(K_POOL); if (cp) { try { usePool(cp); } catch (e) { } }
     paintList(); if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
-    const me = await rpc('pla_me', {});
-    if (me.ok) { ME.name = me.data.name; ME.admin = !!me.data.admin; ME.edit = !!(me.data.rights && me.data.rights.PLA_EDIT); ME.printing = !!(me.data.rights && me.data.rights.PLA_PRINTING); }
-    else if (me.error === 'NO_MIGRATION') toast(ERR.NO_MIGRATION, true);
+    /* the rights decide whether every box is locked: a lost answer used to leave the whole card read-only for good. It is asked again
+       (twice quickly, then in the background and when the phone is back online), and a late answer unlocks the screen. */
+    const gotMe = me => { if (!me.ok) return false; ME.name = me.data.name; ME.admin = !!me.data.admin; ME.edit = !!(me.data.rights && me.data.rights.PLA_EDIT); ME.printing = !!(me.data.rights && me.data.rights.PLA_PRINTING); ME.known = true; return true; };
+    let me = await rpc('pla_me', {});
+    for (let i = 0; i < 2 && !me.ok && me.error === 'NET'; i++) { await new Promise(r => setTimeout(r, 700 * (i + 1))); me = await rpc('pla_me', {}); }
+    gotMe(me);
+    if (!me.ok && me.error === 'NO_MIGRATION') toast(ERR.NO_MIGRATION, true);
     $('newBtn').hidden = !ME.edit;
+    const lateMe = async () => {
+      if (ME.known) return; const m = await rpc('pla_me', {}); if (!gotMe(m)) return;
+      $('newBtn').hidden = !ME.edit;
+      if (S.view === 'lot') { if (S.isNew) { const b = $('saveBtn'); paintLotKeepFocus(); if (b) bar(); } else paintLotKeepFocus(); }
+    };
+    if (!ME.known && me.error !== 'NO_MIGRATION') { const iv = setInterval(() => { if (ME.known) clearInterval(iv); else lateMe(); }, 8000); addEventListener('online', lateMe); }
     loadMasters().then(() => { if (S.view === 'lot' && !S.isNew) { procRefresh(); paintLotKeepFocus(); } else if (S.view === 'lot' && S.isNew && !S.brandPicked && S.f.brand_name && M.bm.has(norm(S.f.brand_name))) applyBrand(S.f.brand_name, true); }).catch(e => console.warn('[Printing Lot Card] masters', e));
     loadPool().catch(e => console.warn('[Printing Lot Card] designs', e));
     const sp = new URLSearchParams(location.search), qLot = sp.get('lot');

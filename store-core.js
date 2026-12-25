@@ -15454,7 +15454,7 @@ function imMoveToggle_(cb){
   if(want===was){imMoveBarSync_();renderItemMasterTable();return;}   // put back: nothing to do
   if(!sarvCan('EDIT')){cb.checked=was;sarvDeny('EDIT');return;}
   if(!want&&Math.abs(Number(row.bal)||0)>0.0001){
-    cb.checked=true;showToast('"'+row.it.name+'" still has a stock balance of '+nNum_(row.bal)+' '+(row.it.uom||'')+': it cannot become a Non-stock item','warn');return;
+    cb.checked=true;showToast('"'+row.it.name+'" has a stock balance of '+nNum_(row.bal)+' '+(row.it.uom||'')+': tick it in the NEW PR column and use Move to Non-stock (a reason is asked)','warn');return;
   }
   sarvImMove.set(id,{to:want?'YES':'NO',due:Date.now()+IM_MOVE_MS,t:setTimeout(()=>imMoveFlush_(id),IM_MOVE_MS)});
   const tr=cb.closest('tr');if(tr)tr.style.background='#fffbeb';
@@ -16370,11 +16370,19 @@ window.addMasterItem=async function(){
         if(pend){showToast('"'+oldName+'" cannot be renamed now. '+pend,'warn');return;}
       }
       let reason=null;
+      // STOCK ITEM WITH A BALANCE -> NON-STOCK from the form: the same confirm + reason as the Move button
+      const toNoStock=before&&!before.noStock&&stockV==='NO'&&Math.abs(Number(before.bal)||0)>0.0001;
+      let nsReason=null;
+      if(toNoStock){nsReason=await imAskNoStockReason_([before]);if(nsReason==null)return;}
       if(mode==='REVISE'){
         reason=await sarvAskText_({title:'Revise Item — '+(code||oldName),message:'This saves a NEW version (REV '+((it0.rev_no||1)+1)+') of the item. The old version stays in Revision History.',
           label:'Why is the item revised?',placeholder:'Reason (compulsory)',okText:'Revise',required:true,minLen:5});
         if(reason==null)return;
         payload.rev_no=(it0.rev_no||1)+1;payload.rev_reason=reason;
+      }
+      if(toNoStock){
+        changed.forEach(c=>{if(c&&c.k==='track_stock')c.note='Balance at the move: '+imStockBalTxt_(before)+' · Reason: '+nsReason;});
+        reason=(reason?reason+' · ':'')+'Made Non-stock with a balance of '+imStockBalTxt_(before)+': '+nsReason;
       }
       await imRevArchive_(it0,mode,reason,changed);
       // item_code is deliberately left out of the payload — it is the handle
@@ -16461,34 +16469,58 @@ window.imBulkDelete=async function(){
 };
 /* BULK STOCK <-> NON-STOCK (2026-12-22; replaced the Stock tick column 'sel'): the items ticked in the NEW PR column move to the OTHER page, on the
    Stock page to the Non-stock items, on the Non-stock page to the Stock items. One confirm; EDIT right; an item that still has a stock balance
-   cannot become a Non-stock item and is skipped (listed); each change is archived as a revision (imRevArchive_) and saved like the old tick
+   may move too (2026-12-25): its balance is named and a reason asked (imAskNoStockReason_), see the block above; each change is archived as a revision (imRevArchive_) and saved like the old tick
    (saveItemRow_ track_stock); moved items are un-ticked and the list is read again. */
+/* STOCK ITEM WITH A BALANCE -> NON-STOCK (2026-12-25, the user's choice "1"): allowed, after a confirm that names the balance and a reason
+   (5+ letters). Nothing saved is changed: the Inward / Outward lines stay as they are; only the item's flag changes, so from now on its
+   balance (and its movements) are not counted in any stock figure, and moving it back to Stock brings them back. The balance at the move,
+   the reason and who did it are kept in the item's revision (master_revisions, changed_fields track_stock + its note). */
+function imStockBalTxt_(r){
+  const u=(r&&r.it&&r.it.uom)||'';
+  const n=v=>(typeof nNum_==='function'?nNum_(v):String(v));
+  let t=n(r.bal)+(u?' '+u:'');
+  if(r.s1!=null||r.s2!=null){const a=Number(r.s1)||0,b=Number(r.s2)||0;if(Math.abs(a)>0.0001||Math.abs(b)>0.0001)t+=' (Store 1: '+n(a)+', Store 2: '+n(b)+')';}
+  return t;
+}
+async function imAskNoStockReason_(held){
+  const list=held.slice(0,8).map(r=>'• '+r.it.name+': '+imStockBalTxt_(r)).join('\n')+(held.length>8?'\n• … and '+(held.length-8)+' more':'');
+  return await sarvAskText_({title:'Make Non-stock: '+held.length+' item'+(held.length>1?'s have':' has')+' a stock balance',
+    message:list+'\n\nAfter the move this balance is NOT counted in any stock figure any more (Item Master, Item Tracker, Consumption, Stock View, Bal Stock on the forms, the Issue stock check). The saved entries do not change; moving the item back to Stock counts it again.',
+    label:'Reason (kept in the item\'s Revision History)',placeholder:'e.g. consumable, not tracked any more',okText:'Make Non-stock',required:true,minLen:5});
+}
+function imNoStockChange_(r,flag,reason){
+  const c={k:'track_stock',l:'STOCK (YES / NO)',o:flag?'false':'true',n:flag?'true':'false'};
+  if(!flag&&r&&Math.abs(Number(r.bal)||0)>0.0001)c.note='Balance at the move: '+imStockBalTxt_(r)+(reason?' · Reason: '+reason:'');
+  return [c];
+}
 window.imBulkMove=async function(){
   if(!sarvCan('EDIT'))return sarvDeny('EDIT');
   const toStock=sarvImKind==='NOSTOCK',flag=toStock;
   const ids=[...sarvItemPrSel],rows=ids.map(id=>sarvItemMasterRows.find(r=>String(r.it.id)===id)).filter(Boolean);
   const todo=rows.filter(r=>toStock?r.noStock:!r.noStock);
-  const held=toStock?[]:todo.filter(r=>Math.abs(Number(r.bal)||0)>0.0001);
-  const go=todo.filter(r=>held.indexOf(r)<0);
-  if(!go.length){
-    showToast(held.length?'None moved: every ticked item still has a stock balance ('+held.slice(0,5).map(r=>r.it.name).join(', ')+(held.length>5?' ...':'')+'). An item with stock cannot become a Non-stock item.':'The ticked items are already '+(toStock?'Stock':'Non-stock')+' items.','warn');
-    return;
-  }
-  if(!confirm('Move '+go.length+' ticked item'+(go.length>1?'s':'')+' to the '+(toStock?'STOCK':'NON-STOCK')+' items?'
-    +(held.length?'\n\n'+held.length+' item(s) still have a stock balance and are skipped: '+held.slice(0,6).map(r=>r.it.name).join(', ')+(held.length>6?' ...':''):'')
+  const withBal=toStock?[]:todo.filter(r=>Math.abs(Number(r.bal)||0)>0.0001);
+  const go=todo;
+  if(!go.length){showToast('The ticked items are already '+(toStock?'Stock':'Non-stock')+' items.','warn');return;}
+  let reason=null;
+  if(withBal.length){
+    // an item with a balance: the balance is named and a reason asked (this popup is the confirm)
+    reason=await imAskNoStockReason_(withBal);
+    if(reason==null)return;
+  }else if(!confirm('Move '+go.length+' ticked item'+(go.length>1?'s':'')+' to the '+(toStock?'STOCK':'NON-STOCK')+' items?'
     +(rows.length-todo.length?'\n'+(rows.length-todo.length)+' ticked item(s) are already '+(toStock?'Stock':'Non-stock')+' items.':'')))return;
   let ok=0,fail=[];
   for(const r of go){
     const id=String(r.it.id);
     try{
-      await imRevArchive_(r.it,'EDIT',null,[{k:'track_stock',l:'STOCK (YES / NO)',o:flag?'false':'true',n:flag?'true':'false'}]);
+      const hasBal=withBal.indexOf(r)>=0;
+      await imRevArchive_(r.it,'EDIT',hasBal?'Made Non-stock with a balance of '+imStockBalTxt_(r)+': '+reason:null,imNoStockChange_(r,flag,hasBal?reason:null));
       const {error,dropped}=await saveItemRow_({track_stock:flag},id);
       if(error)throw error;
       if((dropped||[]).indexOf('track_stock')>=0){warnItemColumnsMissing_(dropped);break;}   // the column is missing: nothing can be saved
       ok++;sarvItemPrSel.delete(id);
     }catch(e){fail.push(r.it.name+': '+((e&&e.message)||e));}
   }
-  showToast(ok+' item'+(ok===1?'':'s')+' moved to '+(toStock?'Stock':'Non-stock')+' items'+(held.length?' · '+held.length+' skipped (stock balance)':'')+(fail.length?' · '+fail.length+' failed: '+fail.slice(0,3).join('; '):''),fail.length?'warn':'success');
+  showToast(ok+' item'+(ok===1?'':'s')+' moved to '+(toStock?'Stock':'Non-stock')+' items'+(withBal.length&&ok?' · their balance is no longer counted':'')+(fail.length?' · '+fail.length+' failed: '+fail.slice(0,3).join('; '):''),fail.length?'warn':'success');
   if(typeof loadItemMaster==='function')loadItemMaster();
 };
 window.imBulkDeactivate=async function(){
