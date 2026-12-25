@@ -76,7 +76,7 @@
             @page { size: auto; margin: 10mm; }
         }
     </style>
-<link rel="stylesheet" href="tw/WasteEntry.css?v=f2ee568f" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/WasteEntry.css?v=f49f806b" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans min-h-screen pb-12 relative overflow-x-hidden">
 
@@ -93,6 +93,7 @@
                 <button onclick="switchTab('report')" id="tabReport" class="flex-1 sm:flex-none px-4 sm:px-6 py-2 rounded-md text-indigo-100 hover:text-white font-medium text-sm transition-all">Reports</button>
                 <button onclick="switchTab('pay')" id="tabPay" class="flex-1 sm:flex-none px-4 sm:px-6 py-2 rounded-md text-indigo-100 hover:text-white font-medium text-sm transition-all">Payment <span id="tabPayCount" class="hidden ml-1 text-[11px] font-bold bg-amber-400 text-slate-900 rounded-full px-1.5"></span></button>
                 <button onclick="switchTab('tb')" id="tabTb" class="hidden flex-1 sm:flex-none px-4 sm:px-6 py-2 rounded-md text-indigo-100 hover:text-white font-medium text-sm transition-all">Tempo-Bill</button>
+                <button onclick="switchTab('cmp')" id="tabCmp" class="hidden flex-1 sm:flex-none px-4 sm:px-6 py-2 rounded-md text-indigo-100 hover:text-white font-medium text-sm transition-all">FY Compare</button>
             </div>
         </div>
     </header>
@@ -371,6 +372,9 @@
             </section>
         </div>
 
+        <!-- FY COMPARE VIEW (waste-compare.js): item-wise Unit 1 vs Unit 2, this financial year so far -->
+        <div id="cmpView" class="hidden fade-in space-y-4 sm:space-y-6"></div>
+
         <!-- REPORTS VIEW -->
         <div id="reportsView" class="hidden fade-in space-y-4 sm:space-y-6">
             <section class="bg-white p-4 sm:p-6 rounded-xl shadow-sm border border-slate-200 w-full overflow-hidden">
@@ -383,6 +387,7 @@
                     <div>
                         <label for="reportTypeFilter" class="block text-sm font-medium text-slate-700 mb-1">Report Type</label>
                         <select id="reportTypeFilter" onchange="updateReportInputUI()" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none">
+                            <option value="list" selected>List View (all bills)</option>
                             <option value="date">Date Wise</option>
                             <option value="month">Month Wise</option>
                             <option value="item">Item Wise</option>
@@ -396,9 +401,19 @@
                             <input type="date" id="filterFrom" aria-label="From date" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
                             <input type="date" id="filterTo" aria-label="To date" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none">
                         </div>
+                        <!-- quick date ranges for the From / To boxes (List View, Date, Item, Party reports) -->
+                        <div id="filterQuick" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+                            <button type="button" data-wsq="today" style="padding:4px 10px;border:1px solid #c7d2fe;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:12px;font-weight:600;cursor:pointer">Today</button>
+                            <button type="button" data-wsq="d7" style="padding:4px 10px;border:1px solid #c7d2fe;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:12px;font-weight:600;cursor:pointer">Last 7 days</button>
+                            <button type="button" data-wsq="month" style="padding:4px 10px;border:1px solid #c7d2fe;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:12px;font-weight:600;cursor:pointer">This month</button>
+                            <button type="button" data-wsq="lmonth" style="padding:4px 10px;border:1px solid #c7d2fe;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:12px;font-weight:600;cursor:pointer">Last month</button>
+                            <button type="button" data-wsq="fy" style="padding:4px 10px;border:1px solid #c7d2fe;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:12px;font-weight:600;cursor:pointer">This FY</button>
+                            <button type="button" data-wsq="all" style="padding:4px 10px;border:1px solid #c7d2fe;border-radius:999px;background:#eef2ff;color:#4338ca;font-size:12px;font-weight:600;cursor:pointer">All dates</button>
+                        </div>
                         <input type="month" id="filterMonth" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none hidden">
                         <input type="text" id="filterItem" list="itemDataList" autocomplete="off" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none hidden" placeholder="Search item...">
                         <input type="text" id="filterParty" list="partyDataList" autocomplete="off" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none hidden" placeholder="Search party...">
+                        <input type="text" id="filterSearch" autocomplete="off" oninput="clearTimeout(window.__wsLsT);window.__wsLsT=setTimeout(function(){generateReport(true)},250)" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none hidden mt-2" placeholder="Search in the list: slip no, party, item, vehicle, remarks...">
                         <input type="text" id="filterSlip" class="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none hidden" placeholder="Enter Slip No (e.g. SLP-100)...">
                     </div>
                     <div class="flex flex-col justify-end gap-2 sm:col-span-1">
@@ -504,6 +519,12 @@
                             </button>
                             <button id="viewHistBtn" onclick="payHistory(VIEW_BILL)" class="w-full sm:w-auto bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-medium py-3 sm:py-2.5 px-6 rounded-lg transition-colors flex items-center justify-center gap-2 text-sm sm:text-base">
                                 <i data-ic="list"></i> Payment History
+                            </button>
+                            <button id="viewEditBtn" onclick="if(window.WsEdit)WsEdit.open(VIEW_BILL);else showMessage('The edit file waste-edit.js is not on the server yet.')" class="hidden w-full sm:w-auto bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 font-medium py-3 sm:py-2.5 px-6 rounded-lg transition-colors flex items-center justify-center gap-2 text-sm sm:text-base">
+                                <i data-ic="list"></i> Edit Bill
+                            </button>
+                            <button id="viewEditHistBtn" onclick="if(window.WsEdit)WsEdit.history(VIEW_BILL)" class="hidden w-full sm:w-auto bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-medium py-3 sm:py-2.5 px-6 rounded-lg transition-colors flex items-center justify-center gap-2 text-sm sm:text-base">
+                                <i data-ic="list"></i> Edit History
                             </button>
                             <button id="viewDeleteBtn" onclick="openDelete(VIEW_BILL)" class="hidden w-full sm:w-auto bg-white hover:bg-red-50 border border-red-200 text-red-600 font-medium py-3 sm:py-2.5 px-6 rounded-lg transition-colors flex items-center justify-center gap-2 text-sm sm:text-base">
                                 <i data-ic="trash"></i> Delete Bill
@@ -770,7 +791,7 @@
             NOT_FOUND:'This bill is not there any more', BAD_DATA:'The data is not valid', SESSION_CHECK_FAILED:'The login could not be checked. Try again.',
             VEHICLE_REQUIRED:'Choose the vehicle (or NO VEHICLE)', BAD_PAY_STATUS:'Choose PENDING, PAID or UDHAR', PAY_DATE_REQUIRED:'Choose the paying expected date',
             BAD_PAY_DATE:'The expected date must be from the bill date (a follow-up: from today) and within a year', REMARK_REQUIRED:'Write what the party said',
-            ALREADY_PAID:'This bill is already PAID', DK_WRONG_GATE:'This vehicle is at the other gate: Unit 1 takes only Gate-1 vehicles, Unit 2 only Gate-2', DK_NOT_OPEN:'This Dharam Kanta slip is not waiting for dispatch any more (vehicle already dispatched, or slip deleted). Choose the vehicle again'
+            ALREADY_PAID:'This bill is already PAID', CHANGED:'Someone saved this bill meanwhile', OTHER_FY:'The date must stay in the same financial year as the bill', DK_WRONG_GATE:'This vehicle is at the other gate: Unit 1 takes only Gate-1 vehicles, Unit 2 only Gate-2', DK_NOT_OPEN:'This Dharam Kanta slip is not waiting for dispatch any more (vehicle already dispatched, or slip deleted). Choose the vehicle again'
         };
         async function rpc(fn, args) {
             let r;
@@ -1347,6 +1368,7 @@
         function onDataChanged() {
             loadNextNo(); loadVehicles();
             payBadge();
+            if (window.WsCompare) { try { WsCompare.refresh(); } catch (e) { } }
             if (!$('paymentView').classList.contains('hidden') && $('modalOverlay').classList.contains('hidden')
                 && !(document.activeElement && $('paymentView').contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) paintPayments();
             if ($('reportsView').classList.contains('hidden')) return;
@@ -1465,17 +1487,28 @@
             $('reportsView').classList.toggle('hidden', tab !== 'report');
             $('paymentView').classList.toggle('hidden', tab !== 'pay');
             $('tempoView').classList.toggle('hidden', tab !== 'tb');
+            $('cmpView').classList.toggle('hidden', tab !== 'cmp');
             // className resets "hidden" too: keep the rights' choice (applyRights)
-            [['tabEntry', 'entry', 'WS_ENTRY'], ['tabReport', 'report', 'WS_REPORT'], ['tabPay', 'pay', 'WS_PAYMENT'], ['tabTb', 'tb', 'WS_TEMPO_BILL']].forEach(([id, t, k]) => {
+            [['tabEntry', 'entry', 'WS_ENTRY'], ['tabReport', 'report', 'WS_REPORT'], ['tabPay', 'pay', 'WS_PAYMENT'], ['tabTb', 'tb', 'WS_TEMPO_BILL'], ['tabCmp', 'cmp', 'WS_REPORT']].forEach(([id, t, k]) => {
                 $(id).className = (tab === t ? on : off) + (can(k) ? '' : ' hidden');
             });
             if (tab === 'pay') paintPayments();
             if (tab === 'tb' && window.WasteTempo) WasteTempo.show();
+            if (tab === 'cmp') { if (window.WsCompare) WsCompare.show(); else $('cmpView').innerHTML = '<p class="p-4 text-sm text-slate-500">The file waste-compare.js is not on the server yet.</p>'; }
             if (tab === 'report') {
                 if (!$('filterFrom').value) $('filterFrom').value = localToday();
                 if (!$('filterTo').value) $('filterTo').value = localToday();
                 if (!$('filterMonth').value) $('filterMonth').value = localToday().slice(0, 7);
                 paintCount();
+                // LIST VIEW opens with the bills of the dates at once (the other report types wait for Show Report)
+                if ($('reportTypeFilter').value === 'list') {
+                    if (!switchTab.listInit) {   // first visit: the last 7 days, not only today
+                        switchTab.listInit = true;
+                        if ($('filterFrom').value === localToday()) { const d = new Date(); d.setDate(d.getDate() - 6); const p = n => String(n).padStart(2, '0'); $('filterFrom').value = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+                        updateReportInputUI();
+                    }
+                    generateReport(true);
+                }
             }
         }
         function paintCount() {
@@ -1484,29 +1517,72 @@
         }
         function updateReportInputUI() {
             const type = $('reportTypeFilter').value;
-            $('filterDateBox').classList.toggle('hidden', type !== 'date');
+            // FROM / TO (2026-12-25): every report but Month (its own month box) and Slip No takes the date range
+            const dated = ['list', 'date', 'item', 'party'].indexOf(type) >= 0;
+            $('filterDateBox').classList.toggle('hidden', !dated);
+            $('filterQuick').style.display = dated ? 'flex' : 'none';
+            $('filterSearch').classList.toggle('hidden', type !== 'list');
             $('filterMonth').classList.toggle('hidden', type !== 'month');
             $('filterItem').classList.toggle('hidden', type !== 'item');
             $('filterParty').classList.toggle('hidden', type !== 'party');
             $('filterSlip').classList.toggle('hidden', type !== 'slip');
-            $('reportTableView').classList.toggle('hidden', type === 'slip');
+            $('reportTableView').classList.toggle('hidden', type === 'slip' || type === 'list');
             $('slipBillView').classList.add('hidden');
             $('billListView').classList.add('hidden');
             LAST_REPORT = null; VIEW_BILL = null;
         }
 
+        // QUICK DATE RANGES under From / To (2026-12-25): fill both boxes and show the report at once
+        function wsFyStart_(d) { d = d || new Date(); return (d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1) + '-04-01'; }
+        document.addEventListener('click', function (e) {
+            const b = e.target.closest && e.target.closest('[data-wsq]'); if (!b) return;
+            const p = n => String(n).padStart(2, '0'), ymd = d => d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+            const now = new Date(), q = b.getAttribute('data-wsq');
+            let a = localToday(), z = localToday();
+            if (q === 'd7') { const d = new Date(); d.setDate(d.getDate() - 6); a = ymd(d); }
+            if (q === 'month') a = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
+            if (q === 'lmonth') { a = ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)); z = ymd(new Date(now.getFullYear(), now.getMonth(), 0)); }
+            if (q === 'fy') a = wsFyStart_(now);
+            if (q === 'all') a = '2020-01-01';
+            $('filterFrom').value = a; $('filterTo').value = z;
+            const type = $('reportTypeFilter').value;
+            if (type === 'list' || type === 'date' || ((type === 'item' && $('filterItem').value.trim()) || (type === 'party' && $('filterParty').value.trim()))) generateReport(true);
+        });
+
         function generateReport(quiet) {
             const type = $('reportTypeFilter').value;
             let fv = '', from = '', to = '';
-            if (type === 'date') { from = $('filterFrom').value; to = $('filterTo').value || from; fv = from; }
+            if (type === 'date' || type === 'list') { from = $('filterFrom').value; to = $('filterTo').value || from; fv = from; }
+            if (type === 'item' || type === 'party') { from = $('filterFrom').value || '2000-01-01'; to = $('filterTo').value || '2999-12-31'; }
+            if ((type === 'item' || type === 'party') && to < from) { if (!quiet) showMessage("The To date must be on or after the From date."); return; }
             if (type === 'month') fv = $('filterMonth').value;
             if (type === 'item') fv = $('filterItem').value.trim().toUpperCase();
             if (type === 'party') fv = $('filterParty').value.trim().toUpperCase();
             if (type === 'slip') fv = normSlip($('filterSlip').value);
             if (!fv) { if (!quiet) showMessage("Please select/enter a valid filter value."); return; }
-            if (type === 'date' && to < from) { if (!quiet) showMessage("The To date must be on or after the From date."); return; }
+            if ((type === 'date' || type === 'list') && to < from) { if (!quiet) showMessage("The To date must be on or after the From date."); return; }
             LAST_REPORT = type;
             const bills = allBills().sort((a, b) => (a.date + a.slipNo).localeCompare(b.date + b.slipNo));
+
+            /* LIST VIEW (2026-12-25): every bill of the dates as a list (newest first), searched by every typed word over slip no., party,
+               items, vehicle, Dharam Kanta slip, remarks, entry type, payment; each row has View and (right WS_EDIT) Edit. */
+            if (type === 'list') {
+                $('reportTableView').classList.add('hidden');
+                $('slipBillView').classList.add('hidden'); VIEW_BILL = null;
+                const words = $('filterSearch').value.trim().toUpperCase().split(/\s+/).filter(Boolean);
+                const list = bills.filter(b => b.date >= from && b.date <= to).filter(b => {
+                    if (!words.length) return true;
+                    const hay = [b.slipNo, b.party, b.unit, b.vehicle, b.dkSlip, b.remarks, b.entryType, b.payStatus, b.byName]
+                        .concat((b.items || []).map(i => i.name)).join(' ').toUpperCase();
+                    return words.every(w => hay.indexOf(w) >= 0);
+                }).reverse();
+                if (!list.length) {
+                    paintBillList([]);
+                    $('billListBody').innerHTML = '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400 italic">No bill in these dates' + (words.length ? ' for this search' : '') + '.</td></tr>';
+                    return;
+                }
+                return paintBillList(list);
+            }
 
             if (type === 'slip') {
                 const exact = bills.filter(b => normSlip(b.slipNo) === fv);
@@ -1527,6 +1603,7 @@
                 if (type === 'date' && bill.date >= from && bill.date <= to) match = true;
                 if (type === 'month' && String(bill.date).startsWith(fv)) match = true;
                 if (type === 'party' && String(bill.party).toUpperCase() === fv) match = true;
+                if ((type === 'item' || type === 'party') && (bill.date < from || bill.date > to)) return;   // the From / To range
                 const lines = (bill.items || []).map(lineOf);
                 const use = type === 'item' ? lines.filter(i => String(i.name).toUpperCase() === fv) : lines;
                 if (type === 'item' && use.length) match = true;
@@ -1572,13 +1649,13 @@
             $('billListBody').innerHTML = list.map((b, i) => `
                 <tr class="hover:bg-slate-50">
                     <td class="px-3 py-2">${esc(dmy(b.date))}</td>
-                    <td class="px-3 py-2 font-medium">${esc(slipTxt(b))}${b.local ? ' <span class="pill pill-wait">' + (b.err ? 'Not accepted' : 'Waiting') + '</span>' : ''}</td>
+                    <td class="px-3 py-2 font-medium">${esc(slipTxt(b))}${b.entryType === 'NB' ? ' <span class="text-xs text-slate-500">(NB)</span>' : ''}${b.local ? ' <span class="pill pill-wait">' + (b.err ? 'Not accepted' : 'Waiting') + '</span>' : ''}${b.editCount ? '<span class="block text-xs text-amber-700">Edited ' + esc(b.editCount) + 'x' + (b.editedByName ? ' · ' + esc(b.editedByName) : '') + '</span>' : ''}</td>
                     <td class="px-3 py-2">${esc(b.party)}${b.dkSlip ? '<span class="block text-xs text-slate-500">' + esc(b.vehicle + ' · ' + b.dkSlip) + '</span>' : ''}</td>
                     <td class="px-3 py-2">${esc(b.unit)}</td>
                     <td class="px-3 py-2 text-right">${formatMoney(b.total)}</td>
                     <td class="px-3 py-2 text-right text-indigo-700">${formatMoney(b.bank)}</td>
                     <td class="px-3 py-2 text-right text-emerald-700">${formatMoney(b.cash)}</td>
-                    <td class="px-3 py-2 text-right"><button onclick="showBill(LIST_BILLS[${i}])" class="px-3 py-1 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">View</button></td>
+                    <td class="px-3 py-2 text-right whitespace-nowrap"><button onclick="showBill(LIST_BILLS[${i}])" class="px-3 py-1 rounded-md bg-indigo-50 text-indigo-700 text-xs font-semibold">View</button>${window.WsEdit && WsEdit.can(b) ? ` <button onclick="WsEdit.open(LIST_BILLS[${i}])" class="px-3 py-1 rounded-md bg-amber-50 text-amber-700 text-xs font-semibold border border-amber-200">Edit</button>` : ''}</td>
                 </tr>`).join('');
             const s = k => list.reduce((a, b) => a + (Number(b[k]) || 0), 0);
             $('billListFoot').innerHTML = `<tr><td class="px-3 py-2" colspan="4">${list.length} bill${list.length === 1 ? '' : 's'}</td>
@@ -1619,6 +1696,9 @@
             $('viewPhotoBtn').classList.toggle('hidden', !b.hasPhoto);
             const canDel = !b.local && !deleted && can('WS_DELETE');
             $('viewDeleteBtn').classList.toggle('hidden', !canDel);
+            $('viewEditBtn').classList.toggle('hidden', !(window.WsEdit && WsEdit.can(b)));
+            $('viewEditHistBtn').classList.toggle('hidden', !(b.editCount > 0));
+            if (b.editCount) $('viewBy').textContent += ' · Edited ' + b.editCount + 'x' + (b.editedByName ? ', last by ' + b.editedByName : '') + (b.editedAt ? ' on ' + dmy(String(b.editedAt).slice(0, 10)) + ' ' + hms(b.editedAt) : '');
             $('slipBillView').scrollIntoView({ behavior: 'smooth', block: 'start' });
         };
 
@@ -1874,14 +1954,15 @@
             $('tabReport').classList.toggle('hidden', !R);
             $('tabPay').classList.toggle('hidden', !P);
             $('tabTb').classList.toggle('hidden', !T);
+            $('tabCmp').classList.toggle('hidden', !R);
             $('btnAddParty').classList.toggle('hidden', !E || !can('WS_MASTER'));
             $('btnAddItem').classList.toggle('hidden', !E || !can('WS_MASTER'));
             $('noRightsBar').classList.toggle('hidden', E || R || P || T);
             document.querySelector('main').classList.toggle('hidden', !E && !R && !P && !T);
             // stay on a tab the user may use
-            const cur = !$('entryView').classList.contains('hidden') ? 'entry' : !$('reportsView').classList.contains('hidden') ? 'report' : !$('paymentView').classList.contains('hidden') ? 'pay' : !$('tempoView').classList.contains('hidden') ? 'tb' : '';
-            const okTab = { entry: E, report: R, pay: P, tb: T };
-            if (!cur || !okTab[cur]) { const t = E ? 'entry' : R ? 'report' : P ? 'pay' : T ? 'tb' : ''; if (t) switchTab(t); else ['entryView', 'reportsView', 'paymentView', 'tempoView'].forEach(id => $(id).classList.add('hidden')); }
+            const cur = !$('entryView').classList.contains('hidden') ? 'entry' : !$('reportsView').classList.contains('hidden') ? 'report' : !$('paymentView').classList.contains('hidden') ? 'pay' : !$('tempoView').classList.contains('hidden') ? 'tb' : !$('cmpView').classList.contains('hidden') ? 'cmp' : '';
+            const okTab = { entry: E, report: R, pay: P, tb: T, cmp: R };
+            if (!cur || !okTab[cur]) { const t = E ? 'entry' : R ? 'report' : P ? 'pay' : T ? 'tb' : ''; if (t) switchTab(t); else ['entryView', 'reportsView', 'paymentView', 'tempoView', 'cmpView'].forEach(id => $(id).classList.add('hidden')); }
             if (VIEW_BILL && !$('slipBillView').classList.contains('hidden')) showBill(VIEW_BILL);
             if (E && !VEH.at) loadVehicles();
         }
@@ -1919,6 +2000,10 @@
     <script src="waste-tempo.js?v=20261224a"></script>
     <!-- Reports › Export Report: Bill-wise / Item lines / Item summary as CSV / Excel / PDF / WhatsApp (complaint-reports.js style) -->
     <script src="waste-reports.js?v=20261224b"></script>
+    <!-- Edit a saved bill (Reports › List View / bill view; sql/WASTE_SALE_EDIT_MIGRATION.sql) -->
+    <script src="waste-edit.js?v=20261225a"></script>
+    <!-- FY Compare tab: item-wise Unit 1 vs Unit 2 -->
+    <script src="waste-compare.js?v=20261225a"></script>
     <!-- Floating "← Apps" button back to the launcher (hidden inside iframes / without a session). See app-back.js. -->
     <script src="app-back.js?v=20261203a"></script>
 </body>

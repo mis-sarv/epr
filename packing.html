@@ -1009,7 +1009,7 @@
 
 <div class="header">
     <h1>SARV INDIA HOME FURNISHING</h1>
-    <h2>PACKING SLIP</h2>
+    <h2 id="pkHeadTitle">PACKING SLIP</h2>
 </div>
 
 <div class="floating-total">
@@ -1840,6 +1840,7 @@
         <div class="aps-foot">
             <span class="prog" id="aps-m-prog"></span>
             <button type="button" onclick="apsClose()">Close</button>
+            <button type="button" id="aps-m-all" onclick="apsTickAll()" title="Tick (or untick) every line at once">Tick all</button>
             <button type="button" class="ed" id="aps-m-edit" disabled onclick="apsEdit()">Edit</button>
             <button type="button" class="ok" id="aps-m-ok" disabled onclick="apsApprove()">Approve</button>
         </div>
@@ -4514,8 +4515,13 @@ async function generatePackingSlipPdfClient(slipNo, header, items, dispatch, gra
                     .get('pdf').then(function(pdf) { return fitN > 1 ? pkFitPages_(pdf, cvRef, opt.margin, fitN) : pkFitOnePage_(pdf, cvRef, opt.margin); });
             }).then(function(blob) {
                 console.log('PDF generated in iframe:', blob ? blob.size : 0, 'bytes');
+                // 2026-12-25: the blob belongs to the iframe's window; once the iframe is removed, blob.arrayBuffer() on it never
+                // settles (the Approve PS preview stuck on "Making the preview…", cpMerge_ of a fitted PDF hung). Copy it into this
+                // page's own Blob BEFORE the iframe goes, so every reader (pdf.js, pdf-lib, upload) works.
+                var own = blob;
+                try { if (blob) own = new Blob([blob], { type: 'application/pdf' }); } catch(e) { own = blob; }
                 try { document.body.removeChild(iframe); } catch(e) {}
-                resolve(blob);
+                resolve(own);
             }).catch(function(err) {
                 console.error('iframe PDF failed:', err);
                 try { document.body.removeChild(iframe); } catch(e) {}
@@ -8609,6 +8615,7 @@ function apsTphBox_(on, html) {
     var lab = document.querySelector('#aps-m-body .aps-ck[data-k="tempoPhoto"]'), cb = lab && lab.querySelector('input');
     if (cb) { cb.disabled = !on; if (!on && cb.checked) { cb.checked = false; APS.ticks.tempoPhoto = false; lab.classList.remove('on'); apsSyncBtns_(); } lab.style.cursor = on ? '' : 'not-allowed'; lab.title = on ? '' : 'Open every Tempo photo first (tap it)'; }
     var box = document.getElementById('aps-tph'); if (box && html != null) box.innerHTML = html;
+    if (APS.cur) apsSyncBtns_();   // the Tick all button follows a box that was just unlocked / locked
 }
 async function apsTphLoad_(r, tempo) {
     var req = ++APS_TPH.req; APS_TPH.list = []; APS_TPH.seen = {}; APS_TPH.fails = [];
@@ -8677,8 +8684,27 @@ function apsTick(cb, key) {
     var lab = cb.closest('.aps-ck'); if (lab) lab.classList.toggle('on', cb.checked);
     apsSyncBtns_();
 }
+/* TICK ALL (2026-12-25, the user's wish): one button ticks every line of the checklist (again = untick all). A line whose box is
+   locked (the compulsory Tempo Photo before its photos were opened) is left as it is, so that rule still holds. */
+function apsTickAll() {
+    var boxes = Array.prototype.slice.call(document.querySelectorAll('#aps-m-body .aps-ck input[type=checkbox]'));
+    var open = boxes.filter(function (cb) { return !cb.disabled; });
+    if (!open.length) return;
+    var on = !open.every(function (cb) { return cb.checked; });
+    open.forEach(function (cb) {
+        var lab = cb.closest('.aps-ck'), key = lab && lab.getAttribute('data-k'); if (!key) return;
+        cb.checked = on; APS.ticks[key] = on; lab.classList.toggle('on', on);
+    });
+    apsSyncBtns_();
+}
 function apsAllTicked_() { return APS.keys.length > 0 && APS.keys.every(function (k) { return APS.ticks[k]; }); }
 function apsSyncBtns_() {
+    var allBtn = document.getElementById('aps-m-all');
+    if (allBtn) {
+        var open = Array.prototype.slice.call(document.querySelectorAll('#aps-m-body .aps-ck input[type=checkbox]')).filter(function (cb) { return !cb.disabled; });
+        allBtn.style.display = APS.canApprove && open.length ? '' : 'none';
+        allBtn.textContent = open.length && open.every(function (cb) { return cb.checked; }) ? 'Untick all' : 'Tick all';
+    }
     var n = APS.keys.filter(function (k) { return APS.ticks[k]; }).length, all = apsAllTicked_();
     document.getElementById('aps-m-prog').textContent = APS.canApprove
         ? (all ? 'All ' + n + ' checked: Approve or Edit' : n + ' of ' + APS.keys.length + ' checked · tick every line to approve')
@@ -21984,6 +22010,12 @@ var PK_TABS = [
     { key: 'PK_TAB_BAGISSUE',  btn: 'bagNavBtn',        panel: 'bag-issue-panel',    show: 'showBagIssuePanel',    def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_SETTINGS',  btn: 'settingsNavBtn',   panel: 'settings-panel',     show: 'showSettingsPanel',    def: ['ADMIN', 'MD'] }   // MD: view only (SETTINGS VIEW ONLY)
 ];
+var PK_TAB_TITLES = {   // header line per open tab (keep in step with the nav button names)
+    'packing-slip-form': 'PACKING SLIP', 'verification-panel': 'VERIFY', 'order-panel': 'ORDERS', 'party-master-panel': 'PARTIES',
+    'quality-master-panel': 'BRAND MASTER', 'pack-orders-panel': 'QUICK PACK', 'vehicle-panel': 'VEHICLES', 'shifting-panel': 'SHIFTING',
+    'pdf-repair-panel': 'FIX PDFS', 'reports-panel': 'REPORTS', 'freight-panel': 'FREIGHT', 'tempo-bill-panel': 'TEMPO-BILL',
+    'labour-panel': 'LABOUR', 'dfu-panel': 'DISPATCH FOLLOW-UP', 'bag-issue-panel': 'BAG ISSUE', 'settings-panel': 'SETTINGS'
+};
 function pkTabOn_(key) {
     var t = PK_TABS.find(function (x) { return x.key === key; });
     if (!t) return true;
@@ -22010,6 +22042,13 @@ function updateNavButtons(activePanel) {
         var el = document.getElementById(t.btn);
         if (el) el.style.display = (pkTabOn_(t.key) && activePanel !== t.panel) ? '' : 'none';
     });
+    // HEADER TITLE (2026-12-25): the line under SARV INDIA HOME FURNISHING names the tab that is open (it always said PACKING SLIP)
+    var pkHt = document.getElementById('pkHeadTitle');
+    if (pkHt) {
+        var pkNm = activePanel === 'approve-ps-panel' ? (r === 'DATA_ENTRY' ? 'MY PS REQUESTS' : 'APPROVE PS') : (PK_TAB_TITLES[activePanel] || 'PACKING SLIP');
+        pkHt.textContent = pkNm;
+        try { document.title = pkNm.charAt(0) + pkNm.slice(1).toLowerCase() + ' - Sarv India Home Furnishing (ERP)'; } catch (e) {}
+    }
     var apsLbl = document.getElementById('apsNavLbl');
     if (apsLbl) apsLbl.textContent = r === 'DATA_ENTRY' ? 'My PS Requests' : 'Approve PS';
 
