@@ -6127,16 +6127,23 @@ function pkTpPaint_() {
     pkTpPhotos_(rows);
 }
 function pkTpPhotosHtml_(x) {
-    var e = escapeHtmlJs, all = PK_TP_KINDS.every(function (k) { return PK_TP.photos[k.k]; });
-    return '<div class="tp-phs">' + PK_TP_KINDS.map(function (k) {
+    // WITHOUT CAMERA (2026-12-26): a Packing Incharge's PIN made both photos optional for this slip; his / her sign is the attachment instead
+    var nc = (PK_TP.nocam && PK_TP.nocam.slip === x.slip) ? PK_TP.nocam : null;
+    var e = escapeHtmlJs, all = !!nc || PK_TP_KINDS.every(function (k) { return PK_TP.photos[k.k]; });
+    return (nc ? '<div class="tp-ph ok" style="margin-bottom:8px;text-align:center;"><img src="' + escapeHtmlAttr(nc.sign) + '" alt="" style="max-height:70px;object-fit:contain;background:#fff;">'
+        + '<div style="font-size:12px;font-weight:800;">Without camera · sign of Packing Incharge ' + e(nc.name) + '</div>'
+        + '<div style="font-size:11px;color:#166534;">Both photos are optional for this slip.</div></div>' : '')
+        + '<div class="tp-phs">' + PK_TP_KINDS.map(function (k) {
         var p = PK_TP.photos[k.k];
         return '<div class="tp-ph' + (p ? ' ok' : '') + '">' + (p ? '<img src="' + escapeHtmlAttr(p.view || p.url) + '" alt="">' : '')
-            + '<div style="font-size:12px;font-weight:800;margin-bottom:6px;">' + e(k.label) + ' <span style="color:#dc2626">*</span></div>'
+            + '<div style="font-size:12px;font-weight:800;margin-bottom:6px;">' + e(k.label) + (nc ? ' <span style="color:#64748b;font-weight:600">(optional)</span>' : ' <span style="color:#dc2626">*</span>') + '</div>'
             + '<button type="button" class="tp-btn' + (p ? ' g' : '') + '" data-tp="cam" data-s="' + e(k.k) + '">' + (p ? 'Retake' : 'Take live photo') + '</button></div>';
     }).join('') + '</div>'
         + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;"><button type="button" class="tp-btn" data-tp="use" data-s="' + e(x.slip) + '"' + (all ? '' : ' disabled') + '>Use this tempo</button>'
         + '<button type="button" class="tp-btn g" data-tp="back">Choose another</button>'
         + (x.claim && x.claim.live && (x.claim.byMe ? true : (PK_TP.me && PK_TP.me.boss)) ? '<button type="button" class="tp-btn g" data-tp="free" data-s="' + e(x.slip) + '">Free this tempo</button>' : '')
+        + (nc ? '<button type="button" class="tp-btn g" data-tp="nocamoff" data-s="' + e(x.slip) + '">Use camera again</button>'
+               : '<button type="button" class="tp-btn g" data-tp="nocam" data-s="' + e(x.slip) + '" title="Packing Incharge PIN: both photos become optional">Without Camera</button>')
         + '</div>' + (all ? '' : '<div style="font-size:11.5px;color:#b45309;margin-top:6px;font-weight:700;">Take both live photos to use this tempo.</div>');
 }
 // the vehicle photo of each card: the gate's Dharam Kanta photo, else the Packing › Vehicles photo (read 2 at a time, kept for the page visit)
@@ -6188,6 +6195,27 @@ function pkTpTakenMsg_(d) {
         + 'Nobody else can choose it while ' + (c.by || 'that person') + ' fills a packing slip on it; it is free again as soon as that slip is finished.'
         + '\nThe Packing Incharge can free it.';
 }
+// the Packing Incharge's own PIN for "Without Camera" (resolves with the digits, or '' on Cancel / Esc)
+function pkTpAskPin_() {
+    return new Promise(function (res) {
+        var m = document.createElement('div');
+        m.style.cssText = 'position:fixed;inset:0;z-index:3700;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;';
+        m.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:340px;width:100%;padding:16px;">'
+            + '<div style="font-weight:800;font-size:15px;margin-bottom:4px;">Without Camera</div>'
+            + '<div style="font-size:12px;color:#475569;margin-bottom:10px;">Packing Incharge: type your own PIN. Both tempo photos become optional for this slip and your sign is attached instead.</div>'
+            + '<input type="password" inputmode="numeric" autocomplete="new-password" data-pin placeholder="Packing Incharge PIN" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #cbd5e1;border-radius:8px;font-size:18px;text-align:center;letter-spacing:4px;">'
+            + '<div style="display:flex;gap:8px;margin-top:12px;"><button type="button" data-no style="flex:1;padding:10px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;font-weight:700;cursor:pointer;">Cancel</button>'
+            + '<button type="button" data-ok style="flex:1;padding:10px;border:none;background:#2563eb;color:#fff;border-radius:8px;font-weight:800;cursor:pointer;">Confirm</button></div></div>';
+        document.body.appendChild(m);
+        var inp = m.querySelector('input'), done = function (v) { document.removeEventListener('keydown', kd, true); m.remove(); res(v); };
+        var kd = function (e) { if (e.key === 'Escape') { e.stopPropagation(); done(''); } };
+        document.addEventListener('keydown', kd, true);
+        m.querySelector('[data-no]').onclick = function () { done(''); };
+        m.querySelector('[data-ok]').onclick = function () { done(String(inp.value || '').trim()); };
+        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') done(String(inp.value || '').trim()); });
+        setTimeout(function () { inp.focus(); }, 30);
+    });
+}
 async function pkTpFree_(slip) {
     try { var fr = await sarvPublic().rpc('pk_dk_claim_release', { p_token: pkDkToken_(), p_slip: slip }); if (fr.error) throw fr.error; if (fr.data && fr.data.success === false) throw new Error(fr.data.error); return true; }
     catch (e) { alert('Not freed: ' + (e.message || e)); return false; }
@@ -6199,6 +6227,26 @@ async function pkTpAct_(act, arg, btn) {
     if (act === 'back') { PK_TP.openSlip = ''; return pkTpPaint_(); }
     if (act === 'self') { pkTpSet_(null); var t = document.getElementById('tempo-no'); t.value = VEH_SELF; t.dispatchEvent(new Event('input', { bubbles: true })); onTempoChange(t); pkTpClose(); return; }
     if (act === 'cam') return pkTpCam_(arg);
+    if (act === 'nocamoff') { PK_TP.nocam = null; return pkTpPaint_(); }
+    if (act === 'nocam') {
+        var pin = await pkTpAskPin_();
+        if (!pin) return;
+        PK_TP.busy = true;
+        try {
+            var rr = await pkTpRpc_('pk_tempo_nocam_save', { p_token: pkDkToken_(), p_pin: pin });
+            if (rr.error) { alert(/pk_tempo_nocam_save|schema cache|PGRST202|42883/i.test(String(rr.error.message || rr.error.code)) ? 'Run ../sql/PACKING_TEMPO_NOCAM_MIGRATION.sql on the server first.' : 'Not checked: ' + (rr.error.message || rr.error)); return; }
+            var dd = rr.data || {};
+            if (!dd.success) {
+                alert(dd.error === 'PIN_INVALID' ? 'Wrong PIN (or not a Packing Incharge PIN). ' + (dd.left != null ? dd.left + ' tries left.' : '')
+                    : dd.error === 'LOCKED' ? 'Too many wrong tries. Wait 15 minutes.'
+                    : dd.error === 'NO_SIGN' ? 'Packing Incharge ' + (dd.name || '') + ' has no saved signature. Save it first.'
+                    : 'Not allowed: ' + (dd.error || 'unknown'));
+                return;
+            }
+            PK_TP.nocam = { slip: arg, name: dd.name, emp: dd.emp || '', sign: dd.sign, at: dd.at || new Date().toISOString() };
+        } finally { PK_TP.busy = false; }
+        return pkTpPaint_();
+    }
     if (act === 'pick') {
         var x = row(arg); if (!x) return;
         var ct = pkTpClaimTxt_(x.claim);
@@ -6210,6 +6258,7 @@ async function pkTpAct_(act, arg, btn) {
         }
         if (PK_TP.sel && PK_TP.sel.slip !== x.slip && !confirm('One tempo at a time: tempo ' + (PK_TP.sel.vehicle || '') + ' (' + PK_TP.sel.slip + ') on this slip is freed when you choose ' + (x.vehicle || '') + '.\n\nContinue?')) return;
         if (!PK_TP.sel || PK_TP.sel.slip !== x.slip) PK_TP.photos = {};
+        if (PK_TP.nocam && PK_TP.nocam.slip !== x.slip) PK_TP.nocam = null;
         PK_TP.openSlip = x.slip; PK_TP.pending = x;
         pkTpPaint_();   // the photo slots open at once
         var d = await pkTpClaim_(x.slip, x.vehicle, false, []);
@@ -6233,14 +6282,16 @@ async function pkTpAct_(act, arg, btn) {
     }
     if (act === 'use') {
         var y = row(arg); if (!y) return;
-        if (!PK_TP_KINDS.every(function (k) { return PK_TP.photos[k.k]; })) return;
+        var ncu = (PK_TP.nocam && PK_TP.nocam.slip === y.slip) ? PK_TP.nocam : null;
+        if (!ncu && !PK_TP_KINDS.every(function (k) { return PK_TP.photos[k.k]; })) return;
         PK_TP.busy = true; btn.disabled = true; btn.textContent = 'Saving the photos…';
         // the photos into the bucket (a failed upload keeps the small data URL), then kept with the claim
         for (var i = 0; i < PK_TP_KINDS.length; i++) {
             var p = PK_TP.photos[PK_TP_KINDS[i].k];
             if (p && !p.link && window.sarvPhotoUpload) { try { var l = await window.sarvPhotoUpload(p.url, 'pk-tempo'); if (l) { p.link = l; } } catch (e) {} }
         }
-        var list = PK_TP_KINDS.map(function (k) { var p = PK_TP.photos[k.k]; return { kind: k.k, url: p.link || p.url }; });
+        var list = PK_TP_KINDS.filter(function (k) { return PK_TP.photos[k.k]; }).map(function (k) { var p = PK_TP.photos[k.k]; return { kind: k.k, url: p.link || p.url }; });
+        if (ncu) list.push({ kind: 'NOCAM', url: ncu.sign, by: ncu.name, emp: ncu.emp, at: ncu.at });   // the Packing Incharge's sign in place of the photos
         var d2 = await pkTpClaim_(y.slip, y.vehicle, false, list);
         PK_TP.busy = false;
         if (!d2.success) {
@@ -6263,8 +6314,9 @@ function pkTpSet_(sel, list) {
     PK_TP.tempo = sel ? vehCleanTempo(sel.vehicle) : '';
     PK_TP.saved = sel ? { dkSlip: sel.slip, vehicle: sel.vehicle, gate: sel.gate || '', tare: sel.tare == null ? null : sel.tare, at: new Date().toISOString(),
         by: (typeof session !== 'undefined' && session && (session.fullName || session.username)) || '',
-        empty: ((list || []).find(function (x) { return x.kind === 'EMPTY'; }) || {}).url || '', plate: ((list || []).find(function (x) { return x.kind === 'PLATE'; }) || {}).url || '' } : null;
-    if (!sel) PK_TP.photos = {};
+        empty: ((list || []).find(function (x) { return x.kind === 'EMPTY'; }) || {}).url || '', plate: ((list || []).find(function (x) { return x.kind === 'PLATE'; }) || {}).url || '',
+        noCam: (function () { var n = (list || []).find(function (x) { return x.kind === 'NOCAM'; }); return n ? { by: n.by || '', emp: n.emp || '', sign: n.url, at: n.at || '' } : null; })() } : null;
+    if (!sel) { PK_TP.photos = {}; PK_TP.nocam = null; }
     if (!sel || PK_TP.started !== sel.slip) PK_TP.started = '';
     pkTpPaintBox_();
     try { updateWeightGate(); } catch (e) {}
@@ -6303,8 +6355,8 @@ function pkTpPaintBox_() {
     if (!s) { box.style.display = 'none'; box.innerHTML = ''; return; }
     var e = escapeHtmlJs, th = function (u, l) { return u ? '<figure style="margin:0;text-align:center;"><img src="' + escapeHtmlAttr(u) + '" alt="" style="width:92px;height:68px;object-fit:cover;border-radius:7px;border:1px solid #cbd5e1;display:block;"><figcaption style="font-size:10.5px;font-weight:700;color:#475569;">' + e(l) + '</figcaption></figure>' : ''; };
     box.innerHTML = '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:9px;">'
-        + th(s.empty, 'Empty tempo') + th(s.plate, 'No. plate')
-        + '<div style="flex:1;min-width:140px;font-size:12px;color:#166534;font-weight:700;">Dharam Kanta ' + e(s.dkSlip) + ' · live photos taken</div>'
+        + th(s.empty, 'Empty tempo') + th(s.plate, 'No. plate') + (s.noCam ? th(s.noCam.sign, 'Incharge sign') : '')
+        + '<div style="flex:1;min-width:140px;font-size:12px;color:#166534;font-weight:700;">Dharam Kanta ' + e(s.dkSlip) + (s.noCam ? ' · without camera (Packing Incharge ' + e(s.noCam.by) + ')' : ' · live photos taken') + '</div>'
         + '<button type="button" onclick="pkTpOpen()" style="padding:6px 12px;border:1px solid #86efac;background:#fff;border-radius:7px;font-weight:800;font-size:12px;cursor:pointer;">Change</button></div>';
     box.style.display = '';
 }
@@ -6313,7 +6365,7 @@ async function pkTpReady_(tempoEl) {
     var t = String((tempoEl && tempoEl.value) || '').toUpperCase().trim();
     if (!pkTpOn_() || !t || vehCleanTempo(t) === VEH_SELF) return true;
     var s = PK_TP.saved;
-    if (!s || vehCleanTempo(s.vehicle) !== vehCleanTempo(t) || !s.empty || !s.plate) {
+    if (!s || vehCleanTempo(s.vehicle) !== vehCleanTempo(t) || !(s.noCam || (s.empty && s.plate))) {
         alert('Choose tempo ' + t + ' from the Tempo cards and take its two live photos (Empty tempo, No. plate) first.');
         pkTpOpen('Tempo ' + t + ': choose its card and take the two live photos.');
         return false;
@@ -8645,6 +8697,7 @@ async function apsTphLoad_(r, tempo) {
     // TEMPO CARDS: the two live photos taken when the tempo was chosen for this slip
     var tpp = (((r.form || {}).dispatch) || {}).tempoPhotos;
     if (tpp && vehCleanTempo(tpp.vehicle) === k) {
+        if (tpp.noCam && tpp.noCam.sign) list.push({ src: tpp.noCam.sign, label: 'Without camera · sign of Packing Incharge ' + (tpp.noCam.by || '') + (tpp.dkSlip ? ' · Dharam Kanta ' + tpp.dkSlip : '') });
         if (tpp.empty) list.push({ src: tpp.empty, label: 'Empty tempo · live photo at packing' + (tpp.by ? ' by ' + tpp.by : '') + (tpp.dkSlip ? ' · Dharam Kanta ' + tpp.dkSlip : '') });
         if (tpp.plate) list.push({ src: tpp.plate, label: 'Tempo No. plate · live photo at packing' + (tpp.by ? ' by ' + tpp.by : '') });
     }
