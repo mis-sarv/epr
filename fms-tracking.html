@@ -782,7 +782,10 @@ async function mergeStoreRequests(out, from, to, unit, alive) {
    Transfer that is not received yet WHATEVER ITS DATE: the date range is cut at the floor, and the rows are filtered by the day (India) of their own
    startAt. askWith is the one door of every read (flow screen, home counts, Score Master, follow-ups), so nothing older gets in anywhere.
    A new floor = one line here. */
-const FLOW_FLOOR = { stransfer: { from: '2026-12-12', at: r => r.startAt } };
+const FLOW_FLOOR = { stransfer: { from: '2026-12-12', at: r => r.startAt },
+  // (2026-12-26) Store to Gate Outward shows nothing from before 26-11-2026: the date range is cut at the floor (so those days are never read) and the rows
+  // are kept by the day (India) of their Store Entry step
+  storeout: { from: '2026-11-26', at: r => ((r.steps || {}).STORE_ENTRY || {}).at } };
 /* ROW FILTER PER FMS (2026-12-18): "Store Out to Return Inward" shows only the outwards whose Nature of Dispatch is Repair (the server also lists the
    other returnable natures and any outward with a Target Return date). Same door as the floor above, so the home counts, Score Master and
    follow-ups agree with the list. A new filter = one line here. */

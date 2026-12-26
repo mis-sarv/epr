@@ -459,8 +459,28 @@
     return (q.data || []).filter(function (b) { return b.is_active !== false && String(b.item_code || '').trim(); }).map(function (b) {
       var code = String(b.item_code).trim(), key = catKey(code); if (seen[key]) return null; seen[key] = 1;
       var fab = b.fabric_name == null || b.fabric_name === '' ? '' : Number(b.fabric_name).toFixed(3) + ' KG', it = byName[key] || null;
-      return { t: code, s: fab ? 'Fabric Name ' + fab : 'Fabric Name: not set', k: code + ' ' + fab, i: it, blanket: true, tag: it ? '' : 'Not in Item Master' };
+      return { t: code, s: fab ? 'Fabric Name ' + fab : 'Fabric Name: not set', k: code + ' ' + fab, i: it, blanket: true, tag: it ? '' : 'New · added when picked' };
     }).filter(Boolean);
+  }
+  /* (2026-12-26) A Brand Master item with no Item Master item is made when it is picked here (name = the Brand's Item Code, category BLANKET, UOM PCS, Stock NO = it lands in the Item Master's Non-stock list),
+     like the Fabric items, so nobody has to ask the Admin first. An item of that name that already exists (even an Inactive one, the name stays reserved) is
+     used / reported instead of a second one. */
+  async function addBlanketItem(code) {
+    code = String(code || '').replace(/\s+/g, ' ').trim();
+    var key = catKey(code), have = ST.items.filter(function (i) { return catKey(i.name) === key; })[0];
+    if (have) return have;
+    var ins = await SB.from('items').insert({ item_code: 'BLK-' + key.replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, ''), name: code, category: 'BLANKET', uom: 'PCS', rate: 0, track_stock: false }).select().single();
+    if (ins.error) {
+      if (ins.error.code === '23505') {   // made meanwhile, or an Inactive item of that name: read the list again
+        ST.items = []; await loadItems();
+        have = ST.items.filter(function (i) { return catKey(i.name) === key; })[0];
+        if (have) return have;
+        throw new Error('an Inactive item of this name already exists: ask the Admin to Activate it in the Item Master.');
+      }
+      throw ins.error;
+    }
+    ST.items.push(ins.data);
+    return ins.data;
   }
   async function listFor(key) {
     await loadItems();
@@ -485,7 +505,12 @@
             var rows = await listFor(k); b.disabled = false;
             if (!rows.length) return toast(esc(btnTitle(k)) + ': no item to show' + (k === 'FABRIC' ? ' for ' + esc(lab(ST.store)) + '.' : '.'), 'warn');
             pickSheet(btnTitle(k), rows, function (r) {
-              if (r.blanket && !r.i) { toast('<b>' + esc(r.t) + '</b> is not in the Item Master yet: ask the Admin to add it (category BLANKET), then pick it.', 'warn'); closeSheet(rec); chooseItem(cb); return; }
+              if (r.blanket && !r.i) {   // a Brand Master item with no Item Master item yet: it is added now (category BLANKET), then picked
+                toast('Adding <b>' + esc(r.t) + '</b> to the Item Master...', 'success');
+                addBlanketItem(r.t).then(function (it) { r.i = it; closeSheet(rec); r.kind = k; cb(r); },
+                  function (e) { toast('<b>' + esc(r.t) + '</b> could not be added to the Item Master: ' + esc(e.message || e), 'error'); closeSheet(rec); chooseItem(cb); });
+                return;
+              }
               closeSheet(rec); r.kind = k; cb(r);
             }, 'Search ' + btnTitle(k).toLowerCase());
           } catch (e) { b.disabled = false; toast(esc(e.message || e), 'error'); }
@@ -529,6 +554,9 @@
     }
     draw();
   }
+  /* FABRIC WEIGHT (2026-12-26): the Weight of a fabric line is COMPULSORY (> 0), like its Lot No.; any other item keeps it optional. A fabric = picked from the
+     FABRIC button (row.fab) or an Item Master item whose category says FABRIC. */
+  function wtReq_(r) { return !!(r && (r.fab || (r.it && /FABRIC/i.test(String(r.it.category || ''))))); }
   function itemSheet(idx) {
     var d = ST.d, cur = idx >= 0 ? Object.assign({}, d.rows[idx]) : { it: null, qty: '', wt: '', wu: 'KGS', fab: false, lot: '', mach: null };
     function draw(rec) {
@@ -539,7 +567,7 @@
         + (cur.fab ? '<label class="row req"><span class="l">Lot No.</span><input class="v" id="iLot" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="Required" value="' + esc(cur.lot) + '"></label>' : '')
         + (it && !cur.fab ? '<button type="button" class="row" id="iMach"><span class="l">Machine No.</span><span class="v ' + (cur.mach ? 'set' : '') + '">' + (cur.mach ? esc(mchLab(cur.mach)) : 'Optional') + '</span><span class="chev">›</span></button>' : '')
         + '<label class="row req"><span class="l">Qty' + (it && it.uom ? ' (' + esc(it.uom) + ')' : '') + '</span><input class="v" id="iQty" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="' + esc(cur.qty) + '"></label>'
-        + '<label class="row"><span class="l">Weight</span><input class="v" id="iWt" type="number" inputmode="decimal" min="0" step="any" placeholder="Optional" value="' + esc(cur.wt) + '"></label>'
+        + '<label class="row' + (wtReq_(cur) ? ' req' : '') + '"><span class="l">Weight</span><input class="v" id="iWt" type="number" inputmode="decimal" min="0" step="any" placeholder="' + (wtReq_(cur) ? 'Required' : 'Optional') + '" value="' + esc(cur.wt) + '"></label>'
         + '<div class="row"><span class="l">Weight unit</span><span class="v" style="display:flex;justify-content:flex-end"><span class="seg" style="margin:0;width:190px">' + WUNITS.map(function (u) { return '<button type="button" data-wu="' + u + '" class="' + (u === cur.wu ? 'on' : '') + '">' + u + '</button>'; }).join('') + '</span></span></div></div>'
         + '<div class="err" id="iErr"></div>'
         + (idx >= 0 ? '<button type="button" class="btn red" id="iDel">Remove this item</button>' : '');
@@ -567,6 +595,7 @@
         if (cur.fab && !String(cur.lot || '').trim()) return say('Enter the Lot No. of ' + cur.it.name + ' (compulsory for a fabric).');
         if (!(pNum(cur.qty) > 0)) return say('Enter the qty of ' + cur.it.name + '.');
         if (pNum(cur.wt) < 0) return say('The weight cannot be negative.');
+        if (wtReq_(cur) && !(pNum(cur.wt) > 0)) return say('Enter the Weight of ' + cur.it.name + ' (compulsory for a fabric).');
         var row = { it: cur.it, qty: String(cur.qty), wt: cur.wt, wu: cur.wu, fab: !!cur.fab, lot: cur.fab ? String(cur.lot).trim().toUpperCase() : '', mach: !cur.fab && cur.mach ? cur.mach : null };
         if (idx >= 0) d.rows[idx] = row; else d.rows.push(row);
         closeSheet(r); paintSend();
@@ -583,6 +612,7 @@
     d.rows.forEach(function (r) {
       var qty = pNum(r.qty), wt = pNum(r.wt), wu = r.wu || 'KGS', lot = r.fab ? String(r.lot || '').trim().toUpperCase() : '';
       if (r.fab && !lot) { bad = bad || ('Enter the Lot No. of ' + r.it.name + '.'); return; }
+      if (wtReq_(r) && !(wt > 0)) { bad = bad || ('Enter the Weight of ' + r.it.name + ' (compulsory for a fabric).'); return; }
       var mach = !r.fab && r.mach ? r.mach : null;
       var wk = r.it.id + '|' + lot + '|' + (mach ? mchLab(mach).toUpperCase() : '');   // a fabric of two lots (or an item for two machines) = two lines
       var cur = want.get(wk) || { it: r.it, qty: 0, wt: 0, wu: wu, lot: lot, mach: mach };
