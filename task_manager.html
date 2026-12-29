@@ -1193,6 +1193,45 @@
                 </div>
             </div>
 
+            <!-- C) Pending-tasks popup: how often it comes back (tm_settings 'pending_popup', sql/TM_PENDING_POPUP_MIGRATION.sql). -->
+            <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden mb-8">
+                <div class="bg-slate-50 border-b border-slate-200 p-6 flex flex-wrap justify-between items-center gap-3">
+                    <div>
+                        <h2 class="text-xl font-extrabold text-slate-800 flex items-center tracking-tight"><i class="ph-fill ph-bell-ringing mr-2 text-red-600"></i> Pending-tasks popup</h2>
+                        <p class="text-sm font-medium text-slate-500 mt-1">The popup that lists a user's <b>pending tasks only</b> and beeps until Confirm. It comes up when My Tasks is opened and on the launcher home page, then repeats on the timing below. Applies to everyone after Save.</p>
+                    </div>
+                    <label class="flex items-center gap-2 cursor-pointer select-none font-extrabold text-sm text-slate-700">
+                        <input type="checkbox" id="ppOn" class="w-5 h-5 accent-red-600" onchange="ppPaintOn()"> <span id="ppOnLbl">On</span>
+                    </label>
+                </div>
+                <div class="p-6">
+                    <div id="ppMsg" class="hidden mb-4 text-sm font-medium rounded-xl border p-4 leading-relaxed"></div>
+                    <div id="ppBody" class="hidden">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
+                            <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">Repeat every (minutes)</label>
+                                <input type="number" min="1" max="240" step="1" id="ppMin" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-bold text-slate-800" placeholder="15">
+                                <p class="text-[11px] text-slate-400 font-medium mt-1">1 to 240. The time is counted from the user's Confirm.</p></div>
+                            <div><label class="block text-xs font-bold text-slate-500 mb-1.5 uppercase tracking-wide">Each repeat lists</label>
+                                <select id="ppWhen" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:ring-2 focus:ring-red-500 font-bold text-slate-800">
+                                    <option value="delayed">Delayed tasks only (past the target time)</option>
+                                    <option value="pending">Every pending task</option>
+                                </select>
+                                <p class="text-[11px] text-slate-400 font-medium mt-1">The first popup (when the page opens) always lists every pending task.</p></div>
+                            <div class="flex flex-col justify-center gap-2.5 pt-1">
+                                <label class="flex items-center gap-2 cursor-pointer select-none text-sm font-bold text-slate-700"><input type="checkbox" id="ppBeep" class="w-5 h-5 accent-red-600"> Beep sound (tune: Sounds &amp; Tunes above)</label>
+                                <label class="flex items-center gap-2 cursor-pointer select-none text-sm font-bold text-slate-700"><input type="checkbox" id="ppOpenMy" class="w-5 h-5 accent-red-600"> Show when My Tasks is opened</label>
+                                <label class="flex items-center gap-2 cursor-pointer select-none text-sm font-bold text-slate-700"><input type="checkbox" id="ppLauncher" class="w-5 h-5 accent-red-600"> Show on the launcher home page</label>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-end gap-3">
+                            <button type="button" onclick="ppPreview()" class="px-4 py-2.5 rounded-xl border border-red-300 text-red-700 font-bold text-sm hover:bg-red-50"><i class="ph-bold ph-play"></i> Hear the beep</button>
+                            <button id="ppSaveBtn" onclick="ppSave()" class="bg-red-700 hover:bg-red-800 text-white px-8 py-3 rounded-xl font-bold shadow-md transition-all active:scale-95 flex items-center"><i class="ph-bold ph-floppy-disk mr-2 text-xl"></i> Save popup timing</button>
+                        </div>
+                        <p id="ppSavedInfo" class="text-[11px] font-bold text-slate-400 mt-2 text-right"></p>
+                    </div>
+                </div>
+            </div>
+
             <!-- B) Complaint-delay alerts (server automation, sql/TM_SOUND_COMPLAINT_DELAY_MIGRATION.sql). -->
             <div class="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden mb-10">
                 <div class="bg-slate-50 border-b border-slate-200 p-6 flex flex-wrap justify-between items-center gap-3">
@@ -4935,6 +4974,53 @@
             } catch (e) { window.TM_SOUND_CFG = Object.assign({}, TM_SND_DEFAULT); }
         }
 
+
+        // ── C) Pending-tasks popup timing (tm_settings 'pending_popup'): read by the popup below and by the launcher through the pending bridge ──
+        const TM_PEND_DEFAULT = { enabled: true, repeatMin: 15, repeatOn: 'delayed', beep: true, launcher: true, openMy: true };
+        window.TM_PEND_CFG = window.TM_PEND_CFG || Object.assign({}, TM_PEND_DEFAULT);
+        async function tmLoadPendCfg() {
+            try {
+                const res = await tmRpc('tm_pend_popup_get');
+                window.TM_PEND_CFG = Object.assign({}, TM_PEND_DEFAULT, res.ok && res.data && res.data.cfg && typeof res.data.cfg === 'object' ? res.data.cfg : {});
+            } catch (e) { window.TM_PEND_CFG = Object.assign({}, TM_PEND_DEFAULT); }
+        }
+        const PP = { admin: false };
+        function ppMsg(html, cls) { const b = document.getElementById('ppMsg'); if (!b) return; b.className = html ? 'mb-4 text-sm font-medium rounded-xl border p-4 leading-relaxed ' + (cls || 'bg-red-50 border-red-200 text-red-900') : 'hidden'; b.innerHTML = html || ''; }
+        window.ppPaintOn = function () { const on = document.getElementById('ppOn').checked, l = document.getElementById('ppOnLbl'); l.textContent = on ? 'On' : 'Off'; l.className = on ? 'text-red-700' : 'text-slate-400'; };
+        async function ppLoad() {
+            ppMsg('Loading the popup timing…', 'bg-slate-50 border-slate-200 text-slate-500');
+            const res = await tmRpc('tm_pend_popup_get');
+            if (!res.ok) {
+                document.getElementById('ppBody').classList.add('hidden');
+                if (res.error === 'NO_MIGRATION') ppMsg('Not set up on the server yet. Admin: run <code>sql/TM_PENDING_POPUP_MIGRATION.sql</code> in the Supabase SQL Editor. Until then the popup comes up when My Tasks opens and repeats every 15 minutes while a task is delayed.');
+                else ppMsg('Could not load: ' + esc(res.error || 'error'), 'bg-red-50 border-red-200 text-red-800');
+                return;
+            }
+            const cfg = Object.assign({}, TM_PEND_DEFAULT, (res.data && res.data.cfg) || {});
+            PP.admin = !!(res.data && res.data.canManage); window.TM_PEND_CFG = cfg;
+            ppMsg(''); document.getElementById('ppBody').classList.remove('hidden');
+            const g = id => document.getElementById(id);
+            g('ppOn').checked = cfg.enabled !== false; g('ppMin').value = cfg.repeatMin; g('ppWhen').value = cfg.repeatOn === 'pending' ? 'pending' : 'delayed';
+            g('ppBeep').checked = cfg.beep !== false; g('ppOpenMy').checked = cfg.openMy !== false; g('ppLauncher').checked = cfg.launcher !== false;
+            ['ppOn', 'ppMin', 'ppWhen', 'ppBeep', 'ppOpenMy', 'ppLauncher'].forEach(id => { g(id).disabled = !PP.admin; });
+            g('ppSaveBtn').style.display = PP.admin ? '' : 'none'; ppPaintOn();
+            g('ppSavedInfo').textContent = res.data && res.data.savedAt ? 'Last saved ' + new Date(res.data.savedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' by ' + (res.data.savedBy || '-') : 'Using defaults (every 15 minutes, delayed tasks).';
+        }
+        window.ppPreview = function () { tmPlayTune((window.TM_SOUND_CFG && TM_SOUND_CFG.pending) || 'alert'); };
+        window.ppSave = async function () {
+            if (!PP.admin) return;
+            const g = id => document.getElementById(id), m = Math.round(Number(g('ppMin').value));
+            if (!(m >= 1 && m <= 240)) return showCustomModal('Check the time', 'Repeat every: choose 1 to 240 minutes.', true);
+            const cfg = { enabled: g('ppOn').checked, repeatMin: m, repeatOn: g('ppWhen').value === 'pending' ? 'pending' : 'delayed', beep: g('ppBeep').checked, openMy: g('ppOpenMy').checked, launcher: g('ppLauncher').checked };
+            setBusy('ppSaveBtn', true);
+            const res = await tmRpc('tm_pend_popup_save', { p_cfg: cfg });
+            setBusy('ppSaveBtn', false, 'Save popup timing');
+            if (!res.ok) return tmErr(res, 'Could not save');
+            window.TM_PEND_CFG = Object.assign({}, TM_PEND_DEFAULT, cfg);
+            await ppLoad();
+            showCustomModal('Saved', 'The pending-tasks popup now repeats every ' + m + ' minute' + (m === 1 ? '' : 's') + '. It applies to everyone from their next page load.');
+        };
+
         // ── A) Sound card ──────────────────────────────────────────────────
         const SND_TYPES = [
             ['pending', 'Pending / delayed task beep', 'ph-alarm', 'The in-app alarm that beeps until Confirm.'],
@@ -5093,7 +5179,7 @@
                 <span class="text-[11px] text-slate-400 font-bold ml-auto">${esc(new Date(r.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }))}</span></div>`).join('') : '<div class="text-sm text-slate-400 font-bold">No alert sent yet.</div>';
         }
 
-        function initSoundsAlerts() { sndLoad(); cdaLoad(); }
+        function initSoundsAlerts() { sndLoad(); ppLoad(); cdaLoad(); }
         window.initSoundsAlerts = initSoundsAlerts;
         // A ticked task's celebration from its score (good = it earned something, or a personal task)
         function tmWinForTask_(t, sc, title, note) {
@@ -5400,7 +5486,8 @@
            Browsers do not allow sound before the user has touched the page, so
            when My Tasks is opened straight from the launcher the first tap
            anywhere turns the sound on (a note says so in the alarm box). */
-        const PEND_REPEAT_MS = 15 * 60000;
+        const pendRepeatMs = () => Math.min(240, Math.max(1, Math.round(Number((window.TM_PEND_CFG || {}).repeatMin) || 15))) * 60000;   // the Admin's timing (Score Master › Sounds & Alerts)
+        const pendCfg = () => window.TM_PEND_CFG || {};
         const PEND_LABEL = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly', ea: 'EA', buddy: 'Buddy', self: 'Self' };
         let pendAC = null, pendBeepTimer = null, pendNextTimer = null;
 
@@ -5440,6 +5527,7 @@
             return pendAC;
         }
         function pendBeepOnce() {
+            if (pendCfg().beep === false) { document.getElementById('pendAlarmSound').classList.add('hidden'); return; }   // the Admin switched the sound off: the popup stays, silent
             const ac = pendAudio(), ok = ac && ac.state === 'running';
             document.getElementById('pendAlarmSound').classList.toggle('hidden', !!ok || !ac);
             if (navigator.vibrate) try { navigator.vibrate([150, 80, 150, 80, 150]); } catch (e) {}
@@ -5451,6 +5539,8 @@
         ['pointerdown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { if (pendBeepTimer) pendAudio(); }, { capture: true, passive: true }));
 
         function openPendAlarm(kind) {
+            if (pendCfg().enabled === false) return;
+            if (kind === 'open' && pendCfg().openMy === false) { pendSchedule(); return; }
             const now = new Date(); let list = myPendingToday(now);
             const isLate = x => x.sc.state === 'overdue' || x.sc.state === 'missed';   // missed = an earlier day's pending
             if (kind === 'delay') list = list.filter(isLate);
@@ -5460,8 +5550,9 @@
             document.getElementById('pendAlarmSub').textContent = kind === 'delay'
                 ? `${list.length} task(s) past the target time`
                 : `${list.length} pending${late ? ' · ' + late + ' delayed' : ''}`;
-            document.getElementById('pendAlarmNote').textContent = late
-                ? 'While a task is delayed, this alarm comes back every 15 minutes.'
+            const rm = Math.round(pendRepeatMs() / 60000), every = rm === 60 ? 'hour' : rm + ' minute' + (rm === 1 ? '' : 's');
+            document.getElementById('pendAlarmNote').textContent = pendCfg().repeatOn === 'pending' ? 'This list comes back every ' + every + ' while anything is pending.' : late
+                ? 'While a task is delayed, this alarm comes back every ' + every + '.'
                 : 'Finish them before the target time to keep full points.';
             document.getElementById('pendAlarmList').innerHTML = list.map(x => {
                 const t = x.t, od = isLate(x);
@@ -5490,7 +5581,8 @@
 
         function pendSchedule() {
             clearTimeout(pendNextTimer);
-            pendNextTimer = setTimeout(pendDelayCheck, PEND_REPEAT_MS);
+            if (pendCfg().enabled === false) return;
+            pendNextTimer = setTimeout(pendDelayCheck, pendRepeatMs());
         }
         // Fetch again first (a task may have been done on another phone), quietly: an
         // offline moment must not turn the whole page into the "could not load" state.
@@ -5501,7 +5593,7 @@
                 const res = await loadData(appState.loadedFrom, appState.loadedTo);
                 if (res.ok) rerenderScreen(); else { appState.dbReady = keep.ready; appState.dbError = keep.err; }
             } catch (e) { appState.dbReady = keep.ready; appState.dbError = keep.err; }
-            openPendAlarm('delay');
+            openPendAlarm(pendCfg().repeatOn === 'pending' ? 'open' : 'delay');
         }
 
         // My Score: today, this week, this month, with where the points went.
@@ -8101,16 +8193,22 @@
             const viaBridge = location.hash === '#pending-bridge';
             const u = await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: (viaMyTasks || viaBridge) ? MY_TASKS_KEY : APP_KEY, label: viaMyTasks ? 'My Tasks' : 'Task Manager' });
             if (viaBridge) {
+                const bridgeSend = async () => {
                 try {
-                    await loadData();
+                    await Promise.all([loadData(), tmLoadSoundCfg(), tmLoadPendCfg()]);
                     const emp = appState.currentLoggedInEmp, items = [];
                     if (appState.dbReady && emp) myPendingToday().forEach(x => {
                         const cat = (x.cats || []).find(c => PEND_LABEL[c]) || '';
                         items.push({ d: String(x.t.desc || 'Task'), state: x.sc.state, due: x.sc.deadline ? +x.sc.deadline : null, ds: x.ds || todayStr(), kind: PEND_LABEL[cat] || '', live: !!x.t.live });
                     });
-                    parent.postMessage({ sarvPending: true, ok: !!appState.dbReady, error: appState.dbReady ? '' : (appState.dbError || 'LOAD'), emp: emp ? emp.empCode : '', today: todayStr(), items }, '*');
+                    parent.postMessage({ sarvPending: true, ok: !!appState.dbReady, error: appState.dbReady ? '' : (appState.dbError || 'LOAD'), emp: emp ? emp.empCode : '', today: todayStr(), items, cfg: Object.assign({}, window.TM_PEND_CFG, { tune: (window.TM_SOUND_CFG && TM_SOUND_CFG.pending) || 'alert' }) }, '*');
                 } catch (e) { parent.postMessage({ sarvPending: true, ok: false, error: (e && e.message) || 'LOAD', items: [] }, '*'); }
                 finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
+                };
+                await bridgeSend();
+                // the launcher's pending popup keeps this frame and asks again for each repeat (fresh data every time)
+                let bridgeBusy = false;
+                window.addEventListener('message', async ev => { if (ev.source !== parent || !ev.data || !ev.data.sarvPendAsk || bridgeBusy) return; bridgeBusy = true; try { await bridgeSend(); } finally { bridgeBusy = false; } });
                 return;
             }
             try {
@@ -8118,6 +8216,7 @@
                 document.getElementById('currentUserName').textContent = (u && u.name) || 'User';
                 disp.classList.remove('hidden'); disp.classList.add('flex');
                 await Promise.all([loadData(), loadMasterEmployees()]);
+                tmLoadPendCfg();    // the pending-tasks popup timing (Score Master › Sounds & Alerts)
                 tmLoadSoundCfg();   // the chosen alert tunes (Sounds & Alerts), so the pending beep / done chime use them for everyone
                 navigate('home');
                 if (viaMyTasks && appState.dbReady) await openMyTasks();

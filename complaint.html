@@ -62,7 +62,7 @@
 <script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- The iOS look of this page (system colours, translucent bars, sheets, segmented tabs, banner toasts): complaint-ios.css -->
-<link rel="stylesheet" href="complaint-ios.css?v=20261224a">
+<link rel="stylesheet" href="complaint-ios.css?v=20261229d">
 </head>
 <body class="text-black antialiased min-h-screen">
 
@@ -316,7 +316,10 @@ const NB_MAX_PDF_BYTES = 3 * 1024 * 1024;   // Notice Board PDF cap — keeps th
 const IR_STATUSES = ["Pending for Material", "Material Received"];
 // Still being worked on: the host has it, with or without material awaited.
 const isWorking = s => s === "In Progress" || IR_STATUSES.includes(s);
+/* "All" (2026-12-29) = every OPEN complaint (everything but Closed) and is the default; the Closed ones (the Completed button) are read from the database only when that
+   button is pressed (App › closedRef / loadRows). */
 const TABS = [
+  { key:"All",         label:"All",         hi:"सभी",       sub:"Open complaints", statuses:["Pending","In Progress","Pending for Material","Material Received","Completed"] },
   { key:"Pending",     label:"Pending",     hi:"बाकी",      statuses:["Pending"] },
   { key:"In Progress", label:"In-progress", hi:"चल रहा है",  statuses:["In Progress"] },
   { key:"MatPending",  label:"Pending for Material", hi:"सामान बाकी", statuses:["Pending for Material"], ir:true },
@@ -2907,6 +2910,42 @@ function needsMeOf(c, profile, D){
     (c.status === "Completed" && c._needInfo && isMaint) ||
     (c.status === "Completed" && !c._needInfo && c.raised_by_user_id === profile.id);
 }
+/* COMPLETION STEPS PIPELINE (2026-12-29): where a complaint stands, on its card.
+   Raised > Assigned (host) > Material (only while the Store is supplying it) > Work Done (host's Mark Completed) > Maint. Info (machine register only) > User OK (the raiser closes it).
+   Worked out from the row alone (status, assigned_at, completed_at, closed_at, _needInfo): the first step not done is the current one. */
+function pipeStepsOf(c, D){
+  const st = c.status, closed = st === "Closed", completed = st === "Completed" || closed;
+  const steps = [
+    { k:"raise",  l:"Raised",    at:c.problem_date || c.created_at, done:true },
+    { k:"assign", l:"Assigned",  at:c.assigned_at, done: !!c.assigned_at || st !== "Pending", tip: c.host_name || "" }];
+  if (st === "Pending for Material") steps.push({ k:"mat", l:"Material", done:false, tip:"Waiting for the Store" });
+  else if (st === "Material Received") steps.push({ k:"mat", l:"Material", done:true });
+  steps.push({ k:"work", l:"Work Done", at:c.completed_at, done: completed });
+  if (D.key !== "fabric") steps.push({ k:"info", l:"Maint. Info", done: closed || (completed && !c._needInfo) });
+  steps.push({ k:"ok", l:"User OK", at:c.closed_at, done: closed });
+  return steps;
+}
+function ComplaintPipe({c, D, color, mine}){
+  const steps = pipeStepsOf(c, D);
+  const cur = steps.findIndex(s => !s.done);
+  const dm = v => { if (!v) return ""; const p = String(v).slice(0,10).split("-"); return p.length === 3 ? p[2] + "/" + p[1] : ""; };
+  return (
+    <div className="cmp-pipe" role="list" aria-label="Completion steps" style={{"--cp": color}}>
+      {steps.map((s, i) => (
+        <div key={s.k} role="listitem" className={`cp-s ${s.done ? "done" : i === cur ? "cur" + (mine ? " mine" : "") : "todo"}`}
+          title={s.l + (s.done ? " · done" : i === cur ? (mine ? " · WAITING FOR YOUR STEP" : " · waiting") : "") + (s.tip ? " · " + s.tip : "") + (s.at ? " · " + fmtDateTime(s.at) : "")}>
+          <div className="cp-top">
+            <span className="cp-ln l" />
+            <span className="cp-dot">{s.done ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 13 4 4 10-11"/></svg> : null}</span>
+            <span className="cp-ln r" />
+          </div>
+          <span className="cp-lbl">{s.l}</span>
+          <span className="cp-sub">{s.done ? dm(s.at) : i === cur ? (mine ? "your step" : "waiting") : ""}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 function ComplaintRow({c, profile, D, onOpen, showUnit}){
   const needsMe = needsMeOf(c, profile, D);
   // Blue double-tick: complaint raiser sees it when host has opened the complaint
@@ -2963,23 +3002,26 @@ function ComplaintRow({c, profile, D, onOpen, showUnit}){
           {c.expected_completion && <span>· Plan: {fmtDateTime(c.expected_completion)}</span>}
         </div>
       ) : null}
+      <ComplaintPipe c={c} D={D} color={borderColor} mine={needsMe} />
       </div>
       <Ico d={I.chevR} className="ios-chev w-4 h-4 self-center shrink-0" />
     </button>
   );
 }
 
-function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, toast, tabSeenMap, onTabSeenRefresh, showUnit, irOn}){
+function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, toast, tabSeenMap, onTabSeenRefresh, showUnit, irOn, onWantClosed, closedCount, closedOn}){
   // The two material tabs only once the database has them (irOn from the probe in loadRows).
   // Fabric has no Maintenance Info step, so that tab is not shown in the fabric register (2026-12-07).
   const TABS_ = useMemo(() => TABS.filter(t => (!t.ir || irOn) && !(t.maint === true && D.key === "fabric")), [irOn, D.key]);
-  const [tab, setTab] = useState("Pending");
+  const [tab, setTab] = useState("All");
   const [q, setQ] = useState("");
   const [type, setType] = useState("All");
 
   // Mark sub-tab as seen when user switches to it
   const switchTab = (key) => { setTab(key); markTabSeen("complaints:" + key); if (onTabSeenRefresh) onTabSeenRefresh(); };
   useEffect(() => { markTabSeen("complaints:" + tab); }, []); // eslint-disable-line
+  // the Completed (Closed) complaints are read only while the Completed button is the open one
+  useEffect(() => { if (onWantClosed) onWantClosed(tab === "Completed"); }, [tab]); // eslint-disable-line
 
   const counts = useMemo(()=>{
     const o = {};
@@ -2988,6 +3030,8 @@ function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, toast, ta
   },[rows, TABS_]);
 
   // Unseen count per sub-tab: items created_at > last seen time for that sub-tab
+  // the Completed button's count before its complaints are read = a head-only count from the database (no rows)
+  const cnt = k => (k === "Completed" && !closedOn) ? (closedCount == null ? "·" : closedCount) : counts[k];
   const unseenCounts = useMemo(()=>{
     const o = {};
     TABS_.forEach(t => {
@@ -3023,47 +3067,16 @@ function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, toast, ta
 
   const ownLabel = profile.role === "User";
 
-  /* Tabs side bar: the tabs live in a drawer that slides in from the left
-     (☰ next to the title); the chosen tab's name is the large title above
-     the list. dr: 0 shut, 1 open, 2 sliding out (unmounted after it). A pull
-     to the left on the drawer closes it too. */
-  const [dr, setDr] = useState(0);
-  const drawerRef = useRef(null), drDrag = useRef(null);
-  const openDrawer = () => setDr(1);
-  const closeDrawer = useCallback(() => {
-    setDr(d => d === 1 ? 2 : d);
-    setTimeout(() => setDr(d => d === 2 ? 0 : d), iosReduce() ? 0 : 240);
-  }, []);
-  useEffect(() => {
-    if (dr !== 1) return;
-    const h = e => { if (e.key === "Escape") closeDrawer(); };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [dr, closeDrawer]);
-  const pickTab = key => { switchTab(key); closeDrawer(); };
-  /* A pull only becomes a drag after 8px sideways (more than up / down): a tap or a list scroll changes
-     nothing on the drawer, so the tap's click lands on the tab it was meant for. */
-  const onDrStart = e => { if (!drawerRef.current) return; drDrag.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: false }; };
-  const onDrMove = e => {
-    const d = drDrag.current, el = drawerRef.current; if (!d || !el) return;
-    const mx = e.touches[0].clientX - d.x, my = e.touches[0].clientY - d.y;
-    if (!d.on) { if (mx > -8 || Math.abs(mx) < Math.abs(my)) return; d.on = true; el.classList.add("dragging"); }
-    d.dx = Math.min(0, mx); el.style.transform = `translate3d(${d.dx}px,0,0)`;
-  };
-  const onDrEnd = () => {
-    const d = drDrag.current, el = drawerRef.current; drDrag.current = null; if (!d || !el || !d.on) return;
-    el.classList.remove("dragging"); el.classList.add("snap");
-    if (d.dx < -80) { el.style.transform = "translate3d(-100%,0,0)"; setTimeout(() => setDr(0), iosReduce() ? 0 : 300); }
-    else { el.style.transform = ""; setTimeout(() => el && el.classList.remove("snap"), 340); }
-  };
-  // Each tab's colour (dot in the side bar), iOS system colours.
-  const TAB_DOT = { "Pending":"#ff9500", "In Progress":"#30b0c7", "MatPending":"#ff9f0a", "MatReceived":"#007aff",
+  /* STAGE FILTER BUTTONS (2026-12-29): the side bar is gone; every stage is a button with its complaint count (see the JSX below). */
+  const pickTab = key => switchTab(key);
+  const chipsRef = useRef(null);
+  useEffect(() => { const el = chipsRef.current && chipsRef.current.querySelector(".cmp-fchip.on"); if (el && el.scrollIntoView) { try { el.scrollIntoView({ inline: "center", block: "nearest", behavior: iosReduce() ? "auto" : "smooth" }); } catch (e) {} } }, [tab]);
+  // Each tab's colour (dot of its filter button), iOS system colours.
+  const TAB_DOT = { "All":"#007aff", "Pending":"#ff9500", "In Progress":"#30b0c7", "MatPending":"#ff9f0a", "MatReceived":"#007aff",
                     "MaintInfo":"#ff6b00", "Awaiting":"#af52de", "Completed":"#34c759" };
   const curTab = TABS_.find(t => t.key === tab) || TABS_[0];
   const tabLabel = t => (ownLabel ? t.label : (t.labelOthers || t.label));
   const tabHi = t => (ownLabel ? t.hi : (t.hiOthers || t.hi));
-  // Unseen in the OTHER tabs: shown on the ☰ button so nothing new hides in the closed side bar.
-  const otherUnseen = TABS_.reduce((n, t) => n + (t.key === tab ? 0 : (unseenCounts[t.key] || 0)), 0);
   /* "Steps": the complaints waiting for MY step (needsMeOf, the row's amber dot), in all tabs, and per tab for
      the side bar. Counted over the rows on screen (after the unit filter), whatever tab is open. */
   const myTodo = useMemo(() => {
@@ -3092,80 +3105,37 @@ function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, toast, ta
 
   return (
     <div ref={swipeRef}>
-      {/* The chosen tab as an iOS large title; ☰ opens the tabs side bar */}
-      <div className="flex items-center gap-3 mb-3">
-        <button type="button" onClick={openDrawer} aria-label="Show all tabs" aria-expanded={dr === 1}
-          className="ios-btn relative shrink-0 w-11 h-11 rounded-xl bg-white shadow-[0_1px_3px_rgba(0,0,0,0.08)] grid place-items-center text-[#007aff]">
-          <Ico d={I.menu} className="w-6 h-6" />
-          {otherUnseen > 0 ? <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full bg-[#ff3b30] text-white text-[11px] font-semibold flex items-center justify-center px-1">{otherUnseen > 99 ? "99+" : otherUnseen}</span> : null}
-        </button>
-        {curTab ? (
-          <button type="button" onClick={openDrawer} className="min-w-0 flex-1 text-left">
+      {/* The chosen stage as an iOS large title, and ONE FILTER BUTTON PER STAGE with its complaint count (it replaced the ☰ side bar and its Steps button) */}
+      <div className="mb-3">
+        <div className="flex items-end justify-between gap-3 mb-2.5">
+          <div className="min-w-0">
             <h2 className="text-[24px] sm:text-[26px] font-bold tracking-tight leading-tight truncate">
-              {tabLabel(curTab)} <span className="text-[18px] font-semibold text-[#8e8e93]">{counts[curTab.key]}</span>
+              {curTab ? tabLabel(curTab) : "Complaints"} <span className="text-[18px] font-semibold text-[#8e8e93]">{curTab ? cnt(curTab.key) : 0}</span>
             </h2>
-            <p className="text-[13px] text-[#8e8e93] truncate">{curTab.sub ? curTab.sub + " · " : ""}{tabHi(curTab)}</p>
-          </button>
-        ) : null}
-        {/* Steps: how many complaints wait for my step (any tab); opens the side bar, where each tab says how many */}
-        <button type="button" onClick={openDrawer} aria-label={`Steps: ${myTodo.total} waiting for you`}
-          title="Complaints waiting for your step"
-          className={`ios-btn shrink-0 h-9 pl-3 pr-1.5 rounded-full flex items-center gap-1.5 text-[14px] font-semibold ${
-            myTodo.total ? "bg-[#ff9500]/15 text-[#c93400]" : "bg-[#767680]/12 text-[#3c3c43]/70"}`}>
-          Steps
-          <span className={`min-w-[24px] h-[24px] rounded-full px-1.5 grid place-items-center text-[12px] font-bold tabular-nums ${
-            myTodo.total ? "bg-[#ff3b30] text-white" : "bg-white text-[#8e8e93]"}`}>
-            {myTodo.total > 99 ? "99+" : myTodo.total}
+            <p className="text-[13px] text-[#8e8e93] truncate">{curTab ? (curTab.sub ? curTab.sub + " · " : "") + tabHi(curTab) : ""}</p>
+          </div>
+          <span title="Complaints waiting for your step (the orange number on a button says in which stage)"
+            className={`shrink-0 rounded-full px-3 py-1 text-[13px] font-semibold ${myTodo.total ? "bg-[#ff9500]/15 text-[#c93400]" : "bg-[#767680]/12 text-[#8e8e93]"}`}>
+            {myTodo.total ? `${myTodo.total} waiting for your step` : "Nothing waiting for you"}
           </span>
-        </button>
-      </div>
-
-      {/* Tabs side bar (on <body>, above the bars) */}
-      {dr ? ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[70]" data-no-ios-pop>
-          <div className={`ios-backdrop ${dr === 2 ? "out" : ""} absolute inset-0`} onClick={closeDrawer} />
-          <aside ref={drawerRef} role="dialog" aria-label="Complaint tabs"
-            className={`ios-drawer ${dr === 2 ? "out" : ""} absolute inset-y-0 left-0 w-[82vw] max-w-[320px] bg-[#f2f2f7] shadow-2xl flex flex-col`}
-            style={{paddingTop:'env(safe-area-inset-top,0px)', paddingBottom:'env(safe-area-inset-bottom,0px)'}}
-            onAnimationEnd={e => { if (e.target === e.currentTarget && dr === 1) e.currentTarget.classList.add("settled"); }}
-            onTouchStart={onDrStart} onTouchMove={onDrMove} onTouchEnd={onDrEnd} onTouchCancel={onDrEnd}>
-            <div className="px-5 pt-5 pb-3 flex items-start gap-2">
-              <div className="min-w-0 flex-1">
-                <p className="text-[12px] font-medium uppercase tracking-wide text-[#8e8e93] truncate">{D.title}</p>
-                <h3 className="text-[28px] font-bold tracking-tight leading-tight">Complaints</h3>
-                <p className={`text-[13px] font-medium mt-0.5 ${myTodo.total ? "text-[#c93400]" : "text-[#8e8e93]"}`}>
-                  {myTodo.total ? `${myTodo.total} waiting for your step` : "Nothing waiting for your step"}
-                </p>
-              </div>
-              <button type="button" onClick={closeDrawer} aria-label="Close"
-                className="ios-btn shrink-0 mt-1 w-[30px] h-[30px] rounded-full bg-[#767680]/15 text-[#3c3c43]/70 grid place-items-center">
-                <Ico d={I.x} className="w-4 h-4" />
+        </div>
+        <div ref={chipsRef} className="cmp-fchips" role="tablist" aria-label="Filter the complaints by stage">
+          {TABS_.map(t => {
+            const active = t.key === tab, unseen = t.key === "All" ? 0 : (unseenCounts[t.key] || 0), mine = t.key === "All" ? myTodo.total : (myTodo.by[t.key] || 0);
+            return (
+              <button key={t.key} type="button" role="tab" aria-selected={active} onClick={() => pickTab(t.key)}
+                title={(t.sub ? t.sub + " · " : "") + tabHi(t) + (mine ? " · " + mine + " waiting for your step" : "")}
+                className={`cmp-fchip ${active ? "on" : ""}`} style={{ "--c": TAB_DOT[t.key] || "#8e8e93" }}>
+                {unseen > 0 && !active ? <span className="cmp-fnew" aria-label="New" /> : null}
+                <span className="cmp-fdot" aria-hidden="true" />
+                <span>{tabLabel(t)}</span>
+                <span className="cmp-fcnt">{cnt(t.key)}</span>
+                {mine ? <span className="cmp-fmine" title="Waiting for your step" aria-label={`${mine} waiting for your step`}>{mine} for you</span> : null}
               </button>
-            </div>
-            <div className="px-3 pb-4 overflow-y-auto flex-1 overscroll-contain">
-              <div className="ios-group">
-                {TABS_.map(t => {
-                  const isActive = t.key === tab, unseen = unseenCounts[t.key] || 0;
-                  return (
-                    <button key={t.key} type="button" onClick={() => pickTab(t.key)} aria-current={isActive ? "page" : undefined}
-                      className={`ios-drawer-item w-full flex items-center gap-3 pl-4 pr-3 py-3 text-left ${isActive ? "bg-[#007aff]/10" : ""}`}>
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{background: TAB_DOT[t.key] || "#8e8e93"}} aria-hidden="true" />
-                      <span className="min-w-0 flex-1">
-                        <span className={`block text-[16px] truncate ${isActive ? "font-semibold text-[#007aff]" : "text-black"}`}>{tabLabel(t)}</span>
-                        <span className="block text-[12px] text-[#8e8e93] truncate">{t.sub ? t.sub + " · " : ""}{tabHi(t)}</span>
-                        {myTodo.by[t.key] ? <span className="inline-block mt-1 rounded-full px-2 py-[1px] text-[11px] font-semibold bg-[#ff9500]/15 text-[#c93400]">{myTodo.by[t.key]} waiting for your step</span> : null}
-                      </span>
-                      {unseen > 0 && !isActive ? <span className="min-w-[20px] h-[20px] rounded-full bg-[#ff3b30] text-white text-[11px] font-semibold flex items-center justify-center px-1.5">{unseen > 99 ? "99+" : unseen}</span> : null}
-                      <span className="text-[15px] text-[#8e8e93] tabular-nums">{counts[t.key]}</span>
-                      {isActive ? <Ico d={I.checkMark} className="w-5 h-5 text-[#007aff]" /> : <span className="w-5" />}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="px-2 mt-3 text-[12px] text-[#8e8e93]">Tip: swipe the list left / right to go to the next tab.</p>
-            </div>
-          </aside>
-        </div>, document.body) : null}
+            );
+          })}
+        </div>
+      </div>
 
       {/* Filters: iOS search field + type menu */}
       <div className="flex gap-2 mb-3 flex-wrap">
@@ -3196,7 +3166,7 @@ function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, toast, ta
           <div className="px-4 py-12 sm:py-16 text-center">
             <Ico d={I.clipboard} className="w-9 h-9 mx-auto text-[#c7c7cc] mb-2.5" />
             <p className="font-semibold text-black text-[15px]">
-              {tab === "Pending" ? "No pending complaints" : tab === "In Progress" ? "Nothing in progress"
+              {tab === "All" ? "No open complaints" : tab === "Pending" ? "No pending complaints" : tab === "In Progress" ? "Nothing in progress"
                 : tab === "MatPending" ? "Nothing waiting for material"
                 : tab === "MatReceived" ? "No complaint waiting for completion"
                 : tab === "MaintInfo" ? "No Maintenance Info pending"
@@ -4895,6 +4865,12 @@ function App(){
   },[profile?.id]);
 
   // ---- data ----
+  /* CLOSED (Completed) complaints are NOT read with the list: only while the Completed button is open (closedRef, set by ComplaintsView through wantClosed);
+     until then the Completed button shows a head-only count (closedCount, re-read at most once a minute). */
+  const closedRef = useRef(false), loadRowsRef = useRef(null), ccRef = useRef({ at:0, key:"" });
+  const [closedOn, setClosedOn] = useState(false);
+  const [closedCount, setClosedCount] = useState(null);
+  const wantClosed = useCallback(f => { f = !!f; if (closedRef.current === f) return; closedRef.current = f; setClosedOn(f); if (loadRowsRef.current) loadRowsRef.current(true); }, []);
   const loadRows = useCallback(async (showSpinner)=>{
     if (showSpinner) setLoading(true);
     // RLS decides what comes back — no role filtering is done here on purpose.
@@ -4903,9 +4879,9 @@ function App(){
        <photoTable>.complaint_id -> <table>.id foreign key. Only the COUNT is
        embedded, never image_data — the list would otherwise pull megabytes
        of base64 per page. */
-    const { data, error } = await sb.from(D.table)
-      .select(`*, photo_count:${D.photoTable}(count)`)
-      .order("problem_date", {ascending:false}).order("created_at", {ascending:false});
+    let rq = sb.from(D.table).select(`*, photo_count:${D.photoTable}(count)`);
+    if (!closedRef.current) rq = rq.neq("status", "Closed");   // the Completed complaints are read only when their button is pressed
+    const { data, error } = await rq.order("problem_date", {ascending:false}).order("created_at", {ascending:false});
     if (error){ setLoading(false); return toast(friendlyError(error), true); }
     /* Maintenance Info step: a Completed complaint whose round (completed_at)
        is on or after required_from and has no entry yet still needs one.
@@ -4929,6 +4905,14 @@ function App(){
       const pr = await sb.from("cmp_item_requests").select("id").limit(1);
       setIrOn(!pr.error);
     } catch(e){ setIrOn(false); }
+    if (!closedRef.current && (ccRef.current.key !== D.table || Date.now() - ccRef.current.at > 60000)) {   // the Completed button's count: head only, no rows
+      ccRef.current = { at: Date.now(), key: D.table };
+      try {
+        let cq = sb.from(D.table).select("id", { count:"exact", head:true }).eq("status", "Closed");
+        if (CMP_UNIT_LOCK) cq = cq.eq("unit", CMP_UNIT_LOCK);
+        const cr = await cq; if (!cr.error && typeof cr.count === "number") setClosedCount(cr.count);
+      } catch(e){}
+    }
     setLoading(false);
     setRows((data||[]).map(r => {
       const doneAt = r.completed_at ? new Date(r.completed_at).getTime() : NaN;
@@ -4937,6 +4921,7 @@ function App(){
       return {...r, photo_count: r.photo_count?.[0]?.count ?? 0, _needInfo};
     }));
   },[toast, D.table, D.photoTable, D.key]);
+  loadRowsRef.current = loadRows;
 
   /* The machine to complain about comes ONLY from the ERP's Master Data ›
      Machine Master (table `machines`), the same list the Store uses, so a
@@ -5320,6 +5305,7 @@ function App(){
             <ComplaintsView profile={dp} rows={viewRows} loading={loading} D={D}
               onRefresh={()=>loadRows(true)} onOpen={setDetail} toast={toast}
               tabSeenMap={tabSeenMap} onTabSeenRefresh={reloadTabSeen} irOn={irOn}
+              onWantClosed={wantClosed} closedCount={closedCount} closedOn={closedOn}
               showUnit={allUnits && (effUnitF === "All" || effUnitF === MINE)} />
           </>
         )}

@@ -130,6 +130,14 @@
     rows: [], store: '', q: '', filters: [], sort: 'name', showInactive: false, attrs: {},
     cat: null, at: 0, offline: false, pipeErr: '', loading: false, user: null
   };
+  /* ONE BUTTON PER STORE (2026-12-29): the launcher opens stock-view.html#store=1 / #store=2 / #store=all, each its own app key (HOME_STOCK_VIEW_S1 / _S2 / _ALL,
+     switched ON / OFF per user in Manage access). Store 1 / Store 2 = that store ONLY (the store switch, the other store's card and the Total are not shown);
+     the Both button keeps the Store 1 / Store 2 / Both switch. No hash = Both. */
+  var MODE = (function () {
+    var m = String(location.hash || '').toLowerCase().match(/store=(1|2|all)/), v = m ? m[1] : 'all';
+    return v === '1' ? { key: 'HOME_STOCK_VIEW_S1', fixed: 'STORE 1', name: 'Store 1' } : v === '2' ? { key: 'HOME_STOCK_VIEW_S2', fixed: 'STORE 2', name: 'Store 2' } : { key: 'HOME_STOCK_VIEW_ALL', fixed: '', name: '' };
+  })();
+  window.addEventListener('hashchange', function () { var m = String(location.hash || '').toLowerCase().match(/store=(1|2|all)/), v = m ? m[1] : 'all'; if ((v === '1' ? 'STORE 1' : v === '2' ? 'STORE 2' : '') !== MODE.fixed) location.reload(); });
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var fq = function (n) { var x = Number(n); if (!isFinite(x)) return '-'; return x.toLocaleString('en-IN', { maximumFractionDigits: 3 }); };
@@ -307,6 +315,7 @@
         if (r.noStock) return '<div class="sv-g"><div class="sv-kv"><span>Stock</span><b>Non-stock item (no balance is kept)</b></div></div>';
         var c = function (v) { return v < -0.0001 ? 'bad' : v > 0.0001 ? 'ok' : ''; };
         // the three cards are also the STORE FILTER of the Stock ledger below (tap = that store; openItem binds them)
+        if (MODE.fixed) { var fv = MODE.fixed === 'STORE 1' ? r.s1 : r.s2; return '<div class="sv-big" style="grid-template-columns:1fr"><button data-lst="' + MODE.fixed + '" class="t"><span>' + MODE.name + '</span><b class="' + c(fv) + '">' + fq(fv) + '</b></button></div>'; }
         var sel = function (st) { return (S.store || '') === st ? ' t' : ''; };
         return '<div class="sv-big"><button data-lst="STORE 1" class="' + sel('STORE 1') + '"><span>Store 1</span><b class="' + c(r.s1) + '">' + fq(r.s1) + '</b></button><button data-lst="STORE 2" class="' + sel('STORE 2') + '"><span>Store 2</span><b class="' + c(r.s2) + '">' + fq(r.s2) + '</b></button><button data-lst="" class="' + sel('') + '"><span>Total</span><b class="' + c(r.tot) + '">' + fq(r.tot) + '</b></button></div>'
           + '<div class="sv-bighint">Tap Store 1 / Store 2 / Total to see that store in the Stock ledger below</div>';
@@ -506,17 +515,19 @@
   async function start() {
     try {
       if (typeof SARV_GATE === 'undefined') throw new Error('sso-gate.js did not load');
-      await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON_KEY, app: 'HOME_STOCK_VIEW', label: 'Stock View' });
+      await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON_KEY, app: MODE.key, label: 'Stock View' });
     } catch (e) { return; }   // boot has shown its reason or gone to the launcher
     // store-core.js fills the login (sarvCurrentUser / sarvCurrentRole) a moment after the session check, as in store-transfer.html
     for (var w = 0; w < 40; w++) { try { if ((typeof sarvCurrentUser !== 'undefined' && sarvCurrentUser) || (typeof sarvCurrentRole !== 'undefined' && sarvCurrentRole)) break; } catch (e) { break; } await new Promise(function (r) { setTimeout(r, 100); }); }
     var p = lsGet(PREF) || {};
     var mine = ''; try { mine = (await sarvUserStore_()) || ''; } catch (e) { }
     S.store = p.store != null ? p.store : (mine && !(typeof isAdmin === 'function' && isAdmin()) ? mine : '');
+    if (MODE.fixed) S.store = MODE.fixed;   // a one-store button never shows the other store
     S.filters = Array.isArray(p.filters) ? p.filters.filter(function (k) { return L.SV_FILTERS.some(function (f) { return f.key === k; }); }) : [];
     S.sort = p.sort || 'name'; S.attrs = p.attrs || {}; S.showInactive = !!p.showInactive; S.catKind = p.catKind || 'all';
     var c = lsGet(CACHE); if (c && c.rows) { S.rows = c.rows; S.at = c.at; S.pipeErr = c.pipeErr || ''; }   // show the last data at once, then read fresh
     $('sv-boot').remove();
+    if (MODE.fixed) { var sg = document.querySelector('.sv-seg'); if (sg) sg.style.display = 'none'; var h1 = document.querySelector('.sv-top h1'); if (h1) h1.textContent = 'Stock View · ' + MODE.name; try { document.title = 'Stock View · ' + MODE.name; } catch (e) { } }
     $('sv-main').hidden = false;
     $('sv-q').addEventListener('input', function () { S.q = this.value; paint(); });
     document.querySelector('.sv-seg').addEventListener('click', function (e) { var b = e.target.closest('[data-store]'); if (!b) return; S.store = b.getAttribute('data-store'); savePref(); paint(); });

@@ -99,7 +99,9 @@
   /* ── engine data ────────────────────────────────────────────────────── */
   async function loadItems() {
     if (ST.items.length) return;
-    ST.items = (await fetchAllRows('items', '*', 'name')).filter(function (i) { return i.is_active !== false; });
+    var all = await fetchAllRows('items', '*', 'name');
+    ST.items = all.filter(function (i) { return i.is_active !== false; });
+    ST.inactive = all.filter(function (i) { return i.is_active === false; });   // the DEACTIVATED ITEMS button
   }
   /* MACHINE NO. (2026-12-14): an item that is not a fabric may carry the machine it goes for, OPTIONAL, picked from the Machine Master (the
      sending store's unit: Store 1 = Unit-1, Store 2 = Unit-2; a machine with no unit is offered too). Saved on the line as machine_name +
@@ -257,7 +259,7 @@
     var m = /received by (.+?) \(([^)]+)\)\s*$/.exec(String(r.notes || ''));
     o.cnt = { n: (lq.data || []).length, q: (lq.data || []).reduce(function (a, l) { return a + pNum(l.qty); }, 0) };
     var hk = false; try { var pq = await SB.from('pdf_documents').select('variant').eq('document_no', r.document_no).eq('variant', 'INVOICE').limit(1); hk = !pq.error && !!(pq.data || []).length; } catch (e) { }
-    ST.sel = { o: o, lines: lines, kanta: [], hasKanta: hk, emp: m ? empFromRec_(m[2], m[1]) : null, date: r.receiving_date || today(), rem: noteRem_(r.notes, true),
+    ST.sel = { o: o, lines: lines, kanta: [], bill: [], hasKanta: hk, emp: m ? empFromRec_(m[2], m[1]) : null, date: r.receiving_date || today(), rem: noteRem_(r.notes, true),
       editId: r.id, editNo: r.document_no, rcrId: p.rcrId || null, gateEntryNo: r.gate_entry_no || null };
     go('recv', true);
     recvSheet();
@@ -418,7 +420,7 @@
      (every Item Master category that has no button). A list shows the item name and its description / make / size, never the Item Code. A FABRIC item needs
      its LOT NO.: it is saved as the line's machine_no, which the Store bill prints in its Machine column. */
   var BASE_BTNS = ['FABRIC', 'BLANKET', 'PRINTING COLOR', 'PRINTING CHEMICAL', 'WASHING CHEMICAL'];
-  var BTN_TITLE = { 'FABRIC': 'Fabric', 'BLANKET': 'Blanket', 'PRINTING COLOR': 'Printing Color', 'PRINTING CHEMICAL': 'Printing Chemical', 'WASHING CHEMICAL': 'Washing Chemical', 'OTHER': 'Other Category' };
+  var BTN_TITLE = { 'INACTIVE': 'Deactivated items', 'FABRIC': 'Fabric', 'BLANKET': 'Blanket', 'PRINTING COLOR': 'Printing Color', 'PRINTING CHEMICAL': 'Printing Chemical', 'WASHING CHEMICAL': 'Washing Chemical', 'OTHER': 'Other Category' };
   var catKey = function (c) { return String(c == null ? '' : c).replace(/\s+/g, ' ').trim().toUpperCase(); };
   function btnTitle(k) { return BTN_TITLE[k] || (k.charAt(0) + k.slice(1).toLowerCase()); }
   function shownCats() { var o = {}; BASE_BTNS.concat(ST.cats || []).forEach(function (k) { o[k] = 1; }); return o; }
@@ -486,17 +488,49 @@
     await loadItems();
     if (key === 'FABRIC') return loadFabrics();
     if (key === 'BLANKET') return loadBlankets();
+    if (key === 'INACTIVE') return (ST.inactive || []).map(function (i) { var r = rowsOf(i); r.inact = true; r.tag = 'De-Active'; return r; });
     var shown = shownCats();
     if (key === 'OTHER') return ST.items.filter(function (i) { return !shown[catKey(i.category)]; }).map(rowsOf);
     return ST.items.filter(function (i) { return catKey(i.category) === key; }).map(rowsOf);
+  }
+  /* DEACTIVATED ITEMS (2026-12-29): the last category button lists every De-Active item of the Item Master. ANY user may Activate one with his / her OWN PIN
+     (sql/ITEM_ACTIVATE_ANY_USER_MIGRATION.sql, item_activate_any): the item is made Active AND ALWAYS a NON-STOCK item (it is then in the Item Master's Non-stock
+     items), is put in this Transfer's item list and is picked at once. */
+  function askOwnPin(it) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var rec = openSheet('Activate item', '<div class="sec f" style="margin-top:4px"><b>' + esc(it.name) + '</b> is De-Active. After Activate it is a <b>NON-STOCK</b> item (listed in Item Master › Non-stock items) and is added to this Transfer.</div>'
+        + '<div class="grp" style="margin-top:8px"><label class="row"><span class="l">Your PIN</span><input class="v" id="apin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN"></label></div><div class="err" id="apErr"></div>', {
+        right: 'Activate', onOk: function (r) { var v = r.body.querySelector('#apin').value.trim(); if (!v) { var e = r.body.querySelector('#apErr'); e.textContent = 'Enter your PIN.'; e.classList.add('on'); return; } done = true; closeSheet(r); resolve(v); },
+        onClose: function () { if (!done) resolve(null); } });
+      setTimeout(function () { var i = rec.body.querySelector('#apin'); if (i) i.focus(); }, 350);
+    });
+  }
+  async function activateInactive(it) {
+    var pin = await askOwnPin(it); if (pin == null) return null;
+    var tok = ''; try { tok = localStorage.getItem(SARV_SSO_TOKEN_KEY) || ''; } catch (e) { }
+    var r = await SB.rpc('item_activate_any', { p_token: tok, p_pin: pin, p_item_id: String(it.id) });
+    if (r.error) {
+      toast(/item_activate_any|schema cache|function/i.test(r.error.message || '') ? 'The server needs sql/ITEM_ACTIVATE_ANY_USER_MIGRATION.sql (Admin: run it in the Supabase SQL Editor).' : 'Not activated: ' + esc(r.error.message || r.error), 'error');
+      return null;
+    }
+    var d = r.data || {};
+    if (!d.success) { toast(d.error === 'PIN_INVALID' ? 'Incorrect PIN; nothing changed.' : 'Not activated: ' + esc(d.error || 'unknown'), 'error'); return null; }
+    var up = Object.assign({}, it, { is_active: true, track_stock: false, deactivated_at: null, deactivated_by: null, deactivate_reason: null });
+    ST.inactive = (ST.inactive || []).filter(function (x) { return String(x.id) !== String(it.id); });
+    if (!ST.items.some(function (x) { return String(x.id) === String(it.id); })) ST.items.push(up);
+    try { lcTouchSoon_(['items']); } catch (e) { }
+    try { await imRevArchive_(it, 'RESTORE', 'Activated from Store Inter-Transfer: made a Non-stock item', [{ k: 'is_active', l: 'STATUS', o: 'Inactive', n: 'Active' }, { k: 'track_stock', l: 'STOCK (YES / NO)', o: it.track_stock === false ? 'false' : 'true', n: 'false' }]); } catch (e) { }
+    toast('<b>' + esc(it.name) + '</b> is Active again as a Non-stock item.', 'success');
+    return up;
   }
   /* the category buttons, then the list of the chosen one; cb(row) with row.i = the Item Master item, row.fab = a fabric */
   function chooseItem(cb) {
     var rec = openSheet('Choose category', '<div class="empty"><span class="spin"></span>Loading...</div>');
     Promise.all([loadItems(), loadCats()]).then(function () {
-      var keys = BASE_BTNS.concat(ST.cats || []).concat(['OTHER']);
+      var keys = BASE_BTNS.concat(ST.cats || []).concat(['OTHER', 'INACTIVE']);
       rec.body.innerHTML = '<div class="sec f" style="margin-top:4px">Tap the kind of item: only its items are listed.</div><div class="tiles">'
-        + keys.map(function (k) { return '<button type="button" class="tile' + (k === 'OTHER' ? ' o' : '') + '" data-k="' + esc(k) + '"><b>' + esc(btnTitle(k).toUpperCase()) + '</b><span>' + (k === 'FABRIC' ? 'Fabric Master · ' + esc(lab(ST.store)) : k === 'BLANKET' ? 'Brand Master · Item Code & Fabric' : k === 'OTHER' ? 'all other categories' : 'Item Master') + '</span></button>'; }).join('') + '</div>'
+        + keys.map(function (k) { return '<button type="button" class="tile' + (k === 'OTHER' || k === 'INACTIVE' ? ' o' : '') + '" data-k="' + esc(k) + '"><b>' + esc(btnTitle(k).toUpperCase()) + '</b><span>' + (k === 'FABRIC' ? 'Fabric Master · ' + esc(lab(ST.store)) : k === 'BLANKET' ? 'Brand Master · Item Code & Fabric' : k === 'OTHER' ? 'all other categories' : k === 'INACTIVE' ? 'Activate an item (' + (ST.inactive || []).length + ' De-Active): it becomes Non-stock' : 'Item Master') + '</span></button>'; }).join('') + '</div>'
         + (isAdmin() ? '<button type="button" class="btn gray" id="admBtn" style="margin-top:14px">Buttons (Admin)</button>' : '');
       [].forEach.call(rec.body.querySelectorAll('[data-k]'), function (b) {
         b.addEventListener('click', async function () {
@@ -505,6 +539,11 @@
             var rows = await listFor(k); b.disabled = false;
             if (!rows.length) return toast(esc(btnTitle(k)) + ': no item to show' + (k === 'FABRIC' ? ' for ' + esc(lab(ST.store)) + '.' : '.'), 'warn');
             pickSheet(btnTitle(k), rows, function (r) {
+              if (r.inact) {   // a De-Active item: Activate it (own PIN, becomes Non-stock) and pick it
+                activateInactive(r.i).then(function (it) { if (it) { r.i = it; r.inact = false; closeSheet(rec); r.kind = k; cb(r); } },
+                  function (e) { toast('Not activated: ' + esc(e.message || e), 'error'); });
+                return;
+              }
               if (r.blanket && !r.i) {   // a Brand Master item with no Item Master item yet: it is added now (category BLANKET), then picked
                 toast('Adding <b>' + esc(r.t) + '</b> to the Item Master...', 'success');
                 addBlanketItem(r.t).then(function (it) { r.i = it; closeSheet(rec); r.kind = k; cb(r); },
@@ -859,7 +898,7 @@
       var q = pNum(l.qty), w = pNum(l.weight), wu = l.weight_unit || 'KGS';
       return { item_id: l.item_id, fabL: fabL, lot: tx ? [tx] : [], qty: q, weight: w, wu: wu, uom: l.uom || (l.items && l.items.uom) || '', it: l.items || {}, rq: String(q), rw: w > 0 ? String(w) : '', ru: wu };
     });
-    ST.sel = { o: o, lines: lines, kanta: [], emp: null, date: today(), rem: '' };
+    ST.sel = { o: o, lines: lines, kanta: [], bill: [], emp: null, date: today(), rem: '' };
     recvSheet();
   }
   /* KANTA PHOTO ON RECEIVE (2026-12-23): the photo of the weighing scale (Kanta) at receiving. COMPULSORY when the Transfer has a FABRIC line (category FABRIC) that is
@@ -879,10 +918,51 @@
       rd.readAsDataURL(file);
     });
   }
+  /* FULL SCREEN VIEW of the photos taken on Receive (Kanta / Bill): tap a thumbnail. One photo at a time, its name, n of N; the side buttons / arrow keys / swipe move,
+     Esc or a tap outside closes; mouse wheel, pinch, double tap / click, + / - / 0 and the - % + Fit buttons zoom, drag moves a zoomed photo (sarvPhZoom_ of store-core.js). */
+  function viewPhotos_(list, start) {
+    if (!list || !list.length) return;
+    var i = Math.max(0, Math.min(list.length - 1, start | 0));
+    var ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:500;background:rgba(2,6,23,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;';
+    var bt = 'width:32px;height:32px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:18px;cursor:pointer;';
+    ov.innerHTML = '<div data-cap style="position:absolute;top:calc(12px + var(--sat));left:16px;right:96px;color:#e2e8f0;font-size:13px;font-weight:700;z-index:2;pointer-events:none"></div>'
+      + '<button type="button" data-x aria-label="Close" style="position:absolute;top:calc(8px + var(--sat));right:12px;height:36px;padding:0 14px;border:0;border-radius:18px;background:#dc2626;color:#fff;font-weight:800;cursor:pointer;z-index:2">✕ Close</button>'
+      + '<img data-img alt="" style="max-width:96vw;max-height:80dvh;object-fit:contain;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.5);background:#fff;user-select:none;-webkit-user-select:none">'
+      + '<button type="button" data-p aria-label="Previous photo" style="position:absolute;left:8px;top:0;bottom:0;margin:auto 0;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:22px;cursor:pointer;z-index:2">‹</button>'
+      + '<button type="button" data-n aria-label="Next photo" style="position:absolute;right:8px;top:0;bottom:0;margin:auto 0;width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:22px;cursor:pointer;z-index:2">›</button>'
+      + '<div style="position:absolute;bottom:calc(14px + var(--sab));left:50%;transform:translateX(-50%);z-index:2;display:flex;gap:6px;align-items:center;background:rgba(15,23,42,.8);padding:5px 8px;border-radius:22px;color:#e2e8f0;font-size:12px;font-weight:700">'
+      + '<button type="button" data-zo aria-label="Zoom out" style="' + bt + '">−</button><span data-zp style="min-width:46px;text-align:center">100%</span><button type="button" data-zi aria-label="Zoom in" style="' + bt + '">+</button>'
+      + '<button type="button" data-z0 style="height:32px;padding:0 12px;border-radius:16px;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:12px;font-weight:700;cursor:pointer">Fit</button></div>';
+    document.body.appendChild(ov);
+    var img = ov.querySelector('[data-img]'), cap = ov.querySelector('[data-cap]');
+    var ZM = sarvPhZoom_(ov, img, { onZoom: function (z) { var p = ov.querySelector('[data-zp]'); if (p) p.textContent = Math.round(z * 100) + '%'; } });
+    var show = function () {
+      ZM.reset(); img.src = list[i].src; cap.textContent = (i + 1) + ' of ' + list.length + ' · ' + list[i].label;
+      ov.querySelector('[data-p]').style.visibility = i > 0 ? 'visible' : 'hidden'; ov.querySelector('[data-n]').style.visibility = i < list.length - 1 ? 'visible' : 'hidden';
+    };
+    var go = function (d) { var j = i + d; if (j >= 0 && j < list.length) { i = j; show(); } };
+    var key;
+    var close = function () { document.removeEventListener('keydown', key, true); ov.remove(); };
+    key = function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (ZM.z() > 1) ZM.reset(); else close(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
+      else if (e.key === '+' || e.key === '=') { e.preventDefault(); ZM.zoomBy(1.25); } else if (e.key === '-' || e.key === '_') { e.preventDefault(); ZM.zoomBy(1 / 1.25); } else if (e.key === '0') { e.preventDefault(); ZM.reset(); }
+    };
+    document.addEventListener('keydown', key, true);
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    ov.querySelector('[data-x]').onclick = close; ov.querySelector('[data-p]').onclick = function () { go(-1); }; ov.querySelector('[data-n]').onclick = function () { go(1); };
+    ov.querySelector('[data-zi]').onclick = function () { ZM.zoomBy(1.25); }; ov.querySelector('[data-zo]').onclick = function () { ZM.zoomBy(1 / 1.25); }; ov.querySelector('[data-z0]').onclick = function () { ZM.reset(); };
+    // swipe = the next / previous photo, only while the photo is not zoomed
+    var x0 = null;
+    ov.addEventListener('touchstart', function (e) { x0 = e.touches.length === 1 && ZM.z() <= 1 ? e.touches[0].clientX : null; }, { passive: true });
+    ov.addEventListener('touchend', function (e) { if (x0 == null || e.touches.length || ZM.z() > 1) return; var dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); });
+    show();
+  }
   var kantaNeed_ = function (S) { return S.lines.some(function (l) { return l.fabL && pNum(l.rq) > 0; }); };
   function recvSheet() {
     var S = ST.sel, o = S.o, me = ST.store, from = other(me);
-    S.kanta = S.kanta || [];
+    S.kanta = S.kanta || []; S.bill = S.bill || [];
     var rec = openSheet((S.editId ? 'Edit ' + S.editNo : 'Receive ' + o.document_no), '', { right: S.editId ? 'Update' : 'Submit', onOk: function () { saveRecv(rec); }, locked: false });
     function draw() {
       rec.body.innerHTML = '<div class="sec">Transfer</div><div class="grp">'
@@ -900,25 +980,32 @@
         }).join('') + '</div>'
         + (function () {
             var anyFab = S.lines.some(function (l) { return l.fabL; });
-            return '<div class="sec">Kanta Photo' + (anyFab ? ' <span style="color:var(--bad)">*</span>' : ' (optional)') + '</div><div class="grp"><div class="row stack">'
-              + (S.kanta.length ? '<div style="display:flex;flex-wrap:wrap;gap:8px">' + S.kanta.map(function (src, i) { return '<div style="position:relative;width:76px;height:76px;border-radius:10px;overflow:hidden;background:var(--fill)"><img src="' + src + '" alt="" style="width:100%;height:100%;object-fit:cover"><button type="button" data-kx="' + i + '" style="position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:22px">✕</button></div>'; }).join('') + '</div>' : '')
-              + (S.kanta.length < KANTA_MAX ? '<div style="display:flex;gap:8px"><label class="btn sm sec2" style="cursor:pointer">Camera<input type="file" accept="image/*" capture="environment" data-kc hidden></label><label class="btn sm gray" style="cursor:pointer">Gallery<input type="file" accept="image/*" multiple data-kg hidden></label></div>' : '')
+            var thumbs = function (arr, k) { return arr.length ? '<div style="display:flex;flex-wrap:wrap;gap:8px">' + arr.map(function (src, i) { return '<div data-pv="' + k + ':' + i + '" title="Tap to view full screen" style="position:relative;width:76px;height:76px;border-radius:10px;overflow:hidden;background:var(--fill);cursor:zoom-in"><img src="' + src + '" alt="" style="width:100%;height:100%;object-fit:cover"><button type="button" data-px="' + k + ':' + i + '" style="position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:12px;line-height:22px">✕</button></div>'; }).join('') + '</div>' : ''; };
+            var adds = function (arr, k) { return arr.length < KANTA_MAX ? '<div style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn sm sec2" style="cursor:pointer">Camera<input type="file" accept="image/*" capture="environment" data-pc="' + k + '" hidden></label><label class="btn sm gray" style="cursor:pointer">Gallery<input type="file" accept="image/*" multiple data-pg="' + k + '" hidden></label></div>' : ''; };
+            // Kanta Photo and Bill Photo side by side (stacked on a narrow phone)
+            return '<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:0 4px">'
+              + '<div style="flex:1 1 280px;min-width:0"><div class="sec">Kanta Photo' + (anyFab ? ' <span style="color:var(--bad)">*</span>' : ' (optional)') + '</div><div class="grp"><div class="row stack">'
+              + thumbs(S.kanta, 'k') + adds(S.kanta, 'k')
               + '<div class="hint">' + (anyFab ? 'Compulsory: this Transfer has Fabric. Take the photo of the Kanta (weighing scale) with the fabric on it.' : 'Optional for this Transfer (no Fabric).')
-              + (S.editId && S.hasKanta && !S.kanta.length ? ' A Kanta photo is already saved with this Receipt: it stays unless you add new ones.' : '') + '</div></div></div>';
+              + (S.editId && S.hasKanta && !S.kanta.length ? ' A photo is already saved with this Receipt: it stays unless you add new ones (new ones replace the saved ones, so add the Kanta photo again too).' : '') + '</div></div></div></div>'
+              + '<div style="flex:1 1 280px;min-width:0"><div class="sec">Bill Photo (optional)</div><div class="grp"><div class="row stack">'
+              + thumbs(S.bill, 'b') + adds(S.bill, 'b')
+              + '<div class="hint">Optional: the photo of the Transfer bill / challan that came with the material. It is kept with the Receipt and shown in Bill Check.</div></div></div></div></div>';
           })()
         + '<div class="sec">Pipeline</div><div class="grp" style="padding:12px 16px">' + pipeHtml(stepsOf(o, ST.gate[keyOf(o)], null)) + '</div>'
         + '<div class="sec">Remarks</div><div class="grp"><label class="row stack"><textarea class="v" id="rRem" rows="2" placeholder="Compulsory when a received qty is less than the sent qty">' + esc(S.rem) + '</textarea></label></div>'
         + '<div class="err" id="rErr"></div>';
       rec.body.querySelector('#rRem').addEventListener('input', function (e) { S.rem = e.target.value; });
       rec.body.querySelector('#rWho2').addEventListener('click', function () { pickEmp(function (e) { S.emp = e; draw(); }); });
-      var addK = async function (files) {
-        var fs = [].slice.call(files || []), n = 0;
-        for (var i = 0; i < fs.length && S.kanta.length < KANTA_MAX; i++) { try { S.kanta.push(await kantaFit_(fs[i])); n++; } catch (e) { } }
+      var addK = async function (files, k) {
+        var arr = k === 'b' ? S.bill : S.kanta, fs = [].slice.call(files || []), n = 0;
+        for (var i = 0; i < fs.length && arr.length < KANTA_MAX; i++) { try { arr.push(await kantaFit_(fs[i])); n++; } catch (e) { } }
         if (!n && fs.length) toast('That photo could not be read. Choose it again.', 'warn');
         var y = rec.body.scrollTop; draw(); rec.body.scrollTop = y;
       };
-      [].forEach.call(rec.body.querySelectorAll('[data-kc],[data-kg]'), function (x) { x.addEventListener('change', function () { var fl = x.files; addK(fl).then(function () { try { x.value = ''; } catch (e) { } }); }); });
-      [].forEach.call(rec.body.querySelectorAll('[data-kx]'), function (b) { b.addEventListener('click', function () { S.kanta.splice(+b.getAttribute('data-kx'), 1); var y = rec.body.scrollTop; draw(); rec.body.scrollTop = y; }); });
+      [].forEach.call(rec.body.querySelectorAll('[data-pc],[data-pg]'), function (x) { x.addEventListener('change', function () { var fl = x.files, k = x.getAttribute('data-pc') || x.getAttribute('data-pg'); addK(fl, k).then(function () { try { x.value = ''; } catch (e) { } }); }); });
+      [].forEach.call(rec.body.querySelectorAll('[data-px]'), function (b) { b.addEventListener('click', function (ev) { ev.stopPropagation(); var p = b.getAttribute('data-px').split(':'); (p[0] === 'b' ? S.bill : S.kanta).splice(+p[1], 1); var y = rec.body.scrollTop; draw(); rec.body.scrollTop = y; }); });
+      [].forEach.call(rec.body.querySelectorAll('[data-pv]'), function (t) { t.addEventListener('click', function () { var p = t.getAttribute('data-pv').split(':'), arr = p[0] === 'b' ? S.bill : S.kanta, nm = p[0] === 'b' ? 'Bill Photo' : 'Kanta Photo'; viewPhotos_(arr.map(function (src, j) { return { src: src, label: nm + ' ' + (j + 1) + ' of ' + arr.length }; }), +p[1]); }); });
       [].forEach.call(rec.body.querySelectorAll('[data-rq]'), function (x) { x.addEventListener('input', function () { S.lines[+x.getAttribute('data-rq')].rq = x.value; }); });
       [].forEach.call(rec.body.querySelectorAll('[data-rw]'), function (x) { x.addEventListener('input', function () { S.lines[+x.getAttribute('data-rw')].rw = x.value; }); });
       [].forEach.call(rec.body.querySelectorAll('[data-ru]'), function (x) { x.addEventListener('change', function () { S.lines[+x.getAttribute('data-ru')].ru = x.value; }); });
@@ -960,6 +1047,7 @@
     if (!lines.length) return say('Enter the received qty of at least one item.');
     var emp = S.emp; if (!emp) return say('Choose Received by from the Employee list (compulsory).');
     if (kantaNeed_(S) && !(S.kanta || []).length && !(S.editId && S.hasKanta)) return say('Upload the Kanta Photo: it is compulsory for a Transfer with Fabric.');
+    if (ed && S.hasKanta && !(S.kanta || []).length && (S.bill || []).length) return say('A Kanta photo is already saved with this Receipt and the new photos replace the saved ones: add the Kanta photo again together with the Bill photo.');
     if (anyShort && rem.length < 5) return say('A received qty is less than the sent qty: write the reason in Remarks.');
     var g = ST.gate[keyOf(o)];
     if (!ed && (!g || g.transit)) return say('This Transfer has not reached the last step: it can be received only after the gate-in is recorded (' + (g ? 'it is still on the way' : 'it is not at the gate yet') + ').');
@@ -990,7 +1078,8 @@
         listPrice: 0, discountPct: 0, rate: 0, tax: 0, billBasis: 'QTY', poLineId: '', prLineId: '', poOrderedQty: 0, poReceivedQty: 0, poOrderedWeight: 0, poReceivedWeight: 0, poNo: '', poBillBasis: '', poUnitPrice: undefined,
         repairOutNo: '', repairOutQty: 0, repairReceivedQty: 0, repairOutWeight: 0, repairReceivedWeight: 0, itemId: x.l.item_id, prNo: '', fbRoundId: '', prRequiredQty: 0, prReceivedQty: 0, prRequiredWeight: 0, prReceivedWeight: 0,
         savedLine: '', savedRate: undefined, total: 0 }; });
-      try { sarvPendingStoreSign = sign; var kImgs = (S.kanta || []).map(function (src, i, a) { return { name: no + ' · KANTA PHOTO ' + (i + 1) + ' of ' + a.length, type: 'image/jpeg', dataUrl: src }; });
+      try { sarvPendingStoreSign = sign; var kImgs = (S.kanta || []).map(function (src, i, a) { return { name: no + ' · KANTA PHOTO ' + (i + 1) + ' of ' + a.length, type: 'image/jpeg', dataUrl: src }; })
+          .concat((S.bill || []).map(function (src, i, a) { return { name: no + ' · BILL PHOTO ' + (i + 1) + ' of ' + a.length, type: 'image/jpeg', dataUrl: src }; }));
         pdfs = await generateStorePdfs('INWARD', d, rows, id, null, { images: kImgs, isEdit: ed, withEditLog: ed }); }
       catch (e) { console.warn('[SARV] Inter-Transfer receipt PDF:', e); toast('Receipt ' + esc(no) + ' is saved, but its PDF could not be built: ' + esc(e.message || e) + '. Use ERP › Print History › Make PDF.', 'warn'); }
       if (!pdfs || !pdfs.SINGLE || !pdfs.SINGLE.blob) toast('Receipt ' + esc(no) + ' is saved, but its Store Bill PDF was not built. Open it in ERP › Print History and press Make PDF.', 'warn');

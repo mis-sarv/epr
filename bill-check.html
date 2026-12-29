@@ -1064,9 +1064,9 @@ async function attRecv(r, ctx){
       for (let p = 1; p <= kd.numPages; p++) {
         let txt = '';
         try { const pg = await kd.getPage(p); txt = (await pg.getTextContent()).items.map(x => x.str).join(' '); } catch (e) {}
-        const k = (txt.match(/KANTA PHOTO\s*(\d+)\s*of\s*(\d+)/i) || []);
+        const k = (txt.match(/KANTA PHOTO\s*(\d+)\s*of\s*(\d+)/i) || []), bp = (txt.match(/BILL PHOTO\s*(\d+)\s*of\s*(\d+)/i) || []);
         slides.push({ type:'pdf', doc:kd, page:p, open:kurl, by:footWho_(txt), byWord:'Uploaded by',
-          caption:(k[0] ? 'Kanta Photo ' + k[1] + ' of ' + k[2] : 'Receipt photo · page ' + p + ' of ' + kd.numPages) + ' · ' + other + ' Inward ' + rv.no + ' · received ' + fmtDate(rv.date) });
+          caption:(k[0] ? 'Kanta Photo ' + k[1] + ' of ' + k[2] : bp[0] ? 'Bill Photo ' + bp[1] + ' of ' + bp[2] : 'Receipt photo · page ' + p + ' of ' + kd.numPages) + ' · ' + other + ' Inward ' + rv.no + ' · received ' + fmtDate(rv.date) });
       }
     } catch (e) { if (!slides.length) throw e; }
   }

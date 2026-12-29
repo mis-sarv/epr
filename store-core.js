@@ -4970,7 +4970,9 @@ function inwardDraftExtra_(){
     // RETURN EXPENSE ROWS: kept with the request, put back by inwDraftLoad_ (no box has this id, so the loop there skips it)
     inwExpRows:typeof inwExpJson_==='function'?inwExpJson_():[],
     // DEBIT NOTE of the Store: kept with the request, put back by inwDraftLoad_
-    inwDebitNote:sarvInwDebit||null};
+    inwDebitNote:sarvInwDebit||null,
+    // PAY TO: kept with the request, put back by inwDraftLoad_
+    inwPayTo:inwPayToVal_()};
 }
 /* ── Which supervisor gets the request ────────────────────────────────
    The store picks ONE supervisor on Submit; only that person sees the
@@ -6464,6 +6466,7 @@ async function inwDraftLoad_(id,given){
   // RETURN EXPENSE ROWS sent with the request come back after the items (their Against Item list is made from them)
   if(Array.isArray(ex.inwExpRows)&&ex.inwExpRows.length)inwExpLoad_(ex.inwExpRows,false);
   if(ex.inwDebitNote&&Array.isArray(ex.inwDebitNote.lines)&&ex.inwDebitNote.lines.length){sarvInwDebit=ex.inwDebitNote;inwDebitPaint_();}   // the Store's Debit Note
+  if(ex.inwPayTo){sarvPayTo={on:true,name:String(ex.inwPayTo),rec:false};inwPayToUi_();}   // Pay To
   updateStoreTotals();
   // ── Locked, and announced ──────────────────────────────────────
   // a rejected Store Inward No. entry opens for correction: no lock, no approved signature to keep
@@ -8029,7 +8032,7 @@ const SARV_APP_KEYS=['HOME_ERP_APP','HOME_PR','HOME_PO','HOME_IN','HOME_IN_NB','
   'HOME_TRIMS','HOME_APPROVAL_APP','HOME_COMPLAINT_APP','HOME_PACKING','HOME_ORDER_FORM','HOME_SHEET_LINKS',
   'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_EMPLOYEE_DATA','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_BYPASS',
   'HOME_YARN_UNLOADING','HOME_SOP_MASTER','HOME_CATALOG_MAKER','HOME_PRICE_LIST','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER',
-  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PRINT_CHECKLIST','HOME_SCANNER_APP','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP','HOME_PDF_VIEWER','HOME_PREVIOUS_STOCK','HOME_STOCK_VIEW'];
+  'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PRINT_CHECKLIST','HOME_SCANNER_APP','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP','HOME_PDF_VIEWER','HOME_PREVIOUS_STOCK','HOME_STOCK_VIEW_S1','HOME_STOCK_VIEW_S2','HOME_STOCK_VIEW_ALL'];
 function sarvAllowedApps_(){
   return SARV_APP_KEYS.filter(k=>sarvTabVisible(k));
 }
@@ -9107,7 +9110,9 @@ const SARV_TABS=[
   {key:'HOME_FABRIC_MASTER_APP',label:'Fabric Master (app)',hint:'The Fabric Master as a phone app: find a fabric, make a new one section by section, every box saved by itself like a sheet, A4 PDF and CSV. Everyone with the app can view every fabric; who can make / change one is the ERP\'s own FABRIC — NEW / FABRIC — EDIT right (fabric-master.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
   {key:'HOME_BRAND_MASTER_APP',label:'Brand Master (app)',hint:'The Brand Master as a phone app: find a brand, make a new one section by section (Admin), every box saved by itself like a sheet, A4 PDF and CSV. Everyone with the app can view every brand; who can change one is the ERP\'s own BRAND — EDIT right (brand-master.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
   {key:'HOME_PREVIOUS_STOCK',label:'Previous Stock (app)',hint:'Previous Stock: book material that was taken over with the old company and never entered in the ERP, into the stock of Store 1 or Store 2 (item, quantity, weight, rate; own PIN; a new item is requested with the usual approval; previous-stock.html, opens from the launcher)',def:['ADMIN_PIN']},
-  {key:'HOME_STOCK_VIEW',label:'Stock View (app)',hint:'Stock View: a read-only phone check of stock by category: Balance (Store 1 / Store 2 / Both) and Pending PR / PO of every item, the same figures as Item Master, with the item\x27s pending PR / PO documents and last movements (PDFs); no rates; stock-view.html, opens from the launcher',def:['ADMIN_PIN','USER_IC_PIN','PURCHASER']},
+  {key:'HOME_STOCK_VIEW_S1',label:'Store 1 Stock View (app)',hint:'Stock View: a read-only phone check of stock by category and Pending PR / PO of every item, the same figures as Item Master (with the pending PR / PO documents and last movements (PDFs)); no rates. This button shows STORE 1 ONLY (the store is fixed); stock-view.html, opens from the launcher. Switch it ON / OFF per user in Users › Manage access (a user can have Store 1, Store 2, Both or any mix); Admin + Store Incharge + Purchaser by default',def:['ADMIN_PIN','USER_IC_PIN','PURCHASER']},
+  {key:'HOME_STOCK_VIEW_S2',label:'Store 2 Stock View (app)',hint:'Stock View: a read-only phone check of stock by category and Pending PR / PO of every item, the same figures as Item Master (with the pending PR / PO documents and last movements (PDFs)); no rates. This button shows STORE 2 ONLY (the store is fixed); stock-view.html, opens from the launcher. Switch it ON / OFF per user in Users › Manage access (a user can have Store 1, Store 2, Both or any mix); Admin + Store Incharge + Purchaser by default',def:['ADMIN_PIN','USER_IC_PIN','PURCHASER']},
+  {key:'HOME_STOCK_VIEW_ALL',label:'Both Stores Stock View (app)',hint:'Stock View: a read-only phone check of stock by category and Pending PR / PO of every item, the same figures as Item Master (with the pending PR / PO documents and last movements (PDFs)); no rates. This button shows Store 1, Store 2 and Both together (the user can switch between them); stock-view.html, opens from the launcher. Switch it ON / OFF per user in Users › Manage access (a user can have Store 1, Store 2, Both or any mix); Admin + Store Incharge + Purchaser by default',def:['ADMIN_PIN','USER_IC_PIN','PURCHASER']},
   {key:'HOME_YARN_PLAN_APP',label:'Yarn Planning (app)',hint:'Yarn Planning: choose a brand of the Brand Master, type the pieces, and the fabric details, the Raschel rolls and the PC PO / Micro yarn come out (reads the Brand Master + Fabric Master; yarn-planning.html, opens from the launcher)',def:['ADMIN_PIN','USER_MD_PIN']},
   {key:'HOME_PDF_VIEWER',label:'PDF Viewer',hint:'Open a PDF from this phone / computer or from a link and view, download and print it inside the software (the same viewer every PDF of the ERP and the apps opens in; pdf-viewer.html, opens from the launcher)',def:'ALL'},
   {key:'HOME_SCANNER_APP',label:'Scanner',hint:'Scans paper (hard copy) like a document-scanner app: camera with a live frame, automatic page detection, corners, straightening, filters, many pages, PDF / JPG, share; also answers the ERP Gate Entry Board\'s "Request for Scan doc" (scanner.html, opens from the launcher). Tick it per user: the users with it are the ones a scan can be requested from',def:['ADMIN_PIN']},
@@ -10122,9 +10127,9 @@ const SARV_APP_LABEL={HOME_PR:'Purchase Requirement',HOME_PO:'PO Generation',HOM
   HOME_TRACKER:'Item Tracker',HOME_MASTER:'Master Data',HOME_REPAIR:'Repair Tracker',HOME_PRODUCTION:'Production',
   HOME_PRINTING_LOT:'Printing Lot Card',HOME_TRIMS:'Trims Manager',
   HOME_APPROVAL_APP:'Approval App',HOME_COMPLAINT_APP:'Complaint App',HOME_PACKING:'Packing & Dispatch',
-  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_EMPLOYEE_DATA:'Employee Data',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock',HOME_STORE_TRANSFER_S1:'Store 1 Inter-Transfer',HOME_STORE_TRANSFER_S2:'Store 2 Inter-Transfer',HOME_PRINT_CHECKLIST:'Print Check List',HOME_SCANNER_APP:'Scanner',HOME_PRINTING_LOT_APP:'Printing Lot Card (app)',HOME_FABRIC_MASTER_APP:'Fabric Master (app)',HOME_BRAND_MASTER_APP:'Brand Master (app)',HOME_YARN_PLAN_APP:'Yarn Planning (app)',HOME_PDF_VIEWER:'PDF Viewer',HOME_PREVIOUS_STOCK:'Previous Stock (app)',HOME_STOCK_VIEW:'Stock View (app)'};
+  HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_EMPLOYEE_DATA:'Employee Data',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock',HOME_STORE_TRANSFER_S1:'Store 1 Inter-Transfer',HOME_STORE_TRANSFER_S2:'Store 2 Inter-Transfer',HOME_PRINT_CHECKLIST:'Print Check List',HOME_SCANNER_APP:'Scanner',HOME_PRINTING_LOT_APP:'Printing Lot Card (app)',HOME_FABRIC_MASTER_APP:'Fabric Master (app)',HOME_BRAND_MASTER_APP:'Brand Master (app)',HOME_YARN_PLAN_APP:'Yarn Planning (app)',HOME_PDF_VIEWER:'PDF Viewer',HOME_PREVIOUS_STOCK:'Previous Stock (app)',HOME_STOCK_VIEW_S1:'Store 1 Stock View',HOME_STOCK_VIEW_S2:'Store 2 Stock View',HOME_STOCK_VIEW_ALL:'Both Stores Stock View'};
 // Apps that open in their own file; their SSO runs on this access.
-const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_EMPLOYEE_DATA:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1,HOME_STORE_TRANSFER_S1:1,HOME_STORE_TRANSFER_S2:1,HOME_PRINT_CHECKLIST:1,HOME_SCANNER_APP:1,HOME_PRINTING_LOT_APP:1,HOME_FABRIC_MASTER_APP:1,HOME_BRAND_MASTER_APP:1,HOME_YARN_PLAN_APP:1,HOME_PDF_VIEWER:1,HOME_PREVIOUS_STOCK:1,HOME_STOCK_VIEW:1};
+const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_EMPLOYEE_DATA:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1,HOME_STORE_TRANSFER_S1:1,HOME_STORE_TRANSFER_S2:1,HOME_PRINT_CHECKLIST:1,HOME_SCANNER_APP:1,HOME_PRINTING_LOT_APP:1,HOME_FABRIC_MASTER_APP:1,HOME_BRAND_MASTER_APP:1,HOME_YARN_PLAN_APP:1,HOME_PDF_VIEWER:1,HOME_PREVIOUS_STOCK:1,HOME_STOCK_VIEW_S1:1,HOME_STOCK_VIEW_S2:1,HOME_STOCK_VIEW_ALL:1};
 /* Buttons INSIDE an app that also get a per-user ON / OFF in the user
    form (below the apps). Read from SARV_TABS, so adding a TM_* row there
    is all it takes. */
@@ -10376,7 +10381,7 @@ function sarvUserAppsHtml_(u){
    What a row SHOWS is what Save will write: own value if decided, else what
    the roles ticked in the form give now. */
 const SARV_ACCESS_AREAS=[
-  {t:'ERP & Store',keys:['HOME_PDF_VIEWER','HOME_SCANNER_APP','HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PREVIOUS_STOCK','HOME_STOCK_VIEW','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
+  {t:'ERP & Store',keys:['HOME_PDF_VIEWER','HOME_SCANNER_APP','HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PREVIOUS_STOCK','HOME_STOCK_VIEW_S1','HOME_STOCK_VIEW_S2','HOME_STOCK_VIEW_ALL','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
   {t:'Purchase & Approvals',keys:['HOME_PR','HOME_PO','HOME_APPROVAL_APP','HOME_MY_REQUESTS']},
   {t:'Supervisor apps',keys:['HOME_UNLOADER','HOME_ISSUER','HOME_BYPASS','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_YARN_UNLOADING','HOME_GATE1','HOME_GATE2']},
   {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES','HOME_PRINT_CHECKLIST','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP']},
@@ -12605,9 +12610,11 @@ function imColPass_(col,row){
    The slicer buttons sit here too, for the same reason. slicerExcept leaves
    one slicer column out — only the slicer bar's own counts use it. */
 function imBasePass_(row,slicerExcept){
-  if(sarvImKind==='NOSTOCK'?!row.noStock:!!row.noStock)return false;   // the Stock page / the Non-stock page
+  /* THREE PAGES (2026-12-29): Stock items and Non-stock items list the ACTIVE items only; the Inactive page lists every Inactive item (stock or not). */
+  const inactive=row.it.is_active===false;
+  if(sarvImKind==='INACTIVE'){if(!inactive)return false;}
+  else{if(inactive)return false;if(sarvImKind==='NOSTOCK'?!row.noStock:!!row.noStock)return false;}   // the Stock page / the Non-stock page
   if(!imSlicerPass_(row,slicerExcept))return false;
-  if(!sarvImShowInactive&&row.it.is_active===false)return false;   // ITEM ACTIVE / INACTIVE: the "Show inactive" tick
   const q=(byId('itemMasterSearch')?.value||'').toLowerCase().trim();
   const msvFilter=byId('itemMasterMsvFilter')?.value||'ALL';
   if(msvFilter==='NOSTOCK'&&!row.noStock)return false;          // Stock = No items only
@@ -13304,19 +13311,21 @@ function imKindBarSync_(){
   let bar=byId('imKindBar');
   if(!bar){
     bar=document.createElement('span');bar.id='imKindBar';bar.style.cssText='display:inline-flex;gap:4px;flex-shrink:0;';
-    bar.innerHTML='<button type="button" class="imk-b" data-k="STOCK"></button><button type="button" class="imk-b" data-k="NOSTOCK"></button>';
+    bar.innerHTML='<button type="button" class="imk-b" data-k="STOCK"></button><button type="button" class="imk-b" data-k="NOSTOCK"></button><button type="button" class="imk-b" data-k="INACTIVE"></button>';
     msv.insertAdjacentElement('beforebegin',bar);
     bar.addEventListener('click',e=>{const b=e.target.closest('.imk-b');if(b)window.sarvImSetKind(b.dataset.k);});
   }
-  const n={STOCK:0,NOSTOCK:0};(sarvItemMasterRows||[]).forEach(r=>{n[r.noStock?'NOSTOCK':'STOCK']++;});
+  const n={STOCK:0,NOSTOCK:0,INACTIVE:0};(sarvItemMasterRows||[]).forEach(r=>{n[r.it.is_active===false?'INACTIVE':(r.noStock?'NOSTOCK':'STOCK')]++;});
+  const KC={STOCK:'#0369a1',NOSTOCK:'#475569',INACTIVE:'#b91c1c'},KL={STOCK:'Stock items',NOSTOCK:'Non-stock items',INACTIVE:'Inactive items'};
   bar.querySelectorAll('.imk-b').forEach(b=>{
     const on=b.dataset.k===sarvImKind;
-    b.textContent=(b.dataset.k==='STOCK'?'Stock items':'Non-stock items')+((sarvItemMasterRows||[]).length?' ('+n[b.dataset.k]+')':'');
-    b.style.cssText='height:28px;padding:0 12px;border-radius:6px;font-size:11px;font-weight:800;cursor:pointer;border:1px solid '+(on?(b.dataset.k==='STOCK'?'#0369a1':'#475569'):'#cbd5e1')+';background:'+(on?(b.dataset.k==='STOCK'?'#0369a1':'#475569'):'#fff')+';color:'+(on?'#fff':'#334155')+';';
+    const k=b.dataset.k;
+    b.textContent=KL[k]+((sarvItemMasterRows||[]).length?' ('+n[k]+')':'');
+    b.style.cssText='height:28px;padding:0 12px;border-radius:6px;font-size:11px;font-weight:800;cursor:pointer;border:1px solid '+(on?KC[k]:(k==='INACTIVE'?'#fca5a5':'#cbd5e1'))+';background:'+(on?KC[k]:'#fff')+';color:'+(on?'#fff':(k==='INACTIVE'?'#b91c1c':'#334155'))+';';
   });
 }
 window.sarvImSetKind=function(k){
-  sarvImKind=k==='NOSTOCK'?'NOSTOCK':'STOCK';
+  sarvImKind=k==='NOSTOCK'?'NOSTOCK':k==='INACTIVE'?'INACTIVE':'STOCK';
   imKindBarSync_();
   const ms=byId('itemMasterMsvFilter');if(ms&&sarvImKind==='NOSTOCK'&&ms.value!=='ALL')ms.value='ALL';   // the stock filters mean nothing for names
   if((sarvItemMasterRows||[]).length)renderItemMasterTable();
@@ -13325,7 +13334,7 @@ window.sarvImSetKind=function(k){
 window.sarvAskItemKind=function(){
   return new Promise(resolve=>{
     const old=byId('imKindAsk');if(old)old.remove();
-    const cat=sarvItemCatalog||[],ns=cat.filter(i=>!sarvItemStocked_(i)).length,st=cat.length-ns;
+    const cat=sarvItemCatalog||[],off=cat.filter(i=>i.is_active===false).length,live=cat.filter(i=>i.is_active!==false),ns=live.filter(i=>!sarvItemStocked_(i)).length,st=live.length-ns;
     const ov=document.createElement('div');ov.id='imKindAsk';
     ov.style.cssText='position:fixed;inset:0;z-index:31500;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:14px;';
     const btn=(k,t,sub,col,n)=>'<button type="button" data-k="'+k+'" style="flex:1;min-width:210px;border:0;border-radius:14px;padding:22px 16px;cursor:pointer;color:#fff;background:'+col+';text-align:center;">'
@@ -13336,9 +13345,10 @@ window.sarvAskItemKind=function(){
       +'<div style="display:flex;gap:12px;flex-wrap:wrap;">'
       +btn('STOCK','STOCK ITEM','Items that keep stock: balance, MSV, rate ...','#0369a1',st)
       +btn('NOSTOCK','NON-STOCK ITEM','Names only, no stock (labour, services ...)','#475569',ns)
+      +btn('INACTIVE','INACTIVE ITEM','Items made Inactive: not used in new entries (Activate them here)','#b91c1c',off)
       +'</div><div style="text-align:right;margin-top:12px;"><button type="button" data-k="" style="border:0;background:#f1f5f9;color:#334155;border-radius:8px;padding:8px 16px;font-weight:700;cursor:pointer;">Cancel</button></div></div>';
     const done=v=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
-    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null);}else if(e.key==='1'){done('STOCK');}else if(e.key==='2'){done('NOSTOCK');}};
+    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(null);}else if(e.key==='1'){done('STOCK');}else if(e.key==='2'){done('NOSTOCK');}else if(e.key==='3'){done('INACTIVE');}};
     ov.addEventListener('click',e=>{if(e.target===ov)return done(null);const b=e.target.closest('button[data-k]');if(b)done(b.dataset.k||null);});
     document.addEventListener('keydown',onKey,true);
     document.body.appendChild(ov);
@@ -15197,9 +15207,13 @@ function sarvSyncItemPrSelUi_(){
   if(cnt)cnt.textContent=n;
   // bulk Deactivate (Admin) / Delete (DELETE right) work on the same ticks
   const bo=byId('imBulkOffBtn'),bd=byId('imBulkDelBtn'),bm=byId('imBulkMoveBtn');
-  if(bm){bm.style.display=(admin&&n&&sarvCan('EDIT'))?'':'none';const c=byId('imBulkMoveCount');if(c)c.textContent=n;
+  if(bm){bm.style.display=(admin&&n&&sarvCan('EDIT')&&sarvImKind!=='INACTIVE')?'':'none';const c=byId('imBulkMoveCount');if(c)c.textContent=n;
     const t=byId('imBulkMoveTxt');if(t)t.textContent=sarvImKind==='NOSTOCK'?'Move to Stock':'Move to Non-stock';}
-  if(bo){bo.style.display=(admin&&n&&isAdmin())?'':'none';const c=byId('imBulkOffCount');if(c)c.textContent=n;}
+  if(bo){bo.style.display=(admin&&n&&isAdmin()&&sarvImKind!=='INACTIVE')?'':'none';const c=byId('imBulkOffCount');if(c)c.textContent=n;}
+  // bulk Activate (2026-12-29): Admin or Store Incharge, counts only the ticked items that are Inactive now
+  const bn=byId('imBulkOnBtn');
+  if(bn){const k=(sarvItemMasterRows||[]).filter(r=>sarvItemPrSel.has(String(r.it.id))&&r.it.is_active===false).length;
+    bn.style.display=(admin&&k&&sarvCanItemStatus_())?'':'none';const c=byId('imBulkOnCount');if(c)c.textContent=k;}
   if(bd){bd.style.display=(admin&&n&&sarvCan('DELETE'))?'':'none';const c=byId('imBulkDelCount');if(c)c.textContent=n;}
   const all=byId('imPrSelAll');
   if(all){
@@ -16576,6 +16590,49 @@ window.imBulkDeactivate=async function(){
   if(failed.length)showToast('Not changed: '+failed.slice(0,6).map(f=>escText(f.name)+' ('+escText(f.why)+')').join('; ')+(failed.length>6?' …':''),'warn');
 };
 
+/* BULK ACTIVATE (2026-12-29): the ticked Inactive items become Active again with ONE PIN (Admin: Admin PIN or own PIN; Store Incharge:
+   own PIN; the server's item_set_active decides), no reason needed (like the single Act. button). Items that are already Active are
+   left alone; each change is archived as a RESTORE revision; done items are un-ticked, failed ones stay ticked. */
+window.imBulkActivate=async function(){
+  if(!sarvCanItemStatus_())return showToast('Only the Admin or a Store Incharge can make items Active','warn');
+  const picked=imBulkPicked_();
+  if(!picked.length)return showToast('Tick items in the NEW PR column first','warn');
+  if(!SB_READY)return showToast('Please configure Supabase','warn');
+  if(picked.some(it=>it.is_active===undefined))return showToast('Run ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql in Supabase first (the items table has no is_active column yet).','warn');
+  const todo=picked.filter(it=>it.is_active===false),same=picked.length-todo.length;
+  if(!todo.length)return showToast('The ticked items are already Active.','warn');
+  const hid=imBulkHidden_(todo);
+  const pw=sarvItemStatusPin_();
+  const pin=await askSecret({title:pw.title,subtitle:'To make '+todo.length+' item(s) Active again',
+    recordInfo:imBulkNames_(todo.map(it=>({it_code:it.item_code,name:it.name})))+(same?'\n'+same+' ticked item(s) are already Active.':'')+(hid?'\n'+hid+' of them are hidden by the current search / filter.':''),
+    label:pw.label,confirmText:'Make Active'});
+  if(pin==null)return;
+  if(!String(pin).trim())return showToast('The PIN cannot be empty','warn');
+  const ok=[],failed=[];let stopped='';
+  for(const it of todo){
+    try{
+      const r=await SB.rpc('item_set_active',{p_token:localStorage.getItem(SARV_SSO_TOKEN_KEY)||'',p_admin_pin:String(pin).trim(),p_item_id:String(it.id),p_active:true,p_reason:null});
+      if(r.error){
+        if(/item_set_active|function|schema cache/i.test(r.error.message||'')){stopped='Run ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql in Supabase first.';break;}
+        throw r.error;
+      }
+      const d=r.data||{};
+      if(!d.success){
+        if(d.error==='PIN_INVALID'){stopped='Incorrect PIN';break;}
+        if(d.error==='NOT_ADMIN'||d.error==='NOT_ALLOWED'){stopped='Only the Admin or a Store Incharge can do this';break;}
+        failed.push({name:it.name,why:d.error||'unknown'});continue;
+      }
+      await imRevArchive_(it,'RESTORE',null,[{k:'is_active',l:'STATUS',o:'Inactive',n:'Active'}]);
+      ok.push(it.name);sarvItemPrSel.delete(String(it.id));
+    }catch(e){failed.push({name:it.name,why:(e&&e.message)||'error'});}
+  }
+  await loadItemMaster();
+  sarvSyncItemPrSelUi_();
+  if(ok.length)showToast(ok.length+' item(s) are Active again'+((failed.length||stopped)?'; the rest were not changed':''),(failed.length||stopped)?'warn':'success');
+  if(stopped)showToast(escText(stopped)+(ok.length?' (stopped after '+ok.length+')':'; nothing changed'),'error');
+  if(failed.length)showToast('Not changed: '+failed.slice(0,6).map(f=>escText(f.name)+' ('+escText(f.why)+')').join('; ')+(failed.length>6?' …':''),'warn');
+};
+
 /* ══ ITEM MASTER › ACTIVE / INACTIVE + REVISIONS (2026-12-10, sql/ITEM_MASTER_ACTIVE_REVISION_MIGRATION.sql) ══════════
    ACTIVE / INACTIVE: Admin only, reason + Admin PIN (item_set_active; a trigger refuses any other write of is_active).
    An Inactive item is not offered in new entries (datalists, applyItemAutofill, other apps' pickers) and the server
@@ -16719,6 +16776,7 @@ window.reviseMasterItem=async function(){
 };
 // "Show inactive" tick next to the item count
 function imEnsureInactiveToggle_(){
+  return;   // (2026-12-29) the Inactive items have their own page / button now: no "Show inactive" tick
   const cnt=byId('itemMasterCount');
   if(!cnt||byId('imShowInactiveWrap'))return;
   const w=document.createElement('label');
@@ -23930,7 +23988,8 @@ window.addEventListener('DOMContentLoaded',()=>{
    const footer=isSupplier
      ?'<div class="footer two"><div class="sig"><div class="blank"></div><div class="line">Store In-Charge</div>'+ts+'</div><div class="sig"><div class="blank"></div><div class="line">Gateman Sign</div></div></div>'
      :'<div class="footer"><div class="sig"><div class="blank"></div><div class="line">Store In-Charge</div>'+ts+'</div><div class="sig"><div class="blank"></div><div class="line">GM Sign</div></div><div class="sig"><div class="blank"></div><div class="line">MD 1 Sign</div></div><div class="sig"><div class="blank"></div><div class="line">MD 2 Sign</div></div></div>';
-   const remarks=d.remarks?'<div class="remarks"><strong>Remarks:</strong> '+pEsc(d.remarks)+'</div>':'';
+   const remTxtIn=inwRemTxt_(d);
+   const remarks=remTxtIn?'<div class="remarks"><strong>Remarks:</strong> '+pEsc(remTxtIn)+'</div>':'';
    // DEBIT NOTE of the Store (made on the Inward form): one box under the totals
    const dnHtml=(d.debitNote&&Array.isArray(d.debitNote.lines)&&d.debitNote.lines.length)
      ?'<div style="clear:both;width:100%;box-sizing:border-box;margin:6px 0 2px;border:1px solid #fca5a5;border-radius:4px;background:#fff7f7;padding:4px 6px;font-size:10px;">'
@@ -23950,8 +24009,8 @@ window.addEventListener('DOMContentLoaded',()=>{
        '<tr><td class="lbl">Receiving Date:</td><td>'+fmtDate_(d.receivingDate)+'</td></tr>'+
         (d.supplierIsPerson?'<tr><td class="lbl">'+inwSupPdfLbl_(d.supplierPersonKind)[0]+'</td><td><strong>'+pEsc(d.supplier||d.supplierName||d.supplier_name||'-')+'</strong></td></tr>'+
           '<tr><td class="lbl">'+inwSupPdfLbl_(d.supplierPersonKind)[1]+'</td><td>'+pEsc(d.actualSupplier||'-')+'</td></tr>'
-         :'<tr><td class="lbl">Supplier Name:</td><td><strong>'+pEsc(d.supplier||d.supplierName||d.supplier_name||'-')+'</strong></td></tr>'+
-          '<tr><td class="lbl">Party State:</td><td>'+pEsc(d.state||d.partyState||'-')+'</td></tr>')+
+         :'<tr><td class="lbl">Supplier Name:</td><td><strong>'+pEsc(d.supplier||d.supplierName||d.supplier_name||'-')+'</strong></td></tr>')+
+       (d.payTo?'<tr><td class="lbl">Pay To:</td><td><strong>'+pEsc(d.payTo)+'</strong></td></tr>':'')+
        machineBg+
        inwUnloadRows_(d,'left').map(function(p){return '<tr style="background:#fff7ed"><td class="lbl" style="color:#c2410c;font-weight:700">'+pEsc(p[0])+'</td><td style="font-weight:700;word-break:break-word;">'+pEsc(p[1])+'</td></tr>'}).join('')+
      '</table></div><div class="col"><table>'+
@@ -23987,6 +24046,7 @@ window.addEventListener('DOMContentLoaded',()=>{
           '<tr><td>Round off. (+/-):</td><td style="text-align:right">₹'+sarvPdfRoundTxt_(d.roundOff)+'</td></tr>'+
           (d.foc&&Math.abs(pNum(d.finalAmt))<0.005
             ?'<tr class="grand"><td>NO AMOUNT TO BE PAID</td><td style="text-align:right;color:#2563eb;font-size:10px;font-weight:700">FOC</td></tr>'   // FOC with nothing to pay (2026-12-21)
+            :inwChallanPendDue_(d)?'<tr class="grand"><td>FINAL NET AMOUNT:</td><td style="text-align:right;color:#dc2626;font-weight:800">BILL PENDING</td></tr>'   // against a challan, the bill is still to come (2026-12-29)
             :'<tr class="grand"><td>FINAL NET AMOUNT:</td><td style="text-align:right">'+pMoney(d.finalAmt)+'</td></tr>')+
        '</table>'+
      '</div>'+
@@ -24363,7 +24423,9 @@ window.addEventListener('DOMContentLoaded',()=>{
      if(!trNature){
        /* SUPPLIER ⇄ PERSON NAME: a bill saved in the name of the person who is paid prints Person Name: + Actual Supplier Name: (in the place of Party State:) */
        if(d.supplierIsPerson){const pl=inwSupPdfLbl_(d.supplierPersonKind);leftPairs.push([pl[0],d.supplier||'-']);leftPairs.push([pl[1],d.actualSupplier||'-']);}
-       else{leftPairs.push(['Supplier Name:',d.supplier||'-']);leftPairs.push(['Party State:',d.state||'-']);}}
+       else{leftPairs.push(['Supplier Name:',d.supplier||'-']);}   // "Party State:" is no longer printed (2026-12-29, the user's word)
+       /* PAY TO (2026-12-29): the name the payment is made to, printed under the Supplier Name when the Pay To box is ticked */
+       if(d.payTo)leftPairs.push(['Pay To:',d.payTo]);}
      if(d.machineName)leftPairs.push(['Machine:',d.machineName]);
      inwUnloadRows_(d,'left').forEach(p=>leftPairs.push(p));
      rightPairs.push(['Invoice Number:',d.invoiceNum||'-']);
@@ -24666,8 +24728,8 @@ window.addEventListener('DOMContentLoaded',()=>{
    const hasChecklist=showSec.checklist&&sarvStoreChecklistsFor_(kind,d,items).length>0;
    const tailH=!O('keepTail')?0:(()=>{
      let h=hasChecklist?0:SIG_ABOVE+SIG_BELOW;   // exactly what the footer below needs (yy + SIG_ABOVE ≤ bottom − SIG_BELOW)
-     if(d.remarks&&showSec.remarks){const rf=FS('remarks',7*K);doc.setFontSize(rf);doc.setFont(undefined,'italic');
-       const n=doc.splitTextToSize(TX('remarks.label','Remarks:')+' '+d.remarks,w-4).length;h+=Math.min(n,4)*rf*0.5+1.2;doc.setFont(undefined,'normal');}
+     if(inwRemTxt_(d)&&showSec.remarks){const rf=FS('remarks',7*K);doc.setFontSize(rf);doc.setFont(undefined,'italic');
+       const n=doc.splitTextToSize(TX('remarks.label','Remarks:')+' '+inwRemTxt_(d),w-4).length;h+=Math.min(n,4)*rf*0.5+1.2;doc.setFont(undefined,'normal');}
      return h;
    })();
    // Keep the box with its tail, unless even a fresh page could not hold both.
@@ -24786,6 +24848,10 @@ window.addEventListener('DOMContentLoaded',()=>{
        doc.text('NO AMOUNT TO BE PAID',totX+2,finTop+finH*0.7);
        doc.__role=null;doc.__orig=null;
        doc.setFontSize(10);doc.setTextColor(37,99,235);doc.text('FOC',totX+boxW-2,finTop+finH*0.7,{align:'right'});doc.setTextColor(0,0,0);
+     }else if(inwChallanPendDue_(d)){
+       /* against a challan, the bill is still to come (2026-12-29): BILL PENDING (red) in front of FINAL NET AMOUNT in place of the amount */
+       R('box.final');lv(finLbl,'',totX,boxW,finTop+finH*0.7,ffs,true);doc.__role=null;doc.__orig=null;
+       doc.setFont(undefined,'bold');doc.setFontSize(ffs);doc.setTextColor(220,38,38);doc.text('BILL PENDING',totX+boxW-2,finTop+finH*0.7,{align:'right'});doc.setTextColor(0,0,0);
      }else{R('box.final');lv(finLbl,nMoney_(d.finalAmt),totX,boxW,finTop+finH*0.7,ffs,true);}
      yy=yy+boxH+2;
      if(focZero){
@@ -24862,11 +24928,11 @@ window.addEventListener('DOMContentLoaded',()=>{
    }
    doc.__mv=null;
    // Remarks: as many lines as fit here, the rest on the next page of this copy.
-   if(d.remarks&&showSec.remarks){
+   if(inwRemTxt_(d)&&showSec.remarks){
      yy+=FDY('remarks');
      const rmfs=FS('remarks',7*K), rmlh=rmfs*0.5;
      R('remarks');doc.setFontSize(rmfs); doc.setFont(undefined,'italic');
-     let remLines=doc.splitTextToSize(TX('remarks.label','Remarks:')+' '+d.remarks,w-4);
+     let remLines=doc.splitTextToSize(TX('remarks.label','Remarks:')+' '+inwRemTxt_(d),w-4);
      yy=room(yy,rmlh+2);
      while(remLines.length){
        const fit=Math.max(1,Math.floor((bottomY-yy-1)/rmlh));
@@ -24906,6 +24972,9 @@ window.addEventListener('DOMContentLoaded',()=>{
      /* Store In-Charge / GM / MD slots are remembered (page + position) so
         mobile.html can stamp the GM / MD signature onto this same file when
         they press Check Done — see sarvStoreSignStage_ / SIG_SLOT_LAYOUT. */
+     /* GATEMAN SIGN (2026-12-29): the guard of the gate entry the bill was booked against: his sign image (when the server has it), name with shift
+        and the gate In time. Drawn with the same geometry as the other signatures but NOT remembered as a slot (no app stamps it later). */
+     if(/^GATEMAN SIGN$/i.test(lbl)){if(sigs.gate)sarvDrawSigNative_(doc,sigs.gate,{x:cx+3,y:sigY,w:segW-6});return;}
      const st=sarvStoreSignStage_(lbl);
      if(!st)return;
      const slot={p:doc.internal.getCurrentPageInfo().pageNumber,st,x:cx+3,y:sigY,w:segW-6};
@@ -25133,6 +25202,27 @@ window.addEventListener('DOMContentLoaded',()=>{
    if(up.error)throw up.error;
    const pub=SB.storage.from(SARV_PDF_BUCKET).getPublicUrl(path);
    return (pub?.data?.publicUrl||'')+'?v='+Date.now();
+ }
+ /* GATEMAN SIGN (2026-12-29, sql/INWARD_GATEMAN_SIGN_MIGRATION.sql): the Supplier Copy's "Gateman Sign" cell shows the guard who made the gate entry the bill
+    is booked against: name + shift (the entry's `guard`), the gate In time (`inTime`) and, when the server finds exactly one active login of that name with a saved
+    signature, his sign image (inward_gate_sign, any ERP session). Without the SQL the name + time still print (read from the gate list). Never blocks the PDF. */
+ async function sarvGatemanSign_(no){
+   no=String(no||'').trim();
+   if(!no||[INP_PFX,CHL_PFX,INW_UL_PFX].some(p=>no.indexOf(p)===0))return null;
+   let by='',at='',dataUrl='';
+   const lim=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
+   try{
+     let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+     const q=await lim(SB.rpc('inward_gate_sign',{p_token:tok,p_gate_no:no}),6000);
+     const x=q&&!q.error&&q.data&&q.data.success?q.data:null;
+     if(x){by=String(x.guard||x.name||'');at=String(x.at||'');dataUrl=String(x.signature||'');}
+   }catch(e){}
+   if(!by||!at){
+     try{const r=await lim(inwEditGateRow_(no),6000);if(r){by=by||String(r.guard||'');at=at||String(r.inTime||'');}}catch(e){}
+   }
+   if(!by&&!at)return null;
+   const size=/^data:image\//.test(dataUrl)?await sarvImgSize_(dataUrl):null;
+   return {dataUrl:size?dataUrl:'',w:size?size.w:0,h:size?size.h:0,by:by,at:at?pStamp(at):''};
  }
  // store_checks {store,gm,md} → images ready for jsPDF, keyed by stage.
  async function sarvLoadStoreSigs_(checks){
@@ -27692,6 +27782,8 @@ let PR_TEAL=[13,92,83];
       checks.store={...storeSign,__dataUrl:me.dataUrl||''};
     }
     d.__sigs=await sarvLoadStoreSigs_(checks);
+    // GATEMAN SIGN: an Inward booked against a gate entry carries that entry's guard (name + shift, gate In time, sign image when the server has it)
+    if(kind==='INWARD'&&d.gateEntryNo){try{const gs=await sarvGatemanSign_(d.gateEntryNo);if(gs)d.__sigs.gate=gs;}catch(e){console.warn('[SARV PDF] gateman sign skipped:',e.message||e);}}
     const sigLayouts={};
     // Lets the "Generating PDF…" overlay repaint between the CPU-bound builds.
     const yieldUi=()=>new Promise(r=>setTimeout(r,0));
@@ -27800,7 +27892,7 @@ let PR_TEAL=[13,92,83];
    const grossWeight=pNum(pVal('calcGrossWeight')), freightRate=pNum(pVal('calcFreightRate'));
    const freightAmt=grossWeight*freightRate;
    const costOnYarn=netWeight>0?Math.round(freightAmt/netWeight*100)/100:0;   // 2 decimals, as the Cost on Yarn row uses it
-   return {inwardNo:no,entryType:pVal('entryTypeSelect'),receivingDate:pVal('receivingDate'),supplier:pVal('supplierName'),state:pVal('partyState'),supplierIsPerson:!!sarvSupPerson.on,supplierPersonKind:sarvSupPerson.on?(sarvSupPerson.kind||'PERSON'):'',actualSupplier:sarvSupPerson.on?String(sarvSupPerson.prev||''):'',
+   return {inwardNo:no,entryType:pVal('entryTypeSelect'),receivingDate:pVal('receivingDate'),supplier:pVal('supplierName'),state:pVal('partyState'),payTo:inwPayToVal_(),supplierIsPerson:!!sarvSupPerson.on,supplierPersonKind:sarvSupPerson.on?(sarvSupPerson.kind||'PERSON'):'',actualSupplier:sarvSupPerson.on?String(sarvSupPerson.prev||''):'',
      // Not getSelectedPoNos() alone — that is empty on every Admin edit, which
      // is what used to print "PO Reference: -". See inwardPoRefList_.
      poNum:inwardPoRefList_(rows).join(', '),
@@ -28120,6 +28212,7 @@ let PR_TEAL=[13,92,83];
    if(await sarvSaveLostCheck_('IN'))return;
    SARV_BP.pending={};   // BY-PASS: only the waivers THIS Submit relies on are written off after the save
    // FINAL CONFIRM (2026-12-19): the tick beside FINAL AMOUNT (matched with the original copy, Store Incharge's PIN) comes before anything else
+   if(!inwPayToOk_())return;   // PAY TO ticked: its name is compulsory
    if(!inwConfirmOk_()){
      const c=byId('inwConfirmChk');
      try{(byId('inwConfirmWrap')||c).scrollIntoView({behavior:'smooth',block:'center'});}catch(e){}
@@ -41361,6 +41454,19 @@ function inwChallanSaid_(v){
   else showToast('Challan entry saved. Bill due '+escText(inwChallanDmy_(v.billDue))+': it waits in the Gate Entry No. list under "Challan · Bill pending".');
   sarvInwGate.at=0;
 }
+/* CHALLAN BILL PENDING ON THE BILL (2026-12-29): an Inward entered against a challan whose bill has not come yet prints, in its Remarks, the auto line
+   "Challan Bill Pending due date : DD-MMM-YYYY" (before the Store's own remarks) and "BILL PENDING" in front of FINAL NET AMOUNT (instead of the amount). Once the
+   bill is booked (d.challan.billed) the bill prints as before. */
+function inwChallanPendDue_(d){const c=d&&d.challan;return (c&&!c.billed&&c.billDue)?String(c.billDue):'';}
+function inwDdMmmYyyy_(v){
+  const M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], t=String(v||'').trim(), m=t.match(/^(d{4})-(d{2})-(d{2})/);
+  if(m)return m[3]+'-'+M[+m[2]-1]+'-'+m[1];
+  const dt=new Date(t);return Number.isNaN(dt.getTime())?t:String(dt.getDate()).padStart(2,'0')+'-'+M[dt.getMonth()]+'-'+dt.getFullYear();
+}
+function inwRemTxt_(d){
+  const own=String((d&&d.remarks)||'').trim(), due=inwChallanPendDue_(d);
+  return [due?'Challan Bill Pending due date : '+inwDdMmmYyyy_(due):'',own].filter(Boolean).join(' | ');
+}
 // What the PDF prints
 function inwChallanPdf_(){
   const B=sarvInwChallanBill;
@@ -44510,7 +44616,7 @@ const SARV_APPDEF_APPS=[['HOME_ERP_APP','ERP'],['HOME_APPROVAL_APP','Approvals']
   ['HOME_ISSUE_BILL_CHECK','Issue Bill Check'],['HOME_YARN_UNLOADING','Yarn Unloading'],['HOME_GATE1','Gate-1 (Unit-1)'],['HOME_GATE2','Gate-2 (Unit-2)'],
   ['HOME_CATALOG_MAKER','Catalog Maker'],['HOME_EMISSION_LIVE','Stack Emission (Live)'],['HOME_SOLAR_LIVE','Solar Plant (Live)'],
   ['HOME_AMAZON_BARCODE','Amazon Barcode'],['HOME_WASTE_SALE','Waste Sale Entry'],['HOME_FMS_TRACKING','FMS-Tracking'],
-  ['HOME_DESIGN_FRAMES','Design Frames'],['HOME_WAREHOUSE_STOCK','Warehouse Stock'],['HOME_STORE_TRANSFER_S1','Store 1 Inter-Transfer'],['HOME_STORE_TRANSFER_S2','Store 2 Inter-Transfer'],['HOME_PRINT_CHECKLIST','Print Check List'],['HOME_SCANNER_APP','Scanner'],['HOME_PRINTING_LOT_APP','Printing Lot Card (app)'],['HOME_FABRIC_MASTER_APP','Fabric Master (app)'],['HOME_BRAND_MASTER_APP','Brand Master (app)'],['HOME_YARN_PLAN_APP','Yarn Planning (app)'],['HOME_PDF_VIEWER','PDF Viewer'],['HOME_PREVIOUS_STOCK','Previous Stock (app)'],['HOME_STOCK_VIEW','Stock View (app)']];
+  ['HOME_DESIGN_FRAMES','Design Frames'],['HOME_WAREHOUSE_STOCK','Warehouse Stock'],['HOME_STORE_TRANSFER_S1','Store 1 Inter-Transfer'],['HOME_STORE_TRANSFER_S2','Store 2 Inter-Transfer'],['HOME_PRINT_CHECKLIST','Print Check List'],['HOME_SCANNER_APP','Scanner'],['HOME_PRINTING_LOT_APP','Printing Lot Card (app)'],['HOME_FABRIC_MASTER_APP','Fabric Master (app)'],['HOME_BRAND_MASTER_APP','Brand Master (app)'],['HOME_YARN_PLAN_APP','Yarn Planning (app)'],['HOME_PDF_VIEWER','PDF Viewer'],['HOME_PREVIOUS_STOCK','Previous Stock (app)'],['HOME_STOCK_VIEW_S1','Store 1 Stock View'],['HOME_STOCK_VIEW_S2','Store 2 Stock View'],['HOME_STOCK_VIEW_ALL','Both Stores Stock View']];
 // what a self-signup gets today when no setting is saved (shown greyed in a column that is not set)
 const SARV_APPDEF_TODAY=['HOME_COMPLAINT_APP','HOME_MY_TASKS','HOME_MY_REQUESTS'];
 const AD_ALL='*|*|*';
@@ -45368,7 +45474,7 @@ function inwSupPersonUi_(cand){
   const btn=byId('inwSupPersonBtn'),lbl=byId('inwSupLbl'),el=byId('supplierName');if(!btn||!el)return;
   let note=byId('inwSupPersonNote');
   const wd=inwSupWords_(sarvSupPerson.on?sarvSupPerson.kind:(cand&&cand.kind));
-  btn.style.display=cand?'inline-block':'none';
+  btn.style.display='none';   // the Supplier ⇄ Person switch is retired (2026-12-29): the Pay To tick replaces it; older saved bills keep their Person Name lines
   btn.textContent=sarvSupPerson.on?'\u21C4 '+wd.sup:'\u21C4 '+wd.who;
   btn.title=sarvSupPerson.on?'Back to the '+wd.sup:'Save this bill in the name of the '+wd.who+': '+(cand?cand.name:'');
   if(lbl)lbl.textContent=sarvSupPerson.on?wd.who+' (paid to)':'Supplier Name';
@@ -45404,7 +45510,40 @@ function inwSupPersonToggle_(){
 // the header columns: inward_entries.supplier_person {on, actual} (null on an entry that was in a person's name and no longer is)
 function inwSupPersonHead_(){
   if(sarvSupPerson.on)return {supplier_person:{on:true,actual:String(sarvSupPerson.prev||'').trim(),kind:sarvSupPerson.kind||'PERSON',at:new Date().toISOString()}};
-  return sarvSupPerson.rec?{supplier_person:null}:{};
+  const pt=inwPayToVal_();   // PAY TO: {on:false, kind:'PAYTO', payTo} (every reader of this column tests .on, so the Supplier Name stays the bill's name)
+  if(pt)return {supplier_person:{on:false,payTo:pt,kind:'PAYTO',at:new Date().toISOString()}};
+  return (sarvSupPerson.rec||sarvPayTo.rec)?{supplier_person:null}:{};
+}
+/* ── PAY TO (2026-12-29) ── replaces the Supplier ⇄ Person switch: the Supplier Name stays as it is; ticking "Pay To" next to it opens a Pay To box
+   (a name from the Supplier Master list or typed) and the Store bill prints "Pay To:" under the Supplier Name (native PDF + HTML copy, d.payTo).
+   Saved in inward_entries.supplier_person {on:false, kind:'PAYTO', payTo}; an older bill saved in a person's name keeps its Person Name lines
+   and its Pay To tick stays off. */
+let sarvPayTo={on:false,name:'',rec:false};
+function inwPayToVal_(){return (sarvPayTo.on&&!sarvSupPerson.on)?String(sarvPayTo.name||'').replace(/\s+/g,' ').trim().toUpperCase():'';}
+function inwPayToUi_(){
+  const chk=byId('inwPayToChk'),w=byId('inwPayToWrap'),inp=byId('inwPayTo');if(!chk||!w||!inp)return;
+  const locked=!!sarvSupPerson.on;
+  chk.disabled=locked;chk.checked=!!sarvPayTo.on&&!locked;
+  chk.title=locked?'This bill is saved in a person\'s name already (Person Name lines)':'';
+  w.style.display=(sarvPayTo.on&&!locked)?'':'none';
+  if(document.activeElement!==inp&&inp.value!==(sarvPayTo.name||''))inp.value=sarvPayTo.name||'';
+}
+window.inwPayToToggle_=function(){
+  const chk=byId('inwPayToChk');if(!chk)return;
+  sarvPayTo.on=!!chk.checked;
+  if(sarvPayTo.on){
+    if(!sarvPayTo.name){const c=inwSupPersonCand_();if(c)sarvPayTo.name=c.name;}   // the one person this entry can be paid to (Field Boy, Sample / Visitor / Hydra entry), when there is one
+    inwPayToUi_();
+    const i=byId('inwPayTo');if(i){try{i.focus();}catch(e){}}
+  }else{sarvPayTo.name='';inwPayToUi_();}
+};
+window.inwPayToInput_=function(){const i=byId('inwPayTo');if(i)sarvPayTo.name=String(i.value||'').toUpperCase();};
+function inwPayToOk_(){
+  if(!sarvPayTo.on||sarvSupPerson.on)return true;
+  if(inwPayToVal_())return true;
+  try{highlightRequiredField('inwPayTo');}catch(e){}
+  showToast('Pay To is ticked: type the name the payment is made to (or untick Pay To).','warn');
+  return false;
 }
 // a saved Inward opened for edit / Make PDF: its person state comes back from the record
 function inwSupPersonApplyRecord_(e){
@@ -45415,11 +45554,14 @@ function inwSupPersonApplyRecord_(e){
     sarvSupPerson={on:true,prev:String(sp.actual||''),prevRO:false,name:String(e.supplier_name||'').toUpperCase(),rec:true,kind:(sp.kind==='HOST'||sp.kind==='APPROVER')?sp.kind:'PERSON'};
     if(el){el.readOnly=true;el.dataset.personMode='1';el.style.background='#fff7ed';el.style.cursor='not-allowed';}
   }else if(el&&el.dataset.personMode){delete el.dataset.personMode;}
+  sarvPayTo=(sp&&sp.kind==='PAYTO'&&sp.payTo)?{on:true,name:String(sp.payTo).toUpperCase(),rec:true}:{on:false,name:'',rec:false};   // PAY TO of the saved bill
+  inwPayToUi_();
   inwSupPersonUi_(null);
 }
 // the form was cleared: nothing to restore, the switch starts off
 function inwSupPersonReset_(){
   inwSupPersonOff_(false);
+  sarvPayTo={on:false,name:'',rec:false};inwPayToUi_();
   const el=byId('supplierName');if(el){delete el.dataset.personMode;}
   inwSupPersonUi_(null);
 }
@@ -45430,6 +45572,7 @@ setInterval(()=>{
   if(!cand&&sarvSupPerson.on&&!sarvEditingInwardId)inwSupPersonOff_(true);   // the PR / gate entry went, or a PO was ticked: the supplier comes back (never on an edit: the saved bill stays as it is)
   else if(cand&&sarvSupPerson.on&&!sarvSupPerson.rec&&sarvSupPerson.name!==cand.name){inwSupPersonOn_(cand);}   // another person (another PR): follow it
   inwSupPersonUi_(cand);
+  inwPayToUi_();
 },1500);
 
 /* ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════

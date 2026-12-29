@@ -183,6 +183,11 @@ table.tb{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
 .sc-tot td{background:var(--fill2);font-weight:700}
 .sc-det{margin:8px 0;padding:6px 12px}.sc-det summary{cursor:pointer;padding:6px 0;font-size:14px}
 .tb td.num,.tb th.num{text-align:right}.tb td.num small{white-space:normal;min-width:190px;text-align:right}
+.fp-seg{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:2px 0 4px}.fp-b{font:inherit;cursor:pointer;border:2px solid var(--line,#d6d6dc);background:var(--card,#fff);color:var(--text,inherit);border-radius:14px;padding:10px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;-webkit-tap-highlight-color:transparent}.fp-b .n{font-size:22px;font-weight:700;line-height:1.1}.fp-b .l{font-size:12px;font-weight:600;color:var(--muted)}.fp-b.pend .n{color:var(--red,#d93025)}.fp-b.comp .n{color:var(--green,#1e8e3e)}.fp-b.prom .n{color:var(--blue,#0a66d9)}.fp-b.prom.on{background:#7b3fe4;border-color:#7b3fe4}.fp-b.pend.on{background:var(--red,#d93025);border-color:var(--red,#d93025)}.fp-b.comp.on{background:var(--green,#1e8e3e);border-color:var(--green,#1e8e3e)}.fp-b.all.on{background:var(--blue,#0a66d9);border-color:var(--blue,#0a66d9)}.fp-b.on .n,.fp-b.on .l{color:#fff}.fp-b:active{transform:scale(.97)}@media(max-width:640px){.fp-seg{grid-template-columns:repeat(2,1fr)}}
+.fp-ent{padding:10px 12px;border-bottom:1px solid var(--line,#e6e6ea)}.fp-ent:last-child{border-bottom:0}.fp-ent .h{display:flex;gap:4px 10px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted)}.fp-ent .rm{margin-top:6px;font-size:14px;line-height:1.4;white-space:pre-wrap;word-break:break-word}.fp-day{padding:6px 12px;font-size:12px;font-weight:700;color:var(--muted);background:color-mix(in srgb,var(--muted) 10%,transparent);position:sticky;top:0}.fp-hsum{font-size:13px;font-weight:600;margin:2px 2px 6px}
+.fp-stbtn{width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;cursor:pointer;gap:8px}.fp-stbtn span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fp-stpanel{margin-top:6px;border:1px solid var(--line,#d6d6dc);border-radius:12px;background:var(--card,#fff);max-height:min(60vh,420px);overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,.12)}.fp-sthead{position:sticky;top:0;z-index:1;background:var(--card,#fff);display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-bottom:1px solid var(--line,#e6e6ea)}.fp-sthead .inp{flex:1 1 100%}.fp-stg{display:flex;justify-content:space-between;align-items:center;padding:8px 10px 2px;font-size:12px;font-weight:700;color:var(--muted)}.fp-sto{display:flex;align-items:center;gap:10px;padding:8px 10px;font-size:14px;cursor:pointer}.fp-sto input{width:18px;height:18px;flex:none}.fp-sto .t{flex:1;min-width:0}.fp-sto .c{font-size:12px;font-weight:700;color:var(--muted)}
+.fp-vw{display:flex;align-items:center;gap:6px;margin:10px 0 2px;font-size:12px;font-weight:700;color:var(--muted)}.fp-tb td.wrap{white-space:normal;min-width:200px;max-width:320px}.fp-tb td .mini{margin:1px 0}.fp-tb tr[data-fp]:hover td{background:var(--fill2)}.fp-tb th:hover{color:var(--text)}
+.fp-card{cursor:pointer}.fp-card:active{transform:scale(.995)}.fp-fu{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.45}.fp-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .sc-bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.sc-bar .btn{width:auto;padding:11px 18px}
 .emp-res{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:.5px solid var(--sep);padding:9px 4px;font:inherit;color:inherit;cursor:pointer}
 .emp-res small{display:block;font-size:12px;color:var(--muted);margin-top:2px}.emp-res:active{background:var(--fill2)}
@@ -190,6 +195,7 @@ table.tb{border-collapse:separate;border-spacing:0;width:100%;font-size:12px}
 .whoinfo{grid-column:2/4;font-size:12px;color:var(--muted)}.whores{grid-column:1/-1;border-bottom:.5px solid var(--sep)}
 .fu-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
 .fu-btns .btn:disabled{opacity:.45;cursor:not-allowed}
+.fu-ea{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}.fu-ea label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
 textarea.inp{resize:vertical;display:block}
 .mini-btn{border:0;background:var(--fill);color:var(--blue);border-radius:8px;padding:5px 11px;font:600 12px/1 inherit;font-family:inherit;cursor:pointer}
 .st.info .b{background:var(--gray)}
@@ -214,7 +220,7 @@ textarea.inp{resize:vertical;display:block}
 </div><div class="nav-sub" id="navSub">Loading…</div></div>
 
 <div class="wrap">
-  <div id="homeView" hidden><div class="sc-bar"><button type="button" class="btn blue" id="bScore">Score Master (user-wise Plan vs Actual)</button></div><div class="home" id="home"></div><div class="home-note" id="homeNote"></div></div>
+  <div id="homeView" hidden><div class="sc-bar"><button type="button" class="btn blue" id="bScore">Score Master (user-wise Plan vs Actual)</button><button type="button" class="btn blue" id="bFp">Follow-ups (delayed steps: pending / completed)</button></div><div class="home" id="home"></div><div class="home-note" id="homeNote"></div></div>
   <div id="scoreView" hidden>
     <div class="card filters">
       <div class="fl"><label for="scFrom">From</label><input type="date" class="inp" id="scFrom"></div>
@@ -224,6 +230,19 @@ textarea.inp{resize:vertical;display:block}
     </div>
     <div class="sc-bar"><button type="button" class="btn blue" id="scGo">Generate</button><button type="button" class="btn gray" id="scXls" disabled>Download Excel</button><button type="button" class="btn gray" id="scPdf" disabled>Download PDF</button></div>
     <div id="scOut"></div>
+  </div>
+  <div id="fpView" hidden>
+    <div class="card filters">
+      <div class="fl"><label for="fpFrom">From</label><input type="date" class="inp" id="fpFrom"></div>
+      <div class="fl"><label for="fpTo">To</label><input type="date" class="inp" id="fpTo"></div>
+      <div class="fl"><label for="fpUnit">Unit</label><select class="inp" id="fpUnit"><option value="">Both units</option><option value="1">Unit 1 (Gate-1 / Store 1)</option><option value="2">Unit 2 (Gate-2 / Store 2)</option></select></div>
+      <div class="fl"><label for="fpFlow">FMS</label><select class="inp" id="fpFlow"><option value="">All FMS</option></select></div>
+      <div class="fl"><label for="fpUser">Stuck with</label><select class="inp" id="fpUser"><option value="">All persons</option></select></div>
+      <div class="fl" style="grid-column:1/-1"><label>FMS steps</label><div id="fpSteps"></div></div>
+      <div class="fl" style="grid-column:1/-1"><label for="fpQ">Search</label><input class="inp" id="fpQ" placeholder="Number, party, step, person…" autocomplete="off"></div>
+    </div>
+    <div class="sc-bar"><button type="button" class="btn blue" id="fpGo">Generate</button><button type="button" class="btn gray" id="fpCsv" disabled>Download CSV</button><button type="button" class="btn gray" id="fpLogBtn">All follow-up history</button></div>
+    <div id="fpOut"></div>
   </div>
   <div id="flowView" hidden>
   <div id="noMig" class="note" style="display:none"></div>
@@ -251,12 +270,13 @@ textarea.inp{resize:vertical;display:block}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" style="display:none"></div>
 <div class="toast" id="toast"></div>
 
-<script src="fms-flows-gate.js?v=20261225a"></script>
-<script src="fms-followup.js?v=20261216a"></script>
+<script src="fms-flows-gate.js?v=20261229b"></script>
+<script src="fms-followup.js?v=20261229c"></script>
 <script src="fms-manual.js?v=20261216a"></script>
 <script src="fms-docs.js?v=20261216a"></script>
 <script src="fms-shutdown.js?v=20261210a"></script>
 <script src="fms-score.js?v=20261210a"></script>
+<script src="fms-followups.js?v=20261229h"></script>
 <script src="report-style.js?v=20261217a"></script>
 <script src="fms-report.js?v=20261217d"></script>
 <script src="fms-colfilter.js?v=20261217c"></script>
@@ -602,7 +622,9 @@ function evalRow(flow, r, now, noFu) {   // noFu = the Score Master: the origina
   steps.forEach(s => { const fu = fuGet(flow, r, s.code); if (fu) { s.fu = fu; if (!noFu && fu.revised && s.st !== 'done' && s.st !== 'info') { const d = fuPlan(fu.revised); if (d) s.planAt = d; } } });
   // a step not recorded while a later one is done: Skipped (old record / a route without it), never blocking
   let lastDone = -1; steps.forEach((s, i) => { if (s.st === 'done') lastDone = i; });
-  if (!FLOWS[flow].noSkip) steps.forEach((s, i) => { if (s.st === 'wait' && i < lastDone) s.st = 'skip'; });   // a hand-ticked checklist (Shutdown) never skips an open check
+  /* s.keep (2026-12-29, Challan Bill): a still-pending step that must stay WAITING even when later steps are done (the bill of a challan entry comes after the vehicle has gone):
+     it is not skipped, it is shown as pending (s.side) without blocking the done steps after it, and the row stays open at it until the bill is booked. */
+  if (!FLOWS[flow].noSkip) steps.forEach((s, i) => { if (s.st === 'wait' && i < lastDone) { if (s.keep) s.side = true; else s.st = 'skip'; } });   // a hand-ticked checklist (Shutdown) never skips an open check
   let prevAt = null, cur = null, lateAny = false, stop = false, nextPlan = null;
   const generic = !FLOWS[flow].noSkip;
   /* A hand-ticked checklist (Shutdown, noSkip): a FIXED schedule from its start (planned = start + the hours of the steps up to it), whatever
@@ -624,6 +646,11 @@ function evalRow(flow, r, now, noFu) {   // noFu = the Score Master: the origina
   if (generic) steps.forEach(s => {
     if (s.st === 'na' || s.st === 'skip' || s.st === 'info') return;   // info = shown, never waits and never moves a plan
     const h = tat[s.code];
+    if (s.side) {   // kept pending although later steps are done: judged on its own, never blocks them
+      s.plan = s.planAt || (prevAt && h != null ? addHours(office, s.emp, prevAt, h) : null);
+      if (s.plan) { const over = lateBy(office, s.emp, s.plan, now); if (over > 0) s.over = over; }
+      return;
+    }
     // a step after the waiting one: its planned time follows the waiting step's plan (or now)
     if (stop) { s.st = 'later'; s.plan = s.planAt || (nextPlan && h != null ? addHours(office, s.emp, nextPlan, h) : null); nextPlan = s.plan || nextPlan; return; }
     // startAt: a step that starts at its own moment (item requested, debit raised, work sent back)
@@ -640,6 +667,7 @@ function evalRow(flow, r, now, noFu) {   // noFu = the Score Master: the origina
     if (s.st === 'wait' && s.plan) { const over = lateBy(office, s.emp, s.plan, now); if (over > 0) s.over = over; }
     nextPlan = s.plan && s.plan > now ? s.plan : now;
   });
+  if (!cur) { const sp = steps.find(s => s.side); if (sp) cur = sp; }   // every other step is done but a kept step is still pending: the row waits at it
   const done = !cur && lastDone >= 0;
   const cancelled = !!r.cancelled;
   const rejected = cur && cur.st === 'rej';
@@ -870,7 +898,7 @@ function loadFlow(f) {
   return S.run[key];
 }
 async function load(quiet) {
-  if (S.score) return;   // the Score Master has its own Generate button
+  if (S.score || S.fp) return;   // the Score Master / Follow-ups have their own Generate button
   const f = S.flow;
   $('refIco').classList.add('spin');
   try {
@@ -920,11 +948,13 @@ function paintHome() {
 }
 /* HOME ↔ one FMS: the address says which (#machine …), so Back (browser or phone) returns to the home */
 function show() {
-  const k = location.hash.slice(1), f = FLOWS[k] ? k : null, changed = f !== S.flow, isScore = k === 'score';
-  S.flow = f; S.score = isScore;
+  ROWCTX = '';
+  const k = location.hash.slice(1), f = FLOWS[k] ? k : null, changed = f !== S.flow, isScore = k === 'score', isFp = k === 'followups';
+  S.flow = f; S.score = isScore; S.fp = isFp;
   if (sheetOpen()) closeSheet();
-  $('homeView').hidden = !!f || isScore; $('flowView').hidden = !f; $('scoreView').hidden = !isScore;
-  $('bHome').hidden = !f && !isScore; $('bCsv').hidden = !f;
+  $('homeView').hidden = !!f || isScore || isFp; $('flowView').hidden = !f; $('scoreView').hidden = !isScore; $('fpView').hidden = !isFp;
+  $('bHome').hidden = !f && !isScore && !isFp; $('bCsv').hidden = !f;
+  if (isFp) { $('bTat').hidden = true; $('title').textContent = 'Follow-ups'; $('navSub').textContent = 'Delayed steps of all FMS: follow-up pending / completed'; fpOpen(); return; }
   if (isScore) { $('bTat').hidden = true; $('title').textContent = 'Score Master'; $('navSub').textContent = 'User-wise Plan vs Actual of all FMS'; scOpen(); return; }
   $('bTat').hidden = !(f && S.me && S.me.admin);
   $('title').textContent = f ? FLOWS[f].label + (UNIT_LOCK ? ' · Unit ' + UNIT_LOCK : '') : TTL;
@@ -1045,7 +1075,16 @@ function closeSheet() {
   setTimeout(() => { sh.style.display = 'none'; dim.style.display = 'none'; sh.innerHTML = ''; }, 300);
 }
 const sheetOpen = () => $('sheet').style.display !== 'none';
-function showRow(e) {
+/* the row sheet (the whole pipeline of one record). flow = the FMS it belongs to when it is opened from the Follow-ups screen (S.flow is only set for the
+   few milliseconds the sheet is BUILT, so every helper that reads S.flow works); '' = the open FMS screen's own row. No flow = the one of the last call. */
+let ROWCTX = '';
+function showRow(e, flow) {
+  if (flow !== undefined) ROWCTX = flow || '';
+  const prev = S.flow;
+  if (ROWCTX) S.flow = ROWCTX;
+  try { showRow0(e, ROWCTX); } finally { S.flow = prev; }
+}
+function showRow0(e, ctxFlow) {
   const F = FLOWS[S.flow], r = e.r;
   const info = F.info(r);
   const tl = e.steps.map((s, k) => {
@@ -1074,7 +1113,7 @@ function showRow(e) {
     + (typeof dxCard === 'function' ? dxCard(S.flow, e) : '')
     + '<div class="sec">Steps</div><div class="card tl">' + tl + '</div>'
     + (e.startAt && (e.endAt || e.cur) ? '<div class="sec">Time</div><div class="card kv"><div class="r"><span>Started</span><span>' + esc(fmt(e.startAt)) + '</span></div><div class="r"><span>' + (e.endAt ? 'Completed' : 'Running for') + '</span><span>' + esc(e.endAt ? fmt(e.endAt) + ' · ' + dur(e.endAt - e.startAt) : dur(Date.now() - e.startAt)) + '</span></div></div>' : '') + (F.rowActions ? F.rowActions(e) : ''));
-  shRow.querySelectorAll('[data-fu]').forEach(b => b.addEventListener('click', () => fuOpen(e, b.getAttribute('data-fu'))));
+  shRow.querySelectorAll('[data-fu]').forEach(b => b.addEventListener('click', () => fuOpen(e, b.getAttribute('data-fu'), ctxFlow || undefined, false)));
   if (typeof dxWire === 'function') dxWire(shRow, S.flow, e);
   shRow.querySelectorAll('[data-sd]').forEach(b => b.addEventListener('click', () => F.onSheetAction(e, b.getAttribute('data-sd'))));
 }
@@ -1233,7 +1272,7 @@ function saveUi() { lsSet({ view: S.view, unit: UNIT_LOCK ? (lsGet().unit || '')
   $('fUnit').value = u.unit || ''; $('fSort').value = u.sort || 'new';
   if (UNIT_LOCK) {   // unit-wise button: this unit only, the boxes cannot be changed
     document.title = TTL;
-    ['fUnit', 'scUnit'].forEach(id => { const el = $(id); if (el) { el.value = UNIT_LOCK; el.disabled = true; el.title = 'This screen is for Unit ' + UNIT_LOCK + ' only (open FMS-Tracking for both units)'; } });
+    ['fUnit', 'scUnit', 'fpUnit'].forEach(id => { const el = $(id); if (el) { el.value = UNIT_LOCK; el.disabled = true; el.title = 'This screen is for Unit ' + UNIT_LOCK + ' only (open FMS-Tracking for both units)'; } });
   }
   $('fTo').value = today(); $('fFrom').value = addDays(today(), -6);
   $('home').addEventListener('click', ev => {
@@ -1252,13 +1291,28 @@ function saveUi() { lsSet({ view: S.view, unit: UNIT_LOCK ? (lsGet().unit || '')
     const b = ev.target.closest('[data-q]'); if (!b) return; S.quick = b.getAttribute('data-q'); paint(); });
   $('stats').addEventListener('click', ev => { const t = ev.target.closest('[data-step]'); if (!t) return; $('fStep').value = $('fStep').value === t.getAttribute('data-step') ? '' : t.getAttribute('data-step'); paint(); });
   document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { S.view = b.getAttribute('data-view'); saveUi(); paint(); }));
-  $('out').addEventListener('click', ev => { const t = ev.target.closest('[data-i]'); if (t) showRow(S.ev[Number(t.getAttribute('data-i'))]); });
+  $('out').addEventListener('click', ev => { const t = ev.target.closest('[data-i]'); if (t) showRow(S.ev[Number(t.getAttribute('data-i'))], ''); });
   $('dim').addEventListener('click', closeSheet);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
-  $('bRefresh').addEventListener('click', () => S.score ? scRun() : load());
+  $('bRefresh').addEventListener('click', () => S.score ? scRun() : S.fp ? fpRun() : load());
   $('bCsv').addEventListener('click', () => { if (window.FmsReport) FmsReport.open(); else csv(); });   // the report popup (fms-report.js); the plain CSV only if that file is missing
   $('bTat').addEventListener('click', () => openSettings(S.flow));
   $('bScore').addEventListener('click', () => { S.pushed = true; location.hash = 'score'; });
+  $('bFp').addEventListener('click', () => { S.pushed = true; location.hash = 'followups'; });
+  $('fpLogBtn').addEventListener('click', fpLog); $('fpGo').addEventListener('click', fpRun); $('fpCsv').addEventListener('click', fpCsv);
+  $('fpFlow').addEventListener('change', () => { FP.flow = $('fpFlow').value; if (FP.at) fpRender(); });
+  $('fpUser').addEventListener('change', () => { FP.user = $('fpUser').value; if (FP.at) fpRender(); });
+  $('fpQ').addEventListener('input', () => { FP.q = $('fpQ').value.trim(); if (FP.at) fpRender(); });
+  $('fpOut').addEventListener('click', ev => {
+    const vw = ev.target.closest('[data-fp-view]'); if (vw) return fpSetView(vw.getAttribute('data-fp-view'));
+    const so = ev.target.closest('[data-fp-sort]'); if (so) return fpSetSort(so.getAttribute('data-fp-sort'));
+    const st = ev.target.closest('[data-fp-st]'); if (st) { FP.st = st.getAttribute('data-fp-st'); return fpRender(); }
+    const fl = ev.target.closest('[data-fp-flow]'); if (fl) { FP.flow = fl.getAttribute('data-fp-flow'); $('fpFlow').value = FP.flow; return fpRender(); }
+    const b = ev.target.closest('[data-fp-do]'), card = ev.target.closest('[data-fp]'); if (!card) return;
+    const it = FP.items[Number(card.getAttribute('data-fp'))]; if (!it) return;
+    if (!b) return fpOpenRow(it);   // the card itself = the same full pipeline sheet as in the FMS
+    const act = b.getAttribute('data-fp-do'); if (act === 'mark') fpMark(it); else if (act === 'hist') fpHist(it); else if (act === 'row') fpOpenRow(it); else fpOpenFu(it);
+  });
   $('scGo').addEventListener('click', scRun); $('scXls').addEventListener('click', scExcel); $('scPdf').addEventListener('click', scPdf);
   $('scUser').addEventListener('change', () => { if (SC.at) scRender(); });
   window.addEventListener('scroll', () => $('nav').classList.toggle('scrolled', window.scrollY > 4), { passive: true });
@@ -1267,7 +1321,7 @@ function saveUi() { lsSet({ view: S.view, unit: UNIT_LOCK ? (lsGet().unit || '')
   show();
   const slow = f => Math.min(10, Math.max(1 << Math.min(S.fail[f] || 0, 4), Math.ceil((S.calls[f] || 1) / 3)));   // a failing / many-window FMS is read less often
   const due = () => !S.flow ? Date.now() - Math.min(...FLOW_KEYS.map(f => S.at[f] || 0)) > HOME_MS * Math.max(...FLOW_KEYS.map(slow)) : Date.now() - (S.at[S.flow] || 0) > REFRESH_MS * slow(S.flow) - 1000;
-  const idle = () => !document.hidden && !sheetOpen() && navigator.onLine !== false && !(document.activeElement && document.activeElement.id === 'fQ');
+  const idle = () => !document.hidden && !sheetOpen() && navigator.onLine !== false && !(document.activeElement && /^(fQ|fpQ)$/.test(document.activeElement.id));
   setInterval(() => { if (idle() && due()) load(true); }, REFRESH_MS);
   document.addEventListener('visibilitychange', () => { if (idle() && due()) load(true); });
 })();

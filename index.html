@@ -324,8 +324,13 @@
                 <div class="grid-4">
                     <div class="form-group">
                         <label><span id="inwSupLbl">Supplier Name</span> <span style="color:#dc2626; font-weight:800;">★</span>
-                            <button type="button" id="inwSupPersonBtn" onclick="inwSupPersonToggle_()" style="display:none; margin-left:6px; border:1px solid #fdba74; background:#fff7ed; color:#b45309; border-radius:999px; padding:1px 9px; font-size:10px; font-weight:800; cursor:pointer;">&#8644; Person Name</button></label>
+                            <button type="button" id="inwSupPersonBtn" onclick="inwSupPersonToggle_()" style="display:none; margin-left:6px; border:1px solid #fdba74; background:#fff7ed; color:#b45309; border-radius:999px; padding:1px 9px; font-size:10px; font-weight:800; cursor:pointer;">&#8644; Person Name</button>
+                            <label id="inwPayToTick" style="margin-left:8px; display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:800; color:#b45309; cursor:pointer;" title="Tick to add a Pay To name: the Store bill prints it under the Supplier Name"><input type="checkbox" id="inwPayToChk" onchange="inwPayToToggle_()" style="margin:0;"> Pay To</label></label>
                         <input type="text" class="form-control" id="supplierName" placeholder="Select from Supplier Master..." list="dl-supplierName" autocomplete="off" style="cursor:text; text-transform:uppercase;">
+                        <div id="inwPayToWrap" style="display:none; margin-top:6px;">
+                            <label style="font-size:11px; font-weight:800; color:#b45309;">Pay To <span style="color:#dc2626; font-weight:800;">&#9733;</span> <small style="color:#94a3b8; font-weight:500;">(printed on the Store bill)</small></label>
+                            <input type="text" class="form-control" id="inwPayTo" placeholder="Name the payment is made to..." list="dl-supplierName" autocomplete="off" oninput="inwPayToInput_()" style="text-transform:uppercase; background:#fff7ed; border-color:#fdba74;">
+                        </div>
                     </div>
                     <div class="form-group">
                         <label>PO Number <span id="inwPoStar" style="color:#dc2626;font-weight:800;">★</span>
@@ -1329,6 +1334,7 @@
                         <button class="btn" id="imGenPrBtn" onclick="sarvGenerateNewPrFromItems()" style="display:none; background:#7c3aed; color:#fff; font-size:10px; height:28px; padding:0 10px; border:none;" title="Open a New PR form with the ticked items (qty = Std Order Qty, Purchaser from Category)" disabled>Generate New PR (<span id="imPrSelCount">0</span>)</button>
                         <!-- BULK: the same ticks as New PR (NEW PR column). Deactivate = Admin + PIN, Delete = the DELETE right. -->
                         <button class="btn" id="imBulkMoveBtn" onclick="imBulkMove()" style="display:none; background:#eff6ff; color:#1d4ed8; border:1px solid #93c5fd; font-size:10px; height:28px; padding:0 10px;" title="Move every ticked item between the Stock and the Non-stock items"><span id="imBulkMoveTxt">Move to Non-stock</span> (<span id="imBulkMoveCount">0</span>)</button>
+                        <button class="btn" id="imBulkOnBtn" onclick="imBulkActivate()" style="display:none; background:#f0fdf4; color:#166534; border:1px solid #86efac; font-size:10px; height:28px; padding:0 10px;" title="Make every ticked Inactive item Active again (Admin / Store Incharge, one PIN for all)">Activate (<span id="imBulkOnCount">0</span>)</button>
                         <button class="btn" id="imBulkOffBtn" onclick="imBulkDeactivate()" style="display:none; background:#fffbeb; color:#b45309; border:1px solid #fcd34d; font-size:10px; height:28px; padding:0 10px;" title="Make every ticked item Inactive (Admin PIN, one reason for all)">Deactivate (<span id="imBulkOffCount">0</span>)</button>
                         <button class="btn" id="imBulkDelBtn" onclick="imBulkDelete()" style="display:none; background:#fef2f2; color:#dc2626; border:1px solid #fca5a5; font-size:10px; height:28px; padding:0 10px;" title="Delete every ticked item (an item linked to any entry cannot be deleted and is skipped)">Delete (<span id="imBulkDelCount">0</span>)</button>
                         <button class="btn" id="imPrSelClearBtn" onclick="sarvClearItemPrSel()" style="display:none; background:#f1f5f9; color:#475569; font-size:10px; height:28px; padding:0 10px;" title="Remove all ticks">&#10006; Clear Ticks</button>
@@ -4374,7 +4380,7 @@
 <script src="fabric-fields.js?v=20261218h"></script>
 <script src="brand-fields.js?v=20261218a"></script>
 <script src="packing-slip-style.js?v=20261224a"></script>
-<script src="store-core.js?v=20261225d"></script>
+<script src="store-core.js?v=20261229e"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase

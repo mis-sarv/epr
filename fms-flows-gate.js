@@ -28,13 +28,14 @@
     if (/REJECTED/.test(String(s.status))) return { st: 'rej', at: tim(s.at), by: s.by, lines: ls };
     return { st: 'wait', who: s.assignedTo, lines: ls };
   };
+  const ddMmm = v => { const m = String(v || '').match(/^(d{4})-(d{2})-(d{2})/); return m ? m[3] + '-' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2] - 1] + '-' + m[1] : String(v || ''); };
   const dateEnd = d => { const x = d ? new Date(String(d).slice(0, 10) + 'T23:59:00') : null; return x && !isNaN(x) ? x : null; };
 
   /* ── 1. GATE INWARD ─────────────────────────────────────────────────────────────────────── */
   const KIND = { IN: 'Inward', NB: 'Inward NB', SAMPLE: 'Sample / Other', TRANSFER: 'Unit Transfer In' };
   const ginward = {
     label: 'Gate Inward to Store Bill', color: '#34c759', noun: 'inward entries', one: 'gate inward entry', head: 'Gate Inward No.',
-    about: 'Gate → Kanta Gross → Approval → Unloader → Store Bill → Out Tare → Gate Out',
+    about: 'Gate → Kanta Gross → Approval → Unloader → Store Bill → Challan Bill (only a challan entry) → Out Tare → Gate Out',
     chips: { all: 'All', list: [['IN', 'IN'], ['NB', 'NB'], ['SAMPLE', 'Sample'], ['TRANSFER', 'Transfer']], of: r => r.kind },
     info: r => [['Gate Inward No.', r.gateNo || '-'], ['Type', KIND[r.kind] || r.kind || '-'], ['Party', r.party || '-'], ['PR / PO', (r.refType ? r.refType + ' ' : '') + (r.ref || '-')],
       ['Vehicle', r.vehicle || '-'], ['Gate', gateName(r.gate)], ['Store entry', (st_(r, 'STORE') || {}).docNo || 'Not booked yet']]
@@ -51,6 +52,13 @@
       { code: 'STORE', label: 'Store Bill Entry', doer: 'Store', read: r => { const s = st_(r, 'STORE');
           if (!s) return { st: 'wait' };
           return { st: 'done', at: tim(s.at), by: s.by, lines: [(s.docNo || 'Store entry') + (r.party ? ' · ' + r.party : '')] }; } },
+      /* CHALLAN BILL (2026-12-29, sql/FMS_TRACKING_CHALLAN_STEP_MIGRATION.sql): only for an Inward booked AGAINST A CHALLAN (the bill comes later). Waiting until the Store books
+         the bill (Gate Entry No. › Challan · Bill pending); the planned time is the Bill due date; any other entry: not applicable. */
+      { code: 'CHALLAN', label: 'Challan Bill', doer: 'Store', read: r => { const s = st_(r, 'CHALLAN');
+          if (!s) return { st: 'na', lines: ['Not a challan entry: the bill came with the material'] };
+          const head = ['Challan' + (s.challanNo && s.challanNo !== 'NA' ? ' ' + s.challanNo : '') + ' · Store entry ' + (s.docNo || '-')];
+          if (s.billAt) return { st: 'done', at: tim(s.billAt), by: s.billBy, lines: head.concat(['Bill ' + (s.billNo || '-') + (s.billDate ? ' dt. ' + ddMmm(s.billDate) : '') + (s.billDue ? ' · was due ' + ddMmm(s.billDue) : '')]) };
+          return { st: 'wait', keep: true, who: 'Store', planAt: dateEnd(s.billDue), lines: head.concat(['Bill pending' + (s.billDue ? ' · due ' + ddMmm(s.billDue) : ''), 'Challan Bill Pending due date : ' + (s.billDue ? ddMmm(s.billDue) : '-')]) }; } },
       { code: 'OUT_TARE', label: 'Out Kanta Tare', doer: 'Gate guard', read: r => { const s = st_(r, 'OUT_TARE'), k = st_(r, 'IN_KANTA');
           if (s) return { st: 'done', at: tim(s.at), by: s.by, lines: ['Tare ' + num(s.tare) + ' Kg' + (s.net != null ? ' · Net ' + num(s.net) + ' Kg' : '')] };
           if (!k || k.na) return { st: 'na', lines: ['No Dharam Kanta weighing on this entry'] };
@@ -64,7 +72,7 @@
     title: r => r.gateNo || '-',
     sub: r => [KIND[r.kind], gateName(r.gate), r.vehicle, r.ref ? (r.refType || 'Ref') + ' ' + r.ref : ''].filter(Boolean).join(' · '),
     party: r => r.party || '-',
-    hay: r => [r.gateNo, r.party, r.vehicle, r.ref, r.refType, KIND[r.kind], (st_(r, 'STORE') || {}).docNo]
+    hay: r => [r.gateNo, r.party, r.vehicle, r.ref, r.refType, KIND[r.kind], (st_(r, 'STORE') || {}).docNo, (st_(r, 'CHALLAN') && !st_(r, 'CHALLAN').billAt ? 'challan bill pending' : '')]
   };
 
   /* ── 2. STORE TO GATE OUTWARD ──────────────────────────────────────────────────────────── */
@@ -294,7 +302,7 @@
 
   G.flows = { ginward, storeout, dispatchout, wasteout, visitor, returnable, stransfer };
   G.tat = {
-    ginward:     { IN_KANTA: 1, APPR: 1, UNLOADER: 2, STORE: 4, OUT_TARE: 2, GATE_OUT: 1 },
+    ginward:     { IN_KANTA: 1, APPR: 1, UNLOADER: 2, STORE: 4, CHALLAN: 24, OUT_TARE: 2, GATE_OUT: 1 },
     storeout:    { GATE_OUT: 2 },
     dispatchout: { QUICK_PACK: 2, SLIP: 6, OUT_DK: 2, TEMPO_BILL: 24, TRIPLICATE: 2, GATE_OUT: 1, RECEIVING: 168 },
     wasteout:    { WASTE_BILL: 6, OUT_DK: 2, WASTE_TB: 2, WASTE_FREIGHT: 24, GATE_OUT: 1 },
