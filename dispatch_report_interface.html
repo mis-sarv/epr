@@ -1091,6 +1091,23 @@ const tok = () => (window.SARV_GATE && SARV_GATE.token) || '';
 const cumAt = (o, d) => o.daily.reduce((s, x) => s + (x[0] <= d ? x[1] : 0), 0);
 const inRange = o => o.daily.reduce((s, x) => s + (x[0] >= S.from && x[0] <= S.to ? x[1] : 0), 0);
 const itemKey = v => String(v || '').trim().toUpperCase();
+// DELIVERY DATE (packing New Order, optional): an order counts "due" in a period when its delivery date is in it.
+// sql/PACKING_ORDER_DELIVERY_DATE_MIGRATION.sql gives each order its `delivery`; without it none has the key.
+const ovdHasDeliv = () => !!(S.ovd && S.ovd.orders.length && Object.prototype.hasOwnProperty.call(S.ovd.orders[0], 'delivery'));
+const ovdLive = o => String(o.status || '').toUpperCase() !== 'CANCELLED';
+const ovdOpenSt = o => ['PENDING', 'IN PROGRESS', 'PARTIAL HOLD'].includes(String(o.status || '').toUpperCase());
+// qty due in [from, to] by delivery date, how much of it is dispatched till today, and how much by its own delivery date
+function ovdDelivSum(from, to, keep){
+  const td = ovdToday(), r = { due: 0, n: 0, done: 0, onTime: 0, late: 0 };
+  (S.ovd ? S.ovd.orders : []).forEach(o => {
+    if (!o.delivery || o.delivery < from || o.delivery > to || !ovdLive(o) || (keep && !keep(o))) return;
+    const q = num(o.qty); r.due += q; r.n++;
+    r.done += Math.min(q, cumAt(o, td));
+    r.onTime += Math.min(q, cumAt(o, o.delivery));
+    if (o.delivery < td && ovdOpenSt(o)) r.late += Math.max(0, q - cumAt(o, td));
+  });
+  return r;
+}
 const ovdScoreOf = t => S.ovd && S.ovd.itemScores.find(x => String(x.targetId) === String(t.id) && Number(x.v) === Number(t.v));
 // One item type target now: achieved, %, expected by today (pro-rata), state
 function tState(t){
@@ -1141,6 +1158,9 @@ function ovdPasses(o){
   if (sc === 'range' && !(o.date >= S.from && o.date <= S.to)) return false;
   if (sc === 'disp' && !inRange(o)) return false;
   if (sc === 'done' && !(st === 'COMPLETED' || st === 'CLOSED')) return false;
+  if (sc === 'due' && !(o.delivery && o.delivery >= S.from && o.delivery <= S.to && ovdLive(o))) return false;
+  if (sc === 'late' && !(o.delivery && o.delivery < ovdToday() && ovdOpenSt(o) && num(o.qty) - cumAt(o, ovdToday()) > 0)) return false;
+  if (sc === 'nodate' && !(!o.delivery && ovdOpenSt(o))) return false;
   return true;
 }
 
@@ -1169,7 +1189,7 @@ function ovdTargetsHtml(){
       + (setter ? ' <button class="chip" onclick="DR.ovdDefaults()">Default target</button> <button class="chip on" onclick="DR.ovdEdit(null)">+ Add target</button>' : ' <span class="text-[11px] text-slate-400">Set by the Admin / MD</span>'));
   if (!list.length) return h + '<div class="p-5 text-sm text-slate-500">No item type target in this range.' + (setter ? ' Press <b>+ Add target</b>: item type, period, qty to dispatch.' : '') + '</div></div>';
   h += '<div class="overflow-x-auto"><table class="w-full"><thead><tr><th class="th">Item Type</th><th class="th">Period</th><th class="th r">Target</th><th class="th r">Dispatched</th><th class="th r">Achieved</th><th class="th">State</th>'
-    + '<th class="th r m-hide">Due by today</th><th class="th r m-hide">Ordered in period</th><th class="th r m-hide">Pending orders</th><th class="th m-hide">Note / set by</th><th class="th"></th></tr></thead><tbody>'
+    + '<th class="th r m-hide">Due by today</th><th class="th r m-hide">Ordered in period</th><th class="th r m-hide">Pending orders</th>' + (ovdHasDeliv() ? '<th class="th r m-hide" title="Orders whose Delivery Date is inside this period">Delivery due</th><th class="th r m-hide">Dispatched against them</th><th class="th r m-hide">Delivery fulfilled</th><th class="th r m-hide" title="Pending qty of those orders whose Delivery Date has already passed">Overdue pending</th>' : '') + '<th class="th m-hide">Note / set by</th><th class="th"></th></tr></thead><tbody>'
     + list.map(t => {
       const x = tState(t), o = t.orders || {}, w = Math.min(100, x.pct);
       return '<tr class="hover:bg-slate-50"><td class="td font-bold">' + esc(t.item) + ' <span class="text-[10px] text-slate-400">' + esc(t.unit) + '</span>' + (t.auto ? ' <span class="inline-block rounded px-1 text-[10px] font-bold bg-violet-100 text-violet-700" title="Made by itself: no target was set for that day">DEFAULT</span>' : '') + '</td>'
@@ -1181,12 +1201,23 @@ function ovdTargetsHtml(){
         + '<td class="td r num m-hide">' + (x.started && !x.ended ? qtyf(Math.round(x.expect)) : '—') + '</td>'
         + '<td class="td r num m-hide">' + qtyf(o.ordered || 0) + ' <span class="text-[10px] text-slate-400">(' + (o.orders || 0) + ')</span></td>'
         + '<td class="td r num m-hide">' + qtyf(o.pending || 0) + ' <span class="text-[10px] text-slate-400">(' + (o.openOrders || 0) + ')</span></td>'
+        + (ovdHasDeliv() ? ovdDueCells_(o) : '')
         + '<td class="td m-hide text-[12px]">' + esc(t.note || '') + '<div class="text-[10px] text-slate-400">' + esc(t.by || '') + (t.at ? ' · ' + new Date(t.at).toLocaleString('en-IN') : '') + '</div></td>'
         + '<td class="td whitespace-nowrap">' + (setter ? '<button class="chip" onclick="DR.ovdEdit(' + t.id + ')">Edit</button> <button class="chip" onclick="DR.ovdRemove(' + t.id + ')">✕</button> ' : '')
         + '<button class="chip" onclick="DR.ovdLog(' + t.id + ')">Log</button></td></tr>'
-        + '<tr id="ovdLogRow_' + t.id + '" class="hidden"><td class="td bg-slate-50" colspan="11"><div id="ovdLog_' + t.id + '"></div></td></tr>';
+        + '<tr id="ovdLogRow_' + t.id + '" class="hidden"><td class="td bg-slate-50" colspan="15"><div id="ovdLog_' + t.id + '"></div></td></tr>';
     }).join('') + '</tbody></table></div>';
   return h + '<div class="px-4 py-2 text-[11px] text-slate-400">Target = dispatch of the item type (every quality) on slips dated inside the period. Due by today = the target spread evenly over the period. A period that has ended is scored the next day and kept in the history below.</div></div>';
+}
+
+// the four Delivery Date cells of a target row (server it_orders_: due, dueOrders, dueDone, dueLate)
+function ovdDueCells_(o){
+  const due = num(o.due), done = num(o.dueDone), pct = due ? Math.min(100, done / due * 100) : 0;
+  if (!due && !num(o.dueOrders)) return '<td class="td r num m-hide text-slate-300" colspan="4">no order has its Delivery Date in this period</td>';
+  return '<td class="td r num m-hide">' + qtyf(due) + ' <span class="text-[10px] text-slate-400">(' + (o.dueOrders || 0) + ')</span></td>'
+    + '<td class="td r num m-hide">' + qtyf(Math.min(done, due)) + '</td>'
+    + '<td class="td r num m-hide font-bold ' + pctCls(pct) + '">' + pct.toFixed(1) + '%<div class="bar"><i style="width:' + pct.toFixed(1) + '%"></i></div></td>'
+    + '<td class="td r num m-hide ' + (num(o.dueLate) ? 'text-rose-700 font-bold' : 'text-slate-400') + '">' + qtyf(o.dueLate || 0) + '</td>';
 }
 
 // ── 2. Item type-wise Order vs Dispatch ──
@@ -1201,14 +1232,20 @@ function ovdItemSummaryHtml(){
   S.ovd.orders.filter(o => o.date >= S.from && o.date <= S.to && String(o.status || '').toUpperCase() !== 'CANCELLED' && ovdPasses(Object.assign({}, o)))
     .forEach(o => { const a = get(itemKey(o.item) || '-'); a.rOrd += num(o.qty); a.rN++; });
   S.filtered.forEach(r => { const k = r.category; if (!ovdItemOk(k)) return; const a = get(k); a.rDisp += pcsItem(k) ? num(r._raw && r._raw.bd_pcs) : r.qty; });
+  const dv = ovdHasDeliv();
+  if (dv) S.ovd.orders.forEach(o => {   // orders whose Delivery Date is in the range (the page's own filters apply)
+    if (!o.delivery || o.delivery < S.from || o.delivery > S.to || !ovdLive(o) || !ovdPasses(Object.assign({}, o, { _x: 1 }))) return;
+    const a = get(itemKey(o.item) || '-'), q = num(o.qty);
+    a.dDue = (a.dDue || 0) + q; a.dN = (a.dN || 0) + 1; a.dDone = (a.dDone || 0) + Math.min(q, cumAt(o, td)); a.dOn = (a.dOn || 0) + Math.min(q, cumAt(o, o.delivery));
+  });
   const list = [...m.values()].sort((a, b) => catSort(a.k, b.k));
   const running = k => S.ovd.itemTargets.find(t => itemKey(t.item) === k && t.from <= td && t.to >= td);
-  const T = list.reduce((a, x) => { if (x.tot){ a.o += num(x.tot.ordered); a.d += num(x.tot.dispatched); a.p += num(x.tot.pending); } a.ro += x.rOrd; a.rd += x.rDisp; return a; }, { o:0, d:0, p:0, ro:0, rd:0 });
+  const T = list.reduce((a, x) => { if (x.tot){ a.o += num(x.tot.ordered); a.d += num(x.tot.dispatched); a.p += num(x.tot.pending); } a.ro += x.rOrd; a.rd += x.rDisp; a.dd += x.dDue || 0; a.dx += x.dDone || 0; a.dn += x.dOn || 0; return a; }, { o:0, d:0, p:0, ro:0, rd:0, dd:0, dx:0, dn:0 });
   return '<div class="card mb-4">' + sectionHead('box', 'Item Type-wise Order vs Dispatch', '<span class="text-[11px] text-slate-400">Up to today = every order, any date · This range = ' + dmy(S.from) + ' – ' + dmy(S.to) + '</span>')
     + '<div class="overflow-x-auto"><table class="w-full"><thead>'
-    + '<tr><th class="th"></th><th class="th text-center bg-slate-200" colspan="4">Up to today</th><th class="th text-center m-hide" colspan="2">This range</th><th class="th m-hide"></th></tr>'
+    + '<tr><th class="th"></th><th class="th text-center bg-slate-200" colspan="4">Up to today</th><th class="th text-center m-hide" colspan="' + (dv ? 5 : 2) + '">This range</th><th class="th m-hide"></th></tr>'
     + '<tr><th class="th">Item Type</th><th class="th r">Total Orders</th><th class="th r">Total Dispatch</th><th class="th r">Pending Orders</th><th class="th r">Fill %</th>'
-    + '<th class="th r m-hide">Ordered</th><th class="th r m-hide">Dispatched</th><th class="th m-hide">Running target</th></tr></thead><tbody>'
+    + '<th class="th r m-hide">Ordered</th><th class="th r m-hide">Dispatched</th>' + (dv ? '<th class="th r m-hide" title="Orders whose Delivery Date is in this range">Delivery due</th><th class="th r m-hide" title="Dispatched till today against those orders">Dispatched</th><th class="th r m-hide" title="Dispatched on or before each order\'s own Delivery Date">On time</th>' : '') + '<th class="th m-hide">Running target</th></tr></thead><tbody>'
     + (list.length ? list.map(a => {
         const o = a.tot ? num(a.tot.ordered) : 0, d = a.tot ? num(a.tot.dispatched) : 0, p = a.tot ? num(a.tot.pending) : 0, f = o ? d / o * 100 : 0;
         const rt = running(a.k), x = rt ? tState(rt) : null;
@@ -1219,11 +1256,14 @@ function ovdItemSummaryHtml(){
           + '<td class="td r num font-bold ' + pctCls(f) + '">' + f.toFixed(1) + '%<div class="bar"><i style="width:' + Math.min(100, f).toFixed(1) + '%"></i></div></td>'
           + '<td class="td r num m-hide">' + qtyf(a.rOrd) + (a.rN ? ' <span class="text-[10px] text-slate-400">(' + a.rN + ')</span>' : '') + '</td>'
           + '<td class="td r num m-hide">' + qtyf(a.rDisp) + '</td>'
+          + (dv ? '<td class="td r num m-hide">' + (a.dDue ? qtyf(a.dDue) + ' <span class="text-[10px] text-slate-400">(' + a.dN + ')</span>' : '<span class="text-slate-300">—</span>') + '</td>'
+              + '<td class="td r num m-hide">' + (a.dDue ? qtyf(a.dDone) + ' <span class="text-[10px] text-slate-400">' + Math.round(a.dDone / a.dDue * 100) + '%</span>' : '<span class="text-slate-300">—</span>') + '</td>'
+              + '<td class="td r num m-hide font-bold ' + (a.dDue ? pctCls(a.dOn / a.dDue * 100) : '') + '">' + (a.dDue ? Math.round(a.dOn / a.dDue * 100) + '%' : '<span class="text-slate-300 font-normal">—</span>') + '</td>' : '')
           + '<td class="td m-hide">' + (x ? qtyf(x.ach) + ' / ' + qtyf(rt.qty) + ' · <b class="' + pctCls(x.pct) + '">' + x.pct.toFixed(1) + '%</b> ' + stPill(x.st) : '<span class="text-slate-400">—</span>') + '</td></tr>';
-      }).join('') : '<tr><td class="td text-center text-slate-400" colspan="8">No item type.</td></tr>')
+      }).join('') : '<tr><td class="td text-center text-slate-400" colspan="11">No item type.</td></tr>')
     + '</tbody><tfoot><tr class="bg-slate-50 font-bold"><td class="td">TOTAL</td><td class="td r num">' + qtyf(T.o) + '</td><td class="td r num">' + qtyf(T.d) + '</td><td class="td r num">' + qtyf(T.p)
-    + '</td><td class="td r num">' + (T.o ? (T.d / T.o * 100).toFixed(1) : '0.0') + '%</td><td class="td r num m-hide">' + qtyf(T.ro) + '</td><td class="td r num m-hide">' + qtyf(T.rd) + '</td><td class="td m-hide"></td></tr></tfoot>'
-    + '</table></div><div class="px-4 py-2 text-[11px] text-slate-400">Totals mix packs and pieces (PVC / loose items count pieces). Up to today leaves cancelled orders out; Pending Orders = what the open orders still need.</div></div>';
+    + '</td><td class="td r num">' + (T.o ? (T.d / T.o * 100).toFixed(1) : '0.0') + '%</td><td class="td r num m-hide">' + qtyf(T.ro) + '</td><td class="td r num m-hide">' + qtyf(T.rd) + '</td>' + (dv ? '<td class="td r num m-hide">' + qtyf(T.dd) + '</td><td class="td r num m-hide">' + qtyf(T.dx) + '</td><td class="td r num m-hide">' + (T.dd ? Math.round(T.dn / T.dd * 100) + '%' : '—') + '</td>' : '') + '<td class="td m-hide"></td></tr></tfoot>'
+    + '</table></div><div class="px-4 py-2 text-[11px] text-slate-400">Totals mix packs and pieces (PVC / loose items count pieces). Up to today leaves cancelled orders out; Pending Orders = what the open orders still need.' + (dv ? ' Delivery due = orders whose Delivery Date falls in this range; On time = dispatched on or before that date.' : '') + '</div></div>';
 }
 
 // ── 3. The orders ──
@@ -1234,34 +1274,38 @@ function ovdOrdersHtml(){
     party: (a, b) => String(a.party || '').localeCompare(String(b.party || '')) || a.orderNo.localeCompare(b.orderNo),
     pending: (a, b) => (num(b.qty) - cumAt(b, td)) - (num(a.qty) - cumAt(a, td)),
     fill: (a, b) => (a.qty ? cumAt(a, td) / a.qty : 1) - (b.qty ? cumAt(b, td) / b.qty : 1),
+    delivery: (a, b) => String(a.delivery || '9999').localeCompare(String(b.delivery || '9999')) || a.orderNo.localeCompare(b.orderNo),
   };
+  const dv = ovdHasDeliv();
   rows.sort(sorters[S.ovdF.sort] || sorters.date);
-  const SC = [['all', 'All'], ['open', 'Open'], ['range', 'Ordered in range'], ['disp', 'Dispatched in range'], ['done', 'Completed']];
+  const SC = [['all', 'All'], ['open', 'Open'], ['range', 'Ordered in range'], ['disp', 'Dispatched in range'], ['done', 'Completed']]
+    .concat(dv ? [['due', 'Delivery due in range'], ['late', 'Delivery overdue'], ['nodate', 'No Delivery Date (open)']] : []);
   const shown = rows.slice(0, S.ovdF.show);
   return '<details class="card mb-4"' + openAttr() + '><summary class="px-4 py-3 font-bold text-sm text-slate-800 cursor-pointer">Orders · ' + rows.length + '</summary>'
     + '<div class="px-3 pb-2 flex flex-wrap gap-2 items-center">'
     + SC.map(([k, l]) => '<button class="chip' + (S.ovdF.scope === k ? ' on' : '') + '" onclick="DR.ovdScope(\'' + k + '\')">' + l + '</button>').join('')
     + '<input id="ovdQ" class="ml-auto border border-slate-300 rounded-md px-2 py-1 text-sm w-full md:w-64" placeholder="Search order / party / quality" value="' + esc(S.ovdF.q) + '" oninput="DR.ovdSearch(this.value)">'
     + '<select class="border border-slate-300 rounded-md px-2 py-1 text-sm" onchange="DR.ovdSort(this.value)">'
-    + [['date', 'Newest order'], ['party', 'Party A-Z'], ['pending', 'Most pending'], ['fill', 'Lowest fill %']].map(([k, l]) => '<option value="' + k + '"' + (S.ovdF.sort === k ? ' selected' : '') + '>' + l + '</option>').join('')
+    + [['date', 'Newest order'], ['party', 'Party A-Z'], ['pending', 'Most pending'], ['fill', 'Lowest fill %']].concat(dv ? [['delivery', 'Earliest Delivery Date']] : []).map(([k, l]) => '<option value="' + k + '"' + (S.ovdF.sort === k ? ' selected' : '') + '>' + l + '</option>').join('')
     + '</select><button class="chip" onclick="DR.ovdCsv()">CSV</button></div>'
-    + '<div class="overflow-x-auto"><table class="w-full"><thead><tr><th class="th"></th><th class="th">Order</th><th class="th">Party</th><th class="th m-hide">Quality</th><th class="th">Item</th><th class="th r">Ordered</th><th class="th r">Dispatched</th><th class="th r">Pending</th><th class="th r m-hide">In range</th><th class="th m-hide">Status</th></tr></thead><tbody>'
+    + '<div class="overflow-x-auto"><table class="w-full"><thead><tr><th class="th"></th><th class="th">Order</th><th class="th">Party</th><th class="th m-hide">Quality</th><th class="th">Item</th>' + (dv ? '<th class="th whitespace-nowrap">Delivery</th>' : '') + '<th class="th r">Ordered</th><th class="th r">Dispatched</th><th class="th r">Pending</th><th class="th r m-hide">In range</th><th class="th m-hide">Status</th></tr></thead><tbody>'
     + (shown.length ? shown.map(o => {
       const d = cumAt(o, td), pend = Math.max(0, num(o.qty) - d), fill = o.qty ? Math.min(100, d / num(o.qty) * 100) : 0, open = !!S.ovdOpen[o.orderNo];
       let r = '<tr class="hover:bg-slate-50"><td class="td"><button class="text-slate-500" title="Day-wise dispatch" onclick="DR.ovdToggle(\'' + esc(o.orderNo) + '\')">' + (open ? '▾' : '▸') + '</button></td>'
         + '<td class="td font-semibold whitespace-nowrap">' + esc(o.orderNo) + '<div class="text-[11px] text-slate-400 font-normal">' + dmy(o.date) + (o.type ? ' · ' + esc(o.type) : '') + '</div></td>'
         + '<td class="td">' + esc(o.party || '-') + '</td><td class="td m-hide">' + esc(o.quality || '-') + '</td><td class="td">' + esc(o.item || '-') + '</td>'
+        + (dv ? '<td class="td whitespace-nowrap">' + (o.delivery ? dmy(o.delivery) + (o.delivery < td && pend > 0 && ovdOpenSt(o) ? ' <span class="text-[10px] font-bold text-rose-700">late</span>' : '') : '<span class="text-slate-300">—</span>') + '</td>' : '')
         + '<td class="td r num">' + qtyf(o.qty) + ' <span class="text-[10px] text-slate-400">' + esc(o.unit) + '</span></td>'
         + '<td class="td r num">' + qtyf(d) + '<div class="bar"><i style="width:' + fill.toFixed(1) + '%"></i></div></td>'
         + '<td class="td r num ' + (pend ? 'text-amber-700' : 'text-slate-400') + '">' + qtyf(pend) + '</td><td class="td r num m-hide">' + qtyf(inRange(o)) + '</td><td class="td m-hide text-[12px]">' + esc(o.status || '') + '</td></tr>';
       if (open){
         let run = 0;
-        r += '<tr><td class="td bg-slate-50" colspan="10">' + (o.daily.length ? '<table class="w-full md:w-1/2"><thead><tr><th class="th">Date</th><th class="th r">Dispatched</th><th class="th r">Total so far</th></tr></thead><tbody>'
+        r += '<tr><td class="td bg-slate-50" colspan="11">' + (o.daily.length ? '<table class="w-full md:w-1/2"><thead><tr><th class="th">Date</th><th class="th r">Dispatched</th><th class="th r">Total so far</th></tr></thead><tbody>'
           + o.daily.map(x => { run += x[1]; return '<tr><td class="td">' + dmy(x[0]) + '</td><td class="td r num">' + qtyf(x[1]) + '</td><td class="td r num">' + qtyf(run) + '</td></tr>'; }).join('')
           + '</tbody></table>' : '<div class="text-sm text-slate-400">Nothing dispatched yet.</div>') + '</td></tr>';
       }
       return r;
-    }).join('') : '<tr><td class="td text-center text-slate-400" colspan="10">No order matches.</td></tr>')
+    }).join('') : '<tr><td class="td text-center text-slate-400" colspan="11">No order matches.</td></tr>')
     + '</tbody></table>' + (rows.length > shown.length ? '<div class="p-3 text-center"><button class="chip" onclick="DR.ovdMore()">Show ' + Math.min(200, rows.length - shown.length) + ' more of ' + (rows.length - shown.length) + '</button></div>' : '') + '</div></details>';
 }
 
@@ -1404,8 +1448,8 @@ function ovdCsvDownload(name, head, lines){
 DR.ovdCsv = function(){
   if (!S.ovd) return;
   const td = ovdToday();
-  ovdCsvDownload('Order_vs_Dispatch', ['Order', 'Order Date', 'Type', 'Party', 'Quality', 'Item Type', 'Unit', 'Ordered', 'Dispatched', 'Pending', 'Dispatched in range', 'Status'],
-    S.ovd.orders.filter(ovdPasses).map(o => { const d = cumAt(o, td); return [o.orderNo, dmy(o.date), o.type || '', o.party || '', o.quality || '', o.item || '', o.unit, o.qty, d, Math.max(0, num(o.qty) - d), inRange(o), o.status || '']; }));
+  ovdCsvDownload('Order_vs_Dispatch', ['Order', 'Order Date', 'Delivery Date', 'Type', 'Party', 'Quality', 'Item Type', 'Unit', 'Ordered', 'Dispatched', 'Pending', 'Dispatched in range', 'Dispatched by Delivery Date', 'Status'],
+    S.ovd.orders.filter(ovdPasses).map(o => { const d = cumAt(o, td); return [o.orderNo, dmy(o.date), o.delivery ? dmy(o.delivery) : '', o.type || '', o.party || '', o.quality || '', o.item || '', o.unit, o.qty, d, Math.max(0, num(o.qty) - d), inRange(o), o.delivery ? Math.min(num(o.qty), cumAt(o, o.delivery)) : '', o.status || '']; }));
 };
 DR.ovdScoreCsv = function(){
   if (!S.ovd) return;

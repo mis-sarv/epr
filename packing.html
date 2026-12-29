@@ -2213,6 +2213,10 @@
                 <input type="date" id="ord-date">
             </div>
             <div class="form-group">
+                <label>Delivery Date <span class="required-star">*</span></label>
+                <input type="date" id="ord-delivery-date" required title="The date the party wants this order. Order vs Dispatch (Dispatch Report) measures the target against it.">
+            </div>
+            <div class="form-group">
                 <label>Order By <span class="required-star">*</span></label>
                 <input type="text" id="ord-by" placeholder="Order By" list="dl-order-by" oninput="convertToUpperCase(this)" autocomplete="off" required>
             </div>
@@ -3240,10 +3244,19 @@ async function dispatchPost(payload) {
                 // sql/PACKING_MTO_ORDER_MIGRATION.sql; a server without it has no such parameters.
                 p_order_mode: payload.orderMode || 'MTS', p_mto_order_no: payload.mtoOrderNo || null,
                 // MTO PO No. (sql/PACKING_MTO_PO_MIGRATION.sql)
-                p_po_no: payload.poNo || null
+                p_po_no: payload.poNo || null,
+                // Delivery Date (optional; sql/PACKING_ORDER_DELIVERY_DATE_MIGRATION.sql)
+                p_delivery_date: payload.deliveryDate || null
             };
-            var missingFn = function(err) { return err && /PGRST202|function .* does not exist|Could not find the function|p_order_mode|p_po_no/i.test(err.message || ''); };
+            var missingFn = function(err) { return err && /PGRST202|function .* does not exist|Could not find the function|p_order_mode|p_po_no|p_delivery_date/i.test(err.message || ''); };
             var { data, error } = await supabaseClient.rpc('save_order', saveOrderArgs);
+            if (missingFn(error)) {
+                // Delivery Date migration not run yet: retry without p_delivery_date (everything else is saved, the date is not)
+                delete saveOrderArgs.p_delivery_date;
+                var r0 = await supabaseClient.rpc('save_order', saveOrderArgs);
+                data = r0.data; error = r0.error;
+                if (data && data.success && payload.deliveryDate) data.deliveryNotSaved = true;
+            }
             if (missingFn(error)) {
                 // PO migration not run yet: retry without p_po_no (MTO / MTS still saved, the PO No. is not)
                 delete saveOrderArgs.p_po_no;
@@ -3935,7 +3948,11 @@ function pkBreakdownFromItems(items) {
     return out;
 }
 
+// Delivery Date: the column exists once sql/PACKING_ORDER_DELIVERY_DATE_MIGRATION.sql has run
+// (a row from the server then carries the key, even when empty).
+window._pkDelivOk = window._pkDelivOk || false;
 function mapOrders(rows) {
+    if (rows && rows.length && Object.prototype.hasOwnProperty.call(rows[0], 'delivery_date')) window._pkDelivOk = true;
     return (rows||[]).map(function(o) {
         return {
             status: o.status, orderNo: o.order_no, orderDate: o.order_date, orderBy: o.order_by,
@@ -3947,6 +3964,7 @@ function mapOrders(rows) {
             reviewTime: o.review_time, orderType: o.order_type, privateMarka: o.private_marka,
             orderMode: o.order_mode || '', mtoOrderNo: o.mto_order_no || '',   // MTO / MTS + the Order Form order it was made from
             poNo: o.po_no || '',                                               // MTO: buyer PO No. (printed on the slip PDF)
+            deliveryDate: o.delivery_date || '',                               // optional Delivery Date (sql/PACKING_ORDER_DELIVERY_DATE_MIGRATION.sql)
             createdAt: o.created_at || ''      // entry time: Quick Pack sorts newest order first (qpSortOrders_)
         };
     });
@@ -12943,6 +12961,17 @@ async function ordFillClosedBy_() {
     } catch (e) {}
 }
 
+// Delivery Date cell of the Orders table: the date, red + "late" when it has passed and the order is still open.
+function ordDeliveryCell_(o, st) {
+    var d = String(o.deliveryDate || '').slice(0, 10);
+    if (!d) return '-';
+    var open = st === 'PENDING' || st === 'IN PROGRESS' || st === 'PARTIAL HOLD';
+    var today = new Date(); today = today.getFullYear() + '-' + ('0' + (today.getMonth() + 1)).slice(-2) + '-' + ('0' + today.getDate()).slice(-2);
+    var late = open && Number(o.pendingOrder) > 0 && d < today;
+    return '<span' + (late ? ' style="color:#dc2626;font-weight:700;" title="Delivery date has passed and the order is still open"' : '') + '>' +
+        escapeHtmlJs(formatSlipDate(d)) + (late ? ' · late' : '') + '</span>';
+}
+
 // The table of the current page (allOrders). fullTotals = the TOTAL row can
 // use the sums of every matching row (filter index); else page sums only.
 function ordRenderTable(fullTotals) {
@@ -12973,6 +13002,7 @@ function ordRenderTable(fullTotals) {
             '<td>' + dash(o.reviewOrder) + '</td>' +
             '<td style="font-weight:700;color:var(--primary);">' + escapeHtmlJs(o.orderNo) + '</td>' +
             '<td>' + escapeHtmlJs(o.orderDate ? formatSlipDate(String(o.orderDate).slice(0, 10)) : '-') + '</td>' +
+            '<td>' + ordDeliveryCell_(o, st) + '</td>' +
             '<td>' + dash(o.orderBy) + '</td>' +
             '<td style="font-weight:600;">' + dash(o.partyName) + '</td>' +
             '<td>' + dash(o.subDealerName) + '</td>' +
@@ -13001,7 +13031,7 @@ function ordRenderTable(fullTotals) {
     }
     var totRow = function(lbl, b, bg) {
         return '<tr style="background:' + bg + ';font-weight:700;">' +
-            '<td colspan="' + (canSt ? 15 : 14) + '">' + lbl + (b.canc ? ' <span style="font-weight:600;color:#b91c1c;">· Cancelled / Closed balance ' + fmt(b.canc) + ' (not pending)</span>' : '') + '</td>' +
+            '<td colspan="' + (canSt ? 16 : 15) + '">' + lbl + (b.canc ? ' <span style="font-weight:600;color:#b91c1c;">· Cancelled / Closed balance ' + fmt(b.canc) + ' (not pending)</span>' : '') + '</td>' +
             '<td class="num">' + fmt(b.qty) + '</td>' +
             '<td class="num">' + fmt(b.packed) + '</td>' +
             '<td class="num">' + fmt(b.pend) + '</td><td></td></tr>';
@@ -13014,7 +13044,7 @@ function ordRenderTable(fullTotals) {
         ordStatusBarHtml(canSt) +
         '<div class="ord-t-wrap"><table class="pending-table ord-table"><thead><tr>' +
         (canSt ? '<th class="ord-t-pick"><input type="checkbox" id="ord-pick-all" onchange="ordPickAll(this.checked)" title="Select every row on this page"></th>' : '') +
-        '<th></th><th>Type</th><th>Review</th><th>Order No</th><th>Date</th><th>Order By</th>' +
+        '<th></th><th>Type</th><th>Review</th><th>Order No</th><th>Date</th><th>Delivery</th><th>Order By</th>' +
         '<th>Party</th><th>Sub Dealer</th><th>Shipping Party</th><th>Transport / Deliver</th><th>Address</th>' +
         '<th>Quality</th><th>Item</th><th>Marka</th><th class="num">Qty</th><th class="num">Packed</th><th class="num">Pending</th><th>Status</th>' +
         '</tr></thead><tbody>' + rows + totals + '</tbody></table></div>' + pag;
@@ -13188,6 +13218,8 @@ async function fetchOrdersPage(forceIndex) {
                 '<select class="og-transport-dest"' + unlockAttr + '>' + transportDestOptionsHtml(p.transportType, p.deliverDestination) + '</select></div>' +
                 '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Transporter Name</label>' +
                 '<input type="text" class="og-transporter" value="' + escapeHtmlAttr(p.transporterName || '') + '" list="dl-ord-transporter" autocomplete="off"' + unlockAttr + ' oninput="this.value=this.value.toUpperCase()"></div>' +
+                (window._pkDelivOk ? '<div><label style="font-weight:700;font-size:10px;color:#64748b;">Delivery Date' + (p.deliveryDate ? ' *' : '') + '</label>' +
+                '<input type="date" class="og-delivery" data-had="' + (p.deliveryDate ? '1' : '') + '" value="' + escapeHtmlAttr(String(p.deliveryDate || '').slice(0, 10)) + '"' + unlockAttr + '></div>' : '') +
             '</div>';
 
             // Sub-orders table
@@ -13379,6 +13411,10 @@ async function saveOrderGroup(baseNo) {
     var transportType = _td.transportType;
     var destination = _td.deliverDestination;
     var transporter = (card.querySelector('.og-transporter') || {}).value || '';
+    var delivEl = card.querySelector('.og-delivery');   // only drawn once the database has delivery_date
+    var delivery = delivEl ? (delivEl.value || null) : undefined;
+    // an order that has a Delivery Date keeps one (it may be changed, not cleared); an old order without one is not forced
+    if (delivEl && !delivEl.value && delivEl.getAttribute('data-had')) { alert('Delivery Date cannot be empty.'); delivEl.focus(); return; }
 
     var rows = card.querySelectorAll('tbody tr[data-order-no]');
     var errors = [];
@@ -13438,7 +13474,7 @@ async function saveOrderGroup(baseNo) {
         for (var i = 0; i < updates.length; i++) {
             var u = updates[i];
             if (u.isNew) {
-                var { error: insErr } = await supabaseClient.from('orders').insert({
+                var { error: insErr } = await supabaseClient.from('orders').insert(Object.assign({
                     order_no: u.orderNo, party_name: party, sub_dealer_name: subDealer,
                     address: address, shipping_party_name: shippingParty, mob: mob,
                     order_type: orderType, transport_type: transportType,
@@ -13446,7 +13482,7 @@ async function saveOrderGroup(baseNo) {
                     quality: u.quality, item: u.item,
                     quantity: u.qty, status: u.status, private_marka: u.marka,
                     order_date: new Date().toISOString().slice(0, 10)
-                });
+                }, delivery !== undefined ? { delivery_date: delivery } : {}));
                 if (insErr) saveErrors.push(u.orderNo + ': ' + insErr.message);
             } else {
                 var updateObj = { party_name: party, sub_dealer_name: subDealer,
@@ -13455,6 +13491,7 @@ async function saveOrderGroup(baseNo) {
                     deliver_destination: destination, transporter_name: transporter,
                     quantity: u.qty, status: u.status, private_marka: u.marka,
                     updated_at: new Date().toISOString() };
+                if (delivery !== undefined) updateObj.delivery_date = delivery;
                 // Only update quality/item if NOT locked (no packing slips)
                 var qualSel = card.querySelector('tr[data-order-no="' + u.orderNo + '"] .so-quality');
                 if (qualSel && qualSel.tagName !== 'SPAN' && !qualSel.disabled) {
@@ -13533,6 +13570,7 @@ function showOrderForm(order) {
         noInput.readOnly = true;
         noInput.style.background = '#f1f5f9';
         document.getElementById('ord-date').value       = order.orderDate || '';
+        document.getElementById('ord-delivery-date').value = String(order.deliveryDate || '').slice(0, 10);
         document.getElementById('ord-by').value          = order.orderBy || '';
         document.getElementById('ord-party').value       = order.partyName || '';
         document.getElementById('ord-sub-dealer').value  = order.subDealerName || '';
@@ -13568,6 +13606,7 @@ function showOrderForm(order) {
             noInput.value = nextNo;
         });
         document.getElementById('ord-date').valueAsDate = new Date();
+        document.getElementById('ord-delivery-date').valueAsDate = new Date();   // compulsory; today unless the user picks another day
         document.getElementById('ord-by').value = '';
         document.getElementById('ord-party').value = '';
         document.getElementById('ord-sub-dealer').value = '';
@@ -14646,6 +14685,10 @@ async function handleSaveOrder() {
     if (!review) { alert('Please select Review Order.'); document.getElementById('ord-review').focus(); return; }
     var ordType = document.getElementById('ord-type').value;
     if (!ordType) { alert('Please select the Bill Type.'); document.getElementById('ord-type').focus(); return; }
+    var delivEl_ = document.getElementById('ord-delivery-date');
+    if (!delivEl_.value) { alert('Please select the Delivery Date.'); delivEl_.focus(); return; }
+    var orderDt_ = document.getElementById('ord-date').value;
+    if (orderDt_ && delivEl_.value < String(orderDt_).slice(0, 10) && !confirm('Delivery Date (' + delivEl_.value + ') is BEFORE the Order Date (' + String(orderDt_).slice(0, 10) + ').\n\nSave anyway?')) { delivEl_.focus(); return; }
 
     // Collect and validate all quality rows
     var qualityRows = getQualityRows();
@@ -14697,6 +14740,7 @@ async function handleSaveOrder() {
         action:             isEdit ? 'updateOrder' : 'saveOrder',
         orderNo:            baseOrderNo,
         orderDate:          document.getElementById('ord-date').value,
+        deliveryDate:       document.getElementById('ord-delivery-date').value || '',
         orderBy:            document.getElementById('ord-by').value,
         partyName:          party,
         subDealerName:      document.getElementById('ord-sub-dealer').value,
@@ -14730,6 +14774,9 @@ async function handleSaveOrder() {
             var successMsg = result.action === 'updated' ? 'Updated!' : 'Saved!';
             if (result.orderNos && result.orderNos.length > 1) {
                 successMsg += ' (' + result.orderNos.join(', ') + ')';
+            }
+            if (result.deliveryNotSaved && typeof showToast === 'function') {
+                showToast('Order saved, but the Delivery Date could not be stored: run sql/PACKING_ORDER_DELIVERY_DATE_MIGRATION.sql');
             }
             if (result.mtoNotSaved && typeof showToast === 'function') {
                 showToast('Order saved, but the Order Type / PO No. could not be stored — run sql/PACKING_MTO_PO_MIGRATION.sql');
@@ -14853,6 +14900,7 @@ function editOrder(orderNo) {
 
     // Fill common fields from first order
     document.getElementById('ord-date').value = first.orderDate || '';
+    document.getElementById('ord-delivery-date').value = String(first.deliveryDate || '').slice(0, 10);
     document.getElementById('ord-by').value = first.orderBy || '';
     document.getElementById('ord-party').value = first.partyName || '';
     document.getElementById('ord-sub-dealer').value = first.subDealerName || '';
