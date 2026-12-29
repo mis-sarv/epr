@@ -17042,7 +17042,41 @@ window.deleteMasterSupplier=async function(id){
 /* ================================================================
    MASTER DATA — Employee Master (Full Implementation)
 ================================================================ */
+
+/* ── EMPLOYEE MASTER = HR & PAYROLL LIST (2026-12-29, sql/HR_EMPLOYEE_MASTER_MERGE_MIGRATION.sql) ──
+   The real list is HR's (hr_employees, full record, Unit-wise). The ERP table "employees" is a COPY kept by the server (trigger) from HR: name, designation,
+   department, mobile, active, unit. Once the SQL has run (the rows carry hr_status) the Employee Master tab shows that common list; Add / Edit open HR & Payroll
+   (new tab) and the PR form's Add New Employee popup makes an HR employee (emp_master_quick_add). Before the SQL the old Add / Edit / Delete still work. */
+let sarvEmpMerged_=false;
+const sarvEmpHrOk_=()=>{try{return typeof SARV_GATE!=='undefined'&&SARV_GATE.can&&SARV_GATE.can('HOME_HR_PAYROLL');}catch(e){return false;}};
+async function sarvEmpHrUrl_(code,ukey){
+  let u=ukey==='U1'?'1':ukey==='U2'?'2':'';
+  if(!u){try{const st=await sarvUserStore_();u=st==='STORE 1'?'1':'2';}catch(e){}}
+  return 'hr-payroll.html?'+(u?'unit='+u+'&':'')+(code?'emp='+encodeURIComponent(code):'new=1')+'#employees';
+}
+window.sarvEmpOpenHr_=async function(code,ukey){
+  if(!sarvEmpHrOk_()){showToast('Employees are kept in HR & Payroll. Ask the HR team (HR & Payroll access) to add or change them.','warn');return;}
+  window.open(await sarvEmpHrUrl_(code,ukey),'_blank');
+};
+function sarvEmpMergeUi_(){
+  const m=byId('me_mergedBox'),l=byId('me_legacyBox');
+  if(m)m.style.display=sarvEmpMerged_?'':'none';
+  if(l)l.style.display=sarvEmpMerged_?'none':'';
+  const b=byId('me_hrAddBtn');if(b)b.style.display=sarvEmpHrOk_()?'':'none';
+  const n=byId('me_hrNoAcc');if(n)n.style.display=sarvEmpHrOk_()?'none':'';
+}
+async function sarvEmpQuickAdd_(code,name,desig,dept,contact){
+  let tok='';try{tok=localStorage.getItem(SARV_SSO_TOKEN_KEY)||'';}catch(e){}
+  const r=await SB.rpc('emp_master_quick_add',{p_token:tok,p_code:code,p_name:name,p_designation:desig||null,p_department:dept||null,p_contact:contact||null});
+  if(r.error)throw r.error;
+  const d=r.data||{};
+  if(d.success===false)throw new Error(d.error==='CODE_EXISTS'?'This Employee Code already exists.':d.error==='BAD_CODE'?'This Employee Code is not valid.':d.error==='NAME_REQUIRED'?'Person Name is required.':(d.error||'Not saved'));
+  return d;
+}
 function refreshEmployeeDatalist(employees){
+  employees=employees||[];
+  if(employees.length)sarvEmpMerged_=('hr_status' in employees[0]);   // the server copy of HR (the merge SQL has run)
+  employees=employees.filter(e=>e&&e.is_active!==false);        // the pick lists offer active employees only (the common list also holds the IN-ACTIVE ones of HR)
   sarvEmployeeCatalog=employees;
   const codeList=byId('dl-emp-codes');
   const nameList=byId('dl-emp-names');
@@ -17093,13 +17127,20 @@ document.addEventListener('focusin',e=>{if(e.target&&e.target.id==='p_reqEmpCode
 window.loadEmployeeMaster=async function(){
   const tb=byId('employeeMasterBody'),cnt=byId('employeeMasterCount');
   if(!tb)return;
-  if(!SB_READY){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:#f59e0b;">Supabase not configured</td></tr>';return;}
-  tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:#94a3b8;">Loading...</td></tr>';
+  if(!SB_READY){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#f59e0b;">Supabase not configured</td></tr>';return;}
+  tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#94a3b8;">Loading...</td></tr>';
   try{
-    const{data,error}=await SB.from('employees').select('*').order('emp_code');
-    if(error)throw error;
-    sarvEmployeeMasterRows=data||[];
+    // the common list is more than 1000 rows: read it in pages
+    const all=[];
+    for(let from=0;;from+=1000){
+      const{data,error}=await SB.from('employees').select('*').order('emp_code').range(from,from+999);
+      if(error)throw error;
+      all.push(...(data||[]));
+      if(!data||data.length<1000)break;
+    }
+    sarvEmployeeMasterRows=all;
     refreshEmployeeDatalist(sarvEmployeeMasterRows);
+    sarvEmpMergeUi_();
     renderEmployeeMasterTable();
   }catch(e){
     if(e?.message?.includes('does not exist')||e?.code==='42P01'){
@@ -17114,8 +17155,8 @@ window.renderEmployeeMasterTable=function(){
   const rows=!q?sarvEmployeeMasterRows:sarvEmployeeMasterRows.filter(e=>
     sarvSearchMatch([e.emp_code,e.person_name,e.designation,e.department,e.contact_no],q));
   if(cnt)cnt.textContent=q?rows.length+' of '+sarvEmployeeMasterRows.length+' employees':rows.length+' employees';
-  if(!sarvEmployeeMasterRows.length){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:#94a3b8;">No employees yet — Add above</td></tr>';return;}
-  if(!rows.length){tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:20px;color:#94a3b8;">No employee matches this search.</td></tr>';return;}
+  if(!sarvEmployeeMasterRows.length){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#94a3b8;">No employees yet — Add above</td></tr>';return;}
+  if(!rows.length){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#94a3b8;">No employee matches this search.</td></tr>';return;}
   tb.innerHTML=rows.map((e,i)=>`<tr data-id="${escText(e.id)}" style="border-bottom:1px solid #f1f5f9;font-size:11px;">
       <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
       <td style="padding:5px 6px;font-weight:800;color:#6d28d9;">${escText(e.emp_code)}</td>
@@ -17123,18 +17164,20 @@ window.renderEmployeeMasterTable=function(){
       <td style="padding:5px 6px;color:#475569;">${escText(e.designation||'—')}</td>
       <td style="padding:5px 6px;">${escText(e.department||'—')}</td>
       <td style="padding:5px 6px;">${escText(e.contact_no||'—')}</td>
+      <td style="padding:5px 6px;">${escText(e.unit||'—')}</td>
       <td style="padding:5px 6px;text-align:center;">
         <span style="background:${e.is_active?'#dcfce7':'#fee2e2'};color:${e.is_active?'#166534':'#dc2626'};border-radius:99px;padding:2px 8px;font-size:10px;font-weight:700;">${e.is_active?'Active':'Inactive'}</span>
       </td>
       <td style="padding:5px 6px;text-align:center;white-space:nowrap;">
-        ${isAdmin()?`<button onclick="editEmployee('${e.id}')" style="background:#f5f3ff;border:1px solid #c4b5fd;color:#6d28d9;border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;margin-right:3px;" title="Edit (Admin)">✎</button>`:''}
+        ${sarvEmpMerged_?(sarvEmpHrOk_()?`<button onclick="sarvEmpOpenHr_('${escText(e.emp_code)}','${escText(e.ukey||'')}')" style="background:#f5f3ff;border:1px solid #c4b5fd;color:#6d28d9;border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;" title="Edit in HR & Payroll">✎ HR</button>`:'<span style="color:#cbd5e1;">—</span>'):`${isAdmin()?`<button onclick="editEmployee('${e.id}')" style="background:#f5f3ff;border:1px solid #c4b5fd;color:#6d28d9;border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;margin-right:3px;" title="Edit (Admin)">✎</button>`:''}
         ${sarvCan('DELETE')?`<button onclick="deleteEmployee('${e.id}')" style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:4px;padding:2px 7px;font-size:10px;cursor:pointer;" title="Delete">✕</button>`:''}
-        ${!isAdmin()&&!sarvCan('DELETE')?'<span style="color:#cbd5e1;">—</span>':''}
+        ${!isAdmin()&&!sarvCan('DELETE')?'<span style="color:#cbd5e1;">—</span>':''}`}
       </td>
     </tr>`).join('');
 };
 
 window.addMasterEmployee=async function(){
+  if(sarvEmpMerged_){sarvEmpOpenHr_('');return;}
   const code=(byId('me_empCode')?.value||'').trim().toUpperCase();
   const name=(byId('me_personName')?.value||'').trim().toUpperCase();
   if(!code){showToast('Employee Code required!','error');byId('me_empCode')?.focus();return;}
@@ -17375,6 +17418,11 @@ async function savePrAddEmployee(){
   const btn=byId('p_aeSaveBtn');
   if(btn){btn.disabled=true;btn.textContent='Saving...';}
   try{
+    if(sarvEmpMerged_){
+      // the Employee Master is HR's list: the new person is an HR employee of the user's unit (the server copies it into the ERP list)
+      try{await sarvEmpQuickAdd_(code,name,(byId('p_aeDesignation')?.value||'').trim(),byId('p_aeDepartment')?.value||'',(byId('p_aeContactNo')?.value||'').trim());}
+      catch(e){showToast(e.message||'Not saved','warn');byId('p_aeEmpCode')?.focus();return;}
+    }else{
     const chk=await SB.from('employees').select('id').eq('emp_code',code).maybeSingle();
     if(chk.error)throw chk.error;
     if(chk.data){showToast(`Employee Code "${code}" already exists!`,'warn');byId('p_aeEmpCode')?.focus();return;}
@@ -17387,6 +17435,7 @@ async function savePrAddEmployee(){
       is_active:   true
     });
     if(error)throw error;
+    }
     showToast(`"${name}" (${code}) added to Employee Master!`);
     await loadEmployeeMaster();   // refreshes the code datalist + sarvEmployeeCatalog
     closePrAddEmployeeModal();
@@ -17412,6 +17461,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    that is no longer in it is kept as an extra option, so opening and saving never changes it by itself. */
 let sarvEmpEditId=null;
 window.editEmployee=function(id){
+  if(sarvEmpMerged_){const r=sarvEmployeeMasterRows.find(x=>String(x.id)===String(id));if(r)sarvEmpOpenHr_(r.emp_code,r.ukey);return;}
   if(!isAdmin()){showToast('Only the Admin can edit an employee','warn');return;}
   const e=sarvEmployeeMasterRows.find(x=>String(x.id)===String(id));
   if(!e){showToast('This employee is not in the list any more. Refresh.','warn');return;}
@@ -17463,6 +17513,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 window.deleteEmployee=async function(id){
+  if(sarvEmpMerged_){showToast('Employees are not deleted here. In HR & Payroll set the status to IN-ACTIVE / LEFT.','warn');return;}
   if(!sarvCan('DELETE'))return sarvDeny('DELETE');
   if(!confirm('Delete this employee?'))return;
   if(!SB_READY)return;

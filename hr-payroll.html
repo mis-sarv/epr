@@ -517,6 +517,15 @@ const VIEWS = [
     await loadEmployees();
     window.addEventListener('hashchange', route);
     route();
+    /* opened from ERP › Masters › Employee Master (?emp=CODE: that employee's form, ?new=1: a new employee) */
+    try {
+      const qp = new URLSearchParams(location.search), oc = qp.get('emp') || '', on = qp.get('new');
+      if ((oc || on) && can('HR_EMPLOYEES')) {
+        const q2 = new URLSearchParams(location.search); q2.delete('emp'); q2.delete('new');
+        history.replaceState(null, '', location.pathname.split('/').pop() + (q2.toString() ? '?' + q2 : '') + '#employees');
+        setTimeout(() => { if (oc && !S.empMap[oc]) { toast('Employee ' + oc + ' is not in ' + HR_UNIT_LABEL + '. Choose the other unit.', 'warn'); return; } editEmployee(oc || ''); }, 400);
+      }
+    } catch (e) { /* the list opens as usual */ }
   } catch (e) {
     if (e.setup) showSetup(e.detail); else showFatal(e.message || String(e));
   } finally {

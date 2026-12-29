@@ -11088,7 +11088,7 @@ async function mobInAll_(build,values,size){
         const [iq, mq, eq, cq] = await Promise.all([
             mobReadAll_(() => SB.from('items').select('*').order('name').order('id')),   // '*': is_active rides along (an Inactive item is not offered on a new PR); ALL of them (2700+), a plain read gave the first 1000
             SB.from('machines').select('*').order('machine_name'),     // "*": unit rides along
-            SB.from('employees').select('emp_code,person_name,designation,department,contact_no').order('emp_code'),
+            SB.from('employees').select('emp_code,person_name,designation,department,contact_no').or('is_active.is.null,is_active.eq.true').order('emp_code'),   // the common list also holds HR's IN-ACTIVE people
             SB.from('category_purchasers').select('category,purchaser_name')
         ]);
         if(!iq.error) prmItemMaster = (iq.data || []).filter(i => i && i.is_active !== false);

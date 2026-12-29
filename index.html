@@ -1465,7 +1465,16 @@
                 <!-- ═══ EMPLOYEE MASTER SUB-TAB ═══ -->
                 <div id="employeeMasterSub" style="display:none;">
                     <!-- Add Employee Form -->
-                    <div data-md-top style="background:#fdf4ff; border:1px solid #d8b4fe; border-radius:8px; padding:12px; margin-bottom:12px;">
+                    <!-- ONE common list with HR & Payroll (sql/HR_EMPLOYEE_MASTER_MERGE_MIGRATION.sql): shown instead of the Add form once the SQL has run -->
+                    <div id="me_mergedBox" data-md-top style="display:none; background:#f5f3ff; border:1px solid #c4b5fd; border-radius:8px; padding:12px; margin-bottom:12px;">
+                        <div style="font-size:11px; font-weight:700; color:#6d28d9; text-transform:uppercase; margin-bottom:6px;">Employee Master = HR &amp; Payroll employees (one common list)</div>
+                        <div style="font-size:12px; color:#475569; line-height:1.5;">This list is the HR &amp; Payroll employee list (the same people, name, designation, department, mobile and Active status). A new person or a change is made in <b>HR &amp; Payroll &rsaquo; Employees</b> and shows here by itself. Inactive HR employees are listed here too but are not offered in the pick lists.</div>
+                        <div style="margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                            <button id="me_hrAddBtn" class="btn btn-primary" onclick="sarvEmpOpenHr_('')" style="height:30px; font-size:11px; padding:0 16px; background:linear-gradient(135deg,#6d28d9,#7c3aed);">Add New Employee (HR &amp; Payroll)</button>
+                            <span id="me_hrNoAcc" style="display:none; font-size:11px; color:#b45309;">You do not have HR &amp; Payroll access: ask the HR team to add or change an employee.</span>
+                        </div>
+                    </div>
+                    <div id="me_legacyBox" data-md-top style="background:#fdf4ff; border:1px solid #d8b4fe; border-radius:8px; padding:12px; margin-bottom:12px;">
                         <div style="font-size:11px; font-weight:700; color:#6d28d9; text-transform:uppercase; margin-bottom:8px;">Add New Employee</div>
                         <div style="display:grid; grid-template-columns:repeat(5,1fr); gap:8px;">
                             <div class="form-group" style="margin:0;">
@@ -1515,12 +1524,13 @@
                                 <th style="padding:6px; width:22%;">Person Name</th>
                                 <th style="padding:6px; width:18%;">Designation</th>
                                 <th style="padding:6px; width:16%;">Department</th>
-                                <th style="padding:6px; width:14%;">Contact No.</th>
+                                <th style="padding:6px; width:12%;">Contact No.</th>
+                                <th style="padding:6px; width:7%;">Unit</th>
                                 <th style="padding:6px; width:8%;">Status</th>
                                 <th style="padding:6px; width:8%;">Actions</th>
                             </tr></thead>
                             <tbody id="employeeMasterBody">
-                                <tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">Loading employees...</td></tr>
+                                <tr><td colspan="9" style="text-align:center; padding:20px; color:#94a3b8;">Loading employees...</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -4380,7 +4390,7 @@
 <script src="fabric-fields.js?v=20261218h"></script>
 <script src="brand-fields.js?v=20261218a"></script>
 <script src="packing-slip-style.js?v=20261224a"></script>
-<script src="store-core.js?v=20261229e"></script>
+<script src="store-core.js?v=20261229f"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
