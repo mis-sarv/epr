@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261225a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
@@ -270,7 +270,7 @@ textarea.inp{resize:vertical;display:block}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" style="display:none"></div>
 <div class="toast" id="toast"></div>
 
-<script src="fms-flows-gate.js?v=20261229b"></script>
+<script src="fms-flows-gate.js?v=20261229c"></script>
 <script src="fms-followup.js?v=20261229c"></script>
 <script src="fms-manual.js?v=20261216a"></script>
 <script src="fms-docs.js?v=20261216a"></script>
@@ -727,8 +727,8 @@ const HOME_MS = 5 * 60000;   // the home counts: four reports, so less often
 const S = { prog: {}, fail: {}, calls: {}, flow: null, view: 'list', quick: 'all', showDead: false, fx: {}, fu: {}, rows: {}, err: {}, at: {}, run: {}, ev: [], cfg: null, me: null, maintFrom: null, sig: '', pushed: false, gen: 0 };
 
 /* ── load ── */
-const GATE_FLOW = { ginward: 1, storeout: 1, dispatchout: 1, wasteout: 1, visitor: 1, returnable: 1 };
-const SQL_OF = f => f === 'wasteout' ? 'sql/FMS_TRACKING_WASTE_OUT_MIGRATION.sql' : f === 'stransfer' ? 'sql/FMS_TRACKING_STORE_TRANSFER_MIGRATION.sql' : f === 'shutdown' ? 'sql/FMS_TRACKING_SHUTDOWN_MIGRATION.sql' : GATE_FLOW[f] ? 'sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql' : FLOWS[f].complaint ? 'sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql' : 'sql/FMS_TRACKING_MIGRATION.sql';
+const GATE_FLOW = { ginward: 1, storeout: 1, dispatchout: 1, wasteout: 1, visitor: 1, returnable: 1, housekeeping: 1 };
+const SQL_OF = f => f === 'housekeeping' ? 'sql/FMS_TRACKING_HOUSEKEEPING_MIGRATION.sql' : f === 'wasteout' ? 'sql/FMS_TRACKING_WASTE_OUT_MIGRATION.sql' : f === 'stransfer' ? 'sql/FMS_TRACKING_STORE_TRANSFER_MIGRATION.sql' : f === 'shutdown' ? 'sql/FMS_TRACKING_SHUTDOWN_MIGRATION.sql' : GATE_FLOW[f] ? 'sql/FMS_TRACKING_GATE_FLOWS_MIGRATION.sql' : FLOWS[f].complaint ? 'sql/FMS_TRACKING_COMPLAINT_MIGRATION.sql' : 'sql/FMS_TRACKING_MIGRATION.sql';
 function ask(f, o) { return askWith(f, $('fFrom').value, $('fTo').value, $('fUnit').value, o); }
 // ONE database call for one date window
 function askOnce(f, from, to, unit) {
@@ -737,6 +737,7 @@ function askOnce(f, from, to, unit) {
   if (f === 'storeout') return rpc('fmt_store_out', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
   if (f === 'dispatchout' || f === 'wasteout') return rpc('fmt_dispatch_out', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });   // one report, split by FLOW_KEEP
   if (f === 'visitor') return rpc('fmt_visitor', { p_from: from, p_to: to, p_gate: unit ? 'G' + unit : null });
+  if (f === 'housekeeping') return rpc('fmt_housekeeping', { p_from: from, p_to: to, p_unit: unit ? 'Unit-' + unit : null });
   if (f === 'shutdown') return rpc('fmt_shutdown', { p_from: from, p_to: to, p_unit: unit ? 'UNIT-' + unit : null });
   if (f === 'stransfer') return rpc('fmt_store_transfer', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });
   if (f === 'returnable') return rpc('fmt_returnable', { p_from: from, p_to: to, p_store: unit ? 'STORE ' + unit : null });

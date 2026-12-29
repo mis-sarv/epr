@@ -800,7 +800,7 @@ async function dupInwardAfter_(a,no,recId){
   const u=a.unload;
   if(u)await quiet('Unloader mark',async()=>{
     if(u.viaGate){
-      const r=await SB.from('inward_entries').update({unload_info:{name:u.name,emp_code:u.empCode,contact_no:u.contact,designation:u.designation,department:u.department,at:u.at,request_no:u.requestNo,approval_id:null,photo_count:u.photoCount,remarks:u.remarks,via:u.viaBypass?'BYPASS':'GATE'}}).eq('id',recId);
+      const r=await SB.from('inward_entries').update({unload_info:{name:u.name,emp_code:u.empCode,contact_no:u.contact,designation:u.designation,department:u.department,at:u.at,request_no:u.requestNo,approval_id:null,photo_count:u.photoCount,remarks:u.remarks,via:u.viaBypass?'BYPASS':'GATE',ul_bill:u.ulBill||undefined}}).eq('id',recId);
       if(r.error)throw r.error;
     }else await ulRpc_('ul_mark_used',{p_signature:a.sig,p_doc_no:no,p_inward_id:recId});
   });
@@ -4959,7 +4959,8 @@ function unloadInfoFrom_(src){
   if(!a.name)return null;
   return {name:a.name,empCode:a.emp_code||'',contact:a.contact_no||'',designation:a.designation||'',
     department:a.department||'',at:a.at||src.decided_at||'',requestNo:src.request_no||'',
-    approvalId:src.approval_id||(src.approver?src.id:null)||null,photoCount:pNum(src.photo_count),remarks:src.remarks||''};
+    approvalId:src.approval_id||(src.approver?src.id:null)||null,photoCount:pNum(src.photo_count),remarks:src.remarks||'',
+    ulBill:(src.ul_bill&&typeof src.ul_bill==='object')?src.ul_bill:null};   // UNLOADING BILL (inwUlBillOf_): kept on the record so a PDF made again prints it
 }
 /* The fields of the Inward header that are not in inwardApprovalPayload_,
    kept so a draft loaded back is complete (inwDraftLoad_ restores them). */
@@ -5178,7 +5179,7 @@ async function unloadMarkUsed_(rows,docNo,inwardId){
     try{
       const r=await SB.from('inward_entries').update({unload_info:{name:u.name,emp_code:u.empCode,contact_no:u.contact,
         designation:u.designation,department:u.department,at:u.at,request_no:u.requestNo,approval_id:null,
-        photo_count:u.photoCount,remarks:u.remarks,via:u.viaBypass?'BYPASS':'GATE'}}).eq('id',inwardId);
+        photo_count:u.photoCount,remarks:u.remarks,via:u.viaBypass?'BYPASS':'GATE',ul_bill:u.ulBill||undefined}}).eq('id',inwardId);
       if(r.error)throw r.error;
     }catch(e){console.warn('[SARV] Gate Unloader details not stored on the Inward:',e.message||e);}
     return;
@@ -8029,7 +8030,7 @@ function sarvFinishLogin_(){
    "the button showed on Home but the app didn't open" can never happen. */
 const SARV_APP_KEYS=['HOME_ERP_APP','HOME_PR','HOME_PO','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_REPORTS',
   'HOME_TRACKER','HOME_MASTER','HOME_REPAIR','HOME_PRODUCTION','HOME_PRINTING_LOT',
-  'HOME_TRIMS','HOME_APPROVAL_APP','HOME_COMPLAINT_APP','HOME_PACKING','HOME_ORDER_FORM','HOME_SHEET_LINKS',
+  'HOME_TRIMS','HOME_APPROVAL_APP','HOME_COMPLAINT_APP','HOME_HOUSEKEEPING_APP','HOME_PACKING','HOME_ORDER_FORM','HOME_SHEET_LINKS',
   'HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_MY_REQUESTS','HOME_DISPATCH_REPORT','HOME_HR_PAYROLL','HOME_EMPLOYEE_DATA','HOME_UNLOADER','HOME_ISSUER','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_BYPASS',
   'HOME_YARN_UNLOADING','HOME_SOP_MASTER','HOME_CATALOG_MAKER','HOME_PRICE_LIST','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER',
   'HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_GATE2','HOME_GATE1','HOME_WASTE_SALE','HOME_FMS_TRACKING','HOME_AMAZON_BARCODE','HOME_DESIGN_FRAMES','HOME_WAREHOUSE_STOCK','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_PRINT_CHECKLIST','HOME_SCANNER_APP','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP','HOME_PDF_VIEWER','HOME_PREVIOUS_STOCK','HOME_STOCK_VIEW_S1','HOME_STOCK_VIEW_S2','HOME_STOCK_VIEW_ALL'];
@@ -9055,6 +9056,9 @@ const SARV_TABS=[
   {key:'HOME_TT_PLANACTUAL',label:'Plan vs Actual',hint:'Task › activity-wise planned vs actual, summary, TAT',def:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN'],lock:['ADMIN_PIN']},
   {key:'HOME_APPROVAL_APP',label:'Approval App',def:'ALL'},
   {key:'HOME_COMPLAINT_APP',label:'Complaint App',hint:'Machine / fabric complaints and Notice Board (opens from the launcher)',def:'ALL'},
+  {key:'HOME_HOUSEKEEPING_APP',label:'House Keeping',hint:'House Keeping complaints, unit-wise: New Complaint, My Complaints and (for the Host) Accept / Finish (housekeeping.html)',def:'ALL'},
+  {group:'House Keeping › Buttons (housekeeping.html)'},
+  {key:'HK_HOST',label:'House Keeping Host',hint:'The Host button: sees every House Keeping complaint of the unit, Accepts (Target Date & Time) and Finishes them, and sees the score. Admin always has it. Tick it per user here',def:['ADMIN_PIN'],lock:['ADMIN_PIN']},
   {key:'HOME_PACKING',label:'Packing & Dispatch',hint:'Sales › packing slips, orders, vehicle, invoice / receiving verification (packing.html)',def:'ALL'},
   {key:'HOME_ORDER_FORM',label:'Order Form (Sales)',hint:'Sales order + Proforma Invoice PDF; opens inside the ERP. What the user can do inside is set by the "Order Form Role" in Users & Roles',def:'ALL'},
   /* The server checks this key too (pl_ctx_ in sql/PRICE_LIST_MIGRATION.sql:
@@ -9227,6 +9231,8 @@ const SARV_TABS=[
   {key:'PK_TAB_PARTIES',label:'Parties',hint:'Party Master. Default: every role but Data Entry',def:'ALL',pk:'NO_DE'},
   {key:'PK_TAB_QUALITY',label:'Brand Master',hint:'The Brand Master inside Packing: search, all columns, CSV, New Brand (non-Admin = sent to the Admin for approval). Std Qty change: Admin only. Default: every role but Data Entry',def:'ALL',pk:'NO_DE'},
   {key:'PK_TAB_QUICKPACK',label:'Quick Pack',hint:'Drafts assigned to Data Entry. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
+  {key:'PK_TAB_DISPATCHPLAN',label:'Dispatch-Plan',hint:'Active orders by Delivery Date, party-wise, Postpone Delivery Date, delivery score (100, minus 10 a day late). Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
+  {key:'PK_TAB_MYSLIPS',label:'My Packing slips',hint:'The loading stars and speed score of the packing slips a Data Entry user sent for approval, with the Quick Pack > Submit > Approve pipeline. Default: Data Entry (own slips), Packing Incharge and Admin (every user)',def:'ALL',pk:['ADMIN','PACKING_INCHARGE','DATA_ENTRY']},
   {key:'PK_TAB_VEHICLES',label:'Vehicles',hint:'Vehicle list, documents, photo, Standard Tare. Default: every Packing role',def:'ALL',pk:'ALL'},
   {key:'PK_TAB_SHIFTING',label:'Shifting',hint:'Shifting entries. Default: every Packing role',def:'ALL',pk:'ALL'},
   {key:'PK_TAB_FIXPDF',label:'Fix PDFs',hint:'Custom PDF (any copy of saved slips): Admin, MD, Packing Incharge. Repair Missing PDFs: Admin, MD only',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
@@ -9234,7 +9240,6 @@ const SARV_TABS=[
   {key:'PK_TAB_FREIGHT',label:'Freight',hint:'Tempu payment sheet. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_TEMPOBILL',label:'Tempo-Bill',hint:'Tempo-Bill per Dharam Kanta trip. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_LABOUR',label:'Labour',hint:'Loading Contractor labour sheets. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
-  {key:'PK_TAB_DFU',label:'Dispatch Follow-Up',hint:'Dispatch follow-up workflow. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_BAGISSUE',label:'Bag Issue',hint:'Issue bags (Item Master Description = BAG) from Store 2 to machine Dispatch 1, no Issue Supervisor; Bag-Stock at Dispatch 1. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_SETTINGS',label:'Settings',hint:'Packing Settings (the MD sees it view only; saves are Admin-only on the server). Default: Admin, MD',def:'ALL',pk:['ADMIN','MD']},
   /* fms.html's rights inside the FMS View. Server-checked (fms_perms_ in
@@ -10126,10 +10131,10 @@ const SARV_APP_LABEL={HOME_PR:'Purchase Requirement',HOME_PO:'PO Generation',HOM
   HOME_IN_NB:'Inward (NB)',HOME_OUT:'Material Outward',HOME_ISSUE:'Issue',HOME_REPORTS:'Print History / Reports',
   HOME_TRACKER:'Item Tracker',HOME_MASTER:'Master Data',HOME_REPAIR:'Repair Tracker',HOME_PRODUCTION:'Production',
   HOME_PRINTING_LOT:'Printing Lot Card',HOME_TRIMS:'Trims Manager',
-  HOME_APPROVAL_APP:'Approval App',HOME_COMPLAINT_APP:'Complaint App',HOME_PACKING:'Packing & Dispatch',
+  HOME_APPROVAL_APP:'Approval App',HOME_COMPLAINT_APP:'Complaint App',HOME_HOUSEKEEPING_APP:'House Keeping',HOME_PACKING:'Packing & Dispatch',
   HOME_ORDER_FORM:'Order Form (Sales)',HOME_SHEET_LINKS:'Sheet Links',HOME_TASK_MANAGER:'Task Manager',HOME_MY_TASKS:'My Tasks',HOME_MY_REQUESTS:'Track My Store Request',HOME_DISPATCH_REPORT:'Dispatch Report',HOME_HR_PAYROLL:'HR & Payroll',HOME_EMPLOYEE_DATA:'Employee Data',HOME_UNLOADER:'Unloader Supervisor',HOME_ISSUER:'Issue Supervisor',HOME_BILL_CHECK:'Bill Check',HOME_ISSUE_BILL_CHECK:'Issue Bill Check',HOME_YARN_UNLOADING:'Yarn Unloading',HOME_SOP_MASTER:'SOP Master',HOME_CATALOG_MAKER:'Catalog Templates',HOME_PRICE_LIST:'Price List (Sales)',HOME_FMS_BUILDER:'FMS Builder',HOME_FMS_VIEW:'FMS View',HOME_TASK_TRACKER:'Task Tracker',HOME_TT_ESCALATIONS:'Escalations',HOME_TT_SCORECARD:'Scorecard',HOME_TT_PLANACTUAL:'Plan vs Actual',HOME_EMISSION_LIVE:'Stack Emission (Live)',HOME_SOLAR_LIVE:'Solar Plant (Live)',HOME_GATE2:'Gate-2 (Security Gate)',HOME_GATE1:'Gate-1 (Security Gate)',HOME_WASTE_SALE:'Waste Sale Entry',HOME_FMS_TRACKING:'FMS Tracking',HOME_DESIGN_FRAMES:'Design Frames',HOME_WAREHOUSE_STOCK:'Warehouse Stock',HOME_STORE_TRANSFER_S1:'Store 1 Inter-Transfer',HOME_STORE_TRANSFER_S2:'Store 2 Inter-Transfer',HOME_PRINT_CHECKLIST:'Print Check List',HOME_SCANNER_APP:'Scanner',HOME_PRINTING_LOT_APP:'Printing Lot Card (app)',HOME_FABRIC_MASTER_APP:'Fabric Master (app)',HOME_BRAND_MASTER_APP:'Brand Master (app)',HOME_YARN_PLAN_APP:'Yarn Planning (app)',HOME_PDF_VIEWER:'PDF Viewer',HOME_PREVIOUS_STOCK:'Previous Stock (app)',HOME_STOCK_VIEW_S1:'Store 1 Stock View',HOME_STOCK_VIEW_S2:'Store 2 Stock View',HOME_STOCK_VIEW_ALL:'Both Stores Stock View'};
 // Apps that open in their own file; their SSO runs on this access.
-const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_EMPLOYEE_DATA:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1,HOME_STORE_TRANSFER_S1:1,HOME_STORE_TRANSFER_S2:1,HOME_PRINT_CHECKLIST:1,HOME_SCANNER_APP:1,HOME_PRINTING_LOT_APP:1,HOME_FABRIC_MASTER_APP:1,HOME_BRAND_MASTER_APP:1,HOME_YARN_PLAN_APP:1,HOME_PDF_VIEWER:1,HOME_PREVIOUS_STOCK:1,HOME_STOCK_VIEW_S1:1,HOME_STOCK_VIEW_S2:1,HOME_STOCK_VIEW_ALL:1};
+const SARV_APP_EXTERNAL={HOME_COMPLAINT_APP:1,HOME_HOUSEKEEPING_APP:1,HOME_PACKING:1,HOME_ORDER_FORM:1,HOME_SHEET_LINKS:1,HOME_TASK_MANAGER:1,HOME_MY_TASKS:1,HOME_MY_REQUESTS:1,HOME_DISPATCH_REPORT:1,HOME_HR_PAYROLL:1,HOME_EMPLOYEE_DATA:1,HOME_UNLOADER:1,HOME_ISSUER:1,HOME_BYPASS:1,HOME_BILL_CHECK:1,HOME_ISSUE_BILL_CHECK:1,HOME_YARN_UNLOADING:1,HOME_EMISSION_LIVE:1,HOME_SOLAR_LIVE:1,HOME_GATE2:1,HOME_GATE1:1,HOME_WASTE_SALE:1,HOME_FMS_TRACKING:1,HOME_DESIGN_FRAMES:1,HOME_WAREHOUSE_STOCK:1,HOME_STORE_TRANSFER_S1:1,HOME_STORE_TRANSFER_S2:1,HOME_PRINT_CHECKLIST:1,HOME_SCANNER_APP:1,HOME_PRINTING_LOT_APP:1,HOME_FABRIC_MASTER_APP:1,HOME_BRAND_MASTER_APP:1,HOME_YARN_PLAN_APP:1,HOME_PDF_VIEWER:1,HOME_PREVIOUS_STOCK:1,HOME_STOCK_VIEW_S1:1,HOME_STOCK_VIEW_S2:1,HOME_STOCK_VIEW_ALL:1};
 /* Buttons INSIDE an app that also get a per-user ON / OFF in the user
    form (below the apps). Read from SARV_TABS, so adding a TM_* row there
    is all it takes. */
@@ -10139,6 +10144,7 @@ const SARV_APP_INNER_GROUPS=[
   {title:'Yarn Unloading buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('YU_')===0).map(t=>t.key)},
   {title:'Employee Data buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('ED_')===0).map(t=>t.key)},
   {title:'Waste Sale buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('WS_')===0).map(t=>t.key)},
+  {title:'House Keeping buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('HK_')===0).map(t=>t.key)},
   {title:'Printing Lot Card buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('PLA_')===0).map(t=>t.key)},
   {title:'FMS Tracking buttons',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('FMT_')===0).map(t=>t.key)},
   {title:'Packing & Dispatch tabs',keys:SARV_TABS.filter(t=>t.key&&t.key.indexOf('PK_TAB_')===0).map(t=>t.key)},
@@ -10387,7 +10393,7 @@ const SARV_ACCESS_AREAS=[
   {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES','HOME_PRINT_CHECKLIST','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP']},
   {t:'Sales & Dispatch',keys:['HOME_ORDER_FORM','HOME_PACKING','HOME_DISPATCH_REPORT','HOME_PRICE_LIST','HOME_CATALOG_MAKER','HOME_AMAZON_BARCODE','HOME_WAREHOUSE_STOCK']},
   {t:'Tasks, FMS & SOP',keys:['HOME_TASK_MANAGER','HOME_MY_TASKS','HOME_FMS_BUILDER','HOME_FMS_VIEW','HOME_TASK_TRACKER','HOME_TT_ESCALATIONS','HOME_TT_SCORECARD','HOME_TT_PLANACTUAL','HOME_SOP_MASTER','HOME_FMS_TRACKING']},
-  {t:'HR, Quality & Others',keys:['HOME_HR_PAYROLL','HOME_EMPLOYEE_DATA','HOME_COMPLAINT_APP','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_WASTE_SALE','HOME_SHEET_LINKS']}
+  {t:'HR, Quality & Others',keys:['HOME_HR_PAYROLL','HOME_EMPLOYEE_DATA','HOME_COMPLAINT_APP','HOME_HOUSEKEEPING_APP','HOME_EMISSION_LIVE','HOME_SOLAR_LIVE','HOME_WASTE_SALE','HOME_SHEET_LINKS']}
 ];
 /* Store access + Complaint registers: user-only keys that are NOT rows of
    the role-wise Tab Visibility and are not in the form's hidden selects.
@@ -10419,7 +10425,7 @@ function sarvAccKeyLabel_(k){
   return SARV_APP_LABEL[k]||(SARV_TABS.find(t=>t.key===k)||{}).label||k;
 }
 // Inner buttons / rights shown under their app (by key prefix).
-const SARV_ACCESS_PARENT={PK_TAB_:'HOME_PACKING',TM_:'HOME_TASK_MANAGER',HR_:'HOME_HR_PAYROLL',YU_:'HOME_YARN_UNLOADING',WS_:'HOME_WASTE_SALE',ED_:'HOME_EMPLOYEE_DATA',PLA_:'HOME_PRINTING_LOT_APP',FMT_:'HOME_FMS_TRACKING',FMS_:'HOME_FMS_VIEW',TT_:'HOME_TASK_TRACKER',RPT_:'HOME_REPORTS'};
+const SARV_ACCESS_PARENT={PK_TAB_:'HOME_PACKING',TM_:'HOME_TASK_MANAGER',HR_:'HOME_HR_PAYROLL',YU_:'HOME_YARN_UNLOADING',WS_:'HOME_WASTE_SALE',HK_:'HOME_HOUSEKEEPING_APP',ED_:'HOME_EMPLOYEE_DATA',PLA_:'HOME_PRINTING_LOT_APP',FMT_:'HOME_FMS_TRACKING',FMS_:'HOME_FMS_VIEW',TT_:'HOME_TASK_TRACKER',RPT_:'HOME_REPORTS'};
 // The Masters sub-tabs sit under Master Data (HOME_MASTER) by exact key, not by prefix: MD_ also starts MD_APPROVAL (mobile) and the Master column keys.
 const SARV_ACCESS_PARENT_KEYS={};
 Object.keys(SARV_MASTER_SUB_KEY).forEach(id=>{SARV_ACCESS_PARENT_KEYS[SARV_MASTER_SUB_KEY[id]]='HOME_MASTER';});
@@ -17127,8 +17133,8 @@ document.addEventListener('focusin',e=>{if(e.target&&e.target.id==='p_reqEmpCode
 window.loadEmployeeMaster=async function(){
   const tb=byId('employeeMasterBody'),cnt=byId('employeeMasterCount');
   if(!tb)return;
-  if(!SB_READY){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#f59e0b;">Supabase not configured</td></tr>';return;}
-  tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#94a3b8;">Loading...</td></tr>';
+  if(!SB_READY){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:20px;color:#f59e0b;">Supabase not configured</td></tr>';return;}
+  tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:20px;color:#94a3b8;">Loading...</td></tr>';
   try{
     // the common list is more than 1000 rows: read it in pages
     const all=[];
@@ -17141,6 +17147,7 @@ window.loadEmployeeMaster=async function(){
     sarvEmployeeMasterRows=all;
     refreshEmployeeDatalist(sarvEmployeeMasterRows);
     sarvEmpMergeUi_();
+    await sarvEmpAcctLoad_();
     renderEmployeeMasterTable();
   }catch(e){
     if(e?.message?.includes('does not exist')||e?.code==='42P01'){
@@ -17148,23 +17155,104 @@ window.loadEmployeeMaster=async function(){
     }else{dbError(e);tb.innerHTML='<tr><td colspan="8" style="text-align:center;padding:16px;color:#ef4444;">Error loading employees</td></tr>';}
   }
 };
+
+/* EMPLOYEE MASTER › FILTERS (2026-12-29): dropdowns Unit / Department / Designation / Status / Contact over the common list, each one showing how many people it
+   leaves (the counts follow the OTHER filters, so the choices depend on each other), Clear all, and the search box. Status starts on Active (the list also holds
+   HR's IN-ACTIVE people). */
+const SARV_EMP_BLANK='\u0001';
+const sarvEmpF={unit:'',dept:'',sub:'',desig:'',status:'ACTIVE',contact:'',acct:''};
+/* Emp Code -> {st:'ACTIVE'|'INACTIVE', names} of the app logins (app_users) of that person: ACTIVE = has an active login, INACTIVE = only switched-off logins; kept 3 minutes */
+let sarvEmpAcct_=new Map(),sarvEmpAcctAt_=0;
+async function sarvEmpAcctLoad_(){
+  if(Date.now()-sarvEmpAcctAt_<180000)return;
+  try{
+    const m=new Map();
+    for(let from=0;;from+=1000){
+      const r=await SB.from('app_users').select('emp_code,user_name,is_active').range(from,from+999);
+      if(r.error)throw r.error;
+      (r.data||[]).forEach(u=>{
+        const c=String(u.emp_code||'').trim().toUpperCase();if(!c)return;
+        const on=u.is_active!==false,cur=m.get(c);
+        if(!cur||(on&&cur.st!=='ACTIVE'))m.set(c,{st:on?'ACTIVE':'INACTIVE',names:[u.user_name]});
+        else if(on===(cur.st==='ACTIVE'))cur.names.push(u.user_name);
+      });
+      if(!r.data||r.data.length<1000)break;
+    }
+    sarvEmpAcct_=m;sarvEmpAcctAt_=Date.now();
+  }catch(e){console.warn('[SARV] app users not read for the Employee Master:',e&&e.message||e);}
+}
+const sarvEmpVal_=(e,k)=>{
+  if(k==='unit')return String(e.unit||'').trim();
+  if(k==='dept')return String(e.department||'').trim();
+  if(k==='sub')return String(e.sub_department||'').trim();
+  if(k==='desig')return String(e.designation||'').trim();
+  if(k==='acct'){const a=sarvEmpAcct_.get(String(e.emp_code||'').trim().toUpperCase());return a?a.st:'NONE';}
+  if(k==='status')return e.is_active===false?'INACTIVE':'ACTIVE';
+  if(k==='contact')return String(e.contact_no||'').replace(/\D/g,'').length>=10?'HAS':'NONE';
+  return '';
+};
+function sarvEmpPass_(e,skip){
+  for(const k of ['unit','dept','sub','desig','status','contact','acct']){
+    if(k===skip||!sarvEmpF[k])continue;
+    const v=sarvEmpVal_(e,k),want=sarvEmpF[k];
+    if(want===SARV_EMP_BLANK?v!=='':v.toUpperCase()!==String(want).toUpperCase())return false;
+  }
+  return true;
+}
+function sarvEmpFilterPaint_(){
+  const box=byId('me_filters');if(!box)return;
+  const rows=sarvEmployeeMasterRows||[];
+  const defs=[['unit','Unit'],['dept','Department'],['sub','Sub Department'],['desig','Designation'],['status','Status'],['contact','Contact No.'],['acct','App User Account']];
+  const sel=(k,label)=>{
+    const m=new Map();
+    rows.filter(e=>sarvEmpPass_(e,k)).forEach(e=>{const v=sarvEmpVal_(e,k);const key=k==='status'||k==='contact'||k==='acct'?v:(v?v.toUpperCase():SARV_EMP_BLANK);if(!m.has(key))m.set(key,{label:v||'(blank)',n:0});m.get(key).n++;});
+    if(k==='unit'&&![...m.keys()].some(x=>x!==SARV_EMP_BLANK))return '';   // no unit on any row (the merge SQL has not run): no Unit filter
+    if(k==='sub'&&!(rows.length&&('sub_department' in rows[0])))return '';   // the Sub Department SQL has not run: no such filter
+    const cur=sarvEmpF[k];
+    if(cur&&!m.has(cur.toUpperCase?String(cur).toUpperCase():cur)&&cur!==SARV_EMP_BLANK)m.set(String(cur).toUpperCase(),{label:cur,n:0});
+    const lab=k==='status'?{ACTIVE:'Active',INACTIVE:'Inactive'}:k==='contact'?{HAS:'Has a contact no.',NONE:'No contact no.'}:k==='acct'?{ACTIVE:'Has an active login',INACTIVE:'Only an inactive login',NONE:'No app login'}:null;
+    const opts=[...m.entries()].sort((a,b)=>a[1].label.localeCompare(b[1].label,undefined,{numeric:true}));
+    return '<label style="display:flex;flex-direction:column;gap:2px;font-size:9px;font-weight:700;color:#6d28d9;text-transform:uppercase;min-width:130px;">'+escText(label)
+      +'<select data-ef="'+k+'" onchange="sarvEmpFilterSet_(\''+k+'\',this.value)" style="height:28px;font-size:11px;border:1px solid #c4b5fd;border-radius:6px;padding:0 6px;background:#fff;text-transform:none;font-weight:600;color:#1e293b;">'
+      +'<option value="">All ('+rows.filter(e=>sarvEmpPass_(e,k)).length+')</option>'
+      +opts.map(([v,o])=>'<option value="'+escText(v)+'"'+(String(cur).toUpperCase()===v?' selected':'')+'>'+escText(lab?lab[v]||v:o.label)+' ('+o.n+')</option>').join('')
+      +'</select></label>';
+  };
+  const any=Object.keys(sarvEmpF).some(k=>sarvEmpF[k]);
+  box.innerHTML=defs.map(d=>sel(d[0],d[1])).join('')
+    +'<button type="button" class="btn" onclick="sarvEmpFilterClear_()" style="height:28px;font-size:10px;padding:0 10px;background:#f5f3ff;color:#6d28d9;border:1px solid #c4b5fd;"'+(any?'':' disabled')+'>Clear filters</button>';
+}
+/* the list box reaches the bottom of the window (like the PO list): its height = what is left below its top edge */
+function sarvEmpFit_(){
+  const w=byId('me_tableWrap');if(!w||!w.offsetParent)return;
+  const top=w.getBoundingClientRect().top;
+  w.style.maxHeight=Math.max(260,Math.floor(window.innerHeight-Math.max(0,top)-14))+'px';
+}
+window.addEventListener('resize',()=>{clearTimeout(sarvEmpFit_.t);sarvEmpFit_.t=setTimeout(sarvEmpFit_,120);});
+window.sarvEmpFilterSet_=function(k,v){sarvEmpF[k]=v;renderEmployeeMasterTable();};
+window.sarvEmpFilterClear_=function(){Object.keys(sarvEmpF).forEach(k=>{sarvEmpF[k]='';});renderEmployeeMasterTable();};
 window.renderEmployeeMasterTable=function(){
   const tb=byId('employeeMasterBody'),cnt=byId('employeeMasterCount');
   if(!tb)return;
+  sarvEmpFilterPaint_();
+  sarvEmpFit_();
   const q=(byId('employeeMasterSearch')?.value||'').toLowerCase().trim();
-  const rows=!q?sarvEmployeeMasterRows:sarvEmployeeMasterRows.filter(e=>
-    sarvSearchMatch([e.emp_code,e.person_name,e.designation,e.department,e.contact_no],q));
-  if(cnt)cnt.textContent=q?rows.length+' of '+sarvEmployeeMasterRows.length+' employees':rows.length+' employees';
-  if(!sarvEmployeeMasterRows.length){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#94a3b8;">No employees yet — Add above</td></tr>';return;}
-  if(!rows.length){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#94a3b8;">No employee matches this search.</td></tr>';return;}
+  const base=sarvEmployeeMasterRows.filter(e=>sarvEmpPass_(e,''));
+  const rows=!q?base:base.filter(e=>
+    sarvSearchMatch([e.emp_code,e.person_name,e.designation,e.department,e.sub_department,e.contact_no,e.unit],q));
+  if(cnt)cnt.textContent=(q||base.length!==sarvEmployeeMasterRows.length)?rows.length+' of '+sarvEmployeeMasterRows.length+' employees':rows.length+' employees';
+  if(!sarvEmployeeMasterRows.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:20px;color:#94a3b8;">No employees yet — Add above</td></tr>';return;}
+  if(!rows.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:20px;color:#94a3b8;">No employee matches this search.</td></tr>';return;}
   tb.innerHTML=rows.map((e,i)=>`<tr data-id="${escText(e.id)}" style="border-bottom:1px solid #f1f5f9;font-size:11px;">
       <td style="padding:5px 6px;text-align:center;color:#94a3b8;">${i+1}</td>
       <td style="padding:5px 6px;font-weight:800;color:#6d28d9;">${escText(e.emp_code)}</td>
       <td style="padding:5px 6px;font-weight:700;">${escText(e.person_name)}</td>
       <td style="padding:5px 6px;color:#475569;">${escText(e.designation||'—')}</td>
       <td style="padding:5px 6px;">${escText(e.department||'—')}</td>
+      <td style="padding:5px 6px;">${escText(e.sub_department||'—')}</td>
       <td style="padding:5px 6px;">${escText(e.contact_no||'—')}</td>
       <td style="padding:5px 6px;">${escText(e.unit||'—')}</td>
+      <td style="padding:5px 6px;text-align:center;">${(a=>a?`<span title="${escText((a.names||[]).join(', '))}" style="background:${a.st==='ACTIVE'?'#dcfce7':'#fef3c7'};color:${a.st==='ACTIVE'?'#166534':'#92400e'};border-radius:99px;padding:2px 8px;font-size:10px;font-weight:700;white-space:nowrap;">${a.st==='ACTIVE'?'Yes':'Inactive'}</span>`:'<span style="background:#f1f5f9;color:#64748b;border-radius:99px;padding:2px 8px;font-size:10px;font-weight:700;">No</span>')(sarvEmpAcct_.get(String(e.emp_code||'').trim().toUpperCase()))}</td>
       <td style="padding:5px 6px;text-align:center;">
         <span style="background:${e.is_active?'#dcfce7':'#fee2e2'};color:${e.is_active?'#166534':'#dc2626'};border-radius:99px;padding:2px 8px;font-size:10px;font-weight:700;">${e.is_active?'Active':'Inactive'}</span>
       </td>
@@ -22239,10 +22327,11 @@ async function sarvMakePdf_(kind,id,no,opts){
         updateStoreTotals();
         const rows=rowDataInward(),coy=inwCostYarn_();
         items=inwExpMerge_(rows,inwExpRows_()).concat(coy?[coy]:[]);   // RETURN EXPENSE ROWS: sub-rows under their items, as on Submit
+        if(e.gate_ul_no){try{await inwGateLoad_(false);}catch(x){}}   // UNLOADING BILL: its details come from the Payable list
         d=collectInwardData(no,items);
         // what the form fills by itself later, or only on Submit, is taken from the record
         const g=pNum(e.gross_weight),rate=pNum(e.freight_rate);
-        Object.assign(d,{gateEntryNo:e.gate_entry_no||'',yarnUlNo:e.yarn_ul_no||'',foc:e.foc_info&&e.foc_info.on?{reason:e.foc_info.reason||''}:null,
+        Object.assign(d,{gateEntryNo:e.gate_entry_no||e.gate_ul_no||'',yarnUlNo:e.yarn_ul_no||'',foc:e.foc_info&&e.foc_info.on?{reason:e.foc_info.reason||''}:null,
           grossWeight:g,freightRate:rate,freightAmt:g*rate,costOnYarn:d.netWeight>0?Math.round(g*rate/d.netWeight*100)/100:0});
       }else{
         await loadOutwardForEdit(e.id,no,{forPdf:true});
@@ -24073,6 +24162,7 @@ window.addEventListener('DOMContentLoaded',()=>{
        (d.lotNo?'<tr><td class="lbl">Lot No.:</td><td>'+pEsc(d.lotNo)+'</td></tr>':'')+
        (d.natureOfInward?'<tr><td class="lbl">Nature of Inward:</td><td><strong>'+pEsc(d.natureOfInward)+'</strong></td></tr>':'')+
        (d.foc?'<tr><td class="lbl">FOC (no bill):</td><td style="word-break:break-word;"><strong>'+pEsc(d.foc.reason||'Free of cost')+'</strong></td></tr>':'')+
+       inwUlBillRows_(d).map(function(p){return '<tr style="background:#eff6ff"><td class="lbl" style="color:#1d4ed8;font-weight:700">'+pEsc(p[0])+'</td><td style="font-weight:700;word-break:break-word;">'+pEsc(p[1])+'</td></tr>'}).join('')+
        // Last row of the second column (see inwUnloadRows_).
        inwUnloadRows_(d,'right').map(function(p){return '<tr style="background:#fff7ed"><td class="lbl" style="color:#c2410c;font-weight:700">'+pEsc(p[0])+'</td><td style="font-weight:700;word-break:break-word;">'+pEsc(p[1])+'</td></tr>'}).join('')+
      '</table></div></div>'+
@@ -24490,6 +24580,8 @@ window.addEventListener('DOMContentLoaded',()=>{
      if(d.challan&&!d.challan.billed&&d.challan.billDue)rightPairs.push(['Against Challan · Bill due:',fmtDate_(d.challan.billDue)]);
      if(d.challan&&d.challan.billed&&d.challan.challanNo)rightPairs.push(['Challan No:',d.challan.challanNo]);
      if(d.foc)rightPairs.push(['FOC (no bill):',d.foc.reason||'Free of cost']);
+     // UNLOADING BILL: the gate entry, the Store Inward it was done for and that Store bill's actual bill no.
+     inwUlBillRows_(d).forEach(p=>rightPairs.push(p));
      // Last row of the second column (see inwUnloadRows_).
      inwUnloadRows_(d,'right').forEach(p=>rightPairs.push(p));
    } else {
@@ -27957,13 +28049,13 @@ let PR_TEAL=[13,92,83];
      freightExp:pNum(pVal('freightExp')),roundOff:pNum(pVal('roundOffInput')),
      netWeight,grossWeight,freightRate,freightAmt,costOnYarn,
      // The Unloader Supervisor who verified this receipt (inwUnloadRows_).
-     unloader:sarvInwUnloadActive,
+     unloader:inwUlUnloaderNow_(),
      // PO / PR sub-rows on the Supplier Copy too (storeStripOnCopy_); chosen on Submit.
      supplierRef:sarvInwSupplierRef,
      // YARN UNLOADING LINK: the report of a WEAVING YARN receipt, printed in the details
      yarnUlNo:sarvInwYarnUlChosen||(inwYarnUlNeeded_()?pVal('inwYarnUlNo'):'')||sarvInwYarnUl.keepNo||'',
      // GATE ENTRY LINK: printed under the copy tag ("Gate Entry No.")
-     gateEntryNo:sarvInwGateChosen||inwGateVal_(),
+     gateEntryNo:sarvInwGateChosen||String(inwGateVal_()).replace(/^UL\|/,''),
      // CHALLAN ENTRY: "Against Challan · Bill due" / the old Challan No. once its bill is in
      challan:inwChallanPdf_(),
      // FOC ENTRY: "FOC (no bill): <reason>" in the details
@@ -39826,6 +39918,40 @@ function inwGateUlPayTot_(r){
   return t;
 }
 const inwGateUlNum_=v=>pNum(v).toLocaleString('en-IN',{maximumFractionDigits:3});
+/* UNLOADING BILL DETAILS ON THE PDF (2026-12-29): an Inward NB booked against a Payable unloading prints, in its details, the gate entry, the Store Inward
+   the unloading was done for, that Store bill's ACTUAL bill no. (the supplier's invoice no. on it), the party, the unloaded qty / weight and when. Taken from
+   the Payable list row at Submit, kept on the record as unload_info.ul_bill (so Make / Rebuild PDF prints the same), and read from the list again for an
+   older bill that was saved before this. */
+function inwUlBillOf_(r){
+  if(!r)return null;
+  const ul=r.unload||{}, iw=r.inward||{}, t=inwGateUlPayTot_(r);
+  const q=Object.keys(t.qty).map(u=>inwGateUlNum_(t.qty[u])+' '+u).join(' + ');
+  return {gateNo:r.no||'',gate:r.gate==='G1'?'Gate-1':r.gate==='G2'?'Gate-2':'',storeInwardNo:iw.no||'',storeBillNo:iw.invoiceNo||'',storeDate:iw.date||'',
+    storeSupplier:iw.supplier||r.party||'',storePo:iw.po||'',vehicle:r.vehicle||'',unloadedAt:ul.doneAt||'',
+    qtyTxt:(q||'')+(t.wt?(q?' · ':'')+inwGateUlNum_(t.wt)+' KG':''),ulSupplier:inwGateUlSup_(r)};
+}
+// the bill details of the unloading chosen on the form / opened for edit (null when none or the list is not loaded)
+function inwUlBillNow_(){
+  const w=String(sarvInwGateUlPay?INW_UL_PFX+sarvInwGateUlPay:(sarvInwGate.want||''));
+  if(w.indexOf(INW_UL_PFX)!==0)return null;
+  const no=w.slice(INW_UL_PFX.length);
+  return inwUlBillOf_((sarvInwGate.ulList||[]).find(x=>x.no===no)||null);
+}
+// the PDF's detail rows (native and HTML copy)
+function inwUlBillRows_(d){
+  const u=d&&(d.unloader||unloadInfoFrom_(d.unload_info)), b=u&&u.ulBill;
+  if(!b||!b.gateNo)return [];
+  return [
+    ['Unloading Bill:','Payable  |  Gate Entry '+b.gateNo+(b.gate?' ('+b.gate+')':'')],
+    ['Store Inward No:',b.storeInwardNo||'-'],
+    ['Store Actual Bill No:',b.storeBillNo||'-'],
+    ['Store Bill Party:',b.storeSupplier||'-'],
+    ['Unloaded Qty:',b.qtyTxt||'-'],
+    ['Unloaded On:',(b.unloadedAt?pStamp(b.unloadedAt):'-')+(b.vehicle?'  |  Vehicle '+b.vehicle:'')]
+  ];
+}
+// the unload info for the PDF of the form: the Unloader Supervisor's, or the unloading bill's own (with its bill details)
+function inwUlUnloaderNow_(){const u=sarvInwUnloadActive;if(!u||u.ulBill)return u;const b=inwUlBillNow_();return b?Object.assign({},u,{ulBill:b}):u;}
 function inwGateUlPayHtml_(r){
   const ul=r.unload||{}, w=r.unloader||{}, iw=r.inward||{}, t=inwGateUlPayTot_(r), sup=inwGateUlSup_(r);
   const qtyTxt=Object.keys(t.qty).map(u=>inwGateUlNum_(t.qty[u])+' '+u).join(' + ')||'-';
@@ -40948,7 +41074,7 @@ async function inwGateUlGate_(){
     const ur=(sarvInwGate.ulList||[]).find(x=>x.no===sarvInwGateUlPay), w=(ur&&ur.unloader)||{}, ul=(ur&&ur.unload)||{};
     sarvInwUnloadActive={name:w.name||ul.to||'',empCode:w.emp||'',contact:w.contact||'',designation:w.desig||'',department:w.dept||'',
       at:ul.doneAt||'',requestNo:'Unloading '+sarvInwGateUlPay,approvalId:null,photoCount:pNum(ul.photoCount),
-      remarks:'Payable unloading bill'+(ul.ulSupplier?' · Supplier '+ul.ulSupplier:''),viaGate:true};
+      remarks:'Payable unloading bill'+(ul.ulSupplier?' · Supplier '+ul.ulSupplier:''),viaGate:true,ulBill:inwUlBillOf_(ur)};
     return true;
   }
   if(sarvEditingInwardId||!sarvInwGateChosen)return null;
@@ -44660,7 +44786,7 @@ async function sarvScSave_(){
    BOTH AXES FILL THEMSELVES: the columns come from the server (HR employees + HR's Dropdown Master lists, '*' =
    ALL), the app rows are read from launcher.html's own APPS list (adLoadApps_), so a new launcher tile is a new
    row without touching this file. SARV_APPDEF_APPS below is only the fallback for a page opened as a file. */
-const SARV_APPDEF_APPS=[['HOME_ERP_APP','ERP'],['HOME_APPROVAL_APP','Approvals'],['HOME_COMPLAINT_APP','Complaint'],['HOME_PACKING','Packing'],
+const SARV_APPDEF_APPS=[['HOME_ERP_APP','ERP'],['HOME_APPROVAL_APP','Approvals'],['HOME_COMPLAINT_APP','Complaint'],['HOME_HOUSEKEEPING_APP','House Keeping'],['HOME_PACKING','Packing'],
   ['HOME_ORDER_FORM','Order Form'],['HOME_SHEET_LINKS','Sheet Links'],['HOME_TASK_MANAGER','Task Manager'],['HOME_MY_TASKS','My Tasks'],
   ['HOME_MY_REQUESTS','Track My Store Request'],['HOME_DISPATCH_REPORT','Dispatch Report'],['HOME_HR_PAYROLL','HR & Payroll'],['HOME_EMPLOYEE_DATA','Employee Data'],
   ['HOME_UNLOADER','Unloader Supervisor'],['HOME_ISSUER','Issue Supervisor'],['HOME_BYPASS','By-Pass System'],['HOME_BILL_CHECK','Bill Check'],

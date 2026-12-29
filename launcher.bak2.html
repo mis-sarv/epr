@@ -1,0 +1,2654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+
+<meta charset="UTF-8">
+<script src="date-dmy.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<!-- Install to Home Screen (phone browser): manifest + icons, popup in launcher-install.js -->
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Sarv India">
+<meta name="mobile-web-app-capable" content="yes">
+<script src="launcher-install.js?v=20261208a"></script>
+<!-- Dark / Light (button top right, #themeBtn): the choice is kept on this device in localStorage
+     sarv_theme = 'light' / 'dark' (none = follow the phone / PC setting). Set here, before the page
+     paints, so a reload never flashes the other theme. -->
+<script>(function(){try{var t=localStorage.getItem('sarv_theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=t==='light'?'#eef2f7':'#0b1220';}}catch(e){}})();</script>
+<title>Sarv India — Apps</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
+<!-- OTA update: draws the "Check for Update" pill and swaps the app over the
+     air from Supabase. Self-contained IIFE; safe to load here. -->
+<script src="version-update.js"></script>
+<!-- Push notifications (Android APK only): registers the FCM token and rings
+     on foreground alerts. No-op in a desktop browser. -->
+<script src="push-register.js"></script>
+<style>
+/* ════════════════════════════════════════════════════════════════════
+   SARV INDIA: LAUNCHER (look)
+   ────────────────────────────────────────────────────────────────────
+   Dark-first, because this page is opened many times a day and must be
+   easy to read on a factory-floor phone too. There is a light mode as
+   well (prefers-color-scheme), which is why every colour is a token.
+
+   Deliberate choices:
+     * Each app has its own ACCENT colour so people recognise it by
+       colour before reading. The icon tile, hover glow and left border
+       all use that colour.
+     * Animation runs only on first entry and is switched off entirely
+       under `prefers-reduced-motion`; a screen that bounces on every
+       reload does not look professional.
+     * Touch targets are at least 44px and the focus ring is clear; this
+       screen is used on phones and with a keyboard.
+   ════════════════════════════════════════════════════════════════════ */
+:root{
+  --bg:#0b1220;
+  --surface:rgba(255,255,255,.045);
+  --surface-2:rgba(255,255,255,.07);
+  --hairline:rgba(255,255,255,.10);
+  --hairline-s:rgba(255,255,255,.18);
+  --txt:#eef2f8;
+  --txt-2:#9fb0c7;
+  --txt-3:#6b7f99;
+  --accent:#38bdf8;
+  --accent-2:#2563eb;
+  --ok:#34d399;
+  --ok-bg:rgba(52,211,153,.10);
+  --ok-br:rgba(52,211,153,.32);
+  --err-bg:rgba(239,68,68,.10);
+  --err-br:rgba(239,68,68,.32);
+  --err-tx:#fca5a5;
+  --shadow:0 18px 50px -12px rgba(0,0,0,.65);
+  --radius:16px;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:#eef2f7;
+    --surface:rgba(255,255,255,.80);
+    --surface-2:#ffffff;
+    --hairline:rgba(15,23,42,.10);
+    --hairline-s:rgba(15,23,42,.20);
+    --txt:#0f172a;
+    --txt-2:#475569;
+    --txt-3:#64748b;
+    --ok-bg:rgba(5,150,105,.08);
+    --ok-br:rgba(5,150,105,.28);
+    --err-bg:rgba(220,38,38,.07);
+    --err-br:rgba(220,38,38,.28);
+    --err-tx:#b91c1c;
+    --shadow:0 18px 44px -16px rgba(15,23,42,.28);
+  }
+}
+/* The same light colours when Light is chosen with the button (data-theme), whatever the phone / PC is set to */
+:root[data-theme="light"]{
+  --bg:#eef2f7;
+  --surface:rgba(255,255,255,.80);
+  --surface-2:#ffffff;
+  --hairline:rgba(15,23,42,.10);
+  --hairline-s:rgba(15,23,42,.20);
+  --txt:#0f172a;
+  --txt-2:#475569;
+  --txt-3:#64748b;
+  --ok-bg:rgba(5,150,105,.08);
+  --ok-br:rgba(5,150,105,.28);
+  --err-bg:rgba(220,38,38,.07);
+  --err-br:rgba(220,38,38,.28);
+  --err-tx:#b91c1c;
+  --shadow:0 18px 44px -16px rgba(15,23,42,.28);
+}
+:root{ color-scheme:dark; }
+:root[data-theme="light"]{ color-scheme:light; }
+@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){ color-scheme:light; } }
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--bg);
+  color:var(--txt);
+  min-height:100vh;
+  min-height:100dvh;
+  font-family:'Segoe UI',system-ui,-apple-system,"Helvetica Neue",sans-serif;
+  -webkit-font-smoothing:antialiased;
+  display:flex; align-items:flex-start; justify-content:center;
+  padding:clamp(18px,5vw,44px) 16px calc(40px + env(safe-area-inset-bottom));
+  position:relative; overflow-x:hidden;
+}
+/* Background: two slow-moving gradients. Position fixed, so they don't move
+   on scroll and the background stays calm even with a long list. */
+body::before, body::after{
+  content:''; position:fixed; z-index:-1; border-radius:50%;
+  filter:blur(90px); opacity:.55; pointer-events:none;
+}
+body::before{
+  width:60vmax; height:60vmax; top:-22vmax; left:-14vmax;
+  background:radial-gradient(circle at 30% 30%, #1d4ed8, transparent 62%);
+  animation:drift1 26s ease-in-out infinite alternate;
+}
+body::after{
+  width:52vmax; height:52vmax; bottom:-20vmax; right:-16vmax;
+  background:radial-gradient(circle at 60% 60%, #0e7490, transparent 62%);
+  animation:drift2 32s ease-in-out infinite alternate;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]) body::before,
+  :root:not([data-theme="dark"]) body::after{ opacity:.28; }
+}
+:root[data-theme="light"] body::before, :root[data-theme="light"] body::after{ opacity:.28; }
+@keyframes drift1{ to{ transform:translate3d(8vmax,6vmax,0) scale(1.12); } }
+@keyframes drift2{ to{ transform:translate3d(-7vmax,-5vmax,0) scale(1.08); } }
+
+.wrap{width:100%; max-width:540px; position:relative;}
+
+/* ── Dark / Light button, top right (on the login card and the apps screen alike) ──
+   Shows the SUN while the page is dark (tap = Light) and the MOON while it is light (tap = Dark).
+   Which one shows follows the same rules as the colours: data-theme first, else the phone / PC. */
+.theme-btn{
+  position:fixed; z-index:60; top:calc(12px + env(safe-area-inset-top)); right:calc(12px + env(safe-area-inset-right));
+  width:40px; height:40px; padding:0; border-radius:50%; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--surface); color:var(--txt-2); border:1px solid var(--hairline-s);
+  -webkit-backdrop-filter:blur(18px) saturate(150%); backdrop-filter:blur(18px) saturate(150%);
+  box-shadow:0 6px 18px -6px rgba(0,0,0,.35);
+  transition:color .16s, border-color .16s, background .16s, transform .12s;
+  -webkit-tap-highlight-color:transparent;
+}
+.theme-btn:hover{color:var(--txt); border-color:var(--accent);}
+.theme-btn:active{transform:scale(.9);}
+.theme-btn:focus-visible{outline:2px solid var(--accent); outline-offset:3px;}
+.theme-btn svg{position:absolute; transition:opacity .25s ease, transform .45s cubic-bezier(.32,.72,0,1);}
+.theme-btn .moon{opacity:0; transform:rotate(-80deg) scale(.6);}
+:root[data-theme="light"] .theme-btn .sun{opacity:0; transform:rotate(80deg) scale(.6);}
+:root[data-theme="light"] .theme-btn .moon{opacity:1; transform:none;}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]) .theme-btn .sun{opacity:0; transform:rotate(80deg) scale(.6);}
+  :root:not([data-theme="dark"]) .theme-btn .moon{opacity:1; transform:none;}
+}
+/* the colours slide over softly when the theme changes (only then: html.theme-anim) */
+html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *::after{
+  transition:background-color .35s ease, color .35s ease, border-color .35s ease, box-shadow .35s ease !important;
+}
+@media (prefers-reduced-motion: reduce){ .theme-btn svg{transition:none;} html.theme-anim, html.theme-anim *{transition:none !important;} }
+
+/* ── Brand ─────────────────────────────────────────────────────────── */
+.brand{text-align:center; margin:4px 0 26px;}
+.logo{
+  width:66px; height:66px; margin:0 auto 14px;
+  border-radius:20px;
+  background:linear-gradient(145deg,#38bdf8,#2563eb 55%,#4f46e5);
+  display:flex; align-items:center; justify-content:center;
+  font-size:31px; line-height:1;
+  box-shadow:0 10px 30px -8px rgba(37,99,235,.75), inset 0 1px 0 rgba(255,255,255,.35);
+}
+/* The logo sits above the name on a white card: its dark-blue lettering would vanish on the dark page background. */
+.logo-card{display:inline-block; background:#fff; border:1px solid var(--hairline-s); border-radius:18px; padding:8px 16px; margin:0 auto 14px; box-shadow:0 2px 8px rgba(0,0,0,.18);}
+.logo-card img{display:block; height:68px; width:auto; max-width:60vw; object-fit:contain;}
+.brand h1{
+  margin:0; font-size:clamp(19px,5.2vw,23px); font-weight:800;
+  letter-spacing:.14em; text-transform:uppercase;
+}
+.brand p{margin:7px 0 0; font-size:12.5px; color:var(--txt-2); letter-spacing:.02em;}
+
+/* ── Card ──────────────────────────────────────────────────────────── */
+.card{
+  background:var(--surface);
+  backdrop-filter:blur(18px) saturate(150%);
+  -webkit-backdrop-filter:blur(18px) saturate(150%);
+  border:1px solid var(--hairline);
+  border-radius:var(--radius);
+  box-shadow:var(--shadow);
+  padding:clamp(18px,4.5vw,26px);
+}
+.card h2{margin:0 0 4px; font-size:16.5px; font-weight:750; letter-spacing:.01em;}
+.card .sub{margin:0 0 20px; font-size:12.5px; color:var(--txt-2); line-height:1.55;}
+
+label{
+  display:block; font-size:11.5px; font-weight:700; color:var(--txt-2);
+  margin:0 0 7px; letter-spacing:.06em; text-transform:uppercase;
+}
+label .req{color:#f87171;}
+.fg{margin-bottom:16px;}
+.row2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+@media (max-width:430px){ .row2{grid-template-columns:1fr;} }
+.ctrl{position:relative; display:flex; align-items:center;}
+.ctrl .ico{
+  position:absolute; left:14px; font-size:15px; opacity:.6;
+  pointer-events:none; line-height:1;
+}
+input{
+  width:100%; min-height:48px;
+  background:rgba(0,0,0,.22);
+  border:1px solid var(--hairline);
+  color:var(--txt); border-radius:11px;
+  padding:12px 14px 12px 41px;
+  font-size:15.5px; font-family:inherit; outline:none;
+  transition:border-color .16s, box-shadow .16s, background .16s;
+}
+input.plain{padding-left:14px;}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]) input{ background:rgba(255,255,255,.9); }
+}
+:root[data-theme="light"] input{ background:rgba(255,255,255,.9); }
+input::placeholder{color:var(--txt-3);}
+input:focus{
+  border-color:var(--accent);
+  box-shadow:0 0 0 3.5px rgba(56,189,248,.20);
+}
+/* Fields that come from `employees`: shown, but not editable. */
+input[readonly]{
+  background:rgba(255,255,255,.04); color:var(--txt-2);
+  border-style:dashed; cursor:default;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]) input[readonly]{ background:rgba(15,23,42,.04); }
+}
+:root[data-theme="light"] input[readonly]{ background:rgba(15,23,42,.04); }
+input[readonly]:focus{border-color:var(--hairline); box-shadow:none;}
+.peek{
+  position:absolute; right:7px; min-height:36px; min-width:38px;
+  background:none; border:none; color:var(--txt-2); cursor:pointer;
+  font-size:15px; border-radius:8px; line-height:1;
+}
+.peek:hover{color:var(--txt); background:var(--surface-2);}
+.roles{
+  font-size:11.5px; color:var(--ok); margin-top:8px;
+  min-height:15px; font-weight:650; letter-spacing:.01em;
+}
+/* Two accounts on one emp_code (two roles of the same person): these
+   picker buttons appear. There are never more than two, so a plain row
+   is enough. */
+.picks{display:flex; flex-wrap:wrap; gap:8px;}
+.picks button{
+  flex:1 1 auto; min-width:140px; min-height:46px;
+  background:transparent; border:1px solid var(--hairline-s);
+  color:var(--txt-2); border-radius:10px; padding:9px 12px;
+  font-size:12.5px; font-weight:700; cursor:pointer; font-family:inherit;
+  text-align:left; line-height:1.3;
+  transition:border-color .16s, color .16s, background .16s;
+}
+.picks button small{display:block; font-weight:600; font-size:10.5px; opacity:.75; margin-top:2px;}
+.picks button:hover{color:var(--txt); border-color:var(--accent);}
+.picks button.on{
+  color:var(--txt); border-color:var(--accent);
+  background:rgba(56,189,248,.12); box-shadow:0 0 0 3px rgba(56,189,248,.14);
+}
+button.go{
+  width:100%; min-height:50px; border:none; border-radius:11px;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));
+  color:#fff; font-size:15.5px; font-weight:750; letter-spacing:.02em;
+  font-family:inherit; cursor:pointer; margin-top:4px;
+  box-shadow:0 10px 26px -10px rgba(37,99,235,.9);
+  transition:transform .12s, box-shadow .16s, filter .16s;
+}
+button.go:hover{filter:brightness(1.07); box-shadow:0 14px 30px -10px rgba(37,99,235,1);}
+button.go:active{transform:translateY(1px);}
+button.go:disabled{opacity:.62; cursor:default; filter:none; transform:none;}
+.err{
+  display:none; background:var(--err-bg); border:1px solid var(--err-br);
+  color:var(--err-tx); border-radius:11px; padding:11px 13px;
+  font-size:12.5px; margin-bottom:16px; line-height:1.55;
+}
+.okbox{
+  display:none; background:var(--ok-bg); border:1px solid var(--ok-br);
+  color:var(--ok); border-radius:11px; padding:11px 13px;
+  font-size:12.5px; margin-bottom:16px; line-height:1.55; font-weight:650;
+}
+.hint{font-size:11.5px; color:var(--txt-3); margin-top:14px; line-height:1.6;}
+
+/* ── The two links under the card (Signup / Forgot) ─────────────────── */
+.alt{
+  display:flex; gap:10px; margin-top:18px; padding-top:16px;
+  border-top:1px solid var(--hairline);
+}
+.alt button{
+  flex:1; min-height:44px; background:transparent;
+  border:1px solid var(--hairline-s); color:var(--txt-2);
+  border-radius:10px; padding:10px 12px; font-size:12.5px;
+  font-weight:700; cursor:pointer; font-family:inherit;
+  transition:border-color .16s, color .16s, background .16s;
+}
+.alt button:hover{color:var(--txt); border-color:var(--accent); background:var(--surface-2);}
+.back{
+  background:none; border:none; color:var(--txt-2); cursor:pointer;
+  font:700 12.5px/1 inherit; padding:6px 2px; margin-bottom:12px;
+  font-family:inherit;
+}
+.back:hover{color:var(--accent);}
+
+/* ── Signature pad ─────────────────────────────────────────────────── */
+.pad{
+  border:1px solid var(--hairline); border-radius:11px; overflow:hidden;
+  background:#fff;
+}
+.pad canvas{display:block; width:100%; height:150px; touch-action:none; cursor:crosshair;}
+.padbar{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:8px 10px; background:var(--surface-2); border-top:1px solid var(--hairline);
+  font-size:11px; color:var(--txt-3);
+}
+.padbar button{
+  background:transparent; border:1px solid var(--hairline-s); color:var(--txt-2);
+  border-radius:8px; padding:7px 11px; font-size:11.5px; font-weight:700;
+  cursor:pointer; font-family:inherit; min-height:34px;
+}
+.padbar button:hover{color:var(--txt); border-color:var(--accent);}
+
+/* ── Photo picker ──────────────────────────────────────────────────── */
+.photo{display:flex; align-items:center; gap:14px;}
+.photo .prev{
+  width:74px; height:74px; border-radius:18px; flex:0 0 auto;
+  background:var(--surface-2); border:1px solid var(--hairline);
+  display:flex; align-items:center; justify-content:center;
+  font-size:27px; color:var(--txt-3); overflow:hidden;
+}
+.photo .prev img{width:100%; height:100%; object-fit:cover; display:block;}
+.photo .pick{flex:1; min-width:0;}
+.photo .pick button{
+  width:100%; min-height:42px; background:transparent;
+  border:1px solid var(--hairline-s); color:var(--txt-2);
+  border-radius:10px; padding:10px; font-size:12.5px; font-weight:700;
+  cursor:pointer; font-family:inherit;
+}
+.photo .pick button:hover{color:var(--txt); border-color:var(--accent);}
+.photo .pick .note{font-size:10.5px; color:var(--txt-3); margin-top:6px; line-height:1.5;}
+
+/* ── Who (logged in) ───────────────────────────────────────────────── */
+.who{
+  display:flex; align-items:center; gap:13px;
+  background:var(--surface);
+  backdrop-filter:blur(18px) saturate(150%);
+  -webkit-backdrop-filter:blur(18px) saturate(150%);
+  border:1px solid var(--hairline); border-radius:var(--radius);
+  box-shadow:var(--shadow); padding:14px 16px; margin-bottom:18px;
+}
+.who .av{
+  width:46px; height:46px; border-radius:15px; flex:0 0 auto;
+  display:flex; align-items:center; justify-content:center;
+  font-weight:800; font-size:17px; color:#fff; overflow:hidden;
+  background:linear-gradient(145deg,#38bdf8,#2563eb);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3);
+}
+.who .av img{width:100%; height:100%; object-fit:cover; display:block;}
+.who .meta{min-width:0; flex:1;}
+.who .hi{font-size:11px; color:var(--txt-3); letter-spacing:.05em; text-transform:uppercase; font-weight:700;}
+.who .nm{
+  font-size:15.5px; font-weight:750; line-height:1.3; margin-top:2px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.who .rl{display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;}
+.pill{
+  font-size:10.5px; font-weight:700; letter-spacing:.03em;
+  background:var(--surface-2); border:1px solid var(--hairline);
+  color:var(--txt-2); border-radius:999px; padding:3px 9px;
+}
+.who .out{
+  flex:0 0 auto; min-height:40px;
+  background:transparent; border:1px solid var(--hairline-s);
+  color:var(--txt-2); border-radius:10px; padding:9px 13px;
+  font-size:12px; font-weight:700; cursor:pointer; font-family:inherit;
+  white-space:nowrap; transition:border-color .16s, color .16s, background .16s;
+}
+.who .out:hover{color:#fca5a5; border-color:var(--err-br); background:var(--err-bg);}
+
+/* ── App grid ──────────────────────────────────────────────────────── */
+.sec-h{
+  font-size:11px; font-weight:750; color:var(--txt-3);
+  letter-spacing:.11em; text-transform:uppercase; margin:0 0 11px 3px;
+}
+.grid{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+@media (max-width:440px){ .grid{grid-template-columns:1fr;} }
+a.app{
+  --a:var(--accent);
+  position:relative; display:flex; align-items:center; gap:13px;
+  text-decoration:none; color:var(--txt);
+  background:var(--surface);
+  backdrop-filter:blur(18px) saturate(150%);
+  -webkit-backdrop-filter:blur(18px) saturate(150%);
+  border:1px solid var(--hairline); border-radius:14px;
+  padding:15px 15px; overflow:hidden;
+  box-shadow:var(--shadow);
+  transition:transform .14s, border-color .16s, box-shadow .16s;
+}
+/* Thin line on the left edge in the app's colour, without colouring the whole card. */
+a.app::before{
+  content:''; position:absolute; inset:0 auto 0 0; width:3px;
+  background:var(--a); opacity:.85;
+}
+/* color-mix() is missing in older browsers, so a plain fallback comes
+   first and the color-mix line after it. The browser applies the last one
+   it understands and ignores the rest. */
+a.app:hover{
+  transform:translateY(-3px);
+  border-color:var(--a);
+  box-shadow:0 20px 44px -14px rgba(0,0,0,.7);
+}
+@supports (border-color: color-mix(in srgb, red 50%, transparent)){
+  a.app:hover{
+    border-color:color-mix(in srgb, var(--a) 55%, transparent);
+    box-shadow:0 20px 44px -14px rgba(0,0,0,.7), 0 0 0 1px color-mix(in srgb, var(--a) 30%, transparent);
+  }
+}
+a.app:active{transform:translateY(-1px);}
+a.app:focus-visible{outline:2.5px solid var(--a); outline-offset:3px;}
+a.app .tile{
+  width:42px; height:42px; border-radius:12px; flex:0 0 auto;
+  display:flex; align-items:center; justify-content:center; font-size:21px;
+  /* Fallback first; the @supports block below replaces it. */
+  background:rgba(255,255,255,.07);
+  border:1px solid var(--hairline);
+}
+@supports (background: color-mix(in srgb, red 50%, transparent)){
+  a.app .tile{
+    background:color-mix(in srgb, var(--a) 16%, transparent);
+    border-color:color-mix(in srgb, var(--a) 28%, transparent);
+  }
+}
+a.app .body{min-width:0; flex:1;}
+a.app .t{font-size:14px; font-weight:750; line-height:1.25; letter-spacing:.01em;}
+/* The buttons show their NAME only (the user's choice): the description line (.s) that every tile builder still fills is
+   never drawn, on the home screen, on the wheel and in the All Approvals popup. Waiting counts stay as badges (.cnt).
+   !important: the wheel's own rule below would draw it again. */
+a.app .s{display:none !important;}
+a.app .go{font-size:15px; color:var(--txt-3); flex:0 0 auto; transition:transform .16s, color .16s;}
+a.app:hover .go{color:var(--a); transform:translateX(3px);}
+/* My SOPs: first, across the full width, with the number still to read. */
+a.app.sop{grid-column:1 / -1;}
+/* All Approvals (launcher-approvals.js): the same full width as My SOPs (2026-12-04) */
+#apTile{grid-column:1 / -1;}
+a.app .cnt{
+  flex:0 0 auto; min-width:24px; height:24px; padding:0 8px; border-radius:999px;
+  background:#f59e0b; color:#1f1300; font-size:12px; font-weight:800;
+  display:flex; align-items:center; justify-content:center;
+}
+a.app .cnt.ok{background:#22c55e; color:#052e14;}
+
+/* APP SWITCH: the apps the Admin switched off, named under the grid (appSwitchTiles); colours from the theme variables */
+.app-off-note{
+  margin:10px 2px 0; font-size:12px; line-height:1.5; color:var(--txt-3); text-align:center;
+}
+.none{
+  background:var(--surface); border:1px solid var(--hairline);
+  border-radius:var(--radius); box-shadow:var(--shadow);
+  padding:26px 20px; text-align:center; font-size:13px;
+  color:var(--txt-2); line-height:1.7;
+}
+.foot{
+  text-align:center; font-size:11px; color:var(--txt-3);
+  margin-top:24px; line-height:1.75;
+}
+.spin{text-align:center; padding:56px 0; color:var(--txt-2); font-size:13px;}
+.spin .dot{
+  display:inline-block; width:9px; height:9px; border-radius:50%;
+  background:var(--accent); margin:0 3px; animation:bounce 1.25s infinite;
+}
+.spin .dot:nth-child(2){animation-delay:.16s;}
+.spin .dot:nth-child(3){animation-delay:.32s;}
+@keyframes bounce{0%,80%,100%{transform:translateY(0);opacity:.4}40%{transform:translateY(-7px);opacity:1}}
+
+/* A light entrance movement, first time only. */
+.rise{animation:rise .42s cubic-bezier(.22,1,.36,1) both;}
+@keyframes rise{from{opacity:0; transform:translateY(12px);} to{opacity:1; transform:none;}}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none !important; transition:none !important;}
+  a.app:hover{transform:none;}
+}
+
+/* Line icons (inline SVG) in the inputs, the logo and the app tiles. */
+.ctrl .ico{display:flex; align-items:center;}
+.logo{font-size:28px; font-weight:800; color:#fff;}
+a.app .tile{color:var(--a);}
+a.app .tile svg, .photo .prev svg{display:block;}
+.photo .prev svg{width:28px; height:28px;}/* Flat fills instead of gradients and glows. */
+.logo{background:#2563eb; box-shadow:none;}
+button.go{background:#2563eb; box-shadow:none;}
+button.go:hover{background:#1d4ed8; filter:none; box-shadow:none;}</style>
+<!-- iOS motion / touch / speed layer (ios-ui.css + ios-ui.js): optional, only changes how the page moves and is touched -->
+<link rel="stylesheet" href="ios-ui.css?v=20261118a">
+<link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<!-- Lock screen + Screen Saver (launcher-lock.js): iOS look sheets, lock screen and saver -->
+<link rel="stylesheet" href="launcher-lock.css?v=20261120a">
+<!-- Login helpers (launcher-login.js): cursor flow, auto login, wrong-PIN wait, Help popup -->
+<link rel="stylesheet" href="launcher-login.css?v=20261118a">
+<!-- Visitor Approvals (launcher-visitor.js): the Gate-2 visitors waiting for this user's PIN. Uses launcher-lock.css's sheet styles, so after it -->
+<link rel="stylesheet" href="launcher-visitor.css?v=20261224a">
+<style>
+/* iOS touch: a tile gives a little under the finger */
+a.app{transition:transform .22s cubic-bezier(.32,.72,0,1),box-shadow .2s,background .2s;}
+a.app:active{transform:scale(.965);}
+/* APP CAROUSEL (script at the end of the page, CAROUSEL): the app buttons sit on a 3D drum (CSS rotateX +
+   translateZ, perspective on the grid) that turns slowly by itself like a wheel. The button at the front is
+   the active one: full size, lit in its own colour, with "Open"; the others lean away round the drum, smaller
+   and fainter, and the back half is hidden. The script writes each button's transform every frame and adds
+   .carousel to the grid; without the script (or with "Grid" chosen, or with reduced motion) the grid is the
+   plain two-column list as before. Heights are fixed here so every face of the drum is the same size. */
+.grid{position:relative;}
+.grid.carousel{
+  display:block; height:min(430px, 64vh); perspective:1000px; perspective-origin:50% 50%;
+  touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab; outline:none;
+  -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 16%, #000 84%, transparent 100%);
+  mask-image:linear-gradient(to bottom, transparent 0, #000 16%, #000 84%, transparent 100%);
+}
+.grid.carousel.dragging{cursor:grabbing;}
+.grid.carousel a.app{
+  position:absolute; left:6%; right:6%; top:50%; height:72px; margin-top:-36px; box-sizing:border-box;
+  padding:12px 15px; animation:none !important; transition:box-shadow .25s, border-color .25s, background .25s;
+  backface-visibility:hidden; -webkit-backface-visibility:hidden; will-change:transform, opacity;
+}
+.grid.carousel a.app .t, .grid.carousel a.app .s{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.grid.carousel a.app .s{margin-top:2px;}
+/* the item in focus */
+.grid.carousel a.app.is-active{
+  border-color:var(--a); background:var(--surface-2, var(--surface));
+  box-shadow:0 0 0 2px var(--a), 0 22px 48px -14px rgba(0,0,0,.75), 0 0 34px -6px var(--a);
+}
+.grid.carousel a.app.is-active .tile{transform:scale(1.08);}
+.grid.carousel a.app .tile{transition:transform .25s;}
+.grid.carousel a.app.is-active .go{color:var(--a); font-size:0; flex:0 0 auto;}
+.grid.carousel a.app.is-active .go::before{
+  content:'Open \203A'; font-size:12px; font-weight:800; letter-spacing:.02em; color:#fff;
+  background:var(--a); border-radius:999px; padding:5px 11px; display:inline-block;
+}
+/* the bar under the drum: position, Grid / Wheel switch */
+.car-bar{display:flex; align-items:center; justify-content:center; gap:10px; margin:6px 0 2px; font-size:11px; color:var(--txt-3);}
+.car-bar button{
+  font:inherit; font-weight:700; color:var(--txt-2); background:var(--surface); border:1px solid var(--hairline);
+  border-radius:999px; padding:4px 11px; cursor:pointer;
+}
+.car-bar button:hover{color:var(--txt); border-color:var(--accent);}
+.car-bar .car-pos{font-variant-numeric:tabular-nums; font-weight:700; color:var(--txt-2); min-width:54px; text-align:center;}
+.car-bar .car-hint{opacity:.85;}
+@media (max-width:440px){ .car-bar .car-hint{display:none;} .grid.carousel a.app{left:2%; right:2%;} }
+/* Wheel / Grid switch: a round ICON button fixed top left (the mirror of the Dark / Light button top right,
+   same .theme-btn look). It lives inside #homeWrap, so it shows only on the apps screen, and only when there
+   are enough apps for a wheel (CAROUSEL script, viewBtn). The icon says what a tap gives: the grid squares
+   while the wheel is on, the wheel while the grid is on. */
+.view-btn{right:auto; left:calc(12px + env(safe-area-inset-left));}
+.view-btn .ic-wheel{opacity:0; transform:rotate(-90deg) scale(.6);}
+.view-btn.is-grid .ic-grid{opacity:0; transform:rotate(90deg) scale(.6);}
+.view-btn.is-grid .ic-wheel{opacity:1; transform:none;}
+</style>
+<script src="ios-ui.js?v=20261118a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script>
+</head>
+<body>
+<!-- Dark / Light: tap to switch, press and hold to follow the phone / PC setting again (script: THEME BUTTON) -->
+<button id="themeBtn" class="theme-btn" type="button" aria-label="Switch dark / light mode" title="Dark / Light mode (hold: follow the phone setting)">
+  <svg class="sun" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+  <svg class="moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/></svg>
+</button>
+<script>
+/* ── THEME BUTTON ──────────────────────────────────────────────────────
+   Tap: Dark ⇄ Light, kept on this device (localStorage sarv_theme, read again
+   by the tiny script in <head> before the next paint). Press and hold (0.6 s):
+   forget the choice and follow the phone / PC setting again. The theme-color
+   meta (phone status bar) follows. The lock screen, saver and sheets
+   (launcher-lock.css) read the same data-theme. */
+(function(){
+  var KEY = 'sarv_theme', root = document.documentElement, btn = document.getElementById('themeBtn');
+  var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null;
+  var current = function(){ var t = root.getAttribute('data-theme'); return t === 'light' || t === 'dark' ? t : (mq && mq.matches ? 'light' : 'dark'); };
+  function paint(){
+    var cur = current(), m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.content = cur === 'light' ? '#eef2f7' : '#0b1220';
+    var lbl = cur === 'light' ? 'Switch to Dark mode' : 'Switch to Light mode';
+    btn.setAttribute('aria-label', lbl); btn.title = lbl + ' (hold: follow the phone setting)';
+  }
+  function apply(t){
+    root.classList.add('theme-anim'); clearTimeout(apply.t); apply.t = setTimeout(function(){ root.classList.remove('theme-anim'); }, 450);
+    if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
+    try { if (t) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch (e) {}
+    paint();
+  }
+  var held = null, longDone = false;
+  btn.addEventListener('pointerdown', function(){ longDone = false; held = setTimeout(function(){ longDone = true; apply(null); if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {} }, 600); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function(ev){ btn.addEventListener(ev, function(){ clearTimeout(held); }); });
+  btn.addEventListener('contextmenu', function(e){ e.preventDefault(); });
+  btn.addEventListener('click', function(){ if (longDone) { longDone = false; return; } apply(current() === 'light' ? 'dark' : 'light'); });
+  if (mq) { var onSys = function(){ if (!root.getAttribute('data-theme')) paint(); }; if (mq.addEventListener) mq.addEventListener('change', onSys); else if (mq.addListener) mq.addListener(onSys); }
+  paint();
+})();
+</script>
+<div class="wrap">
+
+  <div class="brand rise">
+    <div class="logo-card"><img src="logo.png" alt="Sarv India" width="136" height="68" decoding="async" fetchpriority="high"></div>
+    <h1>Sarv India</h1>
+    <p>One login for all your apps</p>
+  </div>
+
+  <div id="boot" class="spin">
+    <div><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+    <div style="margin-top:14px;">Checking…</div>
+  </div>
+
+  <!-- ── Login ──────────────────────────────────────────────────────── -->
+  <div class="card rise" data-allow-autofill id="loginCard" style="display:none;">
+    <h2>Login</h2>
+    <p class="sub">Enter your <b>Employee Code</b> and PIN.</p>
+    <div class="err" id="err"></div>
+    <div class="fg">
+      <label for="nameBox">Employee Code</label>
+      <div class="ctrl">
+        <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM9 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 16a4 4 0 0 1 8 0M15 9h4M15 13h4"/></svg></span>
+        <input id="nameBox" list="namesDl" autocomplete="off" placeholder="e.g. 1386">
+      </div>
+      <datalist id="namesDl"></datalist>
+      <div class="roles" id="rolesNote"></div>
+    </div>
+    <!-- Shown only when one emp_code has two accounts. See
+         loadMasters / syncPicks. -->
+    <div class="fg" id="pickWrap" style="display:none;">
+      <label>Which account?</label>
+      <div class="picks" id="pickList"></div>
+    </div>
+    <div class="fg">
+      <label for="pinBox">PIN</label>
+      <div class="ctrl">
+        <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+        <input id="pinBox" type="password" inputmode="numeric" autocomplete="off" placeholder="Your PIN">
+        <button type="button" class="peek" id="peekBtn" aria-label="Show PIN">Show</button>
+      </div>
+    </div>
+    <button class="go" id="goBtn">Login</button>
+    <div class="alt">
+      <button type="button" id="toSignup">New Account</button>
+      <button type="button" id="toForgot">Forgot PIN?</button>
+    </div>
+    <div class="hint">
+      Your Employee Code is your username. If your code doesn't work,
+      contact the Admin, or create one yourself with <b>New Account</b> below.
+    </div>
+  </div>
+
+  <!-- ── Signup ─────────────────────────────────────────────────────── -->
+  <div class="card rise" id="signupCard" style="display:none;">
+    <button type="button" class="back" id="suBack">← Back to Login</button>
+    <h2>New Account</h2>
+    <p class="sub">
+      Enter your Employee Code; your name, designation and department are
+      filled in automatically. Only the contact number can be changed.
+      <b>All fields are required.</b>
+    </p>
+    <div class="err" id="suErr"></div>
+    <div class="okbox" id="suOk"></div>
+
+    <div class="fg">
+      <label for="suCode">Employee Code <span class="req">*</span></label>
+      <div class="ctrl">
+        <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM9 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 16a4 4 0 0 1 8 0M15 9h4M15 13h4"/></svg></span>
+        <input id="suCode" list="empDl" autocomplete="off" placeholder="e.g. 1386">
+      </div>
+      <datalist id="empDl"></datalist>
+      <div class="roles" id="suLookup"></div>
+    </div>
+
+    <div class="fg">
+      <label for="suName">Name <small style="text-transform:none;font-weight:600;">Cannot be changed</small></label>
+      <input id="suName" class="plain" readonly placeholder="Enter your Employee Code">
+    </div>
+    <div class="row2">
+      <div class="fg">
+        <label for="suDesig">Designation</label>
+        <input id="suDesig" class="plain" readonly placeholder="—">
+      </div>
+      <div class="fg">
+        <label for="suDept">Department</label>
+        <input id="suDept" class="plain" readonly placeholder="—">
+      </div>
+    </div>
+    <!-- Which factory unit the person works in. Their complaints are saved
+         under it and go to that unit's hosts. Only the Admin can change it
+         later (ERP › Admin Panel › Users). -->
+    <div class="fg">
+      <label id="suUnitLbl">Unit <span class="req">*</span></label>
+      <div class="picks" id="suUnit" role="radiogroup" aria-labelledby="suUnitLbl"></div>
+    </div>
+    <div class="row2">
+      <div class="fg">
+        <label for="suContact">Contact No. <span class="req">*</span></label>
+        <div class="ctrl">
+          <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>
+          <input id="suContact" type="tel" inputmode="numeric" autocomplete="off" placeholder="10 digit">
+        </div>
+      </div>
+      <div class="fg">
+        <label for="suDob">Date of Birth <span class="req">*</span></label>
+        <input id="suDob" class="plain" type="date" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="row2">
+      <div class="fg">
+        <label for="suPin">New PIN <span class="req">*</span></label>
+        <div class="ctrl">
+          <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+          <input id="suPin" type="password" inputmode="numeric" autocomplete="off" placeholder="4–8 digit">
+        </div>
+      </div>
+      <div class="fg">
+        <label for="suPin2">Repeat PIN <span class="req">*</span></label>
+        <div class="ctrl">
+          <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4M9 16l2 2 4-4"/></svg></span>
+          <input id="suPin2" type="password" inputmode="numeric" autocomplete="off" placeholder="Same PIN">
+        </div>
+      </div>
+    </div>
+
+    <div class="fg">
+      <label>Profile Photo <span class="req">*</span></label>
+      <div class="photo">
+        <div class="prev" id="suPhotoPrev"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/></svg></div>
+        <div class="pick">
+          <button type="button" id="suPhotoBtn">Choose Photo</button>
+          <div class="note">Shown on your profile icon in the launcher. It is resized to 256×256.</div>
+          <input id="suPhotoFile" type="file" accept="image/*" style="display:none;">
+        </div>
+      </div>
+    </div>
+
+    <div class="fg">
+      <label>Digital Signature <span class="req">*</span></label>
+      <div class="pad">
+        <canvas id="suSig" width="900" height="300"></canvas>
+        <div class="padbar">
+          <span>Sign with a mouse, finger or stylus</span>
+          <button type="button" id="suSigClr">✖ Clear</button>
+        </div>
+      </div>
+    </div>
+
+    <button class="go" id="suGo">Account banayein</button>
+    <div class="hint">
+      To begin with you get access to the <b>Complaint App</b> only.
+      The Admin grants access to the other apps.
+    </div>
+  </div>
+
+  <!-- ── Forgot PIN ─────────────────────────────────────────────────── -->
+  <div class="card rise" id="forgotCard" style="display:none;">
+    <button type="button" class="back" id="fpBack">← Back to Login</button>
+    <h2>PIN Reset</h2>
+    <p class="sub" id="fpSub">
+      Enter these three details. If they match the ones saved in the
+      database, you can set a new PIN.
+    </p>
+    <div class="err" id="fpErr"></div>
+    <div class="okbox" id="fpOk"></div>
+
+    <div id="fpStep1">
+      <div class="fg">
+        <label for="fpCode">Employee Code <span class="req">*</span></label>
+        <div class="ctrl">
+          <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM9 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 16a4 4 0 0 1 8 0M15 9h4M15 13h4"/></svg></span>
+          <input id="fpCode" autocomplete="off" placeholder="e.g. 1386">
+        </div>
+      </div>
+      <div class="row2">
+        <div class="fg">
+          <label for="fpDob">Date of Birth <span class="req">*</span></label>
+          <input id="fpDob" class="plain" type="date" autocomplete="off">
+        </div>
+        <div class="fg">
+          <label for="fpContact">Contact No. <span class="req">*</span></label>
+          <div class="ctrl">
+            <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>
+            <input id="fpContact" type="tel" inputmode="numeric" autocomplete="off" placeholder="10 digit">
+          </div>
+        </div>
+      </div>
+      <button class="go" id="fpVerify">Verify</button>
+    </div>
+
+    <div id="fpStep2" style="display:none;">
+      <div class="row2">
+        <div class="fg">
+          <label for="fpPin">New PIN <span class="req">*</span></label>
+          <div class="ctrl">
+            <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+            <input id="fpPin" type="password" inputmode="numeric" autocomplete="off" placeholder="4–8 digit">
+          </div>
+        </div>
+        <div class="fg">
+          <label for="fpPin2">Repeat PIN <span class="req">*</span></label>
+          <div class="ctrl">
+            <span class="ico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4M9 16l2 2 4-4"/></svg></span>
+            <input id="fpPin2" type="password" inputmode="numeric" autocomplete="off" placeholder="Same PIN">
+          </div>
+        </div>
+      </div>
+      <button class="go" id="fpSave">Save New PIN</button>
+      <div class="hint">
+        Changing your PIN logs out all your open sessions; you will need
+        to log in to each app with the new PIN.
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Logged in ──────────────────────────────────────────────────── -->
+  <div id="homeWrap" style="display:none;">
+    <div class="who rise">
+      <div class="av" id="avatar">?</div>
+      <div class="meta">
+        <div class="hi" id="whoHi">Welcome</div>
+        <div class="nm" id="whoName">—</div>
+        <div class="rl" id="whoRole"></div>
+      </div>
+      <div class="acts">
+        <!-- Icon buttons in a row (launcher-lock.css › .acts); the word stays in .lbl for screen readers, the title is the tooltip -->
+        <button class="out act" id="lockBtn" type="button" title="Lock the screen (Ctrl + Alt + L)" aria-label="Lock" aria-keyshortcuts="Control+Alt+L"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/></svg><span class="lbl">Lock</span></button>
+        <button class="out act" id="ssBtn" type="button" title="Screen Saver (Ctrl + Shift + S)" aria-label="Screen Saver" aria-keyshortcuts="Control+Shift+S"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12.5" rx="2.5"/><path d="M9 20.5h6M12 17v3.5"/><path d="M15.5 8.5l-.5 1.5-1.5.5 1.5.5.5 1.5.5-1.5 1.5-.5-1.5-.5z" fill="currentColor" stroke="none"/></svg><span class="lbl">Screen Saver</span></button>
+        <button class="out" id="outBtn" type="button" title="Logout" aria-label="Logout"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4.5h3.5A2.5 2.5 0 0120 7v10a2.5 2.5 0 01-2.5 2.5H14"/><path d="M10 16.5L5.5 12 10 7.5M5.5 12H15"/></svg><span class="lbl">Logout</span></button>
+      </div>
+    </div>
+    <div class="sec-h" id="appsHead" style="display:none;">Your Apps</div>
+    <div class="grid" id="appGrid"></div>
+    <div class="none" id="noApps" style="display:none;">
+      No apps are enabled for your login yet.<br>
+      Admin se kehein — <i>Admin Panel › Users › Apps</i>.
+    </div>
+    <div class="foot">
+      Any app you click opens directly, with no second login.<br>
+      Logging out here logs you out of all apps at once.
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ════════════════════════════════════════════════════════════════════
+   SARV INDIA — LAUNCHER
+   ────────────────────────────────────────────────────────────────────
+   The FIRST page after login. It does three things:
+
+     1. emp_code + PIN se login — `erp_app_login()` ek session token
+        creates the session used by ALL the apps (app_sessions). All the
+        apps are on the same origin, so localStorage is shared and the
+        other apps identify the user from that token. The localStorage
+        keys that index.html reads on boot (`sarv_active_role` / `_roles`
+        / `_user`) are written here too, which is why the ERP opens
+        without asking for the PIN.
+
+     2. SIGNUP and FORGOT PIN: both are decided entirely on the SERVER
+        (`erp_signup` / `erp_forgot_pin_request` + `erp_reset_pin`).
+        Any role sent from here is ignored: a new user is always created
+        as `CMP_USER`. So nobody can make themselves an Admin from this
+        page.
+
+     3. Showing ONLY the app buttons the user has access to. The decision
+        is the same three-level one used by store-core.js's sarvTabVisible()
+        uses, in the same order:
+
+           user ka app_access override → role-wise tab_visibility → default
+
+   This page is NOT a security barrier on its own; the real check is each
+   app's own gate (they ask the session again). Hiding a button here only
+   keeps things the user shouldn't open out of the way.
+   ════════════════════════════════════════════════════════════════════ */
+
+const SUPABASE_URL  = "https://jdlzgjgxxjkjejkhvdij.supabase.co";
+const SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk";
+
+/* NETWORK RETRY: a short drop on the PC or phone (Wi-Fi waking up, a DNS / antivirus hiccup) made the browser
+   answer "TypeError: Failed to fetch" while the internet was otherwise fine; the server never even saw those
+   requests (no 5xx in its logs). A request that got NO answer at all is sent again after 0.7 s and 1.8 s; any
+   real answer (also an error) is returned as it is. */
+function sbFetchRetry(input, init){
+  const waits = [700, 1800];
+  let n = 0;
+  const go = () => fetch(input, init).catch(err => {
+    if (!(err instanceof TypeError) || n >= waits.length || (init && init.signal && init.signal.aborted)) throw err;
+    return new Promise(r => setTimeout(r, waits[n++])).then(go);
+  });
+  return go();
+}
+const SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: sbFetchRetry }
+});
+
+/* The same keys store-core.js reads and writes. Renaming them would stop
+   the ERP from recognising the launcher's login. */
+const K_SSO    = 'sarv_sso_token';
+const K_ROLE   = 'sarv_active_role';
+const K_ROLES  = 'sarv_active_roles';
+const K_USER   = 'sarv_active_user';
+const K_SALES  = 'sihf_sb_token';      // the Order Form's own token
+const K_SALES_MSG = 'sihf_erp_sso_msg';
+
+/* Apps shown on the launcher. `key` is the same key used in Admin Panel ›
+   Tab Visibility and per-user Apps, so there is no new vocabulary, and
+   adding an app is a one-line change. `accent` is purely visual: people
+   recognise the app by colour before reading. */
+const APPS = [
+  { key:'HOME_ERP_APP',       href:'index.html',      ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1M9 17h1M14 17h1"/></svg>', accent:'#38bdf8',
+    title:'ERP',        sub:'Store, Purchase, Production, Masters' },
+  { key:'HOME_APPROVAL_APP',  href:'mobile.html',     ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>', accent:'#a78bfa',
+    title:'Approvals',  sub:'PR / PO approve, Store check' },
+  /* Complaint, UNIT-WISE (2026-12-24, the user's decision): the one Complaint button is split into Unit 1 / Unit 2 (the SAME key = same
+     access, same Admin switch). complaint.html?unit=1 / ?unit=2 shows / raises that unit only and names it (CMP_UNIT_LOCK). */
+  /* (2026-12-29) each unit has TWO buttons, one per register: complaint.html?reg=machine / ?reg=fabric + ?unit=1 / 2 opens that register of that unit only
+     (CMP_REG_LOCK + CMP_UNIT_LOCK); the register switch is not shown there. */
+  { key:'HOME_COMPLAINT_APP', href:'complaint.html?reg=machine&unit=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>', accent:'#fb923c',
+    title:'Machine Complaint · Unit 1', sub:'Machine complaints of Unit 1' },
+  { key:'HOME_COMPLAINT_APP', href:'complaint.html?reg=fabric&unit=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/></svg>', accent:'#3b82f6',
+    title:'Fabric Complaint · Unit 1', sub:'Fabric complaints of Unit 1' },
+  { key:'HOME_COMPLAINT_APP', href:'complaint.html?reg=machine&unit=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>', accent:'#f43f5e',
+    title:'Machine Complaint · Unit 2', sub:'Machine complaints of Unit 2' },
+  { key:'HOME_COMPLAINT_APP', href:'complaint.html?reg=fabric&unit=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/></svg>', accent:'#8b5cf6',
+    title:'Fabric Complaint · Unit 2', sub:'Fabric complaints of Unit 2' },
+  { key:'HOME_PACKING',       href:'packing.html',    ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg>', accent:'#34d399',
+    title:'Packing',    sub:'Packing slips & dispatch' },
+  { key:'HOME_ORDER_FORM',    href:'order-form.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>', accent:'#f472b6',
+    title:'Order Form', sub:'Sales order + Proforma Invoice' },
+  /* The file name has spaces (kept, as people already know it), hence the %20. */
+  { key:'HOME_SHEET_LINKS',   href:'google%20sheet%20links.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM3 9h18M3 15h18M9 9v12"/></svg>', accent:'#22c55e',
+    title:'Sheet Links', sub:'Your own Google Sheet shortcuts' },
+  /* Which buttons show INSIDE the Task Manager is set in the Admin Panel
+     (Tab Visibility › Task Manager › Home Buttons, and per user under
+     Users › Apps); the server applies it, so nothing about it lives here. */
+  { key:'HOME_TASK_MANAGER',  href:'task_manager.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>', accent:'#facc15',
+    title:'Task Manager', sub:'Daily checklist, EA tasks, Score card' },
+  /* The Task Manager's "My Tasks" button, as its own tile: straight to the
+     user's own checklist. Its key is in no list that erp_signup switches
+     OFF, so it is ON for every new self-signup account (and on its first
+     open the Task Manager makes that person's profile from the Employee
+     Master). Through this tile the server gives only "My Tasks", never the
+     admin screens. */
+  { key:'HOME_MY_TASKS',      href:'task_manager.html#my-tasks', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>', accent:'#fbbf24',
+    title:'My Tasks', sub:'Your own daily checklist' },
+  /* Every PR the user raised (matched by Emp Code), tracked like a parcel,
+     with the receipt confirmation at the end. Like My Tasks, its key is in
+     no list erp_signup switches OFF, so every new account has it. */
+  { key:'HOME_MY_REQUESTS',   href:'my-requests.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10"/><circle cx="18" cy="17" r="3"/><path d="M20.2 19.2L22 21"/></svg>', accent:'#2dd4bf',
+    title:'Track My Store Request', sub:'Your PRs, orders & deliveries' },
+  /* Party-wise dispatch amounts. `defRoles` is the default when the Admin
+     has set nothing for this key (appAllowed step 3): only these roles,
+     not everyone. It must match the def of HOME_DISPATCH_REPORT in
+     store-core.js's SARV_TABS. */
+  { key:'HOME_DISPATCH_REPORT', href:'dispatch_report_interface.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>', accent:'#0ea5e9',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN','USER_AC_PIN'],
+    title:'Dispatch Report', sub:'Party / product / slip-wise dispatch' },
+  /* Salaries: the same default roles as HOME_HR_PAYROLL in store-core.js's
+     SARV_TABS. What the user can do inside is the HR_* rights, checked by
+     the server (hr_perms_ in HR_PAYROLL_MIGRATION.sql). */
+  /* Split by unit (2026-12-25, the user's choice: salary run separate per unit): two buttons, one app key, so the same
+     access / App Switch; hr-payroll.html?unit=1 / 2 sends x-hr-unit, the server keeps one run per month + unit
+     (sql/HR_UNIT_PAYROLL_MIGRATION.sql). */
+  { key:'HOME_HR_PAYROLL', href:'hr-payroll.html?unit=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM9 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 16a4 4 0 0 1 8 0M15 9h4M15 13h4"/></svg>', accent:'#818cf8',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN','USER_AC_PIN'],
+    title:'HR & Payroll · Unit-1', sub:'Unit-1 employees, attendance and its own salary run' },
+  { key:'HOME_HR_PAYROLL', href:'hr-payroll.html?unit=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v16H3zM9 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 16a4 4 0 0 1 8 0M15 9h4M15 13h4"/></svg>', accent:'#a78bfa',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN','USER_AC_PIN'],
+    title:'HR & Payroll · Unit-2', sub:'Unit-2 employees, attendance and its own salary run' },
+  /* Verifies every new Inward at unloading (photos + PIN) before the ERP can
+     save it. Admin only by default, as HOME_UNLOADER in store-core.js's
+     SARV_TABS; the Admin turns it on for the supervisor(s). The server checks
+     the same key on every approval (UNLOADER_APPROVAL_MIGRATION.sql). */
+  { key:'HOME_UNLOADER', href:'unloader.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/><path d="M15.5 16.5l1.5 1.5 3-3"/></svg>', accent:'#f97316',
+    defRoles:['ADMIN_PIN'],
+    title:'Unloader Supervisor', sub:'Verify Inward: item photos + PIN' },
+  /* Approves every new Store 1 / Store 2 Issue (photos + PIN); the approval
+     itself saves the Issue and the ERP makes its PDF. Admin only by default,
+     as HOME_ISSUER in store-core.js's SARV_TABS; the server checks the same
+     key (sql/ISSUE_SUPERVISOR_MIGRATION.sql). */
+  { key:'HOME_ISSUER', href:'issuer.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>', accent:'#8b5cf6',
+    defRoles:['ADMIN_PIN'],
+    title:'Issue Supervisor', sub:'Approve Issue: photos + PIN, auto PDF' },
+  /* By-Pass System: every Store Inward / Outward entry with its full pipeline; an allowed user completes or
+     waives a step with a reason + own PIN (bypass.html, sql/BYPASS_SYSTEM_MIGRATION.sql). Admin only by default,
+     as HOME_BYPASS in store-core.js's SARV_TABS; WHICH steps a person may by-pass is set inside the app (Rules). */
+  { key:'HOME_BYPASS', href:'bypass.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h10M10 7l5 5-5 5"/><path d="M19 4v16"/></svg>', accent:'#f59e0b',
+    defRoles:['ADMIN_PIN'],
+    title:'By-Pass System', sub:'Complete or waive a Store workflow step' },
+  /* Bill Check inbox: the records waiting for the user's own step of the bill
+     check pipeline (GM > EA > MD-1 > MD-2 > Accounts, then Debit Note), with
+     Pending / Done lists and a Preview of every attachment. Default = the roles
+     that own a step; the EA is ticked per user. Which STEP a person may do is
+     decided by the RPT_CHK_* rights (STORE_CHECK_PIPELINE_MIGRATION.sql). */
+  { key:'HOME_BILL_CHECK', href:'bill-check.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h4"/><path d="M9.5 8.5l1 1 2-2"/></svg>', accent:'#0a84ff',
+    defRoles:['ADMIN_PIN','USER_GM_PIN','USER_MD_PIN','USER_AC_PIN'],
+    // A user with any bill check step / Debit Note right ticked (Manage access) gets the app too: the
+    // step right is what the Admin switches ON, and the Users form writes HOME_BILL_CHECK as an explicit OFF beside it.
+    alsoIfAny:['RPT_CHK_','RPT_DEBIT_'],
+    title:'Bill Check', sub:'Pending & done bill checks, preview' },
+  /* Issue Bill Check: the same page for Issue bills only (bill-check.html#issue),
+     pipeline Stock Auditor Check > Authority Sign, no Debit Note
+     (sql/ISSUE_BILL_CHECK_MIGRATION.sql). Default = Admin + MD (the Authority);
+     the Stock Auditor is ticked per user (ISS_CHK_SA), which opens this tile too.
+     Same default as HOME_ISSUE_BILL_CHECK in store-core.js's SARV_TABS. */
+  { key:'HOME_ISSUE_BILL_CHECK', href:'bill-check.html#issue', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 11h6M9 15h3"/><path d="M14 16.5l1.5 1.5 3-3"/></svg>', accent:'#af52de',
+    defRoles:['ADMIN_PIN','USER_MD_PIN'],
+    alsoIfAny:['ISS_CHK_'],
+    title:'Issue Bill Check', sub:'Stock Auditor & Authority sign on Issues' },
+  /* Box-wise yarn weights at the godown. OFF for everyone (no defRoles, Admin
+     included) until the Admin switches it ON in Tab Visibility or Users ›
+     Apps; same default as HOME_YARN_UNLOADING in store-core.js's SARV_TABS.
+     Its buttons inside are the YU_* rights, set in the same places. The
+     file name has a capital and a hyphen, kept as people already know it. */
+  { key:'HOME_YARN_UNLOADING', href:'Yarn-Unloading.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="6" ry="2.5"/><path d="M6 5v14c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5"/><path d="M6 9.5c2 1.2 10 1.2 12 0M6 14c2 1.2 10 1.2 12 0"/></svg>', accent:'#e879f9',
+    defRoles:[],
+    title:'Yarn Unloading', sub:'Box-wise yarn weights, drafts, reports' },
+  /* SARV INDIA GATE-1 (Unit-1 / Store 1): the same gate register as Gate-2 (gate_1.html is made from gate_2.html by
+     make-gate1.js), its own app key, numbers (G1-...) and Store 1 lists; the two gates send transfers / visitors to each
+     other (gate-link.js, GATE1_UNIT1_MIGRATION.sql). Admin only by default, same as HOME_GATE1 in SARV_TABS. */
+  { key:'HOME_GATE1', href:'gate_1.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V9l9-5 9 5v12"/><path d="M3 21h18"/><path d="M7 21v-8h10v8M12 13v8"/><path d="M7 16h10"/></svg>', accent:'#8b5cf6',
+    defRoles:['ADMIN_PIN'],
+    title:'Gate-1 (Unit-1)', sub:'Gate register Unit-1 · transfers with Gate-2' },
+  /* SARV INDIA GATE-2: the security gate register (Inward, Outward, Visitor,
+     Dharam Kanta, Hydra / JCB). Admin only by default, same as HOME_GATE2 in
+     store-core.js's SARV_TABS; the Admin switches it on for the gate guards in
+     Tab Visibility or Users › Apps. Its party / vehicle / PO lists are read from
+     the ERP by gate_masters (GATE2_MASTERS_MIGRATION.sql), which checks this key. */
+  { key:'HOME_GATE2', href:'gate_2.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V9l9-5 9 5v12"/><path d="M3 21h18"/><path d="M7 21v-8h10v8M12 13v8"/><path d="M7 16h10"/></svg>', accent:'#06b6d4',
+    defRoles:['ADMIN_PIN'],
+    title:'Gate-2 (Unit-2)', sub:'Gate register Unit-2 · transfers with Gate-1' },
+  /* Catalog Maker (cover + product pages, PDF, server templates) as its own
+     app, the same page the ERP opens under Masters › Catalog Templates. Same
+     key and same default roles as HOME_CATALOG_MAKER in store-core.js's
+     SARV_TABS (Admin / MD / GM), so Tab Visibility and Users › Apps switch the
+     ERP leaf and this tile together. The server still checks the key on every
+     cat_* call (CATALOG_TEMPLATES_MIGRATION.sql). */
+  { key:'HOME_CATALOG_MAKER', href:'catalog_maker.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-7a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h7z"/><path d="M15 9h3M15 12h3M6 9h3"/></svg>', accent:'#c084fc',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN'],
+    title:'Catalog Maker', sub:'Product catalogs, templates & PDF' },
+  /* Boiler stack emission readings from the online monitoring portal
+     (emission-live.html). Same key and default roles as HOME_EMISSION_LIVE in
+     store-core.js's SARV_TABS (Admin / MD / GM); change both together. */
+  { key:'HOME_EMISSION_LIVE', href:'emission-live.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18M6 21V10h4v11M14 21V4h4v17"/><path d="M8 7c0-1.5 1.5-1.5 1.5-3M16 1.5c0 1 .8 1.2.8 2"/></svg>', accent:'#14b8a6',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN'],
+    title:'Stack Emission (Live)', sub:'Boiler PM / NOx / SO2 vs limits' },
+  /* The rooftop solar plant from the Intello portal (solar-live.html). Same
+     key and default roles as HOME_SOLAR_LIVE in store-core.js's SARV_TABS
+     (Admin / MD / GM); change both together. */
+  { key:'HOME_SOLAR_LIVE', href:'solar-live.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>', accent:'#f59e0b',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN'],
+    title:'Solar Plant (Live)', sub:'Running / off, inverters, faults, reports' },
+  /* Amazon Barcode (barcode.html): the Amazon catalog (Parent / Slave SKUs, ASIN, MRP / SP), Amazon POs with the master
+     carton maths and the 4x4 thermal labels, saved on the server (sql/AMAZON_BARCODE_MIGRATION.sql; every amz_* call checks
+     this key). Admin only by default, same as HOME_AMAZON_BARCODE in store-core.js's SARV_TABS. */
+  { key:'HOME_AMAZON_BARCODE', href:'barcode.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6v12M7 6v12M10 6v12M14 6v12M17 6v12M20 6v12"/><path d="M2 4h3M19 4h3M2 20h3M19 20h3"/></svg>', accent:'#f97316',
+    defRoles:['ADMIN_PIN'],
+    title:'Amazon Barcode', sub:'SKUs, Amazon POs, 4x4 thermal labels' },
+  /* Waste Sale Entry (WasteEntry.html): waste / scrap sale bills with Gate Pass photo, Bank / Cash split and
+     reports, saved in Supabase with an on-phone queue and a 5 s auto sync (sql/WASTE_SALE_MIGRATION.sql; every
+     ws_* call checks this key). Admin only by default, same as HOME_WASTE_SALE in store-core.js's SARV_TABS;
+     the Admin switches it on for the people who make these bills. */
+  /* Waste Sale, UNIT-WISE (2026-12-24, the user's decision): split into Unit 1 / Unit 2 (same key HOME_WASTE_SALE). WasteEntry.html?unit=1 / 2
+     fixes the bill form's Unit and shows that unit's bills, payments, Tempo-Bills and exports only (WS_UNIT). */
+  { key:'HOME_WASTE_SALE', href:'WasteEntry.html?unit=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/><path d="M10 11h4M10 15h4"/></svg>', accent:'#84cc16',
+    defRoles:['ADMIN_PIN'],
+    title:'Waste Sale · Unit 1', sub:'Scrap sale bills of Unit 1 only' },
+  { key:'HOME_WASTE_SALE', href:'WasteEntry.html?unit=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/><path d="M10 11h4M10 15h4"/></svg>', accent:'#0ea5e9',
+    defRoles:['ADMIN_PIN'],
+    title:'Waste Sale · Unit 2', sub:'Scrap sale bills of Unit 2 only' },
+  /* FMS Tracking (fms-tracking.html): every Inward (Gate In → approvals → Unloader → Store → MD → GM / EA / MD-1 / Debit /
+     Accounts) and every Dispatch (Dharam Kanta → loading → Outward Dharam Kanta → approval → Gate Out), step by step with
+     planned / actual time, the person and the delay, completed by itself from the ERP records (sql/FMS_TRACKING_MIGRATION.sql,
+     fmt_* check this key). Admin / MD / GM by default, the same as HOME_FMS_TRACKING in store-core.js's SARV_TABS. */
+  { key:'HOME_FMS_TRACKING', href:'fms-tracking.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 6h4a3 3 0 0 1 3 3v0a3 3 0 0 0 3 3M7 18h4a3 3 0 0 0 3-3v0a3 3 0 0 1 3-3"/></svg>', accent:'#0a84ff',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN'],
+    title:'FMS-Tracking', sub:'Inward & dispatch, step by step' },
+  /* FMS Tracking, UNIT-WISE (2026-12-18): two more buttons for the SAME app (same key = same access, same Admin switch). They open
+     fms-tracking.html?unit=1 / ?unit=2: every FMS of that unit only, the Unit box locked to it (the page reads ?unit; offline-sync's
+     appOf and launcher-gestures key ignore / keep the query as needed). The plain FMS-Tracking button above stays (both units). */
+  { key:'HOME_FMS_TRACKING', href:'fms-tracking.html?unit=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 6h4a3 3 0 0 1 3 3v0a3 3 0 0 0 3 3M7 18h4a3 3 0 0 0 3-3v0a3 3 0 0 1 3-3"/></svg>', accent:'#14b8a6',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN'],
+    title:'FMS · Unit 1', sub:'All FMS of Unit 1 only' },
+  { key:'HOME_FMS_TRACKING', href:'fms-tracking.html?unit=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 6h4a3 3 0 0 1 3 3v0a3 3 0 0 0 3 3M7 18h4a3 3 0 0 0 3-3v0a3 3 0 0 1 3-3"/></svg>', accent:'#8b5cf6',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN'],
+    title:'FMS · Unit 2', sub:'All FMS of Unit 2 only' },
+  /* Print Check List (print-checklist.html): the Printing Lot start-up wizard (Lot No. + Brand, Design + matching photo, recipe + camera photo) that ends in the Lot Card.
+     Server sql/PRINT_CHECKLIST_MIGRATION.sql (its steps are also the Printing Lot FMS in fms.html). Admin only by default, same as HOME_PRINT_CHECKLIST in store-core.js's SARV_TABS. */
+  { key:'HOME_PRINT_CHECKLIST', href:'print-checklist.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1"/><path d="m8.5 11 1.6 1.6L13 9.8"/><path d="M8.5 16.5h7"/></svg>', accent:'#ff9f0a',
+    defRoles:['ADMIN_PIN'],
+    title:'Print Check List', sub:'Lot, brand, design & matching' },
+  /* Scanner (scanner.html): scans paper (hard copy) like a document-scanner app, and answers the ERP Gate Entry Board's "Request for Scan doc". Server sql/SCANNER_APP_MIGRATION.sql (requests only); Admin only by default, the Admin ticks it per user: same as HOME_SCANNER_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_SCANNER_APP', href:'scanner.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><path d="M7 12h10"/></svg>', accent:'#0d9488',
+    defRoles:['ADMIN_PIN'],
+    title:'Scanner', sub:'Scan paper documents' },
+  /* Printing Lot Card (printing-lot-card.html): the lot card of the ERP (printing-lot.html) as a phone app: Order Parameters that save by themselves like a sheet, Add Design from the
+     Design Master, the Printing Master part. Same tables as the ERP card. Server sql/PRINTING_LOT_CARD_APP_MIGRATION.sql; Admin / MD by default, same as HOME_PRINTING_LOT_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_PRINTING_LOT_APP', href:'printing-lot-card.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h6M9 16h6M9 8.5h3"/></svg>', accent:'#5856d6',
+    defRoles:['ADMIN_PIN','USER_MD_PIN'],
+    title:'Printing Lot Card', sub:'Order parameters, designs, printing master' },
+  /* Fabric Master (fabric-master.html): the ERP's Fabric Master as a phone app: find a fabric, make a new one section by section in pop windows, every box saved by itself like a sheet
+     (offline too), A4 PDF + CSV. Same table as the ERP (fabric_master); server sql/FABRIC_MASTER_APP_MIGRATION.sql; Admin / MD by default, same as HOME_FABRIC_MASTER_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_FABRIC_MASTER_APP', href:'fabric-master.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 9h16M4 14h16M9 4v16M15 4v16"/></svg>',
+    defRoles:['ADMIN_PIN','USER_MD_PIN'],
+    title:'Fabric Master', sub:'Fabrics, sizes, machine settings' },
+  /* Brand Master (brand-master.html): the ERP's Brand Master as a phone app, the same engine as the Fabric Master app (master-app.js). Same table as the ERP (brand_master); server
+     sql/BRAND_MASTER_APP_MIGRATION.sql; Admin / MD by default, same as HOME_BRAND_MASTER_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_BRAND_MASTER_APP', href:'brand-master.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg>',
+    defRoles:['ADMIN_PIN','USER_MD_PIN'],
+    title:'Brand Master', sub:'Brands, sizes, packing, trims' },
+  /* Previous Stock (previous-stock.html): books material taken over with the old company (never entered in the ERP) into the stock of Store 1 / Store 2: item, quantity, weight, rate; a new item is requested with the usual approval.
+     Admin only by default, same as HOME_PREVIOUS_STOCK in store-core.js's SARV_TABS (the Admin ticks it for a Store Incharge in Users > Manage access). */
+  { key:'HOME_PREVIOUS_STOCK', href:'previous-stock.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/><path d="M16.5 5.5 7.5 10.5"/></svg>',
+    defRoles:['ADMIN_PIN'],
+    title:'Previous Stock', sub:'Book old company stock' },
+  /* Stock View (stock-view.html, 2026-12-24): a read-only phone check of stock by category: Balance (Store 1 / Store 2 / Both) + Pending PR / PO, the same figures as
+     ERP › Item Master, item details with the PR / PO documents and last movements (PDFs). No rates. Admin / Store Incharge / Purchaser by default, same as HOME_STOCK_VIEW_S1 / _S2 / _ALL in store-core.js: one button per store (2026-12-29), each switched ON / OFF per user in Manage access. */
+  { key:'HOME_STOCK_VIEW_S1', href:'stock-view.html#store=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>',
+    defRoles:['ADMIN_PIN','USER_IC_PIN','PURCHASER'],
+    title:'Stock View · Store 1', sub:'Store 1 balance and PR / PO' },
+  { key:'HOME_STOCK_VIEW_S2', href:'stock-view.html#store=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>',
+    defRoles:['ADMIN_PIN','USER_IC_PIN','PURCHASER'],
+    title:'Stock View · Store 2', sub:'Store 2 balance and PR / PO' },
+  { key:'HOME_STOCK_VIEW_ALL', href:'stock-view.html#store=all', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>',
+    defRoles:['ADMIN_PIN','USER_IC_PIN','PURCHASER'],
+    title:'Stock View · Both', sub:'Store 1, Store 2 and Both' },
+  /* Yarn Planning (yarn-planning.html): choose a brand, type the pieces: the fabric's details, the Raschel rolls and the PC PO / Micro yarn come out. Reads the Brand Master + Fabric Master only (no SQL);
+     Admin / MD by default, same as HOME_YARN_PLAN_APP in store-core.js's SARV_TABS. */
+  { key:'HOME_YARN_PLAN_APP', href:'yarn-planning.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4.5 9c4 1.5 9 1.5 15 0M4.5 15c4-1.5 9-1.5 15 0M9 4.3c1.5 4 1.5 11.400 0 15.400"/></svg>',
+    defRoles:['ADMIN_PIN','USER_MD_PIN'],
+    title:'Yarn Planning', sub:'Rolls and yarn for a quantity' },
+  /* Employee Data (employee-data.html): Unit-1 / Unit-2, search / list the HR & Payroll employees, portrait ID card with PDF, mobile Add New Employee; Admin edits the ID-card templates.
+     Admin / MD / GM / Accountant by default, same as HOME_EMPLOYEE_DATA in store-core.js's SARV_TABS (server: sql/EMPLOYEE_DATA_MIGRATION.sql). */
+  { key:'HOME_EMPLOYEE_DATA', href:'employee-data.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="9.5" r="2.5"/><path d="M8 16c.8-1.8 2.3-2.7 4-2.7s3.2.9 4 2.7M9 19h6"/></svg>',
+    defRoles:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN','USER_AC_PIN'],
+    title:'Employee Data', sub:'Employees, ID cards' },
+  /* PDF Viewer (pdf-viewer.html): open a PDF from the device or a link and preview / download / print it inside the software. For everyone (no defRoles). The same viewer (pdf-viewer.js)
+     opens every PDF of the ERP and the apps (offline-sync.js hands them over). */
+  { key:'HOME_PDF_VIEWER', href:'pdf-viewer.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 13h6M9 17h4"/></svg>',
+    title:'PDF Viewer', sub:'Preview, download and print PDFs' },
+  /* Design Frames (design-frames.html): every LIVE Design Master design, one card per Design No, with its SMALL / MEDIUM /
+     LARGE frame counts editable (design_master). Admin only by default, same as HOME_DESIGN_FRAMES in store-core.js's SARV_TABS. */
+  { key:'HOME_DESIGN_FRAMES', href:'design-frames.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="m9 15 2.5-3 2 2 1.5-1.5"/></svg>', accent:'#ec4899',
+    defRoles:['ADMIN_PIN'],
+    title:'Design Frames', sub:'Design list, Small / Medium / Large' },
+  /* Warehouse Stock (wharehouse_stk.html): rack-wise stock on floors / godowns, Stock In / Transfer / Out by barcode, items =
+     the ERP Item List (packing.item_list); server sql/WAREHOUSE_STOCK_MIGRATION.sql (wh_* check this key). Admin only by
+     default, same as HOME_WAREHOUSE_STOCK in store-core.js's SARV_TABS; Rack Admin inside is Admin only. */
+  { key:'HOME_WAREHOUSE_STOCK', href:'wharehouse_stk.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8M7 17h10"/></svg>', accent:'#0ea5e9',
+    defRoles:['ADMIN_PIN'],
+    title:'Warehouse Stock', sub:'Rack-wise stock, In / Transfer / Out' },
+  /* Store Inter-Transfer (store-transfer.html): the full mobile (iOS look) page of the ERP's Store 1 <-> Store 2 Send / Receive / Track. One app per store (2026-12-20): HOME_STORE_TRANSFER_S1 / _S2 in store-core.js's SARV_TABS (Store Incharge + Admin by default; the Admin switches each ON / OFF per user in Manage access, or changes the role default in Tab Visibility). */
+  { key:'HOME_STORE_TRANSFER_S1', href:'store-transfer.html#store=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/><path d="M17 8v0M7 16v0"/></svg>', accent:'#0a84ff',
+    defRoles:['USER_IC_PIN','ADMIN_PIN'],
+    title:'Store 1 Inter-Transfer', sub:'Send / Receive for Store 1 only' },
+  { key:'HOME_STORE_TRANSFER_S2', href:'store-transfer.html#store=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/><path d="M17 8v0M7 16v0"/></svg>', accent:'#f97316',
+    defRoles:['USER_IC_PIN','ADMIN_PIN'],
+    title:'Store 2 Inter-Transfer', sub:'Send / Receive for Store 2 only' }
+];
+
+const ROLE_LABEL = {
+  USER_IC_PIN:'Store In-Charge', USER_GM_PIN:'GM / CEO', USER_MD_PIN:'MD',
+  USER_AC_PIN:'Accountant', USER_GT_PIN:'Gate Man', ADMIN_PIN:'Admin',
+  VENDOR_VERIFY_PIN:'Vendor Verified', PO_SENDER_PIN:'PO Sender (Mobile)',
+  PURCHASER:'Purchaser', VIEW_PIN:'View Only', EDIT_PASSWORD:'Edit User',
+  // CMP_USER = "Other Apps": no ERP work, the apps the Admin switches ON (store-core.js SARV_PERM_ROLES).
+  CMP_USER:'Other Apps', PK_USER:'Packing User (old)'
+};
+const roleLabel = r => ROLE_LABEL[r] || r || '—';
+
+const $ = id => document.getElementById(id);
+let USERS = [], TABVIS = null;
+
+const esc = s => String(s==null?'':s).replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+function showErr(m){ const e=$('err'); e.innerHTML=m; e.style.display='block'; }
+function hideErr(){ $('err').style.display='none'; }
+// clears the box only when it is showing a network message (a retry got through)
+function hideErrIfNet(){ const e = $('err'); if (e && e.style.display !== 'none' && /reach the server|Failed to fetch/i.test(e.textContent || '')) hideErr(); }
+// Small helpers; all three cards use the same error / success boxes.
+const setBox = (id, html) => { const e=$(id); e.innerHTML=html||''; e.style.display=html?'block':'none'; };
+
+/* ── Reporting errors honestly ─────────────────────────────────────────
+   This used to run a regex on the message ("if it says 'does not exist',
+   assume the migration hasn't run"). That was wrong: errors from any other
+   cause were counted the same way, and the screen then said something
+   untrue, such as "run the SQL file" when it had already been run.
+
+   Now the decision is made from the CODE (PostgREST / Postgres's own
+   code), and the real message is ALWAYS shown alongside. When the cause is
+   unknown, showing the real message beats guessing. */
+function explainErr(e, fnName){
+  const msg  = (e && (e.message || e.msg)) || String(e || 'unknown error');
+  const code = (e && e.code) || '';
+  const tail = '<br><small style="opacity:.85;">' + esc(msg)
+             + (code ? ' <b>[' + esc(code) + ']</b>' : '') + '</small>';
+
+  /* 42883 comes from two quite different causes, and giving both the same
+     message was misleading ("migration not run" when the function exists):
+       (a) the function we are calling does not exist, or
+       (b) a function name INSIDE that function could not be resolved.
+           On Supabase this is almost always pgcrypto (gen_random_bytes /
+           crypt / gen_salt / digest / hmac): it lives in the `extensions`
+           schema, and that schema is missing from the called function's
+           `search_path`.
+     The difference is in the message, so that is where we tell them apart. */
+  const pgc = /\b(gen_random_bytes|gen_salt|crypt|digest|hmac)\s*\(/i.exec(msg);
+  if (code === '42883' && pgc)
+    return 'The last login step failed. The PIN is correct, but the session token could not be created.<br>'
+         + '<b>' + esc(pgc[1]) + '()</b> was not found on the server. It is a pgcrypto function that '
+         + 'lives in the <code>extensions</code> schema on Supabase, but that schema is missing from the <code>search_path</code> of <b>' + esc(fnName)
+         + '()</b>.<br>'
+         + 'Fix: run <code>sql/FIX_PGCRYPTO_SEARCHPATH.sql</code> in the SQL Editor '
+         + '(nothing to fill in; it finds and fixes the problem itself).' + tail;
+
+  // PGRST202 = PostgREST found no function with this name/arguments.
+  // 42883   = no such function in Postgres.
+  if (code === 'PGRST202' || code === '42883')
+    return '<b>' + esc(fnName) + '()</b> was not found on the server.<br>'
+         + 'Either the migration has not been run, or the Supabase schema cache is stale. '
+         + 'Run <code>notify pgrst, \'reload schema\';</code> in the SQL Editor and try again.' + tail;
+  if (code === '42501')
+    return 'Permission denied (anon cannot run this function/table).' + tail;
+  if (code === 'PGRST301' || code === '401')
+    return 'The Supabase key was rejected. Please check the anon key.' + tail;
+  if (/failed to fetch|networkerror|load failed/i.test(msg))
+    return 'Could not reach the server. Please check the internet connection or firewall.' + tail;
+  return 'The request failed.' + tail;
+}
+
+/* Plain meaning of each error code from the server, in one place so that
+   Signup and Forgot PIN use the same wording. */
+const SRV_MSG = {
+  EMP_CODE_REQUIRED:'Please enter the Employee Code',
+  CONTACT_REQUIRED:'Please enter the contact number',
+  DOB_REQUIRED:'Please choose the date of birth',
+  DOB_INVALID:'The date of birth does not look right. Please check it.',
+  PIN_INVALID_FORMAT:'The PIN must be a 4 to 8 digit number',
+  SIGNATURE_REQUIRED:'Signature banayein',
+  PHOTO_REQUIRED:'Please choose a profile photo',
+  PHOTO_TOO_BIG:'The photo is too large. Please choose another one.',
+  SIGNATURE_TOO_BIG:'The signature is too large. Clear it and sign again.',
+  EMP_NOT_FOUND:'This Employee Code was not found in the company records. Please ask the Admin to check.',
+  EMP_INACTIVE:'This Employee Code is inactive. Please contact the Admin.',
+  ALREADY_REGISTERED:'An account already exists for this Employee Code. Please log in, or use "PIN Reset" if you have forgotten your PIN.',
+  EMP_NAME_MISSING:'The company record has no name for this code. Please contact the Admin.',
+  PIN_RECIPE_MISSING:'PIN setup on the server is incomplete. Ask the Admin to run USER_SELF_SERVICE_MIGRATION.sql.',
+  PIN_VERIFY_FAILED:'The PIN was saved but does not work. Please contact the Admin.',
+  UNIT_REQUIRED:'Please choose your unit (Unit-1 / Unit-2)',
+  UNIT_INVALID:'That unit is not in use any more. Reload the page and choose again.',
+  ALL_FIELDS_REQUIRED:'Please fill in all three fields',
+  TOO_MANY_ATTEMPTS:'Too many failed attempts. Try again after an hour, or ask the Admin to reset your PIN.',
+  NO_MATCH:'These details do not match the database. Note: the DOB and contact number must be the ones given when the account was created.',
+  MULTIPLE_ACCOUNTS:'This Employee Code has more than one account with identical details, so we cannot tell which one to reset. Please ask the Admin to reset your PIN (Admin Panel › Users).',
+  USER_INACTIVE:'Your account is inactive. Please contact the Admin.',
+  BAD_TOKEN:'The reset link is not valid. Please verify again.',
+  TOKEN_USED:'This reset has already been used. Please verify again.',
+  TOKEN_EXPIRED:'The 10 minutes have expired. Please verify again.'
+};
+const srvMsg = c => SRV_MSG[c] || ('Failed: ' + esc(c || 'unknown'));
+
+/* ── Access decision, same as store-core.js's sarvTabVisible() ─────────
+   On the launcher every app key defaults to `true` (SARV_TABS has
+   def:'ALL' for all of them), so only two levels are needed here: the
+   user's own override, then the role-wise matrix. A key that is set
+   nowhere is shown, so this page never reduces anyone's existing access. */
+function appAllowed(key, roles, appAccess){
+  const ov = appAccess && typeof appAccess === 'object' ? appAccess[key] : undefined;
+  const own = APPS.find(a => a.key === key);
+  if (own && own.alsoIfAny && appAccess && typeof appAccess === 'object' &&
+      Object.keys(appAccess).some(k => appAccess[k] === true && own.alsoIfAny.some(p => k.indexOf(p) === 0 || k.indexOf('S1_' + p) === 0 || k.indexOf('S2_' + p) === 0))) return true;
+  if (typeof ov === 'boolean') return ov;                 // 1. per-user
+  const row = TABVIS && TABVIS[key];
+  if (row && roles.length){                               // 2. role-wise (JOD)
+    let saw = false;
+    for (const r of roles){
+      if (typeof row[r] === 'boolean'){ saw = true; if (row[r]) return true; }
+    }
+    if (saw) return false;
+  }
+  // 3. default: everyone, unless the app names its own default roles.
+  const app = APPS.find(a => a.key === key);
+  if (app && Array.isArray(app.defRoles)) return roles.some(r => app.defRoles.indexOf(r) >= 0);
+  return true;
+}
+
+function allowedAppKeys(roles, appAccess){
+  return APPS.map(a => a.key).filter(k => appAllowed(k, roles, appAccess));
+}
+
+/* ── Masters ──────────────────────────────────────────────────────── */
+/* The user list behind the Employee Code box. MASTERS_OK = it was read; until then a login must not say
+   "No active account" (that was only a failed read). A failed read is tried again in the background. */
+let MASTERS_OK = false, mastersRetryT = 0;
+function mastersRetrySoon(){
+  clearTimeout(mastersRetryT);
+  mastersRetryT = setTimeout(() => { if (!MASTERS_OK) loadMasters().then(() => { hideErrIfNet(); }).catch(() => mastersRetrySoon()); }, 5000);
+}
+async function loadMasters(){
+  const [u, s] = await Promise.all([
+    SB.from('app_users')
+      .select('id,user_name,emp_code,role,roles,app_access,is_active,sales_role')
+      .order('user_name'),
+    SB.from('app_settings').select('key,value').eq('key','tab_visibility')
+  ]);
+  if (u.error){ mastersRetrySoon(); throw u.error; }
+  USERS = (u.data || []).filter(x => x.is_active !== false);
+  MASTERS_OK = true;
+  TABVIS = (!s.error && s.data && s.data[0] && s.data[0].value) || null;
+
+  /* The dropdown value is the emp_code (that is the login username), and
+     the label is the name, so people can find their code. When the code is
+     blank the name becomes the value; otherwise that person couldn't log in
+     at all (this happens when the backfill found no name match). */
+  const dl = $('namesDl');
+  dl.innerHTML = '';
+  /* One code can belong to two accounts. It should appear only once in the
+     dropdown (the choice is made later on the login card), so we dedupe on
+     the value and join both names in the label. */
+  const seen = new Map();
+  USERS.forEach(x => {
+    const code = String(x.emp_code || '').trim();
+    const val  = code || x.user_name;
+    if (!val) return;
+    const label = code ? x.user_name : (x.user_name + ' (no code, log in by name)');
+    if (seen.has(val)) seen.set(val, seen.get(val) + ' / ' + x.user_name);
+    else seen.set(val, label);
+  });
+  seen.forEach((label, val) => {
+    const o = document.createElement('option');
+    o.value = val; o.label = label;
+    dl.appendChild(o);
+  });
+}
+
+/* The login box accepts both the emp_code and the name. Names are kept on
+   purpose: people whose name did not match `employees` during the backfill
+   have a blank emp_code, and accepting only codes would lock them out.
+
+   One emp_code can have TWO accounts (two roles of the same person, e.g.
+   "ANKUR JI / Purchaser" and "ANKUR / GM"). That is why this returns a
+   LIST, not a single user. */
+const findUsers = nm => {
+  const n = String(nm||'').trim().toUpperCase();
+  if (!n) return [];
+  const byCode = USERS.filter(x => String(x.emp_code||'').trim().toUpperCase() === n);
+  if (byCode.length) return byCode;
+  return USERS.filter(x => String(x.user_name||'').trim().toUpperCase() === n);
+};
+
+/* With two accounts the user chooses; with one there is nothing to ask.
+   `pickedId` is set only when a choice was actually made. */
+let pickedId = null;
+
+function syncPicks(list){
+  const wrap = $('pickWrap'), box = $('pickList');
+  if (list.length < 2){
+    wrap.style.display = 'none'; box.innerHTML = ''; pickedId = null;
+    return;
+  }
+  wrap.style.display = 'block';
+  box.innerHTML = '';
+  // If the previous choice doesn't belong to this name, clear it.
+  if (!list.some(u => String(u.id) === pickedId)) pickedId = null;
+  list.forEach(u => {
+    const rs = (u.roles && u.roles.length ? u.roles : [u.role]).filter(Boolean);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = (String(u.id) === pickedId) ? 'on' : '';
+    b.innerHTML = esc(u.user_name) + '<small>' + esc(rs.map(roleLabel).join(' + ')) + '</small>';
+    b.addEventListener('click', () => {
+      pickedId = String(u.id);
+      Array.from(box.children).forEach(c => c.className = '');
+      b.className = 'on';
+      $('pinBox').focus();
+    });
+    box.appendChild(b);
+  });
+}
+
+/* As soon as a code or name is typed, show the name and role, so users
+   know they are on the right account before entering the PIN. */
+$('nameBox').addEventListener('input', function(){
+  const list = findUsers(this.value);
+  syncPicks(list);
+  if (!list.length){ $('rolesNote').textContent = ''; return; }
+  if (list.length > 1){
+    $('rolesNote').textContent = 'This code has ' + list.length + ' accounts. Choose yours below.';
+    return;
+  }
+  const u = list[0];
+  const rs = (u.roles && u.roles.length ? u.roles : [u.role]).filter(Boolean);
+  $('rolesNote').textContent = '✓ ' + u.user_name + ' — ' + rs.map(roleLabel).join(' + ');
+});
+
+/* Show/hide toggle for the PIN. Mistyping on a small factory-phone keypad
+   is common, and letting the user see it beats a "Wrong PIN" message. */
+function wirePeek(btnId, inputId){
+  $(btnId).addEventListener('click', () => {
+    const b = $(inputId);
+    const show = b.type === 'password';
+    b.type = show ? 'text' : 'password';
+    $(btnId).textContent = show ? 'Hide' : 'Show';
+    $(btnId).setAttribute('aria-label', show ? 'Hide PIN' : 'Show PIN');
+    b.focus();
+  });
+}
+
+/* ── Login ────────────────────────────────────────────────────────── */
+async function doLogin(){
+  hideErr();
+  const nm  = $('nameBox').value.trim();
+  const pin = $('pinBox').value;
+  if (!nm)  return showErr('Please enter your Employee Code');
+  // the list was never read (network): read it now, and say what really went wrong if that fails again
+  if (!MASTERS_OK){
+    try { await loadMasters(); }
+    catch (e) { return showErr(explainErr(e, 'app_users') + '<br><small>Your Employee Code was not checked yet. Tap Login again in a moment.</small>'); }
+  }
+  const list = findUsers(nm);
+  if (!list.length)
+    return showErr('No active account found for "' + esc(nm) + '". New here? Tap <b>New Account</b> below.');
+  // With two accounts a choice is required; logging into the wrong account
+  // by guessing is the worst possible outcome.
+  const u = (list.length === 1) ? list[0] : list.find(x => String(x.id) === pickedId);
+  if (!u){ syncPicks(list); return showErr('This code has ' + list.length + ' accounts. Choose your account above.'); }
+  if (!pin) return showErr('Please enter your PIN');
+  // launcher-login.js: an account that is waiting after wrong PINs is not tried (no wait for the 1st and 2nd wrong try, then 1 min, 2 min, 3 min ...)
+  if (window.LoginGuard && LoginGuard.blocked(u)) return;
+
+  const roles = (u.roles && u.roles.length ? u.roles : [u.role]).filter(Boolean);
+  const apps  = allowedAppKeys(roles, u.app_access);
+
+  const btn = $('goBtn');
+  btn.disabled = true; btn.textContent = 'Checking…';
+  try{
+    /* allowed_apps is written on the session, and the other apps read that
+       list instead of having to understand the full permission matrix. This
+       is the same path the ERP login uses. */
+    const r = await SB.rpc('erp_app_login', {
+      p_user_id: String(u.id), p_pin: pin, p_allowed_apps: apps
+    });
+    if (r.error) throw r.error;
+    const d = r.data || {};
+    if (!d.success){
+      // Wrong PIN: alert popup, OK clears the PIN and returns the cursor to it; the wait grows with every wrong try
+      if (d.error === 'PIN_INVALID' && window.LoginGuard){ LoginGuard.wrong(u); return; }
+      const m = {
+        USER_NOT_FOUND:'User not found. Please refresh the page.',
+        USER_INACTIVE:'This account is inactive. Please contact the Admin.',
+        PIN_INVALID:'Incorrect PIN. If you have forgotten it, tap "Forgot PIN?".',
+        PIN_CHECK_UNAVAILABLE:'The PIN could not be checked on the server. Please contact the Admin.'
+      };
+      return showErr(m[d.error] || ('Login failed: ' + esc(d.error || 'unknown')));
+    }
+    if (window.LoginGuard) LoginGuard.ok(u);
+    await finishLogin(d, pin);
+  }catch(e){
+    /* Log the full error object to the console as well. The screen shows a
+       short line, but tracking down the cause needs the code, details and
+       hint. */
+    console.error('[LAUNCHER] login fail:', e);
+    showErr(explainErr(e, 'erp_app_login'));
+  }finally{
+    btn.disabled = false; btn.textContent = 'Login';
+  }
+}
+
+async function finishLogin(d, pin){
+  const su = d.user || {};
+  const roles = (Array.isArray(su.roles) && su.roles.length ? su.roles : [su.primary_role]).filter(Boolean);
+  const user = {
+    id: su.id, name: su.name, roles: roles, primary_role: su.primary_role,
+    app_access: su.app_access || {}, emp_code: su.emp_code || null,
+    contact_no: su.contact_no || null,
+    cmp_profile_id: su.cmp_profile_id || null,
+    pk_profile_id: su.pk_profile_id || null,
+    allowed_apps: Array.isArray(su.allowed_apps) ? su.allowed_apps : []
+  };
+  try{
+    localStorage.setItem(K_SSO, d.token);
+    /* index.html reads these three keys on boot. Without them the ERP
+       would show its PIN screen even though the user has logged in. */
+    localStorage.setItem(K_ROLE,  su.primary_role || roles[0] || '');
+    localStorage.setItem(K_ROLES, JSON.stringify(roles));
+    localStorage.setItem(K_USER,  JSON.stringify(user));
+  }catch(e){}
+
+  /* The Order Form's own session; its token goes under a separate key.
+     We don't wait on it: if it fails, the Order Form shows its own login
+     screen with the reason, and the other apps are unaffected. */
+  if (user.allowed_apps.indexOf('HOME_ORDER_FORM') >= 0) await salesSso(su.primary_role, su.id, pin);
+  /* No access at all: clear the previous user's traces, otherwise their
+     old token or message would apply to this user. */
+  else try{ localStorage.removeItem(K_SALES); localStorage.removeItem(K_SALES_MSG); }catch(e){}
+
+  $('pinBox').value = '';
+  renderHome(user);
+}
+
+async function salesSso(roleKey, userId, pin){
+  try{
+    const r = await SB.rpc('sales_erp_login', {
+      p_role: roleKey, p_user_id: userId != null ? String(userId) : null, p_pin: pin
+    });
+    if (!r.error && r.data && r.data.success){
+      localStorage.setItem(K_SALES, r.data.token);
+      localStorage.removeItem(K_SALES_MSG);
+    }else{
+      localStorage.removeItem(K_SALES);
+      localStorage.setItem(K_SALES_MSG,
+        (r.data && r.data.error) || 'No access to the Order Form');
+    }
+  }catch(e){
+    try{ localStorage.setItem(K_SALES_MSG, 'Order Form login failed. Please enter your name and PIN there.'); }catch(x){}
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   SIGNATURE PAD: for Signup
+   ──────────────────────────────────────────────────────────────────── */
+function makeSigPad(canvas){
+  const ctx = canvas.getContext('2d');
+  // White pad, black ink; it looks the same on the PDF.
+  ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  let down = false, ink = 0, lx = 0, ly = 0;
+  const pos = e => {
+    const r = canvas.getBoundingClientRect();
+    const s = e.touches ? e.touches[0] : e;
+    return { x:(s.clientX-r.left)*canvas.width/r.width, y:(s.clientY-r.top)*canvas.height/r.height };
+  };
+  const start = e => { e.preventDefault(); down = true; const p = pos(e); lx=p.x; ly=p.y; ctx.beginPath(); ctx.moveTo(p.x,p.y); };
+  const move  = e => { if(!down) return; e.preventDefault(); const p = pos(e); ctx.lineTo(p.x,p.y); ctx.stroke(); ink += Math.hypot(p.x-lx,p.y-ly); lx=p.x; ly=p.y; };
+  const stop  = () => { down = false; };
+  canvas.addEventListener('mousedown',start); canvas.addEventListener('mousemove',move);
+  canvas.addEventListener('mouseup',stop);    canvas.addEventListener('mouseleave',stop);
+  canvas.addEventListener('touchstart',start,{passive:false});
+  canvas.addEventListener('touchmove',move,{passive:false});
+  canvas.addEventListener('touchend',stop);
+  return {
+    clear(){ ctx.clearRect(0,0,canvas.width,canvas.height); ink = 0; },
+    // A stroke under 30px is an accidental touch, not a signature.
+    hasInk(){ return ink >= 30; },
+    dataUrl(){
+      /* PNG is transparent; on a dark background (PDF or screen) the
+         signature would disappear. So a white background is filled in
+         before sending. */
+      const o = document.createElement('canvas');
+      o.width = canvas.width; o.height = canvas.height;
+      const c = o.getContext('2d');
+      c.fillStyle = '#fff'; c.fillRect(0,0,o.width,o.height);
+      c.drawImage(canvas,0,0);
+      return o.toDataURL('image/jpeg', 0.85);
+    }
+  };
+}
+
+/* Shrink the photo to a 256×256 JPEG. It is stored in the DB as a data
+   URL, so size matters (a 4 MB selfie cannot be sent as it is). Cropped
+   from the centre so the face stays in the middle. */
+function shrinkPhoto(file){
+  return new Promise((res, rej) => {
+    if (!file) return rej(new Error('No file selected'));
+    if (!/^image\//.test(file.type)) return rej(new Error('Please choose an image file'));
+    const fr = new FileReader();
+    fr.onerror = () => rej(new Error('The file could not be read'));
+    fr.onload = () => {
+      const img = new Image();
+      img.onerror = () => rej(new Error('This image could not be opened'));
+      img.onload = () => {
+        const S = 256;
+        const c = document.createElement('canvas');
+        c.width = S; c.height = S;
+        const cx = c.getContext('2d');
+        const side = Math.min(img.width, img.height);
+        cx.drawImage(img, (img.width-side)/2, (img.height-side)/2, side, side, 0, 0, S, S);
+        res(c.toDataURL('image/jpeg', 0.82));
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   VIEW SWITCHING — login / signup / forgot
+   ──────────────────────────────────────────────────────────────────── */
+/* All four screens are switched from one place, so two cards can never be
+   left open at the same time. */
+function showView(which){
+  ['loginCard','signupCard','forgotCard','homeWrap'].forEach(id => {
+    $(id).style.display = (id === which) ? 'block' : 'none';
+  });
+  $('boot').style.display = 'none';
+}
+/* A message about returning from an app (logout / session ended) is kept
+   here and shown on the login screen; writing it before showView would get
+   it hidden again. It is shown once and then cleared. */
+let gateNote = '';
+function showLogin(){
+  showView('loginCard');
+  if (gateNote){ showErr(gateNote); gateNote = ''; }
+  $('nameBox').focus();
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   SIGNUP
+   ──────────────────────────────────────────────────────────────────── */
+let suPad = null, suPhoto = null, suEmp = null, suUnit = '';
+
+/* ── Unit (Unit-1 / Unit-2) ───────────────────────────────────────────
+   The list comes from `cmp_units`, so a Unit-3 later is a row there, not a
+   change here. The fallback is only for when that table can't be read.
+   Nothing is pre-selected: the person must say which unit, on purpose,
+   because a wrong default would quietly send their complaints to the
+   other unit's hosts. */
+const UNIT_FALLBACK = [{code:'Unit-1', name:'Unit-1'}, {code:'Unit-2', name:'Unit-2'}];
+let suUnitsLoaded = false;
+function renderUnitPicks(list){
+  const box = $('suUnit');
+  box.innerHTML = '';
+  list.forEach(u => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.dataset.unit = u.code;
+    b.textContent = u.name || u.code;
+    const on = u.code === suUnit;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      suUnit = u.code;
+      [...box.children].forEach(x => {
+        const sel = x.dataset.unit === suUnit;
+        x.classList.toggle('on', sel);
+        x.setAttribute('aria-checked', sel ? 'true' : 'false');
+      });
+      setBox('suErr','');
+    });
+    box.appendChild(b);
+  });
+}
+async function loadUnitPicks(){
+  if (suUnitsLoaded) return;
+  renderUnitPicks(UNIT_FALLBACK);
+  try{
+    const q = await SB.from('cmp_units').select('code,name,sort_order')
+      .eq('is_active', true).order('sort_order').order('code');
+    if (!q.error && q.data && q.data.length){ renderUnitPicks(q.data); suUnitsLoaded = true; }
+  }catch(e){ console.warn('[LAUNCHER] units not loaded, using the fallback list:', e); }
+}
+
+/* Name / designation / department from the Employee Code, read from the
+   same `employees` table the PR form uses. These three fields are
+   read-only: the company record is the source of truth and the launcher
+   must not change it. The contact number can be changed (it may be outdated). */
+async function suLookup(){
+  const code = $('suCode').value.trim();
+  const note = $('suLookup');
+  suEmp = null;
+  $('suName').value = ''; $('suDesig').value = ''; $('suDept').value = '';
+  if (!code){ note.textContent = ''; return; }
+
+  // If an account already exists, say so straight away, before the form is filled.
+  const already = USERS.find(x => String(x.emp_code||'').trim().toUpperCase() === code.toUpperCase());
+  if (already){
+    note.style.color = 'var(--err-tx)';
+    note.textContent = 'An account already exists for this code (' + already.user_name + '). Please log in.';
+    return;
+  }
+
+  note.style.color = 'var(--txt-3)';
+  note.textContent = 'Checking…';
+  try{
+    const q = await SB.from('employees')
+      .select('emp_code,person_name,designation,department,contact_no,is_active')
+      .ilike('emp_code', code).limit(1);
+    if (q.error) throw q.error;
+    const e = (q.data || [])[0];
+    if (!e){
+      note.style.color = 'var(--err-tx)';
+      note.textContent = '✖ This Employee Code was not found in the company records';
+      return;
+    }
+    if (e.is_active === false){
+      note.style.color = 'var(--err-tx)';
+      note.textContent = '✖ This Employee Code is inactive. Please contact the Admin.';
+      return;
+    }
+    suEmp = e;
+    $('suName').value  = e.person_name || '';
+    $('suDesig').value = e.designation || '';
+    $('suDept').value  = e.department  || '';
+    // If the contact field is empty, fill it from the company record.
+    if (!$('suContact').value.trim()) $('suContact').value = e.contact_no || '';
+    note.style.color = 'var(--ok)';
+    note.textContent = '✓ ' + (e.person_name || '') + (e.department ? ' · ' + e.department : '');
+  }catch(err){
+    note.style.color = 'var(--err-tx)';
+    note.textContent = 'Lookup fail: ' + (err.message || err);
+  }
+}
+
+async function doSignup(){
+  setBox('suErr',''); setBox('suOk','');
+  const code    = $('suCode').value.trim();
+  const contact = $('suContact').value.trim();
+  const dob     = $('suDob').value;
+  const pin     = $('suPin').value;
+  const pin2    = $('suPin2').value;
+
+  // Everything is required; report problems one at a time, not all at once.
+  if (!code)                    return setBox('suErr','Please enter the Employee Code');
+  if (!suEmp)                   return setBox('suErr','The Employee Code could not be verified. Please check it.');
+  if (!suUnit)                  return setBox('suErr', SRV_MSG.UNIT_REQUIRED);
+  if (!contact)                 return setBox('suErr','Please enter the contact number');
+  if (contact.replace(/\D/g,'').length < 10)
+                                return setBox('suErr','Please enter the full contact number (at least 10 digits)');
+  if (!dob)                     return setBox('suErr','Please choose the date of birth');
+  if (!/^[0-9]{4,8}$/.test(pin))return setBox('suErr','PIN must be a 4 to 8 digit number');
+  if (pin !== pin2)             return setBox('suErr','The two PINs do not match');
+  if (!suPhoto)                 return setBox('suErr','Please choose a profile photo');
+  if (!suPad || !suPad.hasInk())return setBox('suErr','Please sign on the pad');
+
+  const btn = $('suGo');
+  btn.disabled = true; btn.textContent = 'Creating account…';
+  try{
+    /* The role is NOT sent from here; the server sets `CMP_USER` itself.
+       So nobody can make themselves an Admin by tampering with this
+       request. */
+    const args = {
+      p_emp_code: code,
+      p_contact_no: contact,
+      p_dob: dob,
+      p_pin: pin,
+      p_signature: suPad.dataUrl(),
+      p_photo: suPhoto
+    };
+    // The unit goes through the 7-argument erp_signup (UNIT_SIGNUP_ADMIN_MIGRATION.sql).
+    let r = await SB.rpc('erp_signup', Object.assign({ p_unit: suUnit }, args));
+    /* Not run yet: create the account the old way rather than block every
+       new signup. The Admin Panel then shows this person as "Unit not set". */
+    if (r.error && /PGRST202|Could not find the function|schema cache/i.test(r.error.message || r.error.code || '')){
+      console.warn('[LAUNCHER] erp_signup(p_unit) missing; run UNIT_SIGNUP_ADMIN_MIGRATION.sql. Signing up without the unit.');
+      r = await SB.rpc('erp_signup', args);
+    }
+    if (r.error) throw r.error;
+    const d = r.data || {};
+    if (!d.success) return setBox('suErr', srvMsg(d.error));
+
+    setBox('suOk','Account created: <b>' + esc(d.name || '') + '</b><br>'
+      + 'You can now log in with your Employee Code <b>' + esc(d.emp_code || code) + '</b> and this PIN.');
+    // Prepare the name/code for the login screen.
+    await loadMasters().catch(()=>{});
+    setTimeout(() => {
+      showLogin();
+      $('nameBox').value = d.emp_code || code;
+      $('nameBox').dispatchEvent(new Event('input'));
+      $('pinBox').focus();
+    }, 2200);
+  }catch(e){
+    console.error('[LAUNCHER] signup fail:', e);
+    setBox('suErr', explainErr(e, 'erp_signup'));
+  }finally{
+    btn.disabled = false; btn.textContent = 'Account banayein';
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   FORGOT PIN
+   ──────────────────────────────────────────────────────────────────── */
+let fpToken = null;
+
+async function doForgotVerify(){
+  setBox('fpErr',''); setBox('fpOk','');
+  const code    = $('fpCode').value.trim();
+  const dob     = $('fpDob').value;
+  const contact = $('fpContact').value.trim();
+  if (!code || !dob || !contact) return setBox('fpErr','Please fill in all three fields');
+
+  const btn = $('fpVerify');
+  btn.disabled = true; btn.textContent = 'Verifying…';
+  try{
+    const r = await SB.rpc('erp_forgot_pin_request', {
+      p_emp_code: code, p_dob: dob, p_contact_no: contact
+    });
+    if (r.error) throw r.error;
+    const d = r.data || {};
+    if (!d.success) return setBox('fpErr', srvMsg(d.error));
+
+    fpToken = d.token;
+    setBox('fpOk','✓ Verified: <b>' + esc(d.name || '') + '</b>. You can now set a new PIN.');
+    $('fpStep1').style.display = 'none';
+    $('fpStep2').style.display = 'block';
+    $('fpSub').textContent = 'Choose a new PIN: a 4 to 8 digit number.';
+    $('fpPin').focus();
+  }catch(e){
+    console.error('[LAUNCHER] forgot verify fail:', e);
+    setBox('fpErr', explainErr(e, 'erp_forgot_pin_request'));
+  }finally{
+    btn.disabled = false; btn.textContent = 'Verify';
+  }
+}
+
+async function doForgotSave(){
+  setBox('fpErr','');
+  const pin = $('fpPin').value, pin2 = $('fpPin2').value;
+  if (!/^[0-9]{4,8}$/.test(pin)) return setBox('fpErr','PIN must be a 4 to 8 digit number');
+  if (pin !== pin2)              return setBox('fpErr','The two PINs do not match');
+  if (!fpToken)                  return setBox('fpErr','Please verify first');
+
+  const btn = $('fpSave');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try{
+    const r = await SB.rpc('erp_reset_pin', { p_token: fpToken, p_new_pin: pin });
+    if (r.error) throw r.error;
+    const d = r.data || {};
+    if (!d.success) return setBox('fpErr', srvMsg(d.error));
+
+    fpToken = null;
+    setBox('fpOk','New PIN saved. You can now log in with it.');
+    setTimeout(() => {
+      showLogin();
+      $('nameBox').value = $('fpCode').value.trim();
+      $('nameBox').dispatchEvent(new Event('input'));
+      $('pinBox').focus();
+    }, 1800);
+  }catch(e){
+    console.error('[LAUNCHER] reset pin fail:', e);
+    setBox('fpErr', explainErr(e, 'erp_reset_pin'));
+  }finally{
+    btn.disabled = false; btn.textContent = 'Save New PIN';
+  }
+}
+
+/* ── Home ─────────────────────────────────────────────────────────── */
+const greet = () => {
+  const h = new Date().getHours();
+  if (h < 5)  return 'Shubh Ratri';
+  if (h < 12) return 'Shubh Prabhat';
+  if (h < 17) return 'Namaste';
+  return 'Shubh Sandhya';
+};
+
+/* The profile photo is fetched separately: it is a data URL, and pulling
+   70 photos with the user list would be needlessly heavy. Only this user's. */
+async function loadMyPhoto(id){
+  if (!id) return;
+  try{
+    const q = await SB.from('app_users').select('photo').eq('id', id).limit(1);
+    const p = !q.error && q.data && q.data[0] && q.data[0].photo;
+    if (!p) return;
+    const av = $('avatar');
+    av.innerHTML = '';
+    const im = document.createElement('img');
+    im.alt = ''; im.src = p;
+    av.appendChild(im);
+  }catch(e){ /* without a photo the first letter is fine */ }
+}
+
+/* ── APP SWITCH (offline-sync.js › APP SWITCH, ERP › Admin Panel › App Switch) ──
+   An app the Admin switched off has no tile here and none of its counts is asked for (Leave, SOPs, Live Assist,
+   Gate Approvals when both gates are off); one line under the grid names them. The page itself would show its
+   "switched off" card anyway. A change of the switch redraws the home with the same user. */
+let LAST_HOME_USER = null;
+const appOff = k => !!(window.sarvAppSwitch && window.sarvAppSwitch.isOff(k));
+function appSwitchTiles(){
+  const grid = $('appGrid'), S = window.sarvAppSwitch;
+  if (!grid || !S) return;
+  const gone = [];
+  grid.querySelectorAll('a.app[href]').forEach(el => {
+    const k = S.appOf(el.getAttribute('href'));
+    if (k && S.isOff(k)) { const a = S.apps.find(x => x.key === k); gone.push(a ? a.label : k); el.remove(); }
+  });
+  let note = $('appOffNote');
+  if (!gone.length) { if (note) note.remove(); return; }
+  if (!note) { note = document.createElement('div'); note.id = 'appOffNote'; note.className = 'app-off-note'; grid.insertAdjacentElement('afterend', note); }
+  note.textContent = 'Switched off by the Admin for now: ' + gone.join(', ');
+  if (!grid.querySelector('a.app')) { $('appsHead').style.display = 'none'; $('noApps').style.display = 'block'; }
+}
+if (window.sarvAppSwitch) window.sarvAppSwitch.onChange(() => { if (LAST_HOME_USER && $('homeWrap').style.display !== 'none') renderHome(LAST_HOME_USER); });
+
+function renderHome(user){
+  LAST_HOME_USER = user;
+  showView('homeWrap');
+
+  const roles = (user.roles && user.roles.length ? user.roles : [user.primary_role]).filter(Boolean);
+  $('whoHi').textContent   = greet();
+  $('whoName').textContent = user.name || '—';
+  $('avatar').textContent  = (user.name || '?').trim().charAt(0).toUpperCase();
+  loadMyPhoto(user.id);
+
+  const rl = $('whoRole');
+  rl.innerHTML = '';
+  roles.forEach(r => {
+    const s = document.createElement('span');
+    s.className = 'pill';
+    s.textContent = roleLabel(r);
+    rl.appendChild(s);
+  });
+
+  /* The list written on the session is the source of truth; the other apps
+     read the same list. Without it (an old session) we work it out again. */
+  let keys = (user.allowed_apps && user.allowed_apps.length)
+    ? user.allowed_apps
+    : allowedAppKeys(roles, user.app_access);
+
+  /* Order Form access comes from `app_users.sales_role` (+ the shared role
+     map), not from the ERP role, and that calculation lives on the server.
+     So we don't guess: we go by what sales_erp_login said at login. A token
+     means access; a reason means none, so the button is hidden (otherwise a
+     click would lead to the Order Form's own login screen, which goes
+     against the "one login" promise). */
+  try{
+    if (!localStorage.getItem(K_SALES) && localStorage.getItem(K_SALES_MSG))
+      keys = keys.filter(k => k !== 'HOME_ORDER_FORM');
+  }catch(e){}
+
+  if (window.approvalsReset) approvalsReset();   // All Approvals (launcher-approvals.js): drop the tiles of the earlier drawing
+  const grid = $('appGrid');
+  grid.innerHTML = '';
+  let n = 0;
+  APPS.forEach(a => {
+    if (keys.indexOf(a.key) < 0) return;
+    const el = document.createElement('a');
+    el.className = 'app rise';
+    el.href = a.href;
+    el.style.setProperty('--a', a.accent);
+    el.style.animationDelay = (0.05 + n * 0.055) + 's';
+    el.innerHTML =
+        '<span class="tile">' + a.ico + '</span>'
+      + '<span class="body"><span class="t">' + esc(a.title) + '</span>'
+      + '<span class="s">' + esc(a.sub) + '</span></span>'
+      + '<span class="go">→</span>';
+    grid.appendChild(el);
+    n++;
+  });
+  $('appsHead').style.display = n ? 'block' : 'none';
+  $('noApps').style.display   = n ? 'none' : 'block';
+  if (!appOff('APP_NOTEPAD')) notepadTile();
+  if (!appOff('APP_LEAVE')) leaveTile(); else { const o = $('lvTile'); if (o) o.remove(); }
+  if (roles.indexOf('ADMIN_PIN') >= 0 && !appOff('APP_LIVE_ASSIST')) liveAssistTile();   // LIVE ASSIST: Admin only (the la_* RPCs check it again)
+  if (roles.indexOf('ADMIN_PIN') >= 0) adminTile(); else { const o = $('admTile'); if (o) o.remove(); }   // ADMINISTRATION: Admin only
+  if (!appOff('APP_MY_SOPS')) sopTile(); else { const o = $('sopTile'); if (o) o.remove(); }
+  // Visitor Approvals (launcher-visitor.js): visitors at Gate-2 waiting for this user's PIN; kept first in the grid
+  if (window.visApprovalTile && !(appOff('HOME_GATE1') && appOff('HOME_GATE2'))) visApprovalTile();
+  // Item Requests (launcher-itemreq.js): new Item Master items waiting for this user (an approver of the Dropdown Master list) or this user's own requests
+  if (window.itemReqTile) itemReqTile();
+  // Machine Requests (launcher-machreq.js): new machines asked for the Machine List, decided here by the chosen approver (or the Admin)
+  if (window.machReqTile) machReqTile();
+  // Existing Visitor Pending (launcher-visout.js): the host's visitors who are inside, marked OUT here
+  if (window.visOutTile) visOutTile();
+  // Brand Requests (launcher-qualreq.js): new brands / qualities asked from Packing (the Admin approves), or this user's own
+  if (window.qualReqTile) qualReqTile();
+  // Edit / Cancel Requests (launcher-changereq.js): a user's request to edit / cancel a saved Store bill, decided here by the MD
+  if (window.changeReqTile) changeReqTile();
+  // Duplicate Entry Requests (launcher-dupreq.js): a repeated Store entry waiting for an Admin
+  if (window.dupReqTile) dupReqTile();
+  // Outward Approvals (launcher-outwardreq.js): a Non-Returnable Store Outward waiting for this GM (or the Admin)
+  if (window.outwardReqTile) outwardReqTile();
+  // Frame Approvals (launcher-framereq.js): a Design Frames change waiting for this user's approval
+  if (window.frameReqTile) frameReqTile();
+  appSwitchTiles();   // APP SWITCH: the tiles of switched-off apps out (keys of the session list too)
+
+  /* OFFLINE (2026-12-05): cache this session the way sso-gate.js expects (sarv_sso_user_v1), so EVERY allowed app
+     opens offline straight away — the user does not have to open each one once. Then warm each app's DATA in the
+     background (launcher-prewarm.js) so the lists / photos are ready offline too. */
+  try {
+    const tok = localStorage.getItem(K_SSO);
+    if (tok) {
+      // MERGE, do not clobber: keep any profile ids (cmp_profile_id / pk_profile_id …) a warmed Auth app already saved,
+      // so Complaint / Packing can still pass their account check offline.
+      let prev = null;
+      try { const c = JSON.parse(localStorage.getItem('sarv_sso_user_v1') || 'null'); if (c && c.token === tok && c.user) prev = c.user; } catch (e) {}
+      localStorage.setItem('sarv_sso_user_v1', JSON.stringify({
+        token: tok, at: Date.now(),
+        user: Object.assign({}, prev || {}, { id: user.id, name: user.name || '', emp_code: user.emp_code || '',
+          primary_role: user.primary_role || roles[0] || '', roles: roles,
+          allowed_apps: keys, app_access: user.app_access || {} })
+      }));
+    }
+  } catch (e) {}
+  try {
+    if (window.sarvPrewarm) {
+      const skip = { 'index.html': 1 };   // the desktop ERP is huge; every other allowed app is warmed for offline
+      const seen = {}, pages = [];
+      APPS.forEach(a => {
+        if (keys.indexOf(a.key) < 0) return;
+        if (window.sarvAppSwitch && window.sarvAppSwitch.isOff && window.sarvAppSwitch.isOff(a.key)) return;
+        const pg = (a.href || '').split('#')[0];
+        if (!pg || skip[decodeURIComponent(pg)] || seen[a.href] || (pg.indexOf('?') >= 0 && seen[pg.replace(/\?.*$/, '')])) return;   // FMS Unit 1 / 2 (?unit=) are the page FMS-Tracking already warms
+        seen[a.href] = 1; pages.push(a.href);
+      });
+      setTimeout(() => { try { window.sarvPrewarm(pages); } catch (e) {} }, 10000);
+    }
+  } catch (e) {}
+}
+
+/* ── My Notepad ────────────────────────────────────────────────────────
+   Every logged-in user's own notes, sticky notes, draw pad, sheet, table,
+   to-do, timer, Office In-Out and calculator (notepad.html). Like My SOPs it
+   is not an app key: the data is private to the user (np_* RPCs in
+   NOTEPAD_MIGRATION.sql check the session), so everyone has it. It goes
+   first in the grid; the SOP tile, painted after it, goes in front, so the
+   Notepad sits right of My SOPs (or first when there is no SOP tile). */
+function notepadTile(){
+  const grid = $('appGrid');
+  const old = $('npTile');
+  if (old) old.remove();
+  if (!grid) return;
+  const el = document.createElement('a');
+  el.id = 'npTile';
+  el.className = 'app rise';
+  el.href = 'notepad.html';
+  el.style.setProperty('--a', '#f59e0b');
+  el.innerHTML =
+      '<span class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h10l3 3v15H6z"/><path d="M9 8h7M9 12h7M9 16h4"/><path d="M4 6v15h2"/></svg></span>'
+    + '<span class="body"><span class="t">My Notepad</span>'
+    + '<span class="s">Notes, sticky, draw, sheet, table, to-do, timer, Office In-Out</span></span>'
+    + '<span class="go">→</span>';
+  grid.insertBefore(el, grid.firstChild);
+  $('appsHead').style.display = 'block';
+  $('noApps').style.display   = 'none';
+}
+
+/* ── Leave Approval ────────────────────────────────────────────────────
+   Every employee applies for leave in ios_leave_approval.html, so like My
+   Notepad it is not an app key and shows for everyone (the lv_* RPCs of
+   LEAVE_APPROVAL_MIGRATION.sql check the session). Painted after the
+   Notepad, so it sits left of it (and right of My SOPs). The count is the
+   leaves waiting for THIS user's approval (lv_inbox_count), red while any
+   wait; it opens straight on the Approvals tab then. No migration / an
+   error = the tile without a count. */
+let LV_INFO = null;
+/* ── Live Assist (Admin only) ───────────────────────────────────────────
+   live-assist.html: see an online user's ERP screen live after they press Allow on it, point / highlight /
+   message on it (sql/LIVE_ASSIST_MIGRATION.sql; the user side is live-assist.js in every app page). Not an
+   app key: shown to the ADMIN_PIN role, and the server refuses everyone else. */
+function liveAssistTile(){
+  const grid = $('appGrid');
+  const old = $('laTile');
+  if (old) old.remove();
+  if (!grid) return;
+  const el = document.createElement('a');
+  el.id = 'laTile';
+  el.className = 'app rise';
+  el.href = 'live-assist.html';
+  el.style.setProperty('--a', '#ff3b30');
+  el.innerHTML =
+      '<span class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><circle cx="12" cy="10" r="2"/></svg></span>'
+    + '<span class="body"><span class="t">Live Assist</span>'
+    + '<span class="s">See an online user screen live (with their OK), point &amp; help</span></span>'
+    + '<span class="go">→</span>';
+  grid.appendChild(el);
+  $('appsHead').style.display = 'block';
+  $('noApps').style.display   = 'none';
+}
+/* ── Administration (Admin only) ────────────────────────────────────────
+   Straight into ERP › Administration › Admin Panel (Users & Roles, Feature Access, Tab Visibility, PDF Settings,
+   Uploads, System Health, App Switch, Data Recovery) without going through the ERP home: the ERP opens the screen
+   named in its address after the login (erp-shell.js › navParse: #/<module key>/<leaf label>, both slugged), so the
+   link is the Administration module's "Admin Panel / Users & Roles" leaf. The ERP still checks the access itself. */
+const ADMIN_PANEL_URL = 'index.html#/admin/admin-panel-users-roles';
+function adminTile(){
+  const grid = $('appGrid');
+  const old = $('admTile');
+  if (old) old.remove();
+  if (!grid) return;
+  const el = document.createElement('a');
+  el.id = 'admTile';
+  el.className = 'app rise';
+  el.href = ADMIN_PANEL_URL;
+  el.style.setProperty('--a', '#64748b');
+  el.innerHTML =
+      '<span class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>'
+    + '<span class="body"><span class="t">Administration</span>'
+    + '<span class="s">Admin Panel: users, access, PDF, uploads, system health, app switch, data recovery</span></span>'
+    + '<span class="go">→</span>';
+  grid.appendChild(el);
+  $('appsHead').style.display = 'block';
+  $('noApps').style.display   = 'none';
+}
+function leaveTile(){
+  const grid = $('appGrid');
+  const old = $('lvTile');
+  if (old) old.remove();
+  if (!grid) return;
+  const el = document.createElement('a');
+  el.id = 'lvTile';
+  el.className = 'app rise';
+  el.style.setProperty('--a', '#007aff');
+  grid.insertBefore(el, grid.firstChild);
+  paintLeaveTile();
+  $('appsHead').style.display = 'block';
+  $('noApps').style.display   = 'none';
+  let tok = null;
+  try{ tok = localStorage.getItem(K_SSO); }catch(e){}
+  if (!tok) return;
+  SB.rpc('lv_inbox_count', { p_token: tok }).then(r => {
+    const d = (!r.error && r.data) || {};
+    if (!d.success) return;
+    LV_INFO = d;
+    paintLeaveTile();
+  }).catch(() => {});
+}
+function paintLeaveTile(){
+  const el = $('lvTile');
+  if (!el) return;
+  const todo = (LV_INFO && LV_INFO.todo) || 0, mine = (LV_INFO && LV_INFO.minePending) || 0;
+  el.href = 'ios_leave_approval.html' + (todo ? '#todo' : '');
+  el.innerHTML =
+      '<span class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M9 15l2 2 4-4"/></svg></span>'
+    + '<span class="body"><span class="t">Leave Approval</span>'
+    + '<span class="s">' + (todo ? todo + ' leave' + (todo > 1 ? 's' : '') + ' waiting for your approval' : mine ? mine + ' of your leaves pending · apply or track' : 'Apply for leave and track its approval') + '</span></span>'
+    + (todo ? '<span class="cnt">' + todo + '</span>' : '')
+    + '<span class="go">→</span>';
+}
+
+/* ── My SOPs ───────────────────────────────────────────────────────────
+   Not an app key and not in Tab Visibility: the tile shows for anyone who
+   has at least one ACTIVE SOP assigned (by name, by designation, or to ALL),
+   and it comes first, because an unread SOP is the one thing on this page
+   that is waiting for the user. The server decides what is assigned
+   (sop_my_count in SOP_MASTER_MIGRATION.sql). Before that file is run, or on
+   any error, there is simply no tile. Asked once per page load; renderHome
+   runs again after addNewAppsToSession, and then only repaints it. */
+let SOP_INFO = null, SOP_ASKED = false;
+function sopTile(){
+  if (SOP_INFO) return paintSopTile();
+  if (SOP_ASKED) return;
+  SOP_ASKED = true;
+  let tok = null;
+  try{ tok = localStorage.getItem(K_SSO); }catch(e){}
+  if (!tok) return;
+  SB.rpc('sop_my_count', { p_token: tok }).then(r => {
+    const d = (!r.error && r.data) || {};
+    if (!d.success) return;
+    SOP_INFO = d;
+    paintSopTile();
+  }).catch(() => {});
+}
+function paintSopTile(){
+  const grid = $('appGrid');
+  const old = $('sopTile');
+  if (old) old.remove();
+  if (!grid || !SOP_INFO || !(SOP_INFO.total > 0)) return;
+  const total = SOP_INFO.total, todo = SOP_INFO.pending || 0;
+  const el = document.createElement('a');
+  el.id = 'sopTile';
+  el.className = 'app sop rise';
+  el.href = 'sop.html';
+  el.style.setProperty('--a', '#14b8a6');
+  el.innerHTML =
+      '<span class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h12l4 4v12H4z"/><path d="M8 10l2 2 4-4M8 16h8"/></svg></span>'
+    + '<span class="body"><span class="t">My SOPs</span>'
+    + '<span class="s">' + (todo ? todo + ' to read · ' : 'All read · ') + total + ' SOP' + (total > 1 ? 's' : '') + ' for you, step by step with pictures</span></span>'
+    + '<span class="cnt' + (todo ? '' : ' ok') + '">' + (todo ? todo : '✓') + '</span>'
+    + '<span class="go">→</span>';
+  grid.insertBefore(el, grid.firstChild);
+  $('appsHead').style.display = 'block';
+  $('noApps').style.display   = 'none';
+}
+// Back from sop.html / the Leave Approval (page restored from the browser cache): fresh counts.
+window.addEventListener('pageshow', e => {
+  if (e.persisted && $('homeWrap').style.display !== 'none'){ if ($('lvTile')) leaveTile(); SOP_INFO = null; SOP_ASKED = false; sopTile(); }
+});
+
+/* ── An app added after this session was created ───────────────────────
+   allowed_apps is written on the session at login, so a session from before
+   an app existed (e.g. Sheet Links) does not list it: the button stays
+   hidden and the app's gate refuses it until the next login. Here the
+   launcher's own apps that the user IS allowed (same decision as at login)
+   are added to the session's list. Nothing is ever removed, so this can
+   only fill a gap, never take access away. Needs TABVIS, hence after
+   loadMasters(). If the RPC is missing, nothing changes. */
+async function addNewAppsToSession(tok, su){
+  const have = Array.isArray(su.allowed_apps) ? su.allowed_apps : [];
+  if (!have.length) return;   // an old session without a list: renderHome already works it out
+  /* su.app_access / roles are the copy taken at login. An app the Admin
+     switched ON for this user afterwards (Admin Panel › Users › Apps) is only
+     in the live user row, so that row (USERS, just read by loadMasters) is
+     used when it is there; otherwise the button never appeared before the
+     next login for a user whose role is not in the app's defRoles. */
+  const live = USERS.find(x => String(x.id) === String(su.id));
+  if (live){
+    if (live.app_access && typeof live.app_access === 'object') su.app_access = live.app_access;
+    if (Array.isArray(live.roles) && live.roles.length) su.roles = live.roles;
+  }
+  const roles = (su.roles && su.roles.length ? su.roles : [su.primary_role]).filter(Boolean);
+  const add = allowedAppKeys(roles, su.app_access || {}).filter(k => have.indexOf(k) < 0 && k !== 'HOME_ORDER_FORM');
+  if (!add.length) return;
+  const next = have.concat(add);
+  try{
+    const r = await SB.rpc('erp_app_touch_apps', { p_token: tok, p_allowed_apps: next });
+    if (r.error) return;
+  }catch(e){ return; }
+  su.allowed_apps = next;
+  renderHome({
+    id: su.id, name: su.name, primary_role: su.primary_role,
+    roles: su.roles || [], app_access: su.app_access || {},
+    allowed_apps: next,
+    cmp_profile_id: su.cmp_profile_id || null,
+    pk_profile_id: su.pk_profile_id || null
+  });
+}
+
+/* ── Logout: from one place, for all apps ──────────────────────────── */
+async function doLogout(){
+  if (!confirm('Log out?\n\nYou will be logged out of all apps and will need to enter your PIN again.')) return;
+  let tok = null, sal = null;
+  try{ tok = localStorage.getItem(K_SSO); sal = localStorage.getItem(K_SALES); }catch(e){}
+  try{ if (tok) await SB.rpc('erp_app_logout', { p_token: tok }); }catch(e){}
+  try{ if (sal) await SB.rpc('sales_logout',   { p_token: sal }); }catch(e){}
+  try{
+    [K_SSO,K_ROLE,K_ROLES,K_USER,K_SALES,K_SALES_MSG,'sarv_active_user_sig']
+      .forEach(k => localStorage.removeItem(k));
+  }catch(e){}
+  location.reload();
+}
+
+/* ── Boot ─────────────────────────────────────────────────────────── */
+(async function boot(){
+  $('goBtn').addEventListener('click', doLogin);
+  $('outBtn').addEventListener('click', doLogout);
+  $('pinBox').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  $('nameBox').addEventListener('keydown', e => { if (e.key === 'Enter') $('pinBox').focus(); });
+  wirePeek('peekBtn','pinBox');
+
+  // ── Signup / Forgot ke raaste ──────────────────────────────────────
+  $('toSignup').addEventListener('click', () => {
+    showView('signupCard');
+    if (!suPad) suPad = makeSigPad($('suSig'));
+    // Employee Code dropdown: filled only the first time (257 rows).
+    fillEmpDatalist();
+    loadUnitPicks();
+    $('suCode').focus();
+  });
+  $('toForgot').addEventListener('click', () => {
+    showView('forgotCard');
+    setBox('fpErr',''); setBox('fpOk','');
+    fpToken = null;
+    $('fpStep1').style.display = 'block';
+    $('fpStep2').style.display = 'none';
+    $('fpSub').textContent = 'Enter these three details. If they match the ones saved in the database, you can set a new PIN.';
+    $('fpCode').focus();
+  });
+  $('suBack').addEventListener('click', showLogin);
+  $('fpBack').addEventListener('click', showLogin);
+
+  $('suCode').addEventListener('change', suLookup);
+  $('suCode').addEventListener('blur', suLookup);
+  $('suSigClr').addEventListener('click', () => suPad && suPad.clear());
+  $('suPhotoBtn').addEventListener('click', () => $('suPhotoFile').click());
+  $('suPhotoFile').addEventListener('change', async function(){
+    const f = this.files && this.files[0];
+    if (!f) return;
+    try{
+      suPhoto = await shrinkPhoto(f);
+      const pv = $('suPhotoPrev');
+      pv.innerHTML = '';
+      const im = document.createElement('img');
+      im.alt = ''; im.src = suPhoto;
+      pv.appendChild(im);
+      setBox('suErr','');
+    }catch(e){
+      suPhoto = null;
+      setBox('suErr', 'The photo could not be taken: ' + (e.message || e));
+    }
+  });
+  $('suGo').addEventListener('click', doSignup);
+  $('fpVerify').addEventListener('click', doForgotVerify);
+  $('fpSave').addEventListener('click', doForgotSave);
+  $('fpPin2').addEventListener('keydown', e => { if (e.key === 'Enter') doForgotSave(); });
+
+  /* ── Returning from an app? ────────────────────────────────────────
+     No app has its own login window any more (see sso-gate.js): when the
+     session ends or the user logs out, the app sends them here. The reason
+     comes in the URL and is shown here; otherwise people would land on the
+     login screen with no explanation and assume the app was broken.
+     The URL is cleaned straight away so a refresh doesn't show the old
+     message again. */
+  const qs = new URLSearchParams(location.search);
+  const bye = qs.get('bye'), gateWhy = qs.get('why');
+  if (bye || gateWhy){
+    try{ history.replaceState(null, '', location.pathname); }catch(e){}
+    const GATE_WHY = {
+      NO_TOKEN:        'That app cannot be opened directly. Please log in here.',
+      NO_SESSION:      'Your session was not found on the server. Please log in again.',
+      SESSION_REVOKED: 'Your session was closed: this login is allowed on 2 devices at a time and it was used on another device, so the device used least recently was logged out. Please log in again.',
+      SESSION_EXPIRED: 'Your session expired. Please log in again.',
+      USER_INACTIVE:   'Your account has been deactivated by the Admin. Please contact them.'
+    };
+    gateNote = bye
+      ? 'You have been logged out. Log in below to continue.'
+      : '' + (GATE_WHY[gateWhy] || 'Please log in again.');
+  }
+
+  let tok = null;
+  try{ tok = localStorage.getItem(K_SSO); }catch(e){}
+
+  /* Already logged in? Then go straight to the buttons; no PIN again.
+     Fresh roles / access come from the session, so any change the Admin
+     made in between applies immediately. */
+  /* KEEP THE LOGIN ON A NETWORK ERROR. This used to read every failed check as "session ended" and delete the
+     token, so a one-second network drop while opening the launcher logged the user out; logging in again then
+     made one more session, and the server keeps only the newest 3 per user (erp_app_login, v_keep), so the
+     user's phone or other PC was pushed out next: the "auto logout". Now only the server's own answer
+     (success:false: ended / revoked / expired / inactive) logs out. With no answer the token is kept, the
+     login card says so, and the check is tried again every 5 s (and at once when the PC is back online). */
+  const openHome = d => {
+    const su = d.user || {};
+    hideErrIfNet();
+    renderHome({
+      id: su.id, name: su.name, primary_role: su.primary_role,
+      roles: su.roles || [], app_access: su.app_access || {},
+      allowed_apps: su.allowed_apps || [],
+      cmp_profile_id: su.cmp_profile_id || null,
+      pk_profile_id: su.pk_profile_id || null
+    });
+    /* The dropdown fills quietly in the background so the login screen
+       works immediately after a Logout. */
+    loadMasters().then(() => addNewAppsToSession(tok, su)).catch(()=>{});
+  };
+  const checkSession = async () => {
+    let r;
+    try { r = await SB.rpc('erp_app_session', { p_token: tok }); } catch (e) { return { net: e }; }
+    if (r.error) return { net: r.error };
+    return { d: r.data || {} };
+  };
+  if (tok){
+    const c = await checkSession();
+    if (c.d && c.d.success){ openHome(c.d); return; }
+    if (c.d){
+      // The server says the session is over: clean up and show the login, with the reason
+      [K_SSO,K_ROLE,K_ROLES,K_USER,K_SALES].forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
+      const GW = { SESSION_REVOKED:'Your session was closed: this login is allowed on 2 devices at a time and it was used on another device, so the device used least recently was logged out. Please log in again.',
+                   SESSION_EXPIRED:'Your session expired. Please log in again.', USER_INACTIVE:'Your account has been deactivated by the Admin. Please contact them.' };
+      if (!gateNote && GW[c.d.error]) gateNote = GW[c.d.error];
+    } else {
+      // No answer: the login stays. Show the login card with the reason, and keep trying.
+      let tries = 0, done = false;
+      const again = async () => {
+        if (done || !localStorage.getItem(K_SSO) || localStorage.getItem(K_SSO) !== tok) { done = true; return; }
+        const c2 = await checkSession();
+        if (c2.d && c2.d.success){ done = true; openHome(c2.d); return; }
+        if (c2.d){ done = true; [K_SSO,K_ROLE,K_ROLES,K_USER,K_SALES].forEach(k => { try{ localStorage.removeItem(k); }catch(e){} }); hideErrIfNet(); return; }
+        if (++tries < 60) setTimeout(again, 5000);
+      };
+      window.addEventListener('online', () => { tries = 0; again(); });
+      gateNote = explainErr(c.net, 'erp_app_session')
+        + '<br><small>You are still logged in on this device. Trying again by itself… <button type="button" onclick="location.reload()" style="margin-left:6px;padding:3px 10px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;cursor:pointer;">Retry now</button></small>';
+      setTimeout(again, 5000);
+    }
+  }
+
+  try{
+    await loadMasters();
+    showLogin();
+  }catch(e){
+    const hadNote = !!gateNote;          // e.g. "still logged in, trying again": that message stays on top
+    showLogin();
+    if (!hadNote) showErr(e && e.code === '42501'
+      ? ('No permission to read the user list. Ask the Admin to run section 6 of <b>SINGLE_LOGIN_MIGRATION.sql</b>.'
+         + '<br><small style="opacity:.85;">' + esc(e.message || '') + ' <b>[42501]</b></small>')
+      : explainErr(e, 'app_users'));
+  }
+})();
+
+/* Employee Code dropdown: 257 rows, so it is filled only when Signup is
+   open, and only once. */
+let empFilled = false;
+async function fillEmpDatalist(){
+  if (empFilled) return;
+  empFilled = true;
+  try{
+    const q = await SB.from('employees')
+      .select('emp_code,person_name').or('is_active.is.null,is_active.eq.true').order('emp_code').limit(2000);
+    if (q.error) throw q.error;
+    const dl = $('empDl');
+    dl.innerHTML = '';
+    (q.data || []).forEach(e => {
+      const o = document.createElement('option');
+      o.value = e.emp_code || '';
+      o.label = e.person_name || '';
+      dl.appendChild(o);
+    });
+  }catch(e){
+    empFilled = false;   // try again next time
+    console.warn('[LAUNCHER] employees list load fail:', e.message || e);
+  }
+}
+</script>
+<!-- Lock (Ctrl+Alt+L) and Screen Saver (Ctrl+Shift+S). Needs the launcher's SB client above, so it comes after it. -->
+<script src="launcher-lock.js?v=20261204a"></script>
+<!-- Pending-tasks popup on the home page (launcher-pending.js): the Task Manager's pending list + beep until Confirm, repeat time set in Score Master › Sounds & Alerts -->
+<script src="launcher-pending.js?v=20261229b"></script>
+<script src="launcher-login.js?v=20261204a"></script>
+<script src="launcher-queue.js?v=20261222a"></script>
+<script src="launcher-photozoom.js?v=20261224a"></script>
+<script src="launcher-visitor.js?v=20261224b"></script>
+<!-- Pending counts on the tiles and browser notifications for the reminders (sql/REMINDERS_BEHALF_MIGRATION.sql) -->
+<script src="launcher-reminders.js?v=20261202a"></script>
+<script src="web-push.js?v=20261202a"></script>
+<!-- Item Requests (launcher-itemreq.js, sql/ITEM_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new Item Master item -->
+<script src="launcher-itemreq.js?v=20261223a"></script>
+<!-- Machine Requests (launcher-machreq.js, sql/MACHINE_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new machine -->
+<script src="launcher-machreq.js?v=20261222a"></script>
+<!-- Existing Visitor Pending (launcher-visout.js, sql/GATE_VISITOR_HOST_OUT_MIGRATION.sql): the host marks his visitor OUT with the Out photo + remarks + his PIN -->
+<script src="launcher-visout.js?v=20261224a"></script>
+<!-- Brand Requests (launcher-qualreq.js, sql/QUALITY_ADD_APPROVAL_MIGRATION.sql): approve / edit / reject a new quality -->
+<script src="quality-fields.js?v=20261208b"></script>
+<script src="launcher-qualreq.js?v=20261222a"></script>
+<!-- Edit / Cancel Requests (launcher-changereq.js, sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql): the MD approves / rejects a request to edit or cancel a saved Store bill -->
+<script src="launcher-changereq.js?v=20261222a"></script>
+<!-- Frame Approvals (launcher-framereq.js, sql/DESIGN_FRAME_APPROVAL_MIGRATION.sql): approve / reject a Design Frames change -->
+<script src="launcher-framereq.js?v=20261224a"></script>
+<!-- Duplicate Entry Requests (launcher-dupreq.js, sql/DUPLICATE_APPROVAL_MIGRATION.sql) -->
+<script src="launcher-dupreq.js?v=20261222a"></script>
+<!-- Outward Approvals (launcher-outwardreq.js, ../sql/OUTWARD_GM_APPROVAL_MIGRATION.sql): the GM edits / rejects / approves / submits a Non-Returnable Store Outward -->
+<script src="launcher-outwardreq.js?v=20261224a"></script>
+<!-- All Approvals (launcher-approvals.js): one home button for every approval tile; after the scripts that make them -->
+<script src="launcher-approvals.js?v=20261223a"></script>
+<!-- Find an app (launcher-find.js): floating search bar at the bottom middle of the home screen -->
+<script src="launcher-find.js?v=20261204a"></script>
+<!-- Gestures (launcher-gestures.js): swipe (pull = refresh, up = search, left / right = wheel), draw a taught shape to open an app, the phone icon shortcuts -->
+<script src="launcher-gestures.js?v=20261218a"></script>
+<!-- Background pre-warm (launcher-prewarm.js): load each allowed app once in a hidden iframe so its data / photos cache for offline -->
+<script src="launcher-prewarm.js?v=20261205a"></script>
+<!-- Data Recovery (launcher-recovery.js, 2026-11-28): sends this device's saved ERP / app data to public.recovery_uploads after the accidental restore; gone after 05-12-2026 -->
+<script src="launcher-recovery.js?v=20261128b"></script>
+<!-- Gates: hide / show the NB sections for every gate phone (Admin / MD: press the logo 5 times, own PIN; launcher-gatenb.js, sql/GATE_NB_HIDE_MIGRATION.sql) -->
+<script src="launcher-gatenb.js?v=20261217a"></script>
+<!-- Admin only: the database server's state, always in view (sys-health-pill.js, sql/SYSTEM_HEALTH_MIGRATION.sql) -->
+<script src="sys-health-pill.js?v=20261204a" defer></script>
+<!-- The splash that prevents the login screen from flashing does not run on
+     this page (sso-preboot.js skips the launcher); the login screen must show
+     here. -->
+<!-- Yellow spotlight that follows the mouse (desktop only). See cursor-glow.js. -->
+<script>
+/* Warm the first apps while the launcher sits idle, so a tap opens them from cache. Light: HTML only, 6 pages at most. */
+(function(){var g=document.getElementById("appGrid");if(!g)return;var t=0;new MutationObserver(function(){clearTimeout(t);t=setTimeout(function(){if(!window.IosUI)return;IosUI.idle(function(){[].slice.call(g.querySelectorAll("a.app[href]")).slice(0,6).forEach(function(a){IosUI.prefetch(a.href);});},4000);},600);}).observe(g,{childList:true});})();
+</script>
+<script>
+/* CAROUSEL: the app buttons on a 3D drum (CSS .grid.carousel, after "iOS touch").
+   Geometry: N buttons, one face each, step = 360 / N degrees; the drum's radius R makes the faces touch
+   (half a face / tan(180 / N)), never less than 150 px so a short list still reads. Button i is at angle
+   a = rot - i * step and gets  translateZ(-R) rotateX(a) translateZ(R):  a = 0 is the front, a positive angle
+   is higher up. So when rot grows the drum turns upwards and the NEXT button comes up from below into focus.
+   The front one (|a| smallest) is the ACTIVE item (.is-active): lit, "Open", and the only one a click opens; a
+   click on another button turns it to the front first. The back half (|a| > 90) is hidden.
+   Motion: turns by itself (one button every ~2.6 s) while nobody touches it; stops and settles on the nearest
+   button while the mouse is over it, the keyboard is in it, or a finger / mouse drags it (then picks up again
+   a few seconds later). Mouse wheel, drag / swipe, Up / Down keys and the bar's buttons turn it; Enter opens.
+   Reduced motion: no turning by itself (and the plain grid by default). The round icon button top left
+   (viewBtn, CSS .view-btn) switches between the wheel and the two-column list (kept per device, localStorage
+   sarv_launcher_view); fewer than 4 apps are always a list, and then the button is hidden.
+   The grid is redrawn by renderHome / the extra tiles, so a MutationObserver rebuilds the drum, keeping the
+   app that was in front. Each button's inline transform / opacity is all that is written. */
+(function(){
+  var g=document.getElementById('appGrid'); if(!g||!window.requestAnimationFrame)return;
+  var calm=window.matchMedia?window.matchMedia('(prefers-reduced-motion: reduce)'):{matches:false};
+  var K_VIEW='sarv_launcher_view', MIN=4, FACE=82, TURN=2.6, IDLE=3500;
+  var items=[], step=0, R=0, rot=0, target=null, last=0, raf=0, on=false;
+  var hover=false, focusIn=false, holdUntil=0, drag=null, moved=false, active=-1, bar=null, snapT=0;
+
+  function view(){try{return localStorage.getItem(K_VIEW)||(calm.matches?'grid':'wheel');}catch(e){return calm.matches?'grid':'wheel';}}
+  function setView(v){try{localStorage.setItem(K_VIEW,v);}catch(e){}build();}
+  var norm=function(a){a%=360;if(a>180)a-=360;if(a<=-180)a+=360;return a;};
+  var nearest=function(){return Math.round(rot/step)*step;};
+  function hold(ms){holdUntil=Date.now()+(ms==null?IDLE:ms);}
+  function moving(){return !drag&&target==null&&!hover&&!focusIn&&!calm.matches&&Date.now()>holdUntil&&document.visibilityState!=='hidden';}
+
+  function place(){
+    var best=-1,bestA=999;
+    for(var i=0;i<items.length;i++){
+      var a=norm(rot-i*step), el=items[i], ab=Math.abs(a);
+      if(ab<bestA){bestA=ab;best=i;}
+      if(ab>90){el.style.visibility='hidden';el.style.opacity='0';continue;}
+      var c=Math.cos(a*Math.PI/180), near=Math.max(0,1-ab/step);
+      el.style.visibility='';
+      el.style.transform='translateZ('+(-R).toFixed(1)+'px) rotateX('+a.toFixed(2)+'deg) translateZ('+R.toFixed(1)+'px) scale('+(1+0.06*near).toFixed(3)+')';
+      el.style.opacity=(0.18+0.82*c*c).toFixed(3);
+      el.style.zIndex=String(Math.round(c*100));
+    }
+    if(best!==active){
+      if(items[active]){items[active].classList.remove('is-active');items[active].removeAttribute('aria-current');}
+      active=best;
+      if(items[active]){items[active].classList.add('is-active');items[active].setAttribute('aria-current','true');}
+      paintBar();
+    }
+  }
+  function frame(t){
+    raf=on?requestAnimationFrame(frame):0;
+    var dt=last?Math.min(0.05,(t-last)/1000):0; last=t;
+    if(!on||g.offsetParent===null)return;        // login screen / hidden: nothing to draw
+    if(drag){/* rot follows the pointer */}
+    else if(target!=null){var d=target-rot; if(Math.abs(d)<0.03){rot=target;target=null;} else rot+=d*Math.min(1,dt*10);}
+    else if(moving())rot+=(step/TURN)*dt;
+    else if(Math.abs(nearest()-rot)>0.03)target=nearest();   // stopped (mouse over, keys, a hold): settle on a button
+    place();
+  }
+  function go(to){target=to;hold();if(!raf&&on){last=0;raf=requestAnimationFrame(frame);}}
+  function stepBy(k){go((target!=null?target:nearest())+k*step);}
+  function toItem(i){go(rot+norm(i*step-rot));}
+
+  // ── the bar under the drum: position, previous / next (only while the wheel is on) ──
+  function paintBar(){
+    if(!bar)return;
+    var n=items.length;
+    bar.querySelector('.car-pos').textContent=on&&n?((active+1)+' / '+n):'';
+    paintViewBtn();
+  }
+  // ── the Wheel / Grid icon button, top left (CSS .view-btn) ──
+  var viewBtn=null;
+  function paintViewBtn(){
+    if(!viewBtn)return;
+    var lbl=on?'Grid view':'Wheel view';
+    viewBtn.classList.toggle('is-grid',!on);
+    viewBtn.setAttribute('aria-label','Switch to '+lbl); viewBtn.title='Switch to '+lbl;
+  }
+  function ensureBar(show){
+    if(!bar){
+      bar=document.createElement('div');bar.className='car-bar';bar.setAttribute('aria-label','App wheel');
+      bar.innerHTML='<button type="button" data-c="up" aria-label="Previous app">&#9650;</button>'
+        +'<span class="car-pos" data-c="pos" aria-live="polite"></span>'
+        +'<button type="button" data-c="down" aria-label="Next app">&#9660;</button>'
+        +'<span class="car-hint" data-c="hint">Scroll, drag or &uarr; &darr; &middot; Enter opens</span>';
+      bar.addEventListener('click',function(e){
+        var b=e.target.closest('button');if(!b)return;
+        var c=b.getAttribute('data-c');
+        if(c==='up')stepBy(-1);else if(c==='down')stepBy(1);
+      });
+      g.parentNode.insertBefore(bar,g.nextSibling);
+    }
+    if(!viewBtn){
+      // inside the grid's parent (#homeWrap): hidden with it on the login screen; fixed, so it sits top left
+      viewBtn=document.createElement('button');viewBtn.type='button';viewBtn.className='theme-btn view-btn';
+      viewBtn.innerHTML='<svg class="ic-grid" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>'
+        +'<svg class="ic-wheel" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="9" width="16" height="6" rx="2"/><path d="M6.5 5.5h11M8.5 2.8h7M6.5 18.5h11M8.5 21.2h7"/></svg>';
+      viewBtn.addEventListener('click',function(){setView(on?'grid':'wheel');});
+      g.parentNode.insertBefore(viewBtn,g.parentNode.firstChild);
+    }
+    bar.style.display=show&&on?'':'none';
+    viewBtn.style.display=show?'':'none';
+    paintBar();
+  }
+
+  // ── build / tear down (every redraw of the grid) ──
+  function clear(el){el.style.transform='';el.style.opacity='';el.style.visibility='';el.style.zIndex='';el.classList.remove('is-active');el.removeAttribute('aria-current');}
+  function build(){
+    var keep=items[active]||null;
+    items.forEach(clear);
+    items=[].slice.call(g.children).filter(function(el){return el.matches&&el.matches('a.app');});
+    active=-1;
+    on=view()==='wheel'&&items.length>=MIN;
+    g.classList.toggle('carousel',on);
+    if(on){g.tabIndex=0;g.setAttribute('aria-roledescription','carousel');}
+    else{g.removeAttribute('tabindex');g.removeAttribute('aria-roledescription');}
+    ensureBar(items.length>=MIN);
+    if(!on){g.style.height='';if(raf)cancelAnimationFrame(raf);raf=0;return;}
+    step=360/items.length;
+    R=Math.max(150,(FACE/2)/Math.tan(Math.PI/items.length));
+    g.style.height=Math.round(Math.min(430,window.innerHeight*0.64,2*R*0.92+72))+'px';   // the drum's own height, at most the CSS one
+    var k=keep?items.indexOf(keep):-1;
+    rot=k>0?k*step:0; target=null;                 // the app that was in front stays there (else the first: Visitor Approvals / My SOPs)
+    hold(1800);                                    // a moment to read the first one before it turns
+    place();
+    if(!raf){last=0;raf=requestAnimationFrame(frame);}
+  }
+  var bt=0;
+  new MutationObserver(function(){clearTimeout(bt);bt=setTimeout(build,30);}).observe(g,{childList:true});
+
+  // ── mouse over: stop and settle; leave: turn again ──
+  g.addEventListener('pointerenter',function(e){if(on&&e.pointerType==='mouse'){hover=true;target=nearest();}});
+  g.addEventListener('pointerleave',function(e){if(e.pointerType==='mouse'){hover=false;hold(1200);}});
+  g.addEventListener('focusin',function(e){
+    if(!on)return; focusIn=true;
+    var i=items.indexOf(e.target.closest?e.target.closest('a.app'):null);
+    if(i>=0&&i!==active)toItem(i);
+  });
+  g.addEventListener('focusout',function(){setTimeout(function(){focusIn=g.contains(document.activeElement);if(!focusIn)hold();},0);});
+
+  // ── wheel / drag / swipe ──
+  g.addEventListener('wheel',function(e){
+    if(!on)return; e.preventDefault();
+    var d=e.deltaMode===1?e.deltaY*33:e.deltaY;
+    target=null; rot+=d/110*step; hold();
+    clearTimeout(snapT); snapT=setTimeout(function(){target=nearest();},140);
+  },{passive:false});
+  g.addEventListener('pointerdown',function(e){
+    if(!on||e.button>0)return;
+    var now=Date.now();
+    drag={y:e.clientY,rot:rot,id:e.pointerId,v:0,ly:e.clientY,lt:now}; moved=false; target=null;
+  });
+  g.addEventListener('pointermove',function(e){
+    if(!drag||e.pointerId!==drag.id)return;
+    var dy=e.clientY-drag.y;
+    if(!moved&&Math.abs(dy)>6){moved=true;g.classList.add('dragging');try{g.setPointerCapture(e.pointerId);}catch(x){}}
+    if(moved){
+      rot=drag.rot-dy*(step/FACE);
+      var now=Date.now(); drag.v=(e.clientY-drag.ly)/Math.max(1,now-drag.lt); drag.ly=e.clientY; drag.lt=now;
+    }
+  });
+  function endDrag(){
+    if(!drag)return;
+    var fling=moved?-drag.v*160*(step/FACE):0;      // a quick swipe carries on a little
+    drag=null; g.classList.remove('dragging'); hold();
+    target=Math.round((rot+fling)/step)*step;
+  }
+  g.addEventListener('pointerup',endDrag); g.addEventListener('pointercancel',endDrag);
+
+  // ── click: only the active button opens; another one comes to the front first; a drag is never a click ──
+  g.addEventListener('click',function(e){
+    if(!on)return;
+    var el=e.target.closest?e.target.closest('a.app'):null; if(!el)return;
+    if(moved){e.preventDefault();e.stopPropagation();moved=false;return;}
+    var i=items.indexOf(el);
+    if(e.__lsFind)return;                         // FIND AN APP (launcher-find.js): a pick from the search opens at once
+    if(i>=0&&i!==active){e.preventDefault();e.stopPropagation();toItem(i);}
+  },true);
+
+  // ── keys ──
+  g.addEventListener('keydown',function(e){
+    if(!on)return;
+    if(e.key==='ArrowDown'||e.key==='ArrowRight'){e.preventDefault();stepBy(1);}
+    else if(e.key==='ArrowUp'||e.key==='ArrowLeft'){e.preventDefault();stepBy(-1);}
+    else if(e.key==='Home'){e.preventDefault();toItem(0);}
+    else if(e.key==='End'){e.preventDefault();toItem(items.length-1);}
+    else if((e.key==='Enter'||e.key===' ')&&e.target===g&&items[active]){e.preventDefault();items[active].click();}
+  });
+  if(calm.addEventListener)calm.addEventListener('change',build);
+  document.addEventListener('visibilitychange',function(){last=0;});
+  build();
+})();
+</script>
+<script src="cursor-glow.js"></script>
+</body>
+</html>

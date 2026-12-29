@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261225a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -945,7 +945,7 @@ function pdfJs(){
   return PDFJS_P;
 }
 async function pdfDoc(url){ const lib = await pdfJs(); return lib.getDocument({ url, withCredentials:false }).promise; }
-const ATT_LABEL = { STORE:r => r.kind === 'inward' ? 'Supplier Copy' : 'Receiver Copy', RECV:() => 'Receiving Slip', ACCOUNT:() => 'Accountant Copy', BILL:r => r.kind === 'inward' ? 'Actual Bill' : 'Attachments',
+const ATT_LABEL = { STORE:r => r.kind === 'inward' ? 'Supplier Copy' : 'Receiver Copy', RECV:() => 'Receiving Slip', ACCOUNT:() => 'Accountant Copy', BILL:r => r.kind === 'inward' ? (r.ul ? 'Unloading Bill' : 'Actual Bill') : 'Attachments', STOREBILL:() => 'Store Bill',
   PO:() => 'PO', PR:() => 'PR', REPAIR:() => 'Repair Outward', YARN:() => 'Yarn Unloading', UNLOAD:() => 'Unloader', ISSUER:() => 'Issue Supervisor', ISSRET:() => 'Issue Return', FIELD:() => 'Field Boy',
   GATE_IN:() => 'Gate Inward', GATE_OUT:r => r.kind === 'inward' ? 'Gate Out' : 'Gate Outward' };
 /* Slide order on the sheet and in the viewer (2026-11-24):
@@ -955,8 +955,8 @@ const ATT_LABEL = { STORE:r => r.kind === 'inward' ? 'Supplier Copy' : 'Receiver
    A group that does not apply (no PO, no gate entry ...) has no slide and no note. The Accounts Check view keeps
    its own short set (AC_GROUPS). */
 /* A Store Inter-Transfer (r.tg) has its own order: 1 Receiver Copy, 2 Gate Outward photos (the SENDING gate), 3 Gate Inward photos (the RECEIVING gate, arrival), 4 the other store's Inward PDF (Receiving Slip) */
-const ATT_ORDER_TG = ['STORE', 'GATE_OUT', 'GATE_IN', 'RECV', 'ACCOUNT', 'YARN', 'PO', 'PR', 'BILL', 'FIELD', 'UNLOAD'];
-const ATT_ORDER = ['STORE', 'ACCOUNT', 'YARN', 'PO', 'PR', 'REPAIR', 'BILL', 'GATE_IN', 'FIELD', 'UNLOAD', 'ISSUER', 'ISSRET', 'GATE_OUT'];   // ISSUER = an Issue's supervisor photos (attIssuer); REPAIR = a Repair Return's linked Outward bills (attRepair)
+const ATT_ORDER_TG = ['STORE', 'GATE_OUT', 'GATE_IN', 'RECV', 'ACCOUNT', 'YARN', 'PO', 'PR', 'BILL', 'STOREBILL', 'FIELD', 'UNLOAD'];
+const ATT_ORDER = ['STORE', 'ACCOUNT', 'YARN', 'PO', 'PR', 'REPAIR', 'BILL', 'STOREBILL', 'GATE_IN', 'FIELD', 'UNLOAD', 'ISSUER', 'ISSRET', 'GATE_OUT'];   // ISSUER = an Issue's supervisor photos (attIssuer); REPAIR = a Repair Return's linked Outward bills (attRepair)
 
 async function loadAttachments(r, force){
   let a = S.att[r.key];
@@ -970,6 +970,7 @@ async function loadAttachments(r, force){
   try {
     const q = await rest((r.kind === 'inward' ? 'inward_entries' : 'outward_entries') + '?select=*&id=eq.' + encodeURIComponent(r.id));
     const rec = q[0] || {};
+    r.ul = r.kind === 'inward' && !!String(rec.gate_ul_no || '').trim();   // an Inward NB booked against a Payable unloading: its own bill is the UNLOADING BILL, the Store's bill is shown too
     const pd = {};
     try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=eq.' + encodeURIComponent(r.no))).forEach(p => { if (p.public_url) pd[p.variant] = p.public_url; }); } catch (e) {}
     const ctx = { rec, invUnload:[], invIssue:[], pd };
@@ -983,7 +984,7 @@ async function loadAttachments(r, force){
     const skip = Promise.resolve(null);
     const first = await Promise.all([ac ? skip : run('STORE', attStore), !ac && r.tg && r.kind === 'outward' ? run('RECV', attRecv) : skip, run('ACCOUNT', attAccount), run('BILL', attBill),
       inw && !ac ? run('FIELD', attField) : skip, inw && !ac ? run('PO', attPo) : skip, inw && !ac ? run('YARN', attYarn) : skip, inw && !ac ? run('REPAIR', attRepair) : skip,
-      run('GATE_IN', attGateIn), run('GATE_OUT', attGateOut)]);
+      run('GATE_IN', attGateIn), run('GATE_OUT', attGateOut), r.ul ? run('STOREBILL', attStoreBill) : skip]);
     first.forEach(o => { if (o) out[o.id] = o; });
     /* AC MODE + a SERVICE bill (2026-12-22): a bill booked against a gate Hydra / JCB, Visitor (Working / paid job) or Sample & Other entry has no material and
        often no bill photo: its proof is the gate's In / Out photos, so the Accounts Check sees them too (AC_GROUPS_SVC). Any other bill keeps the short set. */
@@ -993,7 +994,8 @@ async function loadAttachments(r, force){
     if (!inw && rec.issue_info) out.ISSUER = await run('ISSUER', attIssuer);
     if (!inw && String(rec.entry_type || '').toUpperCase() === 'ISSUE') out.ISSRET = await run('ISSRET', attIssueRet);   // after BILL: it takes the supervisor's pages of the attachment PDF (ctx.invIssue)
     const slides = [];
-    const order = ac ? (acSvc ? AC_GROUPS_SVC : AC_GROUPS) : (r.tg && r.kind === 'outward' ? ATT_ORDER_TG : ATT_ORDER);
+    let order = ac ? (acSvc ? AC_GROUPS_SVC : AC_GROUPS) : (r.tg && r.kind === 'outward' ? ATT_ORDER_TG : ATT_ORDER);
+    if (ac && r.ul && order.indexOf('STOREBILL') < 0) { order = order.slice(); order.splice(order.indexOf('BILL') + 1, 0, 'STOREBILL'); }   // the Accounts Check sees the Store's bill of an unloading bill too
     // 11: anything not in the list (not named 'rest': that is the REST reader this function uses above)
     const others = ac ? [] : Object.keys(out).filter(id => order.indexOf(id) < 0 && ATT_LABEL[id]);
     let pipeAt = -1;
@@ -1084,6 +1086,37 @@ async function attAccount(r, ctx){
   const doc = await pdfDoc(a.currentUrl), slides = [];
   const who = S.flow.filter(s => signOf(s) && a.stamps && a.stamps[s.code]).map(s => s.short + ' ' + (a.stamps[s.code].by || '')).join(', ');
   for (let p = 1; p <= doc.numPages; p++) slides.push({ type:'pdf', doc, page:p, open:a.currentUrl, caption:'Accountant Copy' + (who ? ' · signed: ' + who : '') + (doc.numPages > 1 ? ' · page ' + p + ' of ' + doc.numPages : '') });
+  return { slides };
+}
+/* UNLOADING BILL (2026-12-29): an Inward NB booked against a Payable unloading (inward_entries.gate_ul_no = the gate entry) is the Unloader's bill; the
+   delivery itself was booked by a Store Inward against the same gate entry (its gate_entry_no). That Store bill is shown here: its Supplier Copy
+   (with the supplier's actual bill no.) and its Original Invoice pages (the bill photos), so the checker sees what was unloaded and for which bill.
+   The NB's own attached bill pages are the "Unloading Bill" group (attBill, label only). */
+async function attStoreBill(r, ctx){
+  const gno = String(ctx.rec.gate_ul_no || '').trim();
+  if (!gno) return null;
+  const q = await rest('inward_entries?select=id,document_no,receiving_date,invoice_no,supplier_name,notes,created_at&gate_entry_no=eq.' + encodeURIComponent(gno) + '&order=created_at.desc');
+  const rv = q.find(x => !isCancelled(x.notes) && String(x.id) !== String(r.id));
+  if (!rv) return { slides:[], empty:'The Store Inward booked against gate entry ' + gno + ' was not found (cancelled, or not booked): no Store bill to show.' };
+  let pd = {};
+  try { (await rest('pdf_documents?select=document_no,variant,public_url&document_no=eq.' + encodeURIComponent(rv.document_no))).forEach(p => { if (p.public_url) pd[p.variant] = p.public_url; }); } catch (e) {}
+  const tag = ' · Inward ' + rv.document_no + ' · Store actual bill no. ' + (rv.invoice_no || '-') + (rv.supplier_name ? ' · ' + rv.supplier_name : ''), slides = [];
+  const url = pd.SINGLE || pd.TWO_PAGE;
+  if (url) {
+    const doc = await pdfDoc(url);
+    for (let p = 1; p <= doc.numPages; p++) slides.push({ type:'pdf', doc, page:p, open:url, caption:'Store Bill (Supplier Copy)' + tag + (doc.numPages > 1 ? ' · page ' + p + ' of ' + doc.numPages : '') });
+  }
+  const iurl = pd.INVOICE;
+  if (iurl) {
+    try {
+      const idoc = await pdfDoc(iurl);
+      for (let p = 1; p <= idoc.numPages; p++) {
+        let txt = ''; try { const pg = await idoc.getPage(p); txt = (await pg.getTextContent()).items.map(x => x.str).join(' '); } catch (e) {}
+        slides.push({ type:'pdf', doc:idoc, page:p, open:iurl, by:footWho_(txt), byWord:'Uploaded by', caption:'Store Bill Photo · page ' + p + ' of ' + idoc.numPages + tag });
+      }
+    } catch (e) { if (!slides.length) throw e; }
+  }
+  if (!slides.length) return { slides:[], empty:'Store Inward ' + rv.document_no + ' (actual bill no. ' + (rv.invoice_no || '-') + ') has no bill PDF / photo in the index yet.' };
   return { slides };
 }
 async function attBill(r, ctx){

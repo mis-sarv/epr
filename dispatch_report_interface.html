@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261225a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
 <meta charset="UTF-8">
 <!-- Pinch zoom stays allowed (maximum-scale 5, user-scalable yes): this is a
@@ -134,6 +134,8 @@
       </div>
     </div>
     <div class="flex items-center gap-2">
+      <button class="btn" onclick="DR.bossReport()" title="Boss Report: data cards, Quality x Item Type, Party wise (Qty and Net Amt), with the dates and filters of this page"><span data-ico="chart"></span><span class="hidden sm:inline">Boss Report</span></button>
+      <button class="btn" onclick="DR.pdfReport()" title="PDF report of the filtered lines: choose the columns, preview, then download"><span data-ico="print"></span><span class="hidden sm:inline">PDF Report</span></button>
       <button class="btn" onclick="DR.exportCsv()" title="Download the filtered rows as CSV"><span data-ico="download"></span><span class="hidden sm:inline">Export CSV</span></button>
       <button class="btn" onclick="window.print()" title="Print the current view"><span data-ico="print"></span><span class="hidden sm:inline">Print</span></button>
       <button class="btn pri" id="reloadBtn" onclick="DR.load()" title="Fetch again from the server"><span data-ico="refresh"></span><span class="hidden sm:inline">Refresh</span></button>
@@ -1031,6 +1033,49 @@ function viewGrid(el){
 function fileTag(s){
   return String(s).replace(/[\\/:*?"<>|,;+]+/g, ' ').replace(/[^\p{L}\p{N}\s\-.&()]/gu, '').trim().replace(/\s+/g, '_').slice(0, 40);
 }
+// {Master Name}-{range + filters}-{time stamp}, no extension: shared by the CSV and the PDF report
+function reportFileBase(){
+  const range = S.from === S.to ? dmy(S.from).replace(/\//g, '.') : dmy(S.from).replace(/\//g, '.') + '_to_' + dmy(S.to).replace(/\//g, '.');
+  const tags = [range, ...activeFilterText().map(fileTag)].filter(Boolean).join('+');
+  const z = n => String(n).padStart(2, '0'), d = new Date();
+  const stamp = z(d.getDate()) + '-' + z(d.getMonth() + 1) + '-' + d.getFullYear() + '_' + z(d.getHours()) + '-' + z(d.getMinutes());
+  return 'Dispatch_Report-' + tags + '-' + stamp;
+}
+// PDF Report: the Gates' report dialog (columns, group, sort, orientation, margin, text size) + a preview of the real PDF page before download
+DR.pdfReport = function(){
+  if (!window.DrReport) return banner('warn', 'The PDF report file (dispatch-report-pdf.js) is not on the server yet.');
+  const u = (window.SARV_GATE && SARV_GATE.user) || {};
+  DrReport.open({ state: () => S, dmy, totals, rangeText, filters: activeFilterText, fileBase: reportFileBase, url: ERP_URL, key: ERP_ANON,
+    who: () => u.user_name || u.name || u.full_name || '' });
+};
+// BOSS REPORT: the data cards of the page as plain text (same figures as renderKpis), then boss-report.js draws Quality x Item Type and Party wise
+function bossCards(){
+  const t = totals(S.filtered);
+  const prev = S.prevRows ? totals(S.prevRows.filter(r => passes(r))) : null;
+  const slips = new Set(S.filtered.map(r => r.slipNo)).size, parties = new Set(S.filtered.map(r => r.party)).size, items = new Set(S.filtered.map(r => r.item)).size;
+  const pricedKg = S.filtered.filter(r => r.amount != null && r.basis === 'kg');
+  const kgSum = pricedKg.reduce((s, r) => s + r.weight, 0);
+  const avgKg = kgSum ? pricedKg.reduce((s, r) => s + r.amount, 0) / kgSum : null;
+  const delta = (cur, old) => { if (!prev || old == null || !isFinite(old) || old === 0) return ''; const p = (cur - old) / old * 100; return (p >= 0 ? '+' : '') + p.toFixed(1) + '% vs previous ' + (daysBetween(S.from, S.to) + 1) + ' day(s)'; };
+  const tgt = ovdKpiCard();
+  return [
+    { l: 'Total Qty', v: qtyf(t.qty), s: delta(t.qty, prev && prev.qty) || 'Packs / bundles' },
+    { l: 'Net Amount', v: money(t.amount), s: delta(t.amount, prev && prev.amount) || 'Incl. ' + (RULES.GST * 100) + '% GST' },
+    { l: 'Weight', v: kg(t.weight), s: delta(t.weight, prev && prev.weight) || 'Total dispatched' },
+    { l: tgt.l, v: tgt.v, s: String(tgt.s || '').replace(/<[^>]*>/g, '') },
+    { l: 'Pieces', v: qtyf(t.pcs), s: 'Excl. packing material' },
+    { l: 'Slips', v: qtyf(slips), s: parties + ' part' + (parties === 1 ? 'y' : 'ies') },
+    { l: 'Products', v: qtyf(items), s: 'Distinct qualities' },
+    { l: 'Avg Rate / kg', v: avgKg == null ? '-' : money(avgKg), s: 'Priced kg lines, incl. GST' },
+    { l: 'Unpriced Lines', v: qtyf(t.unpriced), s: 'Shown as (-), not in amount' }
+  ];
+}
+DR.bossReport = function(){
+  if (!window.BossReport) return banner('warn', 'The Boss Report files (boss-report.js, dispatch-report-pdf.js) are not on the server yet.');
+  const u = (window.SARV_GATE && SARV_GATE.user) || {};
+  BossReport.open({ state: () => S, dmy, totals, rangeText, filters: activeFilterText, fileBase: reportFileBase, cards: bossCards, catSort,
+    who: () => u.user_name || u.name || u.full_name || '' });
+};
 DR.exportCsv = function(){
   const rows = S.filtered;
   if (!rows.length) return banner('warn', 'Nothing to export: no lines in the current range / filters.');
@@ -1050,13 +1095,9 @@ DR.exportCsv = function(){
   const t = totals(rows);
   lines.push(['TOTAL', '', '', '', '', '', t.qty, t.pcs, round2(t.weight), '', '', '', round2(t.amount).toFixed(2), '', '', '', '', ''].concat(extra.map(() => '')));
   const csv = [head, ...lines].map(r => r.map(q).join(',')).join('\r\n');
-  const range = S.from === S.to ? dmy(S.from).replace(/\//g, '.') : dmy(S.from).replace(/\//g, '.') + '_to_' + dmy(S.to).replace(/\//g, '.');
-  const tags = [range, ...activeFilterText().map(fileTag)].filter(Boolean).join('+');
-  const z = n => String(n).padStart(2, '0'), d = new Date();
-  const stamp = z(d.getDate()) + '-' + z(d.getMonth() + 1) + '-' + d.getFullYear() + '_' + z(d.getHours()) + '-' + z(d.getMinutes());
   // BOM: without it Excel misreads ₹ and other non-ASCII text.
   const url = URL.createObjectURL(new Blob(['﻿' + csv], { type:'text/csv;charset=utf-8;' }));
-  const a = document.createElement('a'); a.href = url; a.download = 'Dispatch_Report-' + tags + '-' + stamp + '.csv';
+  const a = document.createElement('a'); a.href = url; a.download = reportFileBase() + '.csv';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 };
@@ -1504,6 +1545,7 @@ function init(){
   } finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
 })();
 </script>
+<script src="report-style.js?v=20261217a"></script><script src="dispatch-report-pdf.js?v=20261229b"></script><script src="boss-report.js?v=20261229b"></script>
 <script src="app-back.js?v=20261203a"></script>
 <!-- Yellow spotlight that follows the mouse (desktop only). See cursor-glow.js. -->
 <script src="cursor-glow.js"></script>

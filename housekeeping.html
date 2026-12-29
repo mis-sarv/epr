@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<title>House Keeping</title>
+<script>(function(){try{var t=localStorage.getItem('sarv_theme'),d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',d?'#000000':'#f2f2f7');}catch(e){}})();</script>
+<script>window.IOS_UI = { overlays: false };   // the sheets below animate themselves</script>
+<script src="sso-preboot.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<link rel="stylesheet" href="ios-ui.css?v=20261118a">
+<link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<script src="ios-ui.js?v=20261118a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script>
+<!--
+  HOUSE KEEPING (launcher app HOME_HOUSEKEEPING_APP, one button per unit: housekeeping.html?unit=1 / ?unit=2; server sql/HOUSEKEEPING_APP_MIGRATION.sql).
+  Separate from the Complaint app. Opens on a popup with three big buttons:
+    New Complaint  -> Area (the Admin's list, per unit; every area has a line icon picked from its NAME, AREA_ICONS below; the areas this person used last come first)
+                      -> live photo -> details -> Submit
+    My Complaints  -> the user's own complaints; when the Host has Finished one the user gives 1-5 stars (= Confirmed) or sends it back
+    Host           -> (Host right HK_HOST, or Admin) every complaint of the unit as a card: Accept (Host Target Date & Time, confirmed) -> Finish
+                      (Finish is off until the target is confirmed) -> live photo -> "PLEASE GIVE ME 5 STAR RATING !" -> Send = Finished.
+                      Each card shows the Host's score: 100, minus 10 for every day late against the Target date.
+  Cards: a bordered card with a coloured edge (the status), the area icon, a four-step line (Raised, Accepted, Finished, Confirmed), the complaint's
+  photos as small pictures, the Host's score as a bar. Status chips with counts + a search box sit above the list; New Complaint is the round button.
+  The Admin also sees "Areas" (add / rename / switch off the areas of this unit). Everything is read / written by the token-checked hk_* functions.
+  A NEW area word needs no code change: it gets the map-pin icon; a new icon = one AREA_ICONS row (a name pattern + a drawing).
+-->
+<style>
+  :root{
+    --bg:#f2f2f7; --card:#fff; --fill:rgba(120,120,128,.12); --fill2:rgba(120,120,128,.2); --label:#000; --label2:rgba(60,60,67,.62);
+    --sep:rgba(60,60,67,.16); --line:rgba(60,60,67,.24); --blue:#007aff; --green:#34c759; --red:#ff3b30; --orange:#ff9500; --purple:#5856d6; --yellow:#ffcc00; --bar:rgba(242,242,247,.8);
+    --sheet:#f2f2f7; --scrim:rgba(0,0,0,.36); --shadow:0 1px 3px rgba(0,0,0,.08),0 6px 18px rgba(0,0,0,.05); color-scheme:light;
+    --spring:cubic-bezier(.32,.72,0,1);
+  }
+  :root[data-theme="dark"]{
+    --bg:#000; --card:#1c1c1e; --fill:rgba(120,120,128,.24); --fill2:rgba(120,120,128,.36); --label:#fff; --label2:rgba(235,235,245,.6);
+    --sep:rgba(84,84,88,.6); --line:rgba(84,84,88,.9); --blue:#0a84ff; --green:#30d158; --red:#ff453a; --orange:#ff9f0a; --purple:#7d7aff; --yellow:#ffd60a; --bar:rgba(0,0,0,.72);
+    --sheet:#1c1c1e; --scrim:rgba(0,0,0,.55); --shadow:none; color-scheme:dark;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html{-webkit-text-size-adjust:100%}
+  body{background:var(--bg);color:var(--label);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;min-height:100vh;padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+  body.noscroll{overflow:hidden}
+  button,input,textarea{font:inherit;color:inherit}
+  button{background:none;border:0;cursor:pointer;touch-action:manipulation}
+  [hidden]{display:none!important}
+  svg{display:block}
+  .wrap{width:100%;max-width:760px;margin:0 auto;padding:0 16px}
+  /* header */
+  #head{position:sticky;top:0;z-index:20;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(22px);backdrop-filter:saturate(180%) blur(22px);padding-top:env(safe-area-inset-top);border-bottom:.5px solid var(--sep)}
+  #head .wrap{display:flex;align-items:center;gap:10px;height:54px}
+  #head .apps{display:flex;align-items:center;gap:4px;padding:0 12px 0 8px;height:38px;border-radius:99px;background:var(--fill);font-weight:800;font-size:14px;color:var(--blue);text-decoration:none;flex:none}
+  #head .apps svg{width:17px;height:17px}
+  @media(max-width:480px){#head .logo{display:none}#head .wrap{gap:8px}#head h1{font-size:17px}}
+  #head .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#34c759,#00a389);display:grid;place-items:center;color:#fff;flex:none}
+  #head h1{font-size:19px;font-weight:800;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
+  .chip{display:inline-block;padding:3px 10px;border-radius:99px;background:var(--fill);font-size:13px;font-weight:700}
+  .chip.unit{background:color-mix(in srgb,var(--blue) 16%,transparent);color:var(--blue)}
+  .iconbtn{width:38px;height:38px;border-radius:50%;background:var(--fill);display:grid;place-items:center;flex:none}
+  .iconbtn svg{width:19px;height:19px}
+  /* controls above the list */
+  .ctl{padding:12px 0 2px;display:grid;gap:10px}
+  .seg{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0}
+  .seg::-webkit-scrollbar{display:none}
+  .seg button{flex:none;padding:8px 14px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-size:14px;font-weight:700;color:var(--label2);display:flex;gap:7px;align-items:center}
+  .seg button b{font-weight:800;background:var(--fill);border-radius:99px;padding:0 7px;font-size:12px;line-height:19px;min-width:20px;text-align:center}
+  .seg button.on{background:var(--label);color:var(--bg);border-color:var(--label)}
+  .seg button.on b{background:rgba(255,255,255,.22);color:inherit}
+  .tabs{display:flex;background:var(--fill);border-radius:12px;padding:3px;gap:3px}
+  .tabs button{flex:1;padding:9px 6px;border-radius:10px;font-weight:700;font-size:15px;color:var(--label2)}
+  .tabs button.on{background:var(--card);color:var(--label);box-shadow:0 1px 3px rgba(0,0,0,.14)}
+  .search{position:relative}
+  .search svg{position:absolute;left:12px;top:50%;margin-top:-9px;width:18px;height:18px;color:var(--label2)}
+  .search input{width:100%;padding:11px 12px 11px 38px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:16px}
+  .empty{padding:56px 20px;text-align:center;color:var(--label2)}
+  .empty .ei{width:64px;height:64px;border-radius:50%;background:var(--fill);display:grid;place-items:center;margin:0 auto 12px;color:var(--label2)}
+  .empty .ei svg{width:30px;height:30px}
+  .empty b{display:block;color:var(--label);font-size:17px;margin-bottom:3px}
+  /* cards */
+  .cards{display:grid;gap:14px;padding:12px 0}
+  .card{--c:var(--orange);background:var(--card);border:1px solid var(--line);border-left:6px solid var(--c);border-radius:16px;padding:14px 14px 12px;box-shadow:var(--shadow)}
+  .card.st-PENDING{--c:var(--orange)}.card.st-ACCEPTED{--c:var(--blue)}.card.st-FINISHED{--c:var(--purple)}.card.st-CONFIRMED{--c:var(--green)}
+  .card.late{border-color:color-mix(in srgb,var(--red) 55%,var(--line));border-left-color:var(--red)}
+  .chead{display:flex;gap:12px;align-items:center}
+  .aic{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--ac) 16%,transparent);color:var(--ac)}
+  .aic svg{width:25px;height:25px}
+  .ctitle{flex:1;min-width:0}
+  .ctitle .area{font-weight:800;font-size:18px;line-height:1.2;letter-spacing:-.01em;word-break:break-word}
+  .ctitle .cno{font-size:13px;color:var(--label2);margin-top:2px}
+  .pill{padding:4px 11px;border-radius:99px;font-size:12px;font-weight:800;letter-spacing:.03em;background:color-mix(in srgb,var(--c) 16%,transparent);color:var(--c);flex:none}
+  .det{margin-top:8px;white-space:pre-wrap;word-break:break-word;font-size:16px}
+  .thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .thumbs img{width:66px;height:66px;object-fit:cover;border-radius:12px;background:var(--fill);border:1px solid var(--line);cursor:zoom-in}
+  .thumbs .more{width:66px;height:66px;border-radius:12px;background:var(--fill);display:grid;place-items:center;font-weight:800;color:var(--label2);cursor:pointer}
+  /* the complaint's photos sit beside the details: Before (the user's photo) and After (the Host's finished-work photo) */
+  .mrow{display:flex;gap:12px;align-items:flex-start;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+  .mrow .meta{flex:1;min-width:0;margin:0;padding:0;border:0}
+  .pcol{display:grid;grid-template-columns:repeat(2,92px);gap:8px;flex:none}
+  @media(max-width:520px){.pcol{grid-template-columns:92px}}
+  .pbox{position:relative;width:92px;height:92px;border-radius:12px;overflow:hidden;background:var(--fill);border:1px solid var(--line);cursor:zoom-in;padding:0}
+  .pbox img{width:100%;height:100%;object-fit:cover;display:block}
+  .pbox .lb{position:absolute;left:5px;bottom:5px;padding:2px 8px;border-radius:99px;background:rgba(0,0,0,.62);color:#fff;font-size:11px;font-weight:800}
+  .pbox .nb{position:absolute;right:5px;top:5px;padding:1px 7px;border-radius:99px;background:rgba(0,0,0,.62);color:#fff;font-size:11px;font-weight:800}
+  .pbox.ld{cursor:default;background:linear-gradient(90deg,var(--fill),var(--fill2),var(--fill));background-size:200% 100%;animation:sk 1.2s linear infinite}
+  /* the four-step line */
+  .steps{display:flex;margin-top:10px}
+  .steps .s{flex:1;text-align:center;position:relative;font-size:11px;font-weight:700;color:var(--label2)}
+  .steps .s i{display:block;width:14px;height:14px;border-radius:50%;margin:0 auto 4px;background:var(--fill2);position:relative;z-index:1}
+  .steps .s::before{content:"";position:absolute;top:6px;left:-50%;width:100%;height:2px;background:var(--fill2)}
+  .steps .s:first-child::before{display:none}
+  .steps .s.on{color:var(--label)}
+  .steps .s.on i{background:var(--c)}
+  .steps .s.on::before{background:var(--c)}
+  .meta{margin-top:10px;font-size:13px;color:var(--label2);display:grid;gap:4px;padding-top:10px;border-top:1px dashed var(--line)}
+  @media(max-width:520px){.meta .r span:first-child{width:64px}}
+  .meta .r{display:flex;gap:8px}.meta .r span:first-child{flex:none;width:76px;font-weight:700}.meta .r span:last-child{color:var(--label);min-width:0;word-break:break-word}
+  .meta .bad{color:var(--red)!important;font-weight:700}
+  .scorebar{margin-top:12px;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:800}
+  .scorebar .bar{flex:1;height:8px;border-radius:99px;background:var(--fill);overflow:hidden}
+  .scorebar .bar i{display:block;height:100%;border-radius:99px;background:var(--sc)}
+  .scorebar.good{--sc:var(--green)}.scorebar.mid{--sc:var(--orange)}.scorebar.bad{--sc:var(--red)}
+  .scorebar span{color:var(--sc);white-space:nowrap}
+  .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .btn{padding:12px 18px;border-radius:12px;font-weight:800;background:var(--fill);min-height:48px;display:inline-flex;gap:8px;align-items:center;justify-content:center}
+  .btn svg{width:19px;height:19px}
+  .btn.pri{background:var(--blue);color:#fff}
+  .btn.ok{background:var(--green);color:#fff}
+  .btn.red{background:rgba(255,59,48,.14);color:var(--red)}
+  .btn[disabled]{opacity:.38;pointer-events:none}
+  .btn.wide{flex:1}
+  .btn.sm{min-height:40px;padding:8px 14px;font-size:14px}
+  /* GOLD stars: a rated star is filled gold with a darker gold edge; an empty one is only an outline */
+  :root{--gold:#f5b301;--gold2:#b8860b;--gold3:#ffe27a}
+  .gs{display:inline-flex;gap:2px;vertical-align:middle}
+  .gs svg{width:20px;height:20px;fill:none;stroke:var(--fill2);stroke-width:1.6;stroke-linejoin:round}
+  .gs svg.on{fill:url(#goldg);stroke:var(--gold2)}
+  .gs.lg svg{width:26px;height:26px}
+  .rbox{margin-top:12px;border:1px solid color-mix(in srgb,var(--gold) 55%,var(--line));border-radius:14px;padding:12px;background:color-mix(in srgb,var(--gold) 9%,var(--card))}
+  .rbox .t{font-weight:800;font-size:14px}.rbox .t small{display:block;font-weight:500;color:var(--label2);font-size:12px}
+  .stars{display:flex;gap:2px;margin-top:8px;justify-content:space-between;max-width:320px}
+  .stars button{padding:2px;transition:transform .15s;flex:1;display:grid;place-items:center}
+  .stars button svg{width:42px;height:42px;fill:none;stroke:var(--fill2);stroke-width:1.5;stroke-linejoin:round;transition:fill .15s,stroke .15s}
+  .stars button.on svg{fill:url(#goldg);stroke:var(--gold2);filter:drop-shadow(0 1px 3px rgba(184,134,11,.45))}
+  .stars button:active{transform:scale(1.2)}
+  .rbox .go{margin-top:10px}
+  /* what the Host (and the user) see on a rated card */
+  .got{margin-top:12px;border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#fffdf2,#fff1b8);color:#5a3d00;border:1.5px solid #e0a800}
+  .got .gt{flex:1;font-weight:900;font-size:17px;letter-spacing:.02em;line-height:1.15}.got .gt small{display:block;font-weight:700;font-size:12px;opacity:.8;letter-spacing:0}
+  .got .gs svg{width:24px;height:24px;stroke:#b8860b}.got .gs svg.on{fill:url(#goldg);stroke:#a87400;filter:drop-shadow(0 1px 2px rgba(160,110,0,.5))}
+  .undo{margin-top:10px;font-size:13px;color:var(--label2)}
+  .rated{color:var(--gold);letter-spacing:2px;font-size:20px}
+  /* floating New Complaint button */
+  #fab{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:30;display:flex;gap:8px;align-items:center;padding:0 20px 0 16px;height:56px;border-radius:99px;background:var(--blue);color:#fff;font-weight:800;font-size:16px;box-shadow:0 6px 20px rgba(0,122,255,.4)}
+  #fab svg{width:22px;height:22px}
+  /* sheets */
+  .ov{position:fixed;inset:0;z-index:60;background:var(--scrim);display:flex;align-items:flex-end;justify-content:center;opacity:0;transition:opacity .25s}
+  .ov.in{opacity:1}
+  .sheet{background:var(--sheet);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:24px 24px 0 0;padding:10px 18px calc(22px + env(safe-area-inset-bottom));
+    transform:translateY(40px);transition:transform .35s var(--spring)}
+  .sheet::before{content:"";display:block;width:38px;height:5px;border-radius:99px;background:var(--fill2);margin:0 auto 12px}
+  .ov.in .sheet{transform:none}
+  @media(min-width:700px){.ov{align-items:center}.sheet{border-radius:24px}}
+  .sheet h2{font-size:23px;font-weight:800;margin-bottom:4px;letter-spacing:-.01em}
+  .sheet .sub{color:var(--label2);margin-bottom:14px;font-size:15px}
+  .big{display:flex;align-items:center;gap:14px;width:100%;padding:14px;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);text-align:left;font-weight:800;font-size:19px;margin-top:10px}
+  .big small{display:block;font-weight:500;font-size:14px;color:var(--label2);margin-top:2px}
+  .big .ic{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--ac) 16%,transparent);color:var(--ac)}
+  .big .ic svg{width:26px;height:26px}
+  .big .cnt{margin-left:auto;background:var(--red);color:#fff;border-radius:99px;font-size:14px;padding:2px 10px}
+  .areas{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:8px}
+  @media(min-width:520px){.areas{grid-template-columns:repeat(3,1fr)}}
+  .areas button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:14px 8px;border-radius:16px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);font-weight:800;font-size:14px;min-height:104px;text-align:center;line-height:1.2}
+  .areas button .ai{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,var(--ac) 16%,transparent);color:var(--ac)}
+  .areas button .ai svg{width:26px;height:26px}
+  .areas button small{display:block;font-weight:600;font-size:11px;color:var(--blue);margin-top:-4px}
+  .areas button:active{transform:scale(.97)}
+  .shot{margin-top:6px;border-radius:16px;overflow:hidden;background:var(--fill);min-height:170px;display:grid;place-items:center;position:relative;border:1px dashed var(--line)}
+  .shot .hint{display:grid;place-items:center;gap:6px;color:var(--label2);font-weight:600}
+  .shot .hint svg{width:40px;height:40px}
+  .shot img{width:100%;display:block;max-height:46vh;object-fit:contain}
+  .shot .st{position:absolute;left:8px;bottom:8px;padding:4px 10px;border-radius:99px;background:rgba(0,0,0,.6);color:#fff;font-size:13px}
+  .ahead{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+  textarea,input[type=datetime-local],input[type=text]{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);margin-top:6px}
+  textarea{min-height:130px;resize:vertical}
+  .row2{display:flex;gap:10px;margin-top:14px}
+  .err{color:var(--red);font-size:14px;margin-top:8px}
+  .rate{font-size:25px;font-weight:900;text-align:center;padding:14px 6px 6px;letter-spacing:-.01em}
+  .bigstars{display:flex;justify-content:center;gap:4px;margin:6px 0 4px}
+  .bigstars svg{width:46px;height:46px;fill:url(#goldg);stroke:var(--gold2);stroke-width:1.2;filter:drop-shadow(0 2px 4px rgba(184,134,11,.5))}
+  #viewer{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.95);display:flex;align-items:center;justify-content:center;touch-action:pan-y}
+  #viewer img{max-width:100vw;max-height:80vh;user-select:none;-webkit-user-drag:none}
+  #viewer .x{position:absolute;top:calc(14px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.2);color:#fff;font-size:22px;z-index:2}
+  #viewer .nav{position:absolute;top:50%;margin-top:-28px;width:48px;height:56px;border-radius:14px;background:rgba(255,255,255,.2);color:#fff;display:grid;place-items:center;z-index:2}
+  #viewer .nav:active{background:rgba(255,255,255,.35)}#viewer .nav svg{width:26px;height:26px}
+  #viewer .prev{left:8px}#viewer .next{right:8px}
+  #viewer .nv{position:absolute;bottom:calc(74px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#fff;font-size:14px;font-weight:700}
+  #viewer .strip{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;display:flex;gap:8px;justify-content:center;padding:0 12px;overflow-x:auto}
+  #viewer .strip button{flex:none;width:52px;height:52px;border-radius:10px;overflow:hidden;border:2px solid transparent;opacity:.6;padding:0;background:#222}
+  #viewer .strip button.on{border-color:#f5b301;opacity:1}#viewer .strip img{width:100%;height:100%;object-fit:cover;max-width:none;max-height:none}
+  .toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translate(-50%,-90px);z-index:99;background:#1c1c1e;color:#fff;padding:10px 18px;border-radius:99px;transition:transform .3s var(--spring);max-width:90vw;font-size:15px}
+  .toast.show{transform:translate(-50%,0)}.toast.err{background:var(--red)}
+  .area-row{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:.5px solid var(--sep)}
+  .area-row .ai{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--ac) 16%,transparent);color:var(--ac)}
+  .area-row .ai svg{width:20px;height:20px}
+  .area-row span.n{flex:1;font-weight:700}.area-row.off span.n{text-decoration:line-through;opacity:.5}
+  .area-row button{padding:6px 12px;border-radius:9px;background:var(--fill);font-size:14px;font-weight:700}
+  .skel{height:150px;border-radius:16px;background:linear-gradient(90deg,var(--fill),var(--fill2),var(--fill));background-size:200% 100%;animation:sk 1.2s linear infinite;margin:12px 0}
+  @keyframes sk{to{background-position:-200% 0}}
+</style>
+</head>
+<body>
+<header id="head"><div class="wrap">
+  <a class="apps" id="appsBtn" href="launcher.html" aria-label="Back to the Apps page" title="Back to the Apps page"></a>
+  <span class="logo" id="logo"></span>
+  <h1 id="ttl">House Keeping</h1><span class="chip unit" id="unitChip"></span>
+  <button class="iconbtn" id="refBtn" aria-label="Refresh" title="Refresh"></button>
+  <button class="iconbtn" id="menuBtn" aria-label="Menu" title="Menu"></button>
+  <button class="iconbtn" id="themeBtn" aria-label="Dark / Light" title="Dark / Light"></button>
+</div></header>
+<main class="wrap">
+  <div class="ctl">
+    <div class="tabs" id="nav"></div>
+    <div class="search"><span id="searchIc"></span><input type="search" id="q" placeholder="Search complaint no., area, details" autocomplete="off"></div>
+    <div class="seg" id="tools"></div>
+  </div>
+  <div id="list"></div>
+</main>
+<button id="fab" data-v="new" aria-label="New Complaint"></button>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="goldg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset=".55" stop-color="#f5b301"/><stop offset="1" stop-color="#d99100"/></linearGradient></defs></svg>
+<div class="toast" id="toast" role="status"></div>
+<input type="file" id="cam" accept="image/*" capture="environment" data-up="housekeeping-photo" hidden>
+<script>
+(function () {
+  'use strict';
+  const SUPABASE_URL = 'https://jdlzgjgxxjkjejkhvdij.supabase.co';
+  const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
+  const APP_KEY = 'HOME_HOUSEKEEPING_APP';
+  const ERR = {
+    NO_SESSION: 'Your session ended. Log in again from the Apps page.', NOT_ALLOWED: 'You are not allowed to do this.', NET: 'No internet. Try again.',
+    NO_MIGRATION: 'The server needs HOUSEKEEPING_APP_MIGRATION.sql (Admin).', BAD_AREA: 'This area is not available. Choose again.', DETAILS_REQUIRED: 'Write the complaint details (at least 5 letters).',
+    PHOTO_REQUIRED: 'The photo is not uploaded yet. Take it again.', BAD_STATUS: 'This complaint has moved on. The list is refreshed.', BAD_TARGET: 'Choose a Target Date & Time that is not in the past.',
+    NOT_ACCEPTED: 'Accept the complaint and confirm the Target Date & Time first.', BAD_RATING: 'Choose 1 to 5 stars.', REASON_REQUIRED: 'Write the reason (at least 3 letters).',
+    WINDOW_PASSED: 'The 24 hours are over: this confirmation cannot be taken back now.', ADMIN_ONLY: 'Only the Admin can do this.', DUPLICATE: 'This area name is already there.', BAD_NAME: 'Area name: 2 to 60 letters.', NOT_FOUND: 'This complaint is no longer there.'
+  };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const UNIT = (function () { try { const u = new URLSearchParams(location.search).get('unit'); return u === '2' ? 'Unit-2' : 'Unit-1'; } catch (e) { return 'Unit-1'; } })();
+  let SB = null, ME = { host: false, admin: false, name: '', emp: '' };
+  const S = { view: 'my', filter: 'ALL', q: '', rows: [], busy: false, sheets: 0 };
+  const STATUS_TXT = { PENDING: 'Pending', ACCEPTED: 'Accepted', FINISHED: 'Finished', CONFIRMED: 'Confirmed' };
+  const STEP_OF = { PENDING: 0, ACCEPTED: 1, FINISHED: 2, CONFIRMED: 3 };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const pad = n => String(n).padStart(2, '0');
+  function dt(v) { if (!v) return '-'; const d = new Date(v); return isNaN(d) ? '-' : pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  let tt = 0;
+  function toast(msg, err) { const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : ''); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), err ? 4600 : 2200); }
+  async function rpc(fn, args) {
+    try {
+      const { data, error } = await SB.rpc(fn, Object.assign({ p_token: SARV_GATE.token }, args || {}));
+      if (error) return { ok: false, error: error.code === 'PGRST202' || error.code === '42883' ? 'NO_MIGRATION' : /fetch|network|Failed to/i.test(error.message || '') ? 'NET' : error.message };
+      if (!data || data.success === false) return { ok: false, error: (data && data.error) || 'UNKNOWN' };
+      return { ok: true, data };
+    } catch (e) { return { ok: false, error: 'NET' }; }
+  }
+  const msg = e => ERR[e] || String(e || 'Something went wrong');
+
+  /* ── icons (line icons, 24 x 24) ── */
+  const ico = (p, w) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 1.8) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
+  const IC = {
+    plus: '<path d="M12 5v14M5 12h14"/>', refresh: '<path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4"/>', menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+    broom: '<path d="M14 3l7 7-4 1-4-4z"/><path d="M13 8l-9 9 3 3 9-9"/><path d="M6 15l3 3"/>', list: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+    star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>', areas: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/>',
+    camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', inbox: '<path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>', send: '<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>', back: '<path d="M15 18l-6-6 6-6"/>'
+  };
+  /* AREA ICONS: the first pattern that matches the area NAME gives its icon + colour; nothing matches = the map pin. A new icon = one row. */
+  const AREA_ICONS = [
+    [/LADIES|WOMEN|FEMALE/, '<circle cx="12" cy="5" r="2.5"/><path d="M12 8l-5 9h10zM10 21v-4M14 21v-4"/>', '#ec4899'],
+    [/GENTS|MALE|TOILET|WASH ?ROOM|URINAL|BATH/, '<circle cx="12" cy="5" r="2.5"/><path d="M8 21v-7H6l2-6h8l2 6h-2v7M12 14v7"/>', '#0ea5e9'],
+    [/ROOF|SHED/, '<path d="M2 19l5-9v9l5-9v9l5-9v9h5"/>', '#a16207'],
+    [/BOUNDARY|WALL|FENCE/, '<rect x="3" y="5" width="18" height="14"/><path d="M3 9.7h18M3 14.4h18M9 5v4.7M15 9.7v4.7M9 14.4V19"/>', '#78716c'],
+    [/BIKE|CYCLE|TWO ?WHEELER/, '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-8h5l3 8M10 8H8M13 8l-3 8h8"/>', '#14b8a6'],
+    [/PARKING/, '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9.5 17V7H13a3 3 0 0 1 0 6H9.5"/>', '#6366f1'],
+    [/GATE/, '<path d="M4 21V6M20 21V6M4 10h16M4 15h16M12 6v15"/>', '#f97316'],
+    [/PARK|GARDEN|LAWN|TREE|GREEN/, '<circle cx="12" cy="9" r="6"/><path d="M12 15v7M9 22h6"/>', '#22c55e'],
+    [/PANEL|ELECTRIC|POWER|TRANSFORMER|GENERATOR|DG\b/, '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>', '#eab308'],
+    [/MAINTENANCE|WORKSHOP|TOOL/, '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8 6.2 21l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>', '#64748b'],
+    [/KANTA|WEIGH|SCALE/, '<path d="M12 3v18M7 21h10M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>', '#0d9488'],
+    [/LIFT|ELEVATOR/, '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M12 3v18M8.5 10l1.5-2.5 1.5 2.5M13.5 14l1.5 2.5 1.5-2.5"/>', '#8b5cf6'],
+    [/STAIR|STEPS|CORRIDOR|PASSAGE/, '<path d="M3 20h5v-5h5v-5h5V5h3"/>', '#94a3b8'],
+    [/CANTEEN|KITCHEN|DINING|MESS|PANTRY/, '<path d="M6 3v7a2 2 0 0 0 2 2v9M10 3v7M6 6h4M17 3c-2 2-2 6 0 8v10"/>', '#f43f5e'],
+    [/OFFICE|CABIN|RECEPTION|HR\b|ACCOUNT|GM\b|MD\b|MEETING|CONFERENCE/, '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2M10 21v-3h4v3"/>', '#3b82f6'],
+    [/DISPATCH|LOADING|UNLOADING|TRUCK/, '<path d="M2 6h11v10H2zM13 9h5l3 3v4h-8"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>', '#f97316'],
+    [/PACKING|PACK\b|CARTON|BOX/, '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10M7.5 5l9 4"/>', '#d97706'],
+    [/GODOWN|WAREHOUSE|YARN|RACK/, '<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-7h10v7M7 17.5h10"/>', '#a855f7'],
+    [/STORE|STOCK/, '<path d="M3 8l9-5 9 5v10l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v10"/>', '#8b5cf6'],
+    [/EMBOS|EMBOZ|CALENDER/, '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5M3 17.5l9 5 9-5"/>', '#06b6d4'],
+    [/RASCHEL|WARPING|WEAV|KNIT|LOOM|SLITTING/, '<path d="M4 4v16M9 4v16M14 4v16M19 4v16"/><path d="M3 9h18M3 15h18"/>', '#6366f1'],
+    [/POLISH|BRUSH|RAISING|SHEAR/, '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17v4M17 19h4"/>', '#ec4899'],
+    [/PRINT/, '<path d="M7 9V3h10v6"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v7H7z"/>', '#d946ef'],
+    [/WASH|DYE|DYEING|WATER/, '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/><path d="M9.5 15a2.8 2.8 0 0 0 2.5 2.5"/>', '#0ea5e9'],
+    [/ETP|STP|DRAIN|GALI|EFFLUENT|SEWAGE|TANK/, '<path d="M3 15c3 0 3-2 6-2s3 2 6 2 3-2 6-2M3 20c3 0 3-2 6-2s3 2 6 2 3-2 6-2"/><path d="M12 3s4 4 4 7a4 4 0 0 1-8 0c0-3 4-7 4-7z"/>', '#0891b2'],
+    [/FINISH|STENTER|DRYER|IRON/, '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>', '#22c55e'],
+    [/BOILER|FURNACE|CHIMNEY|THERMIC/, '<path d="M12 22a6 6 0 0 0 6-6c0-4-3-6-4-10-3 2-4 5-4 7-1-1-2-2-2-4-2 2-2 5-2 7a6 6 0 0 0 6 6z"/>', '#ef4444'],
+    [/ROOM|HALL|AREA|FLOOR/, '<rect x="6" y="3" width="12" height="18" rx="1.5"/><circle cx="15" cy="12" r=".9" fill="currentColor"/>', '#64748b']
+  ];
+  const PIN_ICON = ['<path d="M12 21s7-6.3 7-11a7 7 0 0 0-14 0c0 4.7 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>', '#64748b'];
+  function areaIcon(name) {
+    const n = String(name || '').toUpperCase();
+    for (const r of AREA_ICONS) if (r[0].test(n)) return { svg: ico(r[1]), c: r[2] };
+    return { svg: ico(PIN_ICON[0]), c: PIN_ICON[1] };
+  }
+  const areaAi = (name, cls) => { const a = areaIcon(name); return '<span class="' + (cls || 'ai') + '" style="--ac:' + a.c + '">' + a.svg + '</span>'; };
+
+  /* ── sheets (a stack: each one is a popup window) ── */
+  function sheet(html, opt) {
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = '<div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
+    document.body.appendChild(ov); S.sheets++; document.body.classList.add('noscroll');
+    requestAnimationFrame(() => ov.classList.add('in'));
+    const close = () => { if (!ov.parentNode) return; ov.classList.remove('in'); setTimeout(() => { ov.remove(); S.sheets = Math.max(0, S.sheets - 1); if (!S.sheets) document.body.classList.remove('noscroll'); }, 260); };
+    ov.addEventListener('click', e => { if (e.target === ov && !(opt && opt.sticky)) close(); });
+    ov.__close = close;
+    return { el: ov.firstChild, ov, close, q: s => ov.querySelector(s) };
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const o = document.querySelectorAll('.ov'); if (o.length && o[o.length - 1].__close) o[o.length - 1].__close(); } });
+
+  /* ── photos: shrink to 1600 px JPEG, upload at once ── */
+  async function shrink(file) {
+    try {
+      let bmp;
+      if (window.createImageBitmap) { try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { bmp = await createImageBitmap(file); } }
+      else bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+      const w0 = bmp.width || bmp.naturalWidth, h0 = bmp.height || bmp.naturalHeight, k = Math.min(1, 1600 / Math.max(w0, h0));
+      const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close();
+      return await new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', .82));
+    } catch (e) { return file; }
+  }
+  async function uploadBlob(blob) {
+    for (let i = 0; i < 3; i++) {
+      const l = window.sarvPhotoUpload ? await window.sarvPhotoUpload(blob, 'housekeeping') : null;
+      if (l) return l;
+      await sleep(500 * (i + 1));
+    }
+    throw new Error('The photo could not be uploaded. Check the internet and take it again.');
+  }
+  /* opens the camera; resolves with {url (preview), link} once the photo is uploaded, or null when cancelled */
+  function takePhoto(onState) {
+    return new Promise(res => {
+      const inp = $('cam'); inp.value = '';
+      const done = async () => {
+        inp.removeEventListener('change', done);
+        const f = inp.files && inp.files[0]; if (!f) { res(null); return; }
+        const url = URL.createObjectURL(f); onState && onState({ url, state: 'up' });
+        try { const blob = await Promise.race([shrink(f), new Promise(r => setTimeout(() => r(f), 6000))]); const link = await uploadBlob(blob); onState && onState({ url, state: 'ok', link }); res({ url, link }); }
+        catch (e) { onState && onState({ url, state: 'err', err: e.message }); res({ url, link: '', err: e.message }); }
+      };
+      inp.addEventListener('change', done); inp.click();
+    });
+  }
+  const shotHint = '<span class="hint">' + ico(IC.camera, 1.5) + 'No photo yet</span>';
+  const shotState = st => '<img src="' + st.url + '" alt=""><span class="st">' + (st.state === 'up' ? 'Uploading…' : st.state === 'ok' ? 'Uploaded' : 'Upload failed') + '</span>';
+
+  /* ── home popup ── */
+  function homeSheet() {
+    const big = (go, c, ic, t, s, extra) => '<button class="big" data-go="' + go + '"><span class="ic" style="--ac:' + c + '">' + ico(ic) + '</span><span>' + t + '<small>' + s + '</small></span>' + (extra || '') + '</button>';
+    const sh = sheet('<h2>House Keeping · ' + esc(UNIT) + '</h2><div class="sub">What do you want to do?</div>' +
+      big('new', '#007aff', IC.plus, 'New Complaint', 'Choose the area, take a photo, write the details') +
+      big('my', '#5856d6', IC.list, 'My Complaints', 'Your complaints, give the rating') +
+      (ME.host ? big('host', '#34c759', IC.star, 'Host', 'All complaints: Accept and Finish', '<span class="cnt" id="hostCnt" hidden></span>') : '') +
+      (ME.admin ? big('areas', '#ff9500', IC.areas, 'Areas', 'Admin: the areas of ' + esc(UNIT)) : ''));
+    sh.el.addEventListener('click', e => {
+      const b = e.target.closest('[data-go]'); if (!b) return;
+      const g = b.dataset.go; sh.close();
+      if (g === 'new') newWizard(); else if (g === 'areas') areasSheet(); else setView(g);
+    });
+  }
+
+  /* the areas this person raised complaints in last, newest first (per unit, per person, on this device): they come first in the Area list next time */
+  const recKey = () => 'hk_recent_areas_v1:' + UNIT + ':' + (ME.emp || ME.name || '');
+  function recentAreas() { try { const v = JSON.parse(localStorage.getItem(recKey()) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+  function rememberArea(id) { try { localStorage.setItem(recKey(), JSON.stringify([id].concat(recentAreas().filter(x => x !== id)).slice(0, 30))); } catch (e) { } }
+
+  /* ── New Complaint wizard: area -> photo -> details -> Submit ── */
+  async function newWizard() {
+    const sh = sheet('<h2>New Complaint</h2><div class="sub">Where is the problem? Choose the area</div><div id="aw" class="empty">Loading…</div>');
+    const r = await rpc('hk_areas_list', { p_unit: UNIT });
+    const box = sh.q('#aw');
+    if (!r.ok) { box.className = 'err'; box.textContent = msg(r.error); return; }
+    const rows = r.data.rows || [];
+    if (!rows.length) { box.className = 'empty'; box.textContent = ME.admin ? 'No area is set for ' + UNIT + ' yet. Open the menu > Areas and add them.' : 'The Admin has not defined the areas of ' + UNIT + ' yet.'; return; }
+    const rec = recentAreas(), rank = id => { const i = rec.indexOf(id); return i < 0 ? 1e9 : i; };
+    rows.sort((a, b) => rank(a.id) - rank(b.id));   // stable: the Admin's own order stays among the areas never used
+    const firstRec = rows.length && rank(rows[0].id) === 0 ? rows[0].id : null;
+    const paint = f => {
+      const w = String(f || '').toUpperCase().split(/\s+/).filter(Boolean);
+      const list = rows.filter(a => w.every(x => a.name.toUpperCase().includes(x)));
+      box.className = list.length ? 'areas' : 'empty';
+      box.innerHTML = list.length ? list.map(a => '<button data-id="' + esc(a.id) + '" data-n="' + esc(a.name) + '">' + areaAi(a.name) + '<span>' + esc(a.name) + '</span>' + (a.id === firstRec ? '<small>Last used</small>' : '') + '</button>').join('') : 'No area like this';
+    };
+    if (rows.length > 8) { box.insertAdjacentHTML('beforebegin', '<div class="search" style="margin-bottom:8px">' + ico(IC.search) + '<input type="search" id="asr" placeholder="Search area" autocomplete="off"></div>'); sh.q('#asr').addEventListener('input', e => paint(e.target.value)); }
+    paint('');
+    box.addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (!b) return; sh.close(); photoStep({ id: b.dataset.id, name: b.dataset.n }); });
+  }
+  function photoStep(area) {
+    const sh = sheet('<div class="ahead">' + areaAi(area.name, 'ai') + '<div><h2 style="margin:0">' + esc(area.name) + '</h2><div class="sub" style="margin:0">Take a photo of the problem</div></div></div><div class="shot" id="shot">' + shotHint + '</div>' +
+      '<div class="err" id="perr" hidden></div><div class="row2"><button class="btn" id="bk">Back</button><button class="btn pri wide" id="tk">' + ico(IC.camera) + 'Take Photo</button></div>', { sticky: true });
+    sh.q('#bk').onclick = () => { sh.close(); newWizard(); };
+    const go = async () => {
+      sh.q('#perr').hidden = true;
+      const p = await takePhoto(st => { sh.q('#shot').innerHTML = shotState(st); sh.q('#tk').disabled = st.state === 'up'; });
+      if (!p) return;
+      if (!p.link) { const e = sh.q('#perr'); e.hidden = false; e.textContent = p.err || 'Upload failed. Take the photo again.'; sh.q('#tk').textContent = 'Take Photo again'; return; }
+      sh.close(); detailStep(area, p);
+    };
+    sh.q('#tk').onclick = go;
+    go();
+  }
+  function detailStep(area, photo) {
+    const sh = sheet('<div class="ahead">' + areaAi(area.name, 'ai') + '<div><h2 style="margin:0">Complaint details</h2><div class="sub" style="margin:0">' + esc(area.name) + '</div></div></div><div class="thumbs"><img src="' + photo.url + '" alt=""></div>' +
+      '<textarea id="dd" placeholder="Write what is wrong (compulsory)"></textarea><div class="err" id="derr" hidden></div>' +
+      '<div class="row2"><button class="btn" id="bk">Back</button><button class="btn ok wide" id="sub">' + ico(IC.send) + 'Submit Complaint</button></div>', { sticky: true });
+    sh.q('#bk').onclick = () => { sh.close(); photoStep(area); };
+    sh.q('#sub').onclick = async () => {
+      const d = sh.q('#dd').value.trim(), er = sh.q('#derr');
+      if (d.length < 5) { er.hidden = false; er.textContent = ERR.DETAILS_REQUIRED; return; }
+      sh.q('#sub').disabled = true; sh.q('#sub').textContent = 'Sending…';
+      const r = await rpc('hk_complaint_create', { p_unit: UNIT, p_area_id: area.id, p_details: d, p_photos: [photo.link] });
+      if (!r.ok) { sh.q('#sub').disabled = false; sh.q('#sub').textContent = 'Submit Complaint'; er.hidden = false; er.textContent = msg(r.error); return; }
+      rememberArea(area.id); sh.close(); toast('Complaint ' + r.data.row.no + ' sent'); setView('my');
+    };
+  }
+
+  /* ── lists ── */
+  const STAR_P = '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>';
+  const star1 = on => '<svg viewBox="0 0 24 24"' + (on ? ' class="on"' : '') + ' aria-hidden="true">' + STAR_P + '</svg>';
+  function stars(n, big) { let s = ''; for (let i = 1; i <= 5; i++) s += star1(i <= n); return '<span class="gs' + (big ? ' lg' : '') + '" role="img" aria-label="' + n + ' of 5 stars">' + s + '</span>'; }
+  /* a Confirmed complaint can be taken back by the user for 24 hours after the confirmation (the server checks it again) */
+  const UNDO_MS = 24 * 3600e3;
+  const undoLeft = c => c.status === 'CONFIRMED' && c.confirmedAt ? UNDO_MS - (Date.now() - new Date(c.confirmedAt).getTime()) : 0;
+  function leftTxt(ms) { const m = Math.max(1, Math.floor(ms / 60000)); return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+  S.pick = {};   // the star a user has chosen on a card and not confirmed yet: { complaint id: 1..5 }
+  const isLate = c => c.status === 'ACCEPTED' && c.target && new Date(c.target) < new Date();
+  function scoreHtml(c) {
+    if (c.score == null) return '';
+    const cls = c.score >= 80 ? 'good' : c.score >= 50 ? 'mid' : 'bad';
+    return '<div class="scorebar ' + cls + '" title="100 minus 10 for every day late against the Target date"><div class="bar"><i style="width:' + Math.max(0, Math.min(100, c.score)) + '%"></i></div><span class="score">Score ' + c.score + ' / 100' +
+      (c.delayDays ? ' · ' + c.delayDays + ' day' + (c.delayDays > 1 ? 's' : '') + ' late' : '') + '</span></div>';
+  }
+  /* PHOTOS of a card: the links the list carries (complaints made in this app), else the ones read on demand (older complaints from the Complaint app: S.ph[id]) */
+  S.ph = {};   // { complaint id: [{k, src}] } read on demand
+  const photosOf = c => { const a = (c.photos || []).filter(p => p.src); return a.length ? a : (S.ph[c.id] || null); };
+  function photoBoxes(c) {
+    const all = photosOf(c);
+    if (!all) return c.hasPhotos ? '<div class="pcol"><span class="pbox ld" aria-label="Loading photo"></span></div>' : '';
+    if (!all.length) return '';
+    const iR = all.findIndex(p => p.k !== 'FINISH'), iF = all.findIndex(p => p.k === 'FINISH'), picks = [];
+    if (iR >= 0) picks.push([iR, 'Before']);
+    if (iF >= 0) picks.push([iF, 'After']);
+    else { const i2 = all.findIndex((p, i) => i !== iR && p.k !== 'FINISH'); if (i2 >= 0) picks.push([i2, 'Photo 2']); }
+    const extra = all.length - picks.length;
+    return '<div class="pcol">' + picks.map((p, j) => '<button type="button" class="pbox" data-a="photo" data-i="' + p[0] + '" aria-label="' + p[1] + ' photo"><img src="' + esc(all[p[0]].src) + '" alt="' + p[1] + '" loading="lazy"><span class="lb">' + p[1] + '</span>' + (j === picks.length - 1 && extra > 0 ? '<span class="nb">+' + extra + '</span>' : '') + '</button>').join('') + '</div>';
+  }
+  const row = (k, v, cls) => '<div class="r"><span>' + k + '</span><span' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</span></div>';
+  function cardHtml(c, host) {
+    const a = areaIcon(c.area), at = STEP_OF[c.status], late = isLate(c);
+    const labels = ['Raised', 'Accepted', 'Finished', 'Confirmed'];
+    let h = '<article class="card st-' + c.status + (late ? ' late' : '') + '" data-id="' + esc(c.id) + '"' + (!photosOf(c) && c.hasPhotos ? ' data-lazy="1"' : '') + '><div class="chead">' + areaAi(c.area, 'aic') + '<div class="ctitle"><div class="area">' + esc(c.area) + '</div><div class="cno">' + esc(c.no) + ' · ' + dt(c.raisedAt) + '</div></div><span class="pill">' + STATUS_TXT[c.status] + '</span></div>' +
+      '<p class="det">' + esc(c.details) + '</p>';
+    h += '<div class="steps">' + labels.map((l, i) => '<div class="s' + (i <= at ? ' on' : '') + '"><i></i>' + l + '</div>').join('') + '</div>';
+    let m = row('Raised by', esc(c.raisedBy || '-'));
+    if (c.host) m += row('Host', esc(c.host) + ' · ' + dt(c.acceptedAt));
+    if (c.target) m += row('Target', dt(c.target) + (late ? ' · overdue' : ''), late ? 'bad' : '');
+    if (c.finishedAt) m += row('Finished', dt(c.finishedAt));
+    if (c.sentBack) m += row('Sent back', c.sentBack + ' time' + (c.sentBack > 1 ? 's' : '') + (c.sentBackReason ? ': ' + esc(c.sentBackReason) : ''), 'bad');
+    if (c.rating) m += row('Rating', stars(c.rating));
+    const pb = photoBoxes(c);
+    h += pb ? '<div class="mrow"><div class="meta">' + m + '</div>' + pb + '</div>' : '<div class="meta">' + m + '</div>';
+    if (c.status === 'CONFIRMED' && c.rating) {
+      const mine = c.host && ME.name && String(c.host).toUpperCase() === String(ME.name).toUpperCase();
+      h += host ? '<div class="got">' + stars(c.rating, true) + '<div class="gt">' + (mine ? 'YOU GOT ' : esc(c.host || 'HOST') + ' GOT ') + c.rating + ' STAR' + (c.rating > 1 ? '' : '') + '<small>from ' + esc(c.raisedBy || 'the user') + ' · ' + dt(c.ratedAt || c.confirmedAt) + '</small></div></div>'
+                : '<div class="got">' + stars(c.rating, true) + '<div class="gt">YOU GAVE ' + c.rating + ' STAR<small>Confirmed ' + dt(c.confirmedAt) + '</small></div></div>';
+    }
+    if (host) h += scoreHtml(c);
+    if (host) {
+      if (c.status === 'PENDING') h += '<div class="actions"><button class="btn pri wide" data-a="accept">' + ico(IC.check) + 'Accept</button><button class="btn wide" disabled>Finish</button></div>';
+      else if (c.status === 'ACCEPTED') h += '<div class="actions"><button class="btn wide" disabled>Accepted</button><button class="btn ok wide" data-a="finish"' + (c.target ? '' : ' disabled') + '>' + ico(IC.camera) + 'Finish</button></div>';
+    } else if (c.status === 'FINISHED') {
+      const pk = S.pick[c.id] || 0;
+      h += '<div class="rbox" data-id="' + esc(c.id) + '"><div class="t">Rate this work<small>Choose the stars, then press Confirm. You can take it back within 24 hours.</small></div><div class="stars">' +
+        [1, 2, 3, 4, 5].map(n => '<button data-star="' + n + '" class="' + (n <= pk ? 'on' : '') + '" aria-label="' + n + ' star" aria-pressed="' + (n <= pk) + '">' + star1(n <= pk) + '</button>').join('') + '</div>' +
+        '<div class="actions go"><button class="btn ok wide" data-a="confirm"' + (pk ? '' : ' disabled') + '>' + ico(IC.check) + (pk ? 'Confirm ' + pk + ' star' + (pk > 1 ? 's' : '') : 'Choose the stars first') + '</button></div></div>' +
+        '<div class="actions"><button class="btn red sm" data-a="sendback">Send back, work not done</button></div>';
+    } else if (!host && c.status === 'CONFIRMED' && undoLeft(c) > 0) {
+      h += '<div class="actions"><button class="btn red sm" data-a="unconfirm">Un-confirm and send back</button></div><div class="undo">You can take this back for ' + leftTxt(undoLeft(c)) + ' more.</div>';
+    }
+    return h + '</article>';
+  }
+  function renderNav() {
+    const tabs = [['my', 'My Complaints']].concat(ME.host ? [['host', 'Host']] : []);
+    $('nav').hidden = tabs.length < 2;
+    $('nav').innerHTML = tabs.map(t => '<button data-v="' + t[0] + '"' + (S.view === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('');
+    $('nav').querySelectorAll('button').forEach(b => b.onclick = () => setView(b.dataset.v));
+    const cnt = f => f === 'ALL' ? S.rows.length : S.rows.filter(c => c.status === f).length;
+    $('tools').innerHTML = ['ALL', 'PENDING', 'ACCEPTED', 'FINISHED', 'CONFIRMED'].map(f => '<button data-f="' + f + '"' + (S.filter === f ? ' class="on"' : '') + '>' + (f === 'ALL' ? 'All' : STATUS_TXT[f]) + '<b>' + cnt(f) + '</b></button>').join('');
+    $('tools').querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.filter = b.dataset.f; renderNav(); paintList(); });
+  }
+  function paintList() { paintList0(); watchLazy_(); }
+  function paintList0() {
+    const host = S.view === 'host';
+    const w = S.q.toUpperCase().split(/\s+/).filter(Boolean);
+    const rows = S.rows.filter(c => (S.filter === 'ALL' || c.status === S.filter) && w.every(x => (c.no + ' ' + c.area + ' ' + c.details + ' ' + (c.raisedBy || '') + ' ' + (c.host || '')).toUpperCase().includes(x)));
+    if (host) { const n = S.rows.filter(c => c.status === 'PENDING').length; const hc = $('hostCnt'); if (hc) { hc.hidden = !n; hc.textContent = n; } }
+    const tools = $('tools'); if (tools.children.length && S.loaded) { const cnt = f => f === 'ALL' ? S.rows.length : S.rows.filter(c => c.status === f).length; tools.querySelectorAll('[data-f]').forEach(b => { b.querySelector('b').textContent = cnt(b.dataset.f); }); }
+    if (!S.loaded) { $('list').innerHTML = '<div class="skel"></div><div class="skel"></div>'; return; }
+    $('list').innerHTML = rows.length ? '<div class="cards">' + rows.map(c => cardHtml(c, host)).join('') + '</div>'
+      : '<div class="empty"><div class="ei">' + ico(IC.inbox, 1.6) + '</div><b>' + (S.rows.length ? 'Nothing matches' : host ? 'No complaints yet' : 'No complaints yet') + '</b>' + (S.rows.length ? 'Change the search or the status filter.' : host ? 'New complaints of ' + esc(UNIT) + ' will appear here.' : 'Tap New Complaint to raise one.') + '</div>';
+  }
+  /* an older complaint (made in the Complaint app) keeps its photos there: read them when its card comes into view, one at a time, and draw only that card again */
+  const lazyQ = []; let lazyBusy = false, lazyIO = null;
+  function repaintCard(id) {
+    const el = document.querySelector('.card[data-id="' + id + '"]'), c = S.rows.find(x => x.id === id); if (!el || !c) return;
+    const t = document.createElement('div'); t.innerHTML = cardHtml(c, S.view === 'host'); el.replaceWith(t.firstChild);
+  }
+  async function lazyRun() {
+    if (lazyBusy) return; lazyBusy = true;
+    while (lazyQ.length) {
+      const id = lazyQ.shift(); if (S.ph[id]) continue;
+      const r = await rpc('hk_complaint_photos_get', { p_id: id });
+      S.ph[id] = r.ok ? (r.data.photos || []).filter(p => p.src) : [];
+      repaintCard(id);
+    }
+    lazyBusy = false;
+  }
+  function watchLazy_() {
+    const els = document.querySelectorAll('.card[data-lazy]'); if (!els.length) return;
+    const ask = el => { const id = el.dataset.id; if (!S.ph[id] && lazyQ.indexOf(id) < 0) { lazyQ.push(id); lazyRun(); } };
+    if (!('IntersectionObserver' in window)) { els.forEach(ask); return; }
+    if (!lazyIO) lazyIO = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { lazyIO.unobserve(e.target); ask(e.target); } }), { rootMargin: '300px 0px' });
+    els.forEach(el => lazyIO.observe(el));
+  }
+  async function load(quiet) {
+    if (S.busy) return; S.busy = true;
+    const host = S.view === 'host';
+    const r = await rpc(host ? 'hk_host_list' : 'hk_my_list', { p_unit: UNIT });
+    S.busy = false;
+    if (!r.ok) { if (!quiet) toast(msg(r.error), true); if (!S.loaded) { S.loaded = true; paintList(); } return; }
+    const sig = JSON.stringify(r.data.rows);
+    if (quiet && sig === S.sig && S.loaded) return;
+    S.sig = sig; S.rows = r.data.rows || []; S.loaded = true; renderNav(); paintList();
+  }
+  function setView(v) { S.view = v; S.rows = []; S.loaded = false; S.sig = ''; S.filter = 'ALL'; renderNav(); paintList(); load(); }
+
+  /* ── card actions ── */
+  document.addEventListener('click', e => {
+    const card = e.target.closest('.card'); if (!card) return;
+    const id = card.dataset.id, c = S.rows.find(x => x.id === id); if (!c) return;
+    const a = e.target.closest('[data-a]'), st = e.target.closest('[data-star]');
+    if (st) { S.pick[c.id] = +st.dataset.star; return paintList(); }
+    if (!a) return;
+    if (a.dataset.a === 'photo') photosView(c, +a.dataset.i || 0);
+    else if (a.dataset.a === 'photos') photosView(c, 0);
+    else if (a.dataset.a === 'accept') acceptSheet(c);
+    else if (a.dataset.a === 'finish') finishFlow(c);
+    else if (a.dataset.a === 'confirm') confirmRate(c);
+    else if (a.dataset.a === 'sendback' || a.dataset.a === 'unconfirm') sendBack(c);
+  });
+  async function photosView(c, start) {
+    let ps = photosOf(c) || [];
+    if (!ps.length) {        // an older complaint: its photos come from the Complaint app, read on demand
+      const r = await rpc('hk_complaint_photos_get', { p_id: c.id });
+      if (!r.ok) return toast(msg(r.error), true);
+      ps = (r.data.photos || []).filter(p => p.src); S.ph[c.id] = ps;
+    }
+    if (!ps.length) return toast('No photo');
+    let i = Math.min(start || 0, ps.length - 1);
+    /* the viewer: big arrows at both sides, the keys left / right, a swipe, and a strip of small pictures to jump to one; the photo itself closes nothing */
+    const v = document.createElement('div'); v.id = 'viewer'; v.setAttribute('role', 'dialog');
+    const many = ps.length > 1;
+    const label = p => p.k === 'FINISH' ? 'After work' : 'Complaint photo';
+    const paint = () => {
+      v.innerHTML = '<img src="' + esc(ps[i].src) + '" alt=""><button class="x" aria-label="Close">✕</button>' +
+        (many ? '<button class="nav prev" aria-label="Previous photo">' + ico('<path d="M15 18l-6-6 6-6"/>', 2.4) + '</button><button class="nav next" aria-label="Next photo">' + ico('<path d="M9 18l6-6-6-6"/>', 2.4) + '</button>' : '') +
+        '<div class="nv">' + label(ps[i]) + ' · ' + (i + 1) + ' / ' + ps.length + '</div>' +
+        (many ? '<div class="strip">' + ps.map((p, j) => '<button type="button" data-j="' + j + '" class="' + (j === i ? 'on' : '') + '" aria-label="Photo ' + (j + 1) + '"><img src="' + esc(p.src) + '" alt=""></button>').join('') + '</div>' : '');
+    };
+    const go = d => { i = (i + d + ps.length) % ps.length; paint(); };
+    const close = () => { document.removeEventListener('keydown', onKey, true); v.remove(); };
+    function onKey(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (many && e.key === 'ArrowRight') go(1); else if (many && e.key === 'ArrowLeft') go(-1); }
+    v.addEventListener('click', e => {
+      if (e.target.closest('.x')) return close();
+      if (e.target.closest('.prev')) return go(-1);
+      if (e.target.closest('.next')) return go(1);
+      const j = e.target.closest('[data-j]'); if (j) { i = +j.dataset.j; return paint(); }
+      if (e.target === v) close();
+    });
+    let sx = null;
+    v.addEventListener('touchstart', e => { sx = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+    v.addEventListener('touchend', e => { if (sx == null || !many) return; const dx = (e.changedTouches[0].clientX) - sx; sx = null; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); }, { passive: true });
+    document.addEventListener('keydown', onKey, true);
+    paint(); document.body.appendChild(v);
+  }
+  function acceptSheet(c) {
+    const d = new Date(Date.now() + 3600e3); const def = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    const sh = sheet('<div class="ahead">' + areaAi(c.area, 'ai') + '<div><h2 style="margin:0">Accept ' + esc(c.no) + '</h2><div class="sub" style="margin:0">' + esc(c.area) + ' · when will you finish this work?</div></div></div><b>Host Target Date &amp; Time</b>' +
+      '<input type="datetime-local" id="tg" value="' + def + '" min="' + def + '"><div class="err" id="terr" hidden></div>' +
+      '<div class="row2"><button class="btn" id="cn">Cancel</button><button class="btn pri wide" id="ok">Confirm Target</button></div>', { sticky: true });
+    sh.q('#cn').onclick = sh.close;
+    sh.q('#ok').onclick = async () => {
+      const v = sh.q('#tg').value, er = sh.q('#terr');
+      if (!v) { er.hidden = false; er.textContent = ERR.BAD_TARGET; return; }
+      const t = new Date(v); if (isNaN(t) || t < new Date(Date.now() - 300e3)) { er.hidden = false; er.textContent = ERR.BAD_TARGET; return; }
+      sh.q('#ok').disabled = true;
+      const r = await rpc('hk_complaint_accept_save', { p_id: c.id, p_target: t.toISOString() });
+      if (!r.ok) { sh.q('#ok').disabled = false; er.hidden = false; er.textContent = msg(r.error); if (r.error === 'BAD_STATUS') { sh.close(); load(); } return; }
+      sh.close(); toast('Accepted. Target ' + dt(t)); load();
+    };
+  }
+  function finishFlow(c) {
+    const sh = sheet('<div class="ahead">' + areaAi(c.area, 'ai') + '<div><h2 style="margin:0">Finish ' + esc(c.no) + '</h2><div class="sub" style="margin:0">Take a photo of the finished work</div></div></div><div class="shot" id="shot">' + shotHint + '</div>' +
+      '<div class="err" id="perr" hidden></div><div class="row2"><button class="btn" id="cn">Cancel</button><button class="btn pri wide" id="tk">' + ico(IC.camera) + 'Take Photo</button></div>', { sticky: true });
+    sh.q('#cn').onclick = sh.close;
+    const go = async () => {
+      sh.q('#perr').hidden = true;
+      const p = await takePhoto(st => { sh.q('#shot').innerHTML = shotState(st); sh.q('#tk').disabled = st.state === 'up'; });
+      if (!p) return;
+      if (!p.link) { const e = sh.q('#perr'); e.hidden = false; e.textContent = p.err || 'Upload failed. Take the photo again.'; sh.q('#tk').textContent = 'Take Photo again'; return; }
+      sh.close(); rateAsk(c, p);
+    };
+    sh.q('#tk').onclick = go; go();
+  }
+  function rateAsk(c, photo) {
+    const star = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>';
+    const sh = sheet('<div class="rate">PLEASE GIVE ME 5 STAR RATING !</div><div class="bigstars">' + star + star + star + star + star + '</div>' +
+      '<div class="err" id="ferr" hidden></div><div class="row2"><button class="btn ok wide" id="snd">' + ico(IC.send) + 'Send</button></div>', { sticky: true });
+    sh.q('#snd').onclick = async () => {
+      sh.q('#snd').disabled = true; sh.q('#snd').textContent = 'Sending…';
+      const r = await rpc('hk_complaint_finish_save', { p_id: c.id, p_photos: [photo.link] });
+      if (!r.ok) { sh.q('#snd').disabled = false; sh.q('#snd').textContent = 'Send'; const e = sh.q('#ferr'); e.hidden = false; e.textContent = msg(r.error); return; }
+      sh.close(); toast(c.no + ' completed'); load();
+    };
+  }
+  /* the rating is sent only after the user confirms it here */
+  function confirmRate(c) {
+    const n = S.pick[c.id]; if (!n) return toast('Choose the stars first', true);
+    const sh = sheet('<h2>Confirm ' + esc(c.no) + '</h2><div class="sub">' + esc(c.area) + ' · the work is done properly</div><div style="text-align:center;margin:10px 0">' + stars(n, true) + '<div style="font-weight:900;font-size:20px;margin-top:6px">' + n + ' STAR' + '</div></div>' +
+      '<div class="sub" style="text-align:center">The Host will see this rating. You can take it back for 24 hours.</div><div class="err" id="cerr" hidden></div>' +
+      '<div class="row2"><button class="btn" id="cn">Change</button><button class="btn ok wide" id="ok">' + ico(IC.check) + 'Yes, Confirm</button></div>', { sticky: true });
+    sh.q('#cn').onclick = sh.close;
+    sh.q('#ok').onclick = async () => {
+      sh.q('#ok').disabled = true; sh.q('#ok').textContent = 'Confirming…';
+      const r = await rpc('hk_complaint_rate_save', { p_id: c.id, p_stars: n });
+      if (!r.ok) { sh.q('#ok').disabled = false; sh.q('#ok').textContent = 'Yes, Confirm'; const e = sh.q('#cerr'); e.hidden = false; e.textContent = msg(r.error); if (r.error === 'BAD_STATUS') load(); return; }
+      delete S.pick[c.id]; sh.close(); toast('Confirmed with ' + n + ' star' + (n > 1 ? 's' : '')); load();
+    };
+  }
+  function sendBack(c) {
+    const un = c.status === 'CONFIRMED';
+    const sh = sheet('<h2>' + (un ? 'Un-confirm ' : 'Send back ') + esc(c.no) + '</h2><div class="sub">' + (un ? 'The rating is taken back and the complaint goes to the Host again. Tell the Host why.' : 'The work is not done properly. Tell the Host why.') + '</div><textarea id="rs" placeholder="Reason (compulsory)"></textarea><div class="err" id="serr" hidden></div>' +
+      '<div class="row2"><button class="btn" id="cn">Cancel</button><button class="btn red wide" id="ok">' + (un ? 'Un-confirm and send back' : 'Send back') + '</button></div>', { sticky: true });
+    sh.q('#cn').onclick = sh.close;
+    sh.q('#ok').onclick = async () => {
+      const w = sh.q('#rs').value.trim(), er = sh.q('#serr'); if (w.length < 3) { er.hidden = false; er.textContent = ERR.REASON_REQUIRED; return; }
+      sh.q('#ok').disabled = true;
+      const r = await rpc('hk_complaint_sendback_save', { p_id: c.id, p_reason: w });
+      if (!r.ok) { sh.q('#ok').disabled = false; er.hidden = false; er.textContent = msg(r.error); if (r.error === 'WINDOW_PASSED' || r.error === 'BAD_STATUS') { sh.close(); load(); } return; }
+      sh.close(); toast(un ? 'Un-confirmed. Sent back to the Host' : 'Sent back to the Host'); load();
+    };
+  }
+
+  /* ── Admin: areas of this unit ── */
+  async function areasSheet() {
+    const sh = sheet('<h2>Areas · ' + esc(UNIT) + '</h2><div class="sub">The user chooses one of these when raising a complaint. The icon follows the name.</div><div id="al" class="empty">Loading…</div>' +
+      '<div class="row2"><input type="text" id="an" placeholder="New area name" maxlength="60" style="margin:0"><button class="btn pri" id="aa">Add</button></div><div class="err" id="aerr" hidden></div><div class="row2"><button class="btn wide" id="cl">Close</button></div>', { sticky: true });
+    sh.q('#cl').onclick = sh.close;
+    let rows = [];
+    const paint = () => { sh.q('#al').className = ''; sh.q('#al').innerHTML = rows.length ? rows.map(a => '<div class="area-row' + (a.active ? '' : ' off') + '" data-id="' + esc(a.id) + '">' + areaAi(a.name) + '<span class="n">' + esc(a.name) + '</span><button data-x="ren">Rename</button><button data-x="tog">' + (a.active ? 'Switch off' : 'Switch on') + '</button></div>').join('') : '<div class="empty">No area yet.</div>'; };
+    const reload = async () => { const r = await rpc('hk_areas_list', { p_unit: UNIT, p_all: true }); if (r.ok) { rows = r.data.rows; paint(); } else { sh.q('#al').textContent = msg(r.error); } };
+    const save = async (id, name, active, sort) => {
+      const r = await rpc('hk_area_save', { p_unit: UNIT, p_id: id, p_name: name, p_active: active, p_sort: sort || 0 });
+      const er = sh.q('#aerr'); er.hidden = r.ok; if (!r.ok) er.textContent = msg(r.error); else { sh.q('#an').value = ''; await reload(); } return r.ok;
+    };
+    sh.q('#aa').onclick = () => { const n = sh.q('#an').value.trim(); if (n) save(null, n, true, rows.length + 1); };
+    sh.q('#al').addEventListener('click', async e => {
+      const b = e.target.closest('[data-x]'); if (!b) return; const rw = b.closest('.area-row'), a = rows.find(x => x.id === rw.dataset.id); if (!a) return;
+      if (b.dataset.x === 'tog') save(a.id, a.name, !a.active, a.sort);
+      else { const n = await IosDialog.prompt('Area name', a.name); if (n && n.trim()) save(a.id, n.trim(), a.active, a.sort); }
+    });
+    reload();
+  }
+
+  /* ── header buttons ── */
+  (function () {
+    const root = document.documentElement;
+    $('appsBtn').innerHTML = ico(IC.back, 2.2) + 'Apps';
+    $('logo').innerHTML = ico(IC.broom, 1.9).replace('<svg ', '<svg width="20" height="20" ');
+    $('refBtn').innerHTML = ico(IC.refresh); $('menuBtn').innerHTML = ico(IC.menu); $('themeBtn').innerHTML = ico(IC.theme); $('searchIc').innerHTML = ico(IC.search);
+    $('fab').innerHTML = ico(IC.plus, 2.2) + 'New Complaint';
+    const paint = t => { root.setAttribute('data-theme', t); const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#000000' : '#f2f2f7'); };
+    $('themeBtn').onclick = () => { const t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('sarv_theme', t); } catch (e) { } paint(t); };
+    $('menuBtn').onclick = homeSheet;
+    $('refBtn').onclick = () => load();
+    $('fab').onclick = newWizard;
+    $('q').addEventListener('input', e => { S.q = e.target.value; paintList(); });
+  })();
+
+  /* ── start ── */
+  (async function start() {
+    $('unitChip').textContent = UNIT; document.title = 'House Keeping · ' + UNIT;
+    try { const user = await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'House Keeping' }); if (!user) return; }
+    catch (e) { console.error('[House Keeping] gate', e); return; }
+    SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: false } });
+    if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
+    const r = await rpc('hk_me');
+    if (r.ok) ME = Object.assign(ME, r.data.me || {});
+    else { toast(msg(r.error), true); }
+    renderNav(); paintList();
+    homeSheet();                                  // the first thing the user sees: New Complaint / My Complaints / Host
+    load();
+    setInterval(() => { if (!document.hidden && !S.sheets && navigator.onLine !== false) load(true); }, 20000);
+    setInterval(() => { if (!document.hidden && !S.sheets && S.loaded && S.rows.some(c => c.status === 'CONFIRMED')) paintList(); }, 60000);
+    addEventListener('sarv-sync', () => load());
+  })();
+})();
+</script>
+</body>
+</html>

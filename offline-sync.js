@@ -1569,6 +1569,7 @@
   var APPS = [
     ['HOME_APPROVAL_APP', 'Mobile Approvals (PR / PO)', 'mobile.html'],
     ['HOME_COMPLAINT_APP', 'Complaints', 'complaint.html'],
+    ['HOME_HOUSEKEEPING_APP', 'House Keeping', 'housekeeping.html'],
     ['HOME_PACKING', 'Packing & Dispatch', 'packing.html'],
     ['HOME_ORDER_FORM', 'Order Form', 'order-form.html'],
     ['HOME_SHEET_LINKS', 'Google Sheet Links', 'google sheet links.html'],

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261225a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
+<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://unpkg.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
@@ -62,7 +62,7 @@
 <script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- The iOS look of this page (system colours, translucent bars, sheets, segmented tabs, banner toasts): complaint-ios.css -->
-<link rel="stylesheet" href="complaint-ios.css?v=20261229d">
+<link rel="stylesheet" href="complaint-ios.css?v=20261229e">
 </head>
 <body class="text-black antialiased min-h-screen">
 
@@ -171,7 +171,9 @@ const DEPARTMENTS = ["RASCHEL","PRINTING","PRODUCTION","ADMIN","FINISHING","MAIN
 
    Class names are written out IN FULL rather than built with template
    strings: Tailwind must be able to see each one as a literal.          */
-const MACHINE_TYPES = ["Mechanical","Electrical","Housekeeping","Other"];
+/* House Keeping is its own app since 2026-12-29 (housekeeping.html): it is no longer a type here, and the older Housekeeping complaints are copied there and left out of this list (HK_LEFT_OUT). */
+const MACHINE_TYPES = ["Mechanical","Electrical","Other"];
+const HK_LEFT_OUT = "complaint_type.is.null,complaint_type.not.ilike.house*";
 const FABRIC_TYPES  = ["Shade","Weight/GSM","Width","Hole/Cut","Stain",
                        "Print Defect","Finishing Defect","Other Fabric Defect"];
 // Kept under the old name because a few places still mean "the machine
@@ -234,9 +236,10 @@ const CMP_DOMAIN_ACCESS_KEY = { machine:"CMP_MACHINE", fabric:"CMP_FABRIC" };
 const domainsFor = p => {
   const base = p?.role === "Maintenance" ? ["machine"] : DOMAIN_KEYS;
   const a = window.__SARV_SSO && window.__SARV_SSO.app_access;
-  if (!a || typeof a !== "object") return base;
+  if (!a || typeof a !== "object") return CMP_REG_LOCK && base.includes(CMP_REG_LOCK) ? [CMP_REG_LOCK] : base;
   const left = base.filter(k => a[CMP_DOMAIN_ACCESS_KEY[k]] !== false);
-  return left.length ? left : base;
+  const out = left.length ? left : base;
+  return CMP_REG_LOCK && out.includes(CMP_REG_LOCK) ? [CMP_REG_LOCK] : out;
 };
 /* The role a person plays INSIDE one register. A triager or Host only has
    their power in the register it belongs to; in the other one they are a
@@ -286,6 +289,10 @@ const seesAllUnits = p => !!p && (p.role === "Admin" || !!p.all_units);
    the Incharge tab and the Reports start on it, and the header + tab title name it. A one-unit login on the OTHER unit's button sees a
    clear note and cannot raise there (the database would refuse it anyway). No ?unit = as before. */
 const CMP_UNIT_LOCK = (() => { try { const u = new URLSearchParams(location.search).get("unit"); return u === "1" ? "Unit-1" : u === "2" ? "Unit-2" : ""; } catch (e) { return ""; } })();
+/* REGISTER BUTTONS OF THE LAUNCHER (2026-12-29): complaint.html?reg=machine / ?reg=fabric (with ?unit=1 / 2) opens ONLY that register: Machine Complaint or Fabric Complaint of that unit.
+   The register switch under the header is not shown (domainsFor gives that one register), the New Complaint chooser offers it alone, and the device's remembered register
+   (DOMAIN_STORE_KEY) is neither read nor changed. A login that has no access to that register (a Maintenance login on Fabric) keeps its own register. No ?reg = both, as before. */
+const CMP_REG_LOCK = (() => { try { const r = new URLSearchParams(location.search).get("reg"); return r === "machine" || r === "fabric" ? r : ""; } catch (e) { return ""; } })();
 const unitName = (units, code) => (units.find(u => u.code === code) || {}).name || code || "—";
 
 const MAX_PHOTOS = 4;
@@ -2963,7 +2970,7 @@ function ComplaintRow({c, profile, D, onOpen, showUnit}){
      grey chevron ends it; content-visibility (ios-row) keeps long lists fast. */
   return (
     <button onClick={()=>onOpen(c)}
-      className="ios-row w-full text-left flex items-stretch gap-3 pl-4 pr-2 py-3">
+      className="ios-row w-full text-left flex items-stretch gap-3 pl-3 pr-2 py-3" style={{borderLeftColor: borderColor}}>
       <span className="mt-[7px] w-2.5 h-2.5 rounded-full shrink-0" style={{background: borderColor}} aria-hidden="true" />
       <div className="min-w-0 flex-1">
       {/* Top row: what it is about + status.
@@ -4730,6 +4737,7 @@ function App(){
      inspector opens this app twenty times a day and should not have to
      switch every time. Falls back to machine if the stored value is stale. */
   const [domainKey, setDomainKey] = useState(() => {
+    if (CMP_REG_LOCK) return CMP_REG_LOCK;   // the launcher's Machine / Fabric button: that register only
     try { const v = localStorage.getItem(DOMAIN_STORE_KEY); return DOMAIN_KEYS.includes(v) ? v : "machine"; }
     catch(e){ return "machine"; }
   });
@@ -4880,6 +4888,7 @@ function App(){
        embedded, never image_data — the list would otherwise pull megabytes
        of base64 per page. */
     let rq = sb.from(D.table).select(`*, photo_count:${D.photoTable}(count)`);
+    if (D.key === "machine") rq = rq.or(HK_LEFT_OUT);   // House Keeping complaints live in the House Keeping app now
     if (!closedRef.current) rq = rq.neq("status", "Closed");   // the Completed complaints are read only when their button is pressed
     const { data, error } = await rq.order("problem_date", {ascending:false}).order("created_at", {ascending:false});
     if (error){ setLoading(false); return toast(friendlyError(error), true); }
@@ -4910,6 +4919,7 @@ function App(){
       try {
         let cq = sb.from(D.table).select("id", { count:"exact", head:true }).eq("status", "Closed");
         if (CMP_UNIT_LOCK) cq = cq.eq("unit", CMP_UNIT_LOCK);
+        if (D.key === "machine") cq = cq.or(HK_LEFT_OUT);
         const cr = await cq; if (!cr.error && typeof cr.count === "number") setClosedCount(cr.count);
       } catch(e){}
     }
@@ -5019,7 +5029,7 @@ function App(){
      the wrong table. The new-complaint form is closed for the same reason —
      a half-filled machine form must not be submitted as a fabric one. */
   const switchDomain = useCallback((key) => {
-    if (!DOMAIN_KEYS.includes(key)) return;
+    if (!DOMAIN_KEYS.includes(key) || (CMP_REG_LOCK && key !== CMP_REG_LOCK)) return;
     /* Idempotent on purpose. A 50px swipe usually stops the browser
        synthesising a click, but not on every device — and the title carries
        BOTH handlers, so the same gesture can arrive twice. Returning `prev`
@@ -5033,6 +5043,7 @@ function App(){
   // Persisted here rather than inside the updater above — a state updater
   // must stay free of side effects.
   useEffect(()=>{
+    if (CMP_REG_LOCK) return;   // a register button of the launcher does not change what the plain button remembers
     try { localStorage.setItem(DOMAIN_STORE_KEY, domainKey); } catch(e){}
   },[domainKey]);
   // With a single register (Maintenance) there is
@@ -5114,7 +5125,7 @@ function App(){
   // a one-unit login opened the OTHER unit's launcher button: nothing of that unit is theirs
   const lockWrong = !!(CMP_UNIT_LOCK && hasUnits && !allUnits && profile.unit && profile.unit !== CMP_UNIT_LOCK);
   // (no hook here: App returns early above) the browser tab names the unit too
-  if (CMP_UNIT_LOCK) { try { const tt = "Complaint · " + unitName(units, CMP_UNIT_LOCK); if (document.title !== tt) document.title = tt; } catch (e) {} }
+  if (CMP_UNIT_LOCK || CMP_REG_LOCK) { try { const tt = (CMP_REG_LOCK ? D.title : "Complaint") + (CMP_UNIT_LOCK ? " · " + unitName(units, CMP_UNIT_LOCK) : ""); if (document.title !== tt) document.title = tt; } catch (e) {} }
   /* Someone who is only a User in this register (dp above) sees just the
      complaints they raised or were given, as a real User does. RLS already
      returns no more than that to them; filtering here too keeps it so on a

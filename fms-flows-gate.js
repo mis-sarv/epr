@@ -300,7 +300,35 @@
       (st_(r, 'gateOut') || {}).no, (st_(r, 'gateIn') || {}).no, (st_(r, 'storeIn') || {}).no]
   };
 
-  G.flows = { ginward, storeout, dispatchout, wasteout, visitor, returnable, stransfer };
+  /* ── 8. HOUSE KEEPING (2026-12-29, sql/FMS_TRACKING_HOUSEKEEPING_MIGRATION.sql = fmt_housekeeping; the app is housekeeping.html) ───────────────
+     Complaint Raised -> Host Accept (+ the Host's Target Date & Time) -> Work Finished (planned = that Target) -> User Rating (= Confirmed).
+     A complaint the user sent back is waiting at Work Finished again. Unit = Unit-1 / Unit-2 (the page's Unit box). */
+  const hkWho = (r, d) => r.host || d;
+  const housekeeping = {
+    label: 'House Keeping', color: '#10b981', noun: 'complaints', one: 'House Keeping complaint', head: 'Complaint No.', about: 'Complaint → Host Accept & Target → Work Finished → User Rating',
+    info: r => [['Complaint No.', r.no || '-'], ['Unit', r.unit || '-'], ['Area', r.area || '-'], ['Details', r.details || '-'], ['Raised by', r.raisedBy || '-'], ['Host', r.host || 'Not accepted yet'],
+      ['Host Target', r.target ? fmt(tim(r.target)) : '-'], ['Rating', r.rating ? r.rating + ' / 5' : '-'], ['Days late (Host)', r.delayDays == null ? '-' : String(r.delayDays)], ['Sent back', r.sentBack ? r.sentBack + ' time(s)' + (r.sentBackReason ? ': ' + r.sentBackReason : '') : '-'],
+      ['Old Complaint No.', r.legacyNo || '-']],
+    steps: [
+      { code: 'RAISED', label: 'Complaint Raised', doer: 'User', read: r => { const s = st_(r, 'RAISED');
+          return { st: 'done', at: tim(s.at), by: s.by, lines: [(r.area || '') + (r.details ? ' · ' + String(r.details).slice(0, 80) : '')].filter(Boolean) }; } },
+      { code: 'ACCEPT', label: 'Host Accept & Target', doer: 'Host', read: r => { const s = st_(r, 'ACCEPT');
+          if (!s) return { st: 'wait', who: 'House Keeping Host', lines: ['Waiting for the Host to Accept and set the Target Date & Time'] };
+          return { st: 'done', at: tim(s.at), by: s.by, lines: ['Target ' + fmt(tim(s.target))] }; } },
+      { code: 'FINISH', label: 'Work Finished', doer: 'Host', read: r => { const s = st_(r, 'FINISH'), a = st_(r, 'ACCEPT'), planAt = a && a.target ? tim(a.target) : null;
+          if (!s) return { st: 'wait', planAt, who: hkWho(r, 'House Keeping Host'), lines: [a ? 'Target ' + fmt(tim(a.target)) + (r.sentBack ? ' · sent back ' + r.sentBack + ' time(s)' + (r.sentBackReason ? ': ' + r.sentBackReason : '') : '') : 'Not accepted yet'] };
+          return { st: 'done', at: tim(s.at), by: s.by, planAt, lines: [r.delayDays ? r.delayDays + ' day(s) late' : 'On time'] }; } },
+      { code: 'CONFIRM', label: 'User Rating', doer: 'User', read: r => { const s = st_(r, 'CONFIRM');
+          if (!s) return { st: 'wait', who: r.raisedBy || 'User', lines: ['Waiting for the user to rate the work (or send it back)'] };
+          return { st: 'done', at: tim(s.at), by: s.by, lines: ['Rating ' + (s.rating || '-') + ' / 5 · Confirmed'] }; } }
+    ],
+    title: r => r.no || '-',
+    sub: r => [r.unit, r.area, r.host ? 'Host ' + r.host : ''].filter(Boolean).join(' · '),
+    party: r => r.raisedBy || '-',
+    hay: r => [r.no, r.legacyNo, r.area, r.details, r.raisedBy, r.host, r.unit]
+  };
+
+  G.flows = { ginward, storeout, dispatchout, wasteout, visitor, returnable, stransfer, housekeeping };
   G.tat = {
     ginward:     { IN_KANTA: 1, APPR: 1, UNLOADER: 2, STORE: 4, CHALLAN: 24, OUT_TARE: 2, GATE_OUT: 1 },
     storeout:    { GATE_OUT: 2 },
@@ -308,6 +336,7 @@
     wasteout:    { WASTE_BILL: 6, OUT_DK: 2, WASTE_TB: 2, WASTE_FREIGHT: 24, GATE_OUT: 1 },
     visitor:     { APPR: 1, GATE_OUT: 4 },
     returnable:  { TARGET: 24, REVISE: 0, GATE_IN: 720, UNLOADER: 2, STORE: 4 },
-    stransfer:   { GATE_OUT: 2, GATE_IN: 8, STORE_IN: 4 }
+    stransfer:   { GATE_OUT: 2, GATE_IN: 8, STORE_IN: 4 },
+    housekeeping: { ACCEPT: 4, FINISH: 24, CONFIRM: 24 }
   };
 })(window.FMS_GATE = window.FMS_GATE || {});

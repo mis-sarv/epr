@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<title>House Keeping</title>
+<script>(function(){try{var t=localStorage.getItem('sarv_theme'),d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',d?'#000000':'#f2f2f7');}catch(e){}})();</script>
+<script>window.IOS_UI = { overlays: false };   // the sheets below animate themselves</script>
+<script src="sso-preboot.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<link rel="stylesheet" href="ios-ui.css?v=20261118a">
+<link rel="stylesheet" href="ios-dropdown.css?v=20261120a">
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<script src="ios-ui.js?v=20261118a" defer></script>
+<script src="ios-dropdown.js?v=20261219c" defer></script>
+<script src="ios-dialog.js?v=20261120a"></script>
+<!--
+  HOUSE KEEPING (launcher app HOME_HOUSEKEEPING_APP, one button per unit: housekeeping.html?unit=1 / ?unit=2; server sql/HOUSEKEEPING_APP_MIGRATION.sql).
+  Separate from the Complaint app. Opens on a popup with three big buttons:
+    New Complaint  -> Area (the Admin's list, per unit) -> live photo -> details -> Submit
+    My Complaints  -> the user's own complaints; when the Host has Finished one the user gives 1-5 stars (= Confirmed) or sends it back
+    Host           -> (Host right HK_HOST, or Admin) every complaint of the unit as a card: Accept (Host Target Date & Time, confirmed) -> Finish
+                      (Finish is off until the target is confirmed) -> live photo -> "PLEASE GIVE ME 5 STAR RATING !" -> Send = Finished.
+                      Each card shows the Host's score: 100, minus 10 for every day late against the Target date.
+  The Admin also sees "Areas" (add / rename / switch off the areas of this unit). Everything is read / written by the token-checked hk_* functions.
+-->
+<style>
+  :root{
+    --bg:#f2f2f7; --card:#fff; --fill:rgba(120,120,128,.12); --fill2:rgba(120,120,128,.2); --label:#000; --label2:rgba(60,60,67,.62);
+    --sep:rgba(60,60,67,.16); --blue:#007aff; --green:#34c759; --red:#ff3b30; --orange:#ff9500; --yellow:#ffcc00; --bar:rgba(242,242,247,.78);
+    --sheet:#f2f2f7; --scrim:rgba(0,0,0,.36); --shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06); color-scheme:light;
+    --spring:cubic-bezier(.32,.72,0,1);
+  }
+  :root[data-theme="dark"]{
+    --bg:#000; --card:#1c1c1e; --fill:rgba(120,120,128,.24); --fill2:rgba(120,120,128,.36); --label:#fff; --label2:rgba(235,235,245,.6);
+    --sep:rgba(84,84,88,.6); --blue:#0a84ff; --green:#30d158; --red:#ff453a; --orange:#ff9f0a; --yellow:#ffd60a; --bar:rgba(0,0,0,.7);
+    --sheet:#1c1c1e; --scrim:rgba(0,0,0,.55); --shadow:none; color-scheme:dark;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html{-webkit-text-size-adjust:100%}
+  body{background:var(--bg);color:var(--label);font:17px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;min-height:100vh;padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+  body.noscroll{overflow:hidden}
+  button,input,textarea{font:inherit;color:inherit}
+  button{background:none;border:0;cursor:pointer;touch-action:manipulation}
+  [hidden]{display:none!important}
+  .wrap{width:100%;max-width:760px;margin:0 auto;padding:0 16px}
+  #head{position:sticky;top:0;z-index:20;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(22px);backdrop-filter:saturate(180%) blur(22px);padding-top:env(safe-area-inset-top)}
+  #head .wrap{display:flex;align-items:center;gap:10px;height:52px}
+  #head h1{font-size:19px;font-weight:700;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chip{display:inline-block;padding:3px 10px;border-radius:99px;background:var(--fill);font-size:13px;font-weight:600}
+  .chip.unit{background:color-mix(in srgb,var(--blue) 16%,transparent);color:var(--blue)}
+  .iconbtn{width:38px;height:38px;border-radius:50%;background:var(--fill);display:grid;place-items:center;font-size:17px}
+  .tools{display:flex;gap:8px;padding:12px 0 4px;flex-wrap:wrap}
+  .tools .seg{display:flex;background:var(--fill);border-radius:10px;padding:2px;gap:2px;flex-wrap:wrap}
+  .tools .seg button{padding:6px 12px;border-radius:8px;font-size:14px;font-weight:600;color:var(--label2)}
+  .tools .seg button.on{background:var(--card);color:var(--label);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .tools .grow{flex:1}
+  .navrow{display:flex;gap:8px;padding:12px 0 0}
+  .navrow button{flex:1;padding:11px 8px;border-radius:12px;background:var(--card);font-weight:700;font-size:15px;box-shadow:var(--shadow)}
+  .navrow button.on{background:var(--blue);color:#fff}
+  .empty{padding:50px 20px;text-align:center;color:var(--label2)}
+  .cards{display:grid;gap:12px;padding:12px 0}
+  .card{background:var(--card);border-radius:16px;padding:14px;box-shadow:var(--shadow)}
+  .card .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .card .no{font-weight:800}
+  .card .area{font-weight:700;margin-top:6px;font-size:18px}
+  .card .det{margin-top:4px;color:var(--label);white-space:pre-wrap;word-break:break-word}
+  .card .meta{margin-top:8px;font-size:13px;color:var(--label2);display:grid;gap:2px}
+  .pill{padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;letter-spacing:.02em}
+  .pill.PENDING{background:rgba(255,149,0,.18);color:var(--orange)}
+  .pill.ACCEPTED{background:rgba(0,122,255,.16);color:var(--blue)}
+  .pill.FINISHED{background:rgba(88,86,214,.18);color:#5856d6}
+  .pill.CONFIRMED{background:rgba(52,199,89,.2);color:var(--green)}
+  .score{margin-left:auto;font-weight:800;padding:3px 10px;border-radius:99px;font-size:13px}
+  .score.good{background:rgba(52,199,89,.2);color:var(--green)}
+  .score.mid{background:rgba(255,149,0,.2);color:var(--orange)}
+  .score.bad{background:rgba(255,59,48,.18);color:var(--red)}
+  .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .btn{padding:12px 18px;border-radius:12px;font-weight:700;background:var(--fill);min-height:46px}
+  .btn.pri{background:var(--blue);color:#fff}
+  .btn.ok{background:var(--green);color:#fff}
+  .btn.red{background:rgba(255,59,48,.14);color:var(--red)}
+  .btn[disabled]{opacity:.38;pointer-events:none}
+  .btn.wide{flex:1}
+  .stars{display:flex;gap:6px;margin-top:12px;align-items:center;flex-wrap:wrap}
+  .stars button{font-size:34px;line-height:1;color:var(--fill2)}
+  .stars button.on{color:var(--yellow)}
+  .rated{color:var(--yellow);letter-spacing:2px;font-size:18px}
+  /* sheets */
+  .ov{position:fixed;inset:0;z-index:60;background:var(--scrim);display:flex;align-items:flex-end;justify-content:center;opacity:0;transition:opacity .25s}
+  .ov.in{opacity:1}
+  .sheet{background:var(--sheet);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:18px 18px calc(22px + env(safe-area-inset-bottom));
+    transform:translateY(40px);transition:transform .35s var(--spring)}
+  .ov.in .sheet{transform:none}
+  @media(min-width:700px){.ov{align-items:center}.sheet{border-radius:22px}}
+  .sheet h2{font-size:22px;font-weight:800;margin-bottom:4px}
+  .sheet .sub{color:var(--label2);margin-bottom:14px;font-size:15px}
+  .big{display:flex;align-items:center;gap:14px;width:100%;padding:18px 16px;border-radius:16px;background:var(--card);box-shadow:var(--shadow);text-align:left;font-weight:800;font-size:20px;margin-top:10px}
+  .big small{display:block;font-weight:500;font-size:14px;color:var(--label2);margin-top:2px}
+  .big .ic{font-size:30px;width:44px;text-align:center}
+  .big .cnt{margin-left:auto;background:var(--red);color:#fff;border-radius:99px;font-size:14px;padding:2px 10px}
+  .areas{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:6px}
+  .areas button{padding:16px 10px;border-radius:14px;background:var(--card);box-shadow:var(--shadow);font-weight:700;font-size:16px;min-height:62px}
+  .areas button.on{background:var(--blue);color:#fff}
+  .shot{margin-top:6px;border-radius:16px;overflow:hidden;background:var(--fill);min-height:160px;display:grid;place-items:center;position:relative}
+  .shot img{width:100%;display:block;max-height:46vh;object-fit:contain}
+  .shot .st{position:absolute;left:8px;bottom:8px;padding:4px 10px;border-radius:99px;background:rgba(0,0,0,.6);color:#fff;font-size:13px}
+  textarea,input[type=datetime-local],input[type=text]{width:100%;padding:12px;border-radius:12px;border:1px solid var(--sep);background:var(--card);margin-top:6px}
+  textarea{min-height:130px;resize:vertical}
+  .row2{display:flex;gap:10px;margin-top:14px}
+  .err{color:var(--red);font-size:14px;margin-top:8px}
+  .rate{font-size:24px;font-weight:800;text-align:center;padding:18px 6px 6px}
+  .thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .thumbs img{width:76px;height:76px;object-fit:cover;border-radius:10px;background:var(--fill)}
+  #viewer{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center}
+  #viewer img{max-width:96vw;max-height:88vh}
+  #viewer .x{position:absolute;top:calc(14px + env(safe-area-inset-top));right:14px;width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;font-size:22px}
+  #viewer .nv{position:absolute;bottom:20px;left:0;right:0;text-align:center;color:#fff;font-size:14px}
+  .toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translate(-50%,-90px);z-index:99;background:#1c1c1e;color:#fff;padding:10px 18px;border-radius:99px;transition:transform .3s var(--spring);max-width:90vw;font-size:15px}
+  .toast.show{transform:translate(-50%,0)}.toast.err{background:var(--red)}
+  .area-row{display:flex;gap:8px;align-items:center;padding:10px 0;border-bottom:.5px solid var(--sep)}
+  .area-row span{flex:1}.area-row.off span{text-decoration:line-through;opacity:.5}
+  .area-row button{padding:6px 12px;border-radius:9px;background:var(--fill);font-size:14px;font-weight:600}
+</style>
+</head>
+<body>
+<header id="head"><div class="wrap">
+  <h1 id="ttl">House Keeping</h1><span class="chip unit" id="unitChip"></span>
+  <button class="iconbtn" id="menuBtn" aria-label="Menu" title="Menu">☰</button>
+  <button class="iconbtn" id="themeBtn" aria-label="Dark / Light" title="Dark / Light">◐</button>
+</div></header>
+<main class="wrap">
+  <div class="navrow" id="nav"></div>
+  <div class="tools" id="tools"></div>
+  <div id="list"></div>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<input type="file" id="cam" accept="image/*" capture="environment" data-up="housekeeping-photo" hidden>
+<script>
+(function () {
+  'use strict';
+  const SUPABASE_URL = 'https://jdlzgjgxxjkjejkhvdij.supabase.co';
+  const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpkbHpnamd4eGpramVqa2h2ZGlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTAwODUwMDcsImV4cCI6MjEwNTY2MTAwN30.ow4i6e78i-dGoJJh2-N4FX6EQE7f2FRQDgCMJHpxAWk';
+  const APP_KEY = 'HOME_HOUSEKEEPING_APP';
+  const ERR = {
+    NO_SESSION: 'Your session ended. Log in again from the Apps page.', NOT_ALLOWED: 'You are not allowed to do this.', NET: 'No internet. Try again.',
+    NO_MIGRATION: 'The server needs HOUSEKEEPING_APP_MIGRATION.sql (Admin).', BAD_AREA: 'This area is not available. Choose again.', DETAILS_REQUIRED: 'Write the complaint details (at least 5 letters).',
+    PHOTO_REQUIRED: 'The photo is not uploaded yet. Take it again.', BAD_STATUS: 'This complaint has moved on. The list is refreshed.', BAD_TARGET: 'Choose a Target Date & Time that is not in the past.',
+    NOT_ACCEPTED: 'Accept the complaint and confirm the Target Date & Time first.', BAD_RATING: 'Choose 1 to 5 stars.', REASON_REQUIRED: 'Write the reason (at least 3 letters).',
+    ADMIN_ONLY: 'Only the Admin can do this.', DUPLICATE: 'This area name is already there.', BAD_NAME: 'Area name: 2 to 60 letters.', NOT_FOUND: 'This complaint is no longer there.'
+  };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const UNIT = (function () { try { const u = new URLSearchParams(location.search).get('unit'); return u === '2' ? 'Unit-2' : 'Unit-1'; } catch (e) { return 'Unit-1'; } })();
+  let SB = null, ME = { host: false, admin: false, name: '', emp: '' };
+  const S = { view: 'my', filter: 'ALL', rows: [], busy: false, sheets: 0 };
+  const STATUS_TXT = { PENDING: 'Pending', ACCEPTED: 'Accepted', FINISHED: 'Finished', CONFIRMED: 'Confirmed' };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const pad = n => String(n).padStart(2, '0');
+  function dt(v) { if (!v) return '-'; const d = new Date(v); return isNaN(d) ? '-' : pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  let tt = 0;
+  function toast(msg, err) { const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : ''); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), err ? 4600 : 2200); }
+  async function rpc(fn, args) {
+    try {
+      const { data, error } = await SB.rpc(fn, Object.assign({ p_token: SARV_GATE.token }, args || {}));
+      if (error) return { ok: false, error: error.code === 'PGRST202' || error.code === '42883' ? 'NO_MIGRATION' : /fetch|network|Failed to/i.test(error.message || '') ? 'NET' : error.message };
+      if (!data || data.success === false) return { ok: false, error: (data && data.error) || 'UNKNOWN' };
+      return { ok: true, data };
+    } catch (e) { return { ok: false, error: 'NET' }; }
+  }
+  const msg = e => ERR[e] || String(e || 'Something went wrong');
+
+  /* ── sheets (a stack: each one is a popup window) ── */
+  function sheet(html, opt) {
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = '<div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
+    document.body.appendChild(ov); S.sheets++; document.body.classList.add('noscroll');
+    requestAnimationFrame(() => ov.classList.add('in'));
+    const close = () => { if (!ov.parentNode) return; ov.classList.remove('in'); setTimeout(() => { ov.remove(); S.sheets = Math.max(0, S.sheets - 1); if (!S.sheets) document.body.classList.remove('noscroll'); }, 260); };
+    ov.addEventListener('click', e => { if (e.target === ov && !(opt && opt.sticky)) close(); });
+    ov.__close = close;
+    return { el: ov.firstChild, ov, close, q: s => ov.querySelector(s) };
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const o = document.querySelectorAll('.ov'); if (o.length && o[o.length - 1].__close) o[o.length - 1].__close(); } });
+
+  /* ── photos: shrink to 1600 px JPEG, upload at once ── */
+  async function shrink(file) {
+    try {
+      let bmp;
+      if (window.createImageBitmap) { try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { bmp = await createImageBitmap(file); } }
+      else bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+      const w0 = bmp.width || bmp.naturalWidth, h0 = bmp.height || bmp.naturalHeight, k = Math.min(1, 1600 / Math.max(w0, h0));
+      const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close();
+      return await new Promise(res => c.toBlob(b => res(b || file), 'image/jpeg', .82));
+    } catch (e) { return file; }
+  }
+  async function uploadBlob(blob) {
+    for (let i = 0; i < 3; i++) {
+      const l = window.sarvPhotoUpload ? await window.sarvPhotoUpload(blob, 'housekeeping') : null;
+      if (l) return l;
+      await sleep(500 * (i + 1));
+    }
+    throw new Error('The photo could not be uploaded. Check the internet and take it again.');
+  }
+  /* opens the camera; resolves with {url (preview), link} once the photo is uploaded, or null when cancelled */
+  function takePhoto(onState) {
+    return new Promise(res => {
+      const inp = $('cam'); inp.value = '';
+      const done = async () => {
+        inp.removeEventListener('change', done);
+        const f = inp.files && inp.files[0]; if (!f) { res(null); return; }
+        const url = URL.createObjectURL(f); onState && onState({ url, state: 'up' });
+        try { const blob = await Promise.race([shrink(f), new Promise(r => setTimeout(() => r(f), 6000))]); const link = await uploadBlob(blob); onState && onState({ url, state: 'ok', link }); res({ url, link }); }
+        catch (e) { onState && onState({ url, state: 'err', err: e.message }); res({ url, link: '', err: e.message }); }
+      };
+      inp.addEventListener('change', done); inp.click();
+    });
+  }
+
+  /* ── home popup ── */
+  function homeSheet() {
+    const sh = sheet('<h2>House Keeping · ' + esc(UNIT) + '</h2><div class="sub">What do you want to do?</div>' +
+      '<button class="big" data-go="new"><span class="ic">＋</span><span>New Complaint<small>Choose the area, take a photo, write the details</small></span></button>' +
+      '<button class="big" data-go="my"><span class="ic">☰</span><span>My Complaints<small>Your complaints, give the rating</small></span></button>' +
+      (ME.host ? '<button class="big" data-go="host"><span class="ic">★</span><span>Host<small>All complaints: Accept and Finish</small></span><span class="cnt" id="hostCnt" hidden></span></button>' : '') +
+      (ME.admin ? '<button class="big" data-go="areas"><span class="ic">▦</span><span>Areas<small>Admin: the areas of ' + esc(UNIT) + '</small></span></button>' : ''));
+    sh.el.addEventListener('click', e => {
+      const b = e.target.closest('[data-go]'); if (!b) return;
+      const g = b.dataset.go; sh.close();
+      if (g === 'new') newWizard(); else if (g === 'areas') areasSheet(); else setView(g);
+    });
+  }
+
+  /* the areas this person raised complaints in last, newest first (per unit, per person, on this device): they come first in the Area list next time */
+  const recKey = () => 'hk_recent_areas_v1:' + UNIT + ':' + (ME.emp || ME.name || '');
+  function recentAreas() { try { const v = JSON.parse(localStorage.getItem(recKey()) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+  function rememberArea(id) { try { localStorage.setItem(recKey(), JSON.stringify([id].concat(recentAreas().filter(x => x !== id)).slice(0, 30))); } catch (e) { } }
+
+  /* ── New Complaint wizard: area -> photo -> details -> Submit ── */
+  async function newWizard() {
+    const sh = sheet('<h2>New Complaint</h2><div class="sub">Choose the area</div><div id="aw" class="empty">Loading…</div>');
+    const r = await rpc('hk_areas_list', { p_unit: UNIT });
+    const box = sh.q('#aw');
+    if (!r.ok) { box.className = 'err'; box.textContent = msg(r.error); return; }
+    const rows = r.data.rows || [];
+    if (!rows.length) { box.className = 'empty'; box.textContent = ME.admin ? 'No area is set for ' + UNIT + ' yet. Open the menu > Areas and add them.' : 'The Admin has not defined the areas of ' + UNIT + ' yet.'; return; }
+    const rec = recentAreas(), rank = id => { const i = rec.indexOf(id); return i < 0 ? 1e9 : i; };
+    rows.sort((a, b) => rank(a.id) - rank(b.id));   // stable: the Admin's own order stays among the areas never used
+    box.className = 'areas'; box.innerHTML = rows.map((a, i) => '<button data-id="' + esc(a.id) + '" data-n="' + esc(a.name) + '">' + esc(a.name) + (i === 0 && rank(a.id) === 0 ? '<small style="display:block;font-weight:500;font-size:12px;opacity:.7;margin-top:2px">Last used</small>' : '') + '</button>').join('');
+    box.addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (!b) return; sh.close(); photoStep({ id: b.dataset.id, name: b.dataset.n }); });
+  }
+  function photoStep(area) {
+    const sh = sheet('<h2>' + esc(area.name) + '</h2><div class="sub">Take a photo of the problem</div><div class="shot" id="shot"><span style="color:var(--label2)">No photo yet</span></div>' +
+      '<div class="err" id="perr" hidden></div><div class="row2"><button class="btn" id="bk">Back</button><button class="btn pri wide" id="tk">Take Photo</button></div>', { sticky: true });
+    sh.q('#bk').onclick = () => { sh.close(); newWizard(); };
+    const go = async () => {
+      sh.q('#perr').hidden = true;
+      const p = await takePhoto(st => {
+        sh.q('#shot').innerHTML = '<img src="' + st.url + '" alt=""><span class="st">' + (st.state === 'up' ? 'Uploading…' : st.state === 'ok' ? 'Uploaded' : 'Upload failed') + '</span>';
+        sh.q('#tk').disabled = st.state === 'up';
+      });
+      if (!p) return;
+      if (!p.link) { const e = sh.q('#perr'); e.hidden = false; e.textContent = p.err || 'Upload failed. Take the photo again.'; sh.q('#tk').textContent = 'Take Photo again'; return; }
+      sh.close(); detailStep(area, p);
+    };
+    sh.q('#tk').onclick = go;
+    go();
+  }
+  function detailStep(area, photo) {
+    const sh = sheet('<h2>Complaint details</h2><div class="sub">' + esc(area.name) + '</div><div class="thumbs"><img src="' + photo.url + '" alt=""></div>' +
+      '<textarea id="dd" placeholder="Write what is wrong (compulsory)"></textarea><div class="err" id="derr" hidden></div>' +
+      '<div class="row2"><button class="btn" id="bk">Back</button><button class="btn ok wide" id="sub">Submit Complaint</button></div>', { sticky: true });
+    sh.q('#bk').onclick = () => { sh.close(); photoStep(area); };
+    sh.q('#sub').onclick = async () => {
+      const d = sh.q('#dd').value.trim(), er = sh.q('#derr');
+      if (d.length < 5) { er.hidden = false; er.textContent = ERR.DETAILS_REQUIRED; return; }
+      sh.q('#sub').disabled = true; sh.q('#sub').textContent = 'Sending…';
+      const r = await rpc('hk_complaint_create', { p_unit: UNIT, p_area_id: area.id, p_details: d, p_photos: [photo.link] });
+      if (!r.ok) { sh.q('#sub').disabled = false; sh.q('#sub').textContent = 'Submit Complaint'; er.hidden = false; er.textContent = msg(r.error); return; }
+      rememberArea(area.id); sh.close(); toast('Complaint ' + r.data.row.no + ' sent'); setView('my');
+    };
+  }
+
+  /* ── lists ── */
+  function stars(n) { return '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n); }
+  function scoreHtml(c) {
+    if (c.score == null) return '';
+    const cls = c.score >= 80 ? 'good' : c.score >= 50 ? 'mid' : 'bad';
+    return '<span class="score ' + cls + '" title="100 minus 10 for every day late against the Target date">Score ' + c.score + (c.delayDays ? ' · ' + c.delayDays + ' day' + (c.delayDays > 1 ? 's' : '') + ' late' : '') + '</span>';
+  }
+  function cardHtml(c, host) {
+    let h = '<div class="card" data-id="' + esc(c.id) + '"><div class="top"><span class="no">' + esc(c.no) + '</span><span class="pill ' + c.status + '">' + STATUS_TXT[c.status] + '</span>' + (host ? scoreHtml(c) : '') + '</div>' +
+      '<div class="area">' + esc(c.area) + '</div><div class="det">' + esc(c.details) + '</div><div class="meta">' +
+      '<span>Raised by ' + esc(c.raisedBy || '-') + ' · ' + dt(c.raisedAt) + '</span>' +
+      (c.host ? '<span>Host ' + esc(c.host) + ' · accepted ' + dt(c.acceptedAt) + '</span>' : '') +
+      (c.target ? '<span>Target ' + dt(c.target) + '</span>' : '') +
+      (c.finishedAt ? '<span>Finished ' + dt(c.finishedAt) + '</span>' : '') +
+      (c.sentBack ? '<span style="color:var(--red)">Sent back ' + c.sentBack + ' time' + (c.sentBack > 1 ? 's' : '') + (c.sentBackReason ? ': ' + esc(c.sentBackReason) : '') + '</span>' : '') +
+      (c.rating ? '<span class="rated">' + stars(c.rating) + '</span>' : '') + '</div>';
+    if (c.hasPhotos) h += '<div class="actions"><button class="btn" data-a="photos">Photos</button></div>';
+    if (host) {
+      if (c.status === 'PENDING') h += '<div class="actions"><button class="btn pri wide" data-a="accept">Accept</button><button class="btn wide" disabled>Finish</button></div>';
+      else if (c.status === 'ACCEPTED') h += '<div class="actions"><button class="btn wide" disabled>Accepted</button><button class="btn ok wide" data-a="finish"' + (c.target ? '' : ' disabled') + '>Finish</button></div>';
+    } else if (c.status === 'FINISHED') {
+      h += '<div class="stars" data-id="' + esc(c.id) + '"><b style="margin-right:6px">Rate this work</b>' + [1, 2, 3, 4, 5].map(n => '<button data-star="' + n + '" aria-label="' + n + ' star">★</button>').join('') +
+        '</div><div class="actions"><button class="btn red" data-a="sendback">Send back</button></div>';
+    }
+    return h + '</div>';
+  }
+  function renderNav() {
+    const tabs = [['my', 'My Complaints']].concat(ME.host ? [['host', 'Host']] : []);
+    $('nav').innerHTML = '<button data-v="new">＋ New Complaint</button>' + tabs.map(t => '<button data-v="' + t[0] + '"' + (S.view === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('');
+    $('nav').querySelectorAll('button').forEach(b => b.onclick = () => { if (b.dataset.v === 'new') newWizard(); else setView(b.dataset.v); });
+    $('tools').innerHTML = S.view === 'host' ? '<div class="seg">' + ['ALL', 'PENDING', 'ACCEPTED', 'FINISHED', 'CONFIRMED'].map(f => '<button data-f="' + f + '"' + (S.filter === f ? ' class="on"' : '') + '>' + (f === 'ALL' ? 'All' : STATUS_TXT[f]) + '</button>').join('') + '</div>' : '';
+    $('tools').querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.filter = b.dataset.f; renderNav(); paintList(); });
+  }
+  function paintList() {
+    const host = S.view === 'host';
+    const rows = S.rows.filter(c => !host || S.filter === 'ALL' || c.status === S.filter);
+    if (host) { const n = S.rows.filter(c => c.status === 'PENDING').length; const hc = $('hostCnt'); if (hc) { hc.hidden = !n; hc.textContent = n; } }
+    $('list').innerHTML = rows.length ? '<div class="cards">' + rows.map(c => cardHtml(c, host)).join('') + '</div>' : '<div class="empty">' + (S.loaded ? (host ? 'No complaints here.' : 'You have not raised a complaint yet.') : 'Loading…') + '</div>';
+  }
+  async function load(quiet) {
+    if (S.busy) return; S.busy = true;
+    const host = S.view === 'host';
+    const r = await rpc(host ? 'hk_host_list' : 'hk_my_list', { p_unit: UNIT });
+    S.busy = false;
+    if (!r.ok) { if (!quiet) toast(msg(r.error), true); return; }
+    const sig = JSON.stringify(r.data.rows);
+    if (quiet && sig === S.sig && S.loaded) return;
+    S.sig = sig; S.rows = r.data.rows || []; S.loaded = true; paintList();
+  }
+  function setView(v) { S.view = v; S.rows = []; S.loaded = false; S.sig = ''; renderNav(); paintList(); load(); }
+
+  /* ── card actions ── */
+  document.addEventListener('click', e => {
+    const card = e.target.closest('.card'); if (!card) return;
+    const id = card.dataset.id, c = S.rows.find(x => x.id === id); if (!c) return;
+    const a = e.target.closest('[data-a]'), st = e.target.closest('[data-star]');
+    if (st) return rate(c, +st.dataset.star);
+    if (!a) return;
+    if (a.dataset.a === 'photos') photosView(c);
+    else if (a.dataset.a === 'accept') acceptSheet(c);
+    else if (a.dataset.a === 'finish') finishFlow(c);
+    else if (a.dataset.a === 'sendback') sendBack(c);
+  });
+  async function photosView(c) {
+    const r = await rpc('hk_complaint_photos_get', { p_id: c.id });
+    if (!r.ok) return toast(msg(r.error), true);
+    const ps = (r.data.photos || []).filter(p => p.src); if (!ps.length) return toast('No photo');
+    let i = 0;
+    const v = document.createElement('div'); v.id = 'viewer';
+    const paint = () => { v.innerHTML = '<img src="' + esc(ps[i].src) + '" alt=""><button class="x" aria-label="Close">✕</button><div class="nv">' + (ps[i].k === 'FINISH' ? 'After work' : 'Complaint photo') + ' · ' + (i + 1) + ' / ' + ps.length + (ps.length > 1 ? ' · tap the photo for the next' : '') + '</div>'; };
+    v.addEventListener('click', e => { if (e.target.closest('.x')) v.remove(); else if (e.target.tagName === 'IMG' && ps.length > 1) { i = (i + 1) % ps.length; paint(); } else if (e.target === v) v.remove(); });
+    paint(); document.body.appendChild(v);
+  }
+  function acceptSheet(c) {
+    const d = new Date(Date.now() + 3600e3); const def = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    const sh = sheet('<h2>Accept ' + esc(c.no) + '</h2><div class="sub">' + esc(c.area) + ' · when will you finish this work?</div><b>Host Target Date &amp; Time</b>' +
+      '<input type="datetime-local" id="tg" value="' + def + '" min="' + def + '"><div class="err" id="terr" hidden></div>' +
+      '<div class="row2"><button class="btn" id="cn">Cancel</button><button class="btn pri wide" id="ok">Confirm Target</button></div>', { sticky: true });
+    sh.q('#cn').onclick = sh.close;
+    sh.q('#ok').onclick = async () => {
+      const v = sh.q('#tg').value, er = sh.q('#terr');
+      if (!v) { er.hidden = false; er.textContent = ERR.BAD_TARGET; return; }
+      const t = new Date(v); if (isNaN(t) || t < new Date(Date.now() - 300e3)) { er.hidden = false; er.textContent = ERR.BAD_TARGET; return; }
+      sh.q('#ok').disabled = true;
+      const r = await rpc('hk_complaint_accept_save', { p_id: c.id, p_target: t.toISOString() });
+      if (!r.ok) { sh.q('#ok').disabled = false; er.hidden = false; er.textContent = msg(r.error); if (r.error === 'BAD_STATUS') { sh.close(); load(); } return; }
+      sh.close(); toast('Accepted. Target ' + dt(t)); load();
+    };
+  }
+  function finishFlow(c) {
+    const sh = sheet('<h2>Finish ' + esc(c.no) + '</h2><div class="sub">Take a photo of the finished work</div><div class="shot" id="shot"><span style="color:var(--label2)">No photo yet</span></div>' +
+      '<div class="err" id="perr" hidden></div><div class="row2"><button class="btn" id="cn">Cancel</button><button class="btn pri wide" id="tk">Take Photo</button></div>', { sticky: true });
+    sh.q('#cn').onclick = sh.close;
+    const go = async () => {
+      sh.q('#perr').hidden = true;
+      const p = await takePhoto(st => { sh.q('#shot').innerHTML = '<img src="' + st.url + '" alt=""><span class="st">' + (st.state === 'up' ? 'Uploading…' : st.state === 'ok' ? 'Uploaded' : 'Upload failed') + '</span>'; sh.q('#tk').disabled = st.state === 'up'; });
+      if (!p) return;
+      if (!p.link) { const e = sh.q('#perr'); e.hidden = false; e.textContent = p.err || 'Upload failed. Take the photo again.'; sh.q('#tk').textContent = 'Take Photo again'; return; }
+      sh.close(); rateAsk(c, p);
+    };
+    sh.q('#tk').onclick = go; go();
+  }
+  function rateAsk(c, photo) {
+    const sh = sheet('<div class="rate">PLEASE GIVE ME 5 STAR RATING !</div><div class="stars" style="justify-content:center;pointer-events:none"><span style="font-size:38px;color:var(--yellow)">★★★★★</span></div>' +
+      '<div class="err" id="ferr" hidden></div><div class="row2"><button class="btn ok wide" id="snd">Send</button></div>', { sticky: true });
+    sh.q('#snd').onclick = async () => {
+      sh.q('#snd').disabled = true; sh.q('#snd').textContent = 'Sending…';
+      const r = await rpc('hk_complaint_finish_save', { p_id: c.id, p_photos: [photo.link] });
+      if (!r.ok) { sh.q('#snd').disabled = false; sh.q('#snd').textContent = 'Send'; const e = sh.q('#ferr'); e.hidden = false; e.textContent = msg(r.error); return; }
+      sh.close(); toast(c.no + ' completed'); load();
+    };
+  }
+  async function rate(c, n) {
+    const r = await rpc('hk_complaint_rate_save', { p_id: c.id, p_stars: n });
+    if (!r.ok) { toast(msg(r.error), true); if (r.error === 'BAD_STATUS') load(); return; }
+    toast('Thank you. ' + n + ' star' + (n > 1 ? 's' : '') + ' given. Confirmed.'); load();
+  }
+  function sendBack(c) {
+    const sh = sheet('<h2>Send back ' + esc(c.no) + '</h2><div class="sub">The work is not done properly. Tell the Host why.</div><textarea id="rs" placeholder="Reason (compulsory)"></textarea><div class="err" id="serr" hidden></div>' +
+      '<div class="row2"><button class="btn" id="cn">Cancel</button><button class="btn red wide" id="ok">Send back</button></div>', { sticky: true });
+    sh.q('#cn').onclick = sh.close;
+    sh.q('#ok').onclick = async () => {
+      const w = sh.q('#rs').value.trim(), er = sh.q('#serr'); if (w.length < 3) { er.hidden = false; er.textContent = ERR.REASON_REQUIRED; return; }
+      sh.q('#ok').disabled = true;
+      const r = await rpc('hk_complaint_sendback_save', { p_id: c.id, p_reason: w });
+      if (!r.ok) { sh.q('#ok').disabled = false; er.hidden = false; er.textContent = msg(r.error); return; }
+      sh.close(); toast('Sent back to the Host'); load();
+    };
+  }
+
+  /* ── Admin: areas of this unit ── */
+  async function areasSheet() {
+    const sh = sheet('<h2>Areas · ' + esc(UNIT) + '</h2><div class="sub">The user chooses one of these when raising a complaint.</div><div id="al" class="empty">Loading…</div>' +
+      '<div class="row2"><input type="text" id="an" placeholder="New area name" maxlength="60" style="margin:0"><button class="btn pri" id="aa">Add</button></div><div class="err" id="aerr" hidden></div><div class="row2"><button class="btn wide" id="cl">Close</button></div>', { sticky: true });
+    sh.q('#cl').onclick = sh.close;
+    let rows = [];
+    const paint = () => { sh.q('#al').className = ''; sh.q('#al').innerHTML = rows.length ? rows.map(a => '<div class="area-row' + (a.active ? '' : ' off') + '" data-id="' + esc(a.id) + '"><span>' + esc(a.name) + '</span><button data-x="ren">Rename</button><button data-x="tog">' + (a.active ? 'Switch off' : 'Switch on') + '</button></div>').join('') : '<div class="empty">No area yet.</div>'; };
+    const reload = async () => { const r = await rpc('hk_areas_list', { p_unit: UNIT, p_all: true }); if (r.ok) { rows = r.data.rows; paint(); } else { sh.q('#al').textContent = msg(r.error); } };
+    const save = async (id, name, active, sort) => {
+      const r = await rpc('hk_area_save', { p_unit: UNIT, p_id: id, p_name: name, p_active: active, p_sort: sort || 0 });
+      const er = sh.q('#aerr'); er.hidden = r.ok; if (!r.ok) er.textContent = msg(r.error); else { sh.q('#an').value = ''; await reload(); } return r.ok;
+    };
+    sh.q('#aa').onclick = () => { const n = sh.q('#an').value.trim(); if (n) save(null, n, true, rows.length + 1); };
+    sh.q('#al').addEventListener('click', async e => {
+      const b = e.target.closest('[data-x]'); if (!b) return; const row = b.closest('.area-row'), a = rows.find(x => x.id === row.dataset.id); if (!a) return;
+      if (b.dataset.x === 'tog') save(a.id, a.name, !a.active, a.sort);
+      else { const n = await IosDialog.prompt('Area name', a.name); if (n && n.trim()) save(a.id, n.trim(), a.active, a.sort); }
+    });
+    reload();
+  }
+
+  /* ── theme button + menu ── */
+  (function () {
+    const root = document.documentElement;
+    const paint = t => { root.setAttribute('data-theme', t); const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#000000' : '#f2f2f7'); };
+    $('themeBtn').onclick = () => { const t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('sarv_theme', t); } catch (e) { } paint(t); };
+    $('menuBtn').onclick = homeSheet;
+  })();
+
+  /* ── start ── */
+  (async function start() {
+    $('unitChip').textContent = UNIT; document.title = 'House Keeping · ' + UNIT;
+    try { const user = await SARV_GATE.boot({ url: SUPABASE_URL, key: SUPABASE_ANON, app: APP_KEY, label: 'House Keeping' }); if (!user) return; }
+    catch (e) { console.error('[House Keeping] gate', e); return; }
+    SB = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { persistSession: false } });
+    if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
+    const r = await rpc('hk_me');
+    if (r.ok) ME = Object.assign(ME, r.data.me || {});
+    else { toast(msg(r.error), true); }
+    renderNav(); paintList();
+    homeSheet();                                  // the first thing the user sees: New Complaint / My Complaints / Host
+    load();
+    setInterval(() => { if (!document.hidden && !S.sheets && navigator.onLine !== false) load(true); }, 20000);
+    addEventListener('sarv-sync', () => load());
+  })();
+})();
+</script>
+</body>
+</html>

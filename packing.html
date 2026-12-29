@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261225a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 
     <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
@@ -296,6 +296,8 @@
         #order-panel { display: none; }
         #vehicle-panel { display: none; }
         #pack-orders-panel { display: none; }
+        #dispatch-plan-panel { display: none; }
+        #my-slips-panel { display: none; }
 
         /* ── PDF Repair Panel (Admin) ── */
         #pdf-repair-panel { display: none; }
@@ -541,68 +543,6 @@
         .tp-sheet tr.tp-total td.tp-big { color: #e00000; background: #ffff00; text-decoration: underline; font-size: 17px; }
         /* Labour sheets (lbSheetHtml) — same layout as the paper sheets */
         #labour-panel { display: none; }
-        #dfu-panel { display: none; }
-        /* Dispatch Follow-Up (DFU) */
-        .dfu-note { margin-top:10px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; border-radius:8px; padding:9px 12px; font-size:12.5px; }
-        .dfu-kpis { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 8px; }
-        .dfu-kpi { flex:1 1 120px; background:#fff; border:1px solid var(--border); border-radius:10px; padding:9px 12px; text-align:left; cursor:pointer; font-family:inherit; }
-        .dfu-kpi b { display:block; font-size:20px; color:var(--text-main); }
-        .dfu-kpi span { font-size:11px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.03em; }
-        .dfu-kpi.bad b { color:#b91c1c; } .dfu-kpi.ok b { color:#15803d; }
-        .dfu-pipeline { display:flex; align-items:stretch; gap:4px; overflow-x:auto; padding:2px 0 10px; }
-        .dfu-pipe { flex:1 0 110px; background:#fff; border:1px solid var(--border); border-radius:9px; padding:7px 9px; cursor:pointer; text-align:left; font-family:inherit; }
-        .dfu-pipe span { display:block; font-size:10.5px; font-weight:700; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-        .dfu-pipe b { font-size:17px; color:var(--text-main); } .dfu-pipe i { font-style:normal; font-size:10.5px; color:#b91c1c; font-weight:700; margin-left:5px; }
-        .dfu-pipe.on { border-color:var(--primary); box-shadow:0 0 0 2px #bfdbfe; }
-        .dfu-arrow { align-self:center; color:#cbd5e1; font-size:18px; }
-        .dfu-card { padding:12px 14px !important; margin-bottom:10px; border-left:4px solid #93c5fd; }
-        .dfu-card.over { border-left-color:#ef4444; } .dfu-card.fin { border-left-color:#22c55e; }
-        .dfu-head { display:flex; align-items:center; gap:10px; cursor:pointer; flex-wrap:wrap; }
-        .dfu-ttl { flex:1 1 260px; min-width:0; font-size:14px; color:var(--text-main); }
-        .dfu-ttl small { display:block; font-size:11.5px; color:var(--text-muted); margin-top:2px; }
-        .dfu-hr { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
-        .dfu-cur { font-size:12.5px; color:var(--text-main); }
-        .dfu-bar { width:90px; height:6px; background:#e2e8f0; border-radius:4px; overflow:hidden; } .dfu-bar span { display:block; height:100%; background:#22c55e; }
-        .dfu-tg { color:var(--text-muted); font-size:14px; }
-        .dfu-chip { display:inline-block; border:1px solid; border-radius:20px; padding:1px 9px; font-size:11px; font-weight:800; white-space:nowrap; }
-        .dfu-chip.sm { font-size:10px; padding:0 7px; }
-        .dfu-track { display:flex; margin-top:10px; overflow-x:auto; padding-bottom:2px; }
-        .dfu-node { flex:1 0 128px; position:relative; padding:0 6px; text-align:center; }
-        .dfu-node::before { content:""; position:absolute; top:13px; left:-50%; width:100%; height:2px; background:#e2e8f0; z-index:0; }
-        .dfu-node:first-child::before { display:none; }
-        .dfu-node.done::before, .dfu-node.late::before, .dfu-node.na::before { background:#86efac; }
-        .dfu-dot { position:relative; z-index:1; width:26px; height:26px; margin:0 auto 4px; border:2px solid; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; }
-        .dfu-nl { font-size:11.5px; font-weight:700; color:var(--text-main); line-height:1.25; } .dfu-nl i { font-style:normal; font-size:9.5px; color:#7c3aed; font-weight:700; }
-        .dfu-nw { font-size:10.5px; font-weight:700; margin-top:2px; }
-        .dfu-nd { font-size:10px; color:var(--text-muted); margin-top:1px; line-height:1.3; }
-        .dfu-det { margin-top:12px; border-top:1px solid var(--border); padding-top:8px; }
-        .dfu-sec { font-size:11px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:.04em; margin:8px 0 5px; }
-        .dfu-tw { overflow-x:auto; }
-        .dfu-t { width:100%; border-collapse:collapse; font-size:12px; }
-        .dfu-t th { background:#f8fafc; color:#475569; font-size:10.5px; text-transform:uppercase; padding:6px; border:1px solid var(--border); text-align:left; vertical-align:bottom; }
-        .dfu-t th small, .dfu-t td small { display:block; font-weight:600; color:#94a3b8; text-transform:none; font-size:10px; }
-        .dfu-t td { padding:6px; border:1px solid var(--border); vertical-align:top; }
-        .dfu-t td a { font-size:10.5px; font-weight:700; color:var(--primary); text-decoration:none; margin-right:4px; }
-        .dfu-cell { min-width:120px; } .dfu-cw { font-size:10.5px; color:#475569; margin-top:2px; } .dfu-cd { font-size:10px; color:#94a3b8; margin-top:2px; }
-        .dfu-do { margin-top:4px; background:var(--primary); color:#fff; border:0; border-radius:6px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; }
-        .dfu-lk { background:none; border:0; padding:0; margin:3px 8px 0 0; color:var(--primary); font-size:10.5px; font-weight:700; cursor:pointer; } .dfu-lk.red { color:#dc2626; }
-        .dfu-om { display:flex; gap:10px; flex-wrap:wrap; } .dfu-om .dfu-cell { border:1px solid var(--border); border-radius:8px; padding:7px 9px; }
-        .dfu-empty { color:var(--text-muted); font-size:12px; margin:4px 0; }
-        .dfu-foot { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; font-size:11px; color:var(--text-muted); }
-        #dfu-modal { position:fixed; inset:0; z-index:9000; background:rgba(15,23,42,.45); display:none; align-items:center; justify-content:center; padding:14px; }
-        .dfu-mb { background:#fff; border-radius:12px; width:min(560px,100%); max-height:92vh; overflow:auto; padding:16px 18px; box-shadow:0 10px 30px rgba(0,0,0,.25); box-sizing:border-box; }
-        .dfu-mb.wide { width:min(1100px,100%); }
-        .dfu-mb h3 { margin:0 0 2px; font-size:16px; } .dfu-ms { font-size:12px; color:var(--text-muted); margin-bottom:8px; }
-        .dfu-mh { font-size:12.5px; color:#334155; background:#f8fafc; border-radius:8px; padding:8px 10px; margin:6px 0; }
-        .dfu-mp { font-size:12px; font-weight:700; color:#166534; margin:6px 0; } .dfu-mp.late { color:#b45309; }
-        .dfu-ml { display:block; font-size:11.5px; font-weight:700; color:#475569; margin:10px 0 4px; } .dfu-ml b { color:#dc2626; }
-        .dfu-mb textarea { width:100%; box-sizing:border-box; border:1px solid var(--border); border-radius:8px; padding:8px; font-family:inherit; font-size:13px; }
-        .dfu-mf { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; align-items:center; }
-        .dfu-hist div { display:flex; flex-wrap:wrap; gap:4px 10px; padding:6px 0; border-bottom:1px solid #f1f5f9; font-size:12.5px; }
-        .dfu-hist div.u b { color:#b91c1c; } .dfu-hist span { color:#64748b; font-size:11.5px; min-width:92px; } .dfu-hist small { flex-basis:100%; color:#94a3b8; margin-left:102px; }
-        .dfu-set input:not([type=checkbox]), .dfu-set select { width:100%; box-sizing:border-box; border:1px solid var(--border); border-radius:6px; padding:4px 6px; font-size:12px; margin-bottom:3px; }
-        .dfu-s-cb { display:inline-flex; align-items:center; gap:3px; font-size:11px; margin-right:6px; white-space:nowrap; }
-        @media (max-width:640px) { .dfu-node { flex-basis:104px; } .dfu-hist small { margin-left:0; } }
         .lb-sheet { border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 13px; color: #000; background: #fff; margin: 0 auto; }
         .lb-sheet td, .lb-sheet th { border: 1px solid #000; padding: 2px 5px; text-align: center; vertical-align: middle; white-space: nowrap; }
         .lb-sheet .lb-title td { font-size: 24px; font-weight: 900; padding: 6px 8px; }
@@ -928,7 +868,7 @@
             [style*="font-size:10px"], [style*="font-size: 10px"], [style*="font-size:10.5px"], [style*="font-size: 10.5px"],
             [style*="font-size:11px"], [style*="font-size: 11px"], em,
             .veh-sec, [id^="veh-"][id$="-hint"], #veh-form-container button, .cp-h, #rp-summary, .fr-sub,
-            .ord-f-totals span, #dfu-panel span { font-size: 12px !important; }
+            .ord-f-totals span { font-size: 12px !important; }
 
             /* number boxes squeezed to ~14px inside wide tables (Settings rates, slip Sr. rows): the table keeps its own
                sideways scroll, the box stays usable */
@@ -982,6 +922,8 @@
             <button id="partyNavBtn" type="button" onclick="showPartyMasterPanel()" style="display:none;">Parties</button>
             <button id="qualityNavBtn" type="button" onclick="showQualityMasterPanel()" style="display:none;">Brand Master</button>
             <button id="packOrdersNavBtn" type="button" onclick="showPackOrdersPanel()" style="display:none;">Quick Pack</button>
+            <button id="dispatchPlanNavBtn" type="button" onclick="showDispatchPlanPanel()" style="display:none;">Dispatch-Plan</button>
+            <button id="mySlipsNavBtn" type="button" onclick="showMySlipsPanel()" style="display:none;">My Packing slips</button>
             <button id="vehicleNavBtn" type="button" onclick="showVehiclePanel()" style="display:none;">Vehicles</button>
             <button id="shiftNavBtn" type="button" onclick="showShiftingPanel()" style="display:none;">Shifting</button>
             <button id="repairPdfNavBtn" type="button" onclick="showPdfRepairPanel()" style="display:none;">Fix PDFs</button>
@@ -989,7 +931,6 @@
             <button id="freightNavBtn" type="button" onclick="showFreightPanel()" style="display:none;">Freight</button>
             <button id="tempoBillNavBtn" type="button" onclick="showTempoBillPanel()" style="display:none;">Tempo-Bill</button>
             <button id="labourNavBtn" type="button" onclick="showLabourPanel()" style="display:none;">Labour</button>
-            <button id="dfuNavBtn" type="button" onclick="showDfuPanel()" style="display:none;">Dispatch Follow-Up</button>
             <button id="bagNavBtn" type="button" onclick="showBagIssuePanel()" style="display:none;">Bag Issue</button>
             <button id="settingsNavBtn" type="button" onclick="showSettingsPanel()" style="display:none;">Settings</button>
         <button type="button" id="formNavBtn" style="display:none;" onclick="showPackingForm()">Packing</button>
@@ -1309,6 +1250,94 @@
         <div class="card-title">Assigned Drafts</div>
         <div id="po-assigned-drafts" style="font-size:12px;color:var(--text-muted);">Loading...</div>
     </div>
+</div>
+
+<!-- DISPATCH-PLAN (2026-12-30, sql/PACKING_DISPATCH_PLAN_MIGRATION.sql): the Active orders by Delivery Date, party-wise, Postpone Delivery Date (one or many), and the
+     delivery score at the top: 100 per order, minus 10 points for every day late (the rule is one row of the database, the Admin can change it). -->
+<div class="container" id="dispatch-plan-panel">
+    <style>
+        #dispatch-plan-panel .dp-top{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center}
+        #dispatch-plan-panel .dp-ring{width:104px;height:104px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--dp-c,#94a3b8) calc(var(--dp-p,0) * 1%), #e2e8f0 0);position:relative;flex:none}
+        #dispatch-plan-panel .dp-ring::before{content:"";position:absolute;inset:9px;border-radius:50%;background:#fff}
+        #dispatch-plan-panel .dp-ring b{position:relative;font-size:28px;line-height:1;color:var(--dp-c,#64748b)}
+        #dispatch-plan-panel .dp-ring small{position:relative;display:block;font-size:10px;font-weight:700;color:#64748b;text-align:center;margin-top:2px}
+        #dispatch-plan-panel .dp-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}
+        #dispatch-plan-panel .dp-kpi{border:1px solid #e2e8f0;border-radius:10px;padding:7px 9px;background:#f8fafc}
+        #dispatch-plan-panel .dp-kpi span{display:block;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em}
+        #dispatch-plan-panel .dp-kpi b{font-size:19px;color:#0f172a}
+        #dispatch-plan-panel .dp-kpi.bad b{color:#dc2626}.dp-kpi.warn b{color:#d97706}
+        #dispatch-plan-panel .dp-rule{font-size:11px;color:#64748b;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+        #dispatch-plan-panel .dp-board{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px}
+        #dispatch-plan-panel .dp-chip{flex:none;border:1px solid #e2e8f0;border-radius:99px;padding:4px 10px;font-size:11px;font-weight:700;background:#fff;cursor:pointer;display:flex;gap:6px;align-items:center;color:#0f172a}
+        #dispatch-plan-panel .dp-chip i{font-style:normal;font-weight:800;border-radius:99px;padding:0 7px;color:#fff;background:var(--dp-c,#94a3b8)}
+        #dispatch-plan-panel .dp-chip.on{border-color:var(--primary,#4f46e5);box-shadow:0 0 0 2px rgba(79,70,229,.18)}
+        #dispatch-plan-panel .dp-filter{display:grid;grid-template-columns:1fr 150px auto;gap:8px;align-items:end}
+        @media(max-width:560px){#dispatch-plan-panel .dp-filter{grid-template-columns:1fr 1fr}#dispatch-plan-panel .dp-top{grid-template-columns:1fr;justify-items:center}}
+        #dispatch-plan-panel .dp-filter label{font-size:10px;font-weight:700;color:var(--primary,#4f46e5);display:block;margin-bottom:2px}
+        #dispatch-plan-panel .dp-filter select,#dispatch-plan-panel .dp-filter input{width:100%;padding:8px;font-size:13px;border:1.5px solid #cbd5e1;border-radius:8px;font-weight:600}
+        #dispatch-plan-panel .dp-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+        #dispatch-plan-panel .dp-btn{border:0;border-radius:8px;padding:8px 14px;font-weight:700;font-size:12px;cursor:pointer;background:#eef2ff;color:#3730a3}
+        #dispatch-plan-panel .dp-btn.pri{background:var(--primary,#4f46e5);color:#fff}
+        #dispatch-plan-panel .dp-btn[disabled]{opacity:.4;cursor:default}
+        #dispatch-plan-panel .dp-btn.sm{padding:4px 9px;font-size:10px}
+        #dispatch-plan-panel .dp-date{display:flex;gap:6px;align-items:center;white-space:nowrap}
+        #dispatch-plan-panel .dp-late{color:#dc2626;font-weight:700}.dp-today{color:#d97706;font-weight:700}.dp-ok{color:#16a34a;font-weight:700}
+        #dispatch-plan-panel .dp-sc{display:inline-block;min-width:34px;text-align:center;border-radius:99px;padding:1px 7px;font-weight:800;font-size:11px;color:#fff;background:var(--dp-c,#94a3b8)}
+        #dispatch-plan-panel .dp-pp{font-size:9px;color:#7c3aed;font-weight:700;cursor:pointer;display:block}
+        #dispatch-plan-panel tr.dp-sel{background:#eef2ff}
+        .dp-ov{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:14px}
+        .dp-box{background:#fff;border-radius:14px;max-width:480px;width:100%;max-height:90vh;overflow:auto;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+        .dp-box h3{font-size:16px;margin-bottom:4px}.dp-box .dp-sub{font-size:12px;color:#64748b;margin-bottom:10px}
+        .dp-box label{font-size:11px;font-weight:700;color:#334155;display:block;margin:8px 0 2px}
+        .dp-box input,.dp-box select,.dp-box textarea{width:100%;padding:9px;font-size:14px;border:1.5px solid #cbd5e1;border-radius:8px}
+        .dp-box textarea{min-height:64px}
+        .dp-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.dp-chips button{border:1px solid #cbd5e1;background:#f8fafc;border-radius:99px;padding:3px 10px;font-size:11px;font-weight:600;cursor:pointer}
+        .dp-ol{max-height:130px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;padding:6px 8px;font-size:11px;background:#f8fafc}
+        .dp-err{color:#dc2626;font-size:12px;margin-top:8px;font-weight:600}
+        .dp-box .dp-row{display:flex;gap:8px;margin-top:14px;justify-content:flex-end}
+    </style>
+    <div class="card">
+        <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span>Dispatch-Plan — Delivery Dates &amp; Score</span>
+            <button type="button" class="dp-btn sm" onclick="dpLoad_(true)" title="Read again">Refresh</button>
+        </div>
+        <div class="dp-top">
+            <div><div class="dp-ring" id="dp-ring"><div style="text-align:center"><b id="dp-score">–</b><small>SCORE / 100</small></div></div></div>
+            <div class="dp-kpis" id="dp-kpis"></div>
+        </div>
+        <div class="dp-rule" id="dp-rule"></div>
+        <div class="dp-board" id="dp-board"></div>
+    </div>
+    <div class="card" style="margin-top:8px;">
+        <div class="dp-filter">
+            <div><label for="dp-party">Party</label>
+                <select id="dp-party" onchange="dpPartyChange_()"><option value="">— All parties: due on or before the date —</option></select></div>
+            <div><label for="dp-date">Delivery date up to</label><input type="date" id="dp-date" onchange="dpDateChange_()"></div>
+            <div><button type="button" class="dp-btn" onclick="dpToday_()">Today</button></div>
+        </div>
+        <div id="dp-count" style="font-size:11px;color:var(--text-muted);margin-top:6px;"></div>
+    </div>
+    <div class="dp-bar" id="dp-bar" hidden>
+        <span id="dp-selcount" style="font-size:12px;font-weight:700;"></span>
+        <button type="button" class="dp-btn pri" id="dp-bulk-btn" onclick="dpPostponeOpen_(null)">Postpone Delivery Date (selected)</button>
+        <button type="button" class="dp-btn" onclick="dpClearSel_()">Clear selection</button>
+    </div>
+    <div style="overflow-x:auto;"><div id="dp-table-container"></div></div>
+</div>
+
+<!-- MY PACKING SLIPS (2026-12-30, sql/PACKING_PS_RATING_MIGRATION.sql): the requests of a Data Entry user with the loading stars, the approved slip and the Quick Pack > Submit > Approve pipeline with the speed score -->
+<div class="container" id="my-slips-panel">
+    <div class="card">
+        <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>My Packing slips — Stars &amp; Speed Score</span>
+            <button type="button" class="dp-btn sm" onclick="msLoad_(true)" title="Read again" style="border:0;border-radius:8px;padding:4px 9px;font-size:10px;font-weight:700;cursor:pointer;background:#eef2ff;color:#3730a3;">Refresh</button></div>
+        <div class="ms-top" id="ms-top"></div>
+        <div id="ms-rule" style="font-size:11px;color:#64748b;margin-top:8px;"></div>
+    </div>
+    <div class="card" style="margin-top:8px;"><div class="ms-filter">
+        <div id="ms-user-wrap" style="display:none;"><label for="ms-user">Data Entry user</label><select id="ms-user" onchange="msUserChange_()"><option value="">All Data Entry users</option></select></div>
+        <div><label for="ms-days">Days</label><select id="ms-days" onchange="msDaysChange_()"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="60" selected>Last 60 days</option><option value="180">Last 180 days</option></select></div>
+    </div></div>
+    <div id="ms-list"></div>
 </div>
 
 <!-- Vehicle Management Panel -->
@@ -1722,43 +1751,6 @@
      DISPATCH LOADING LABOUR (all contractors) and <CONTRACTOR> LABOUR (shifting).
      "From slips" columns are worked out from the packing slips; "Typed" columns are
      entered right in the sheet and saved by save_labour_entries (logged). -->
-<!-- DISPATCH FOLLOW-UP (DFU section in the script): FMS-style step workflow per order -->
-<div class="container" id="dfu-panel">
-    <div class="card">
-        <div class="card-title">Dispatch Follow-Up · step by step</div>
-        <div class="fr-filters">
-            <div class="form-group"><label>Order date from</label><input type="date" id="dfu-from" onchange="dfuLoad()"></div>
-            <div class="form-group"><label>To</label><input type="date" id="dfu-to" onchange="dfuLoad()"></div>
-            <div class="form-group fr-grow"><label>Search</label><input type="text" id="dfu-q" placeholder="Order no / party / slip no / invoice / tempo" oninput="dfuRenderSoon()"></div>
-            <div class="form-group"><label>Show</label>
-                <select id="dfu-view" onchange="dfuRender()">
-                    <option value="OPEN">Open orders</option>
-                    <option value="OVERDUE">Overdue only</option>
-                    <option value="MINE">My pending steps</option>
-                    <option value="DONE">Completed</option>
-                    <option value="ALL">All</option>
-                </select>
-            </div>
-            <div class="form-group"><label>Pending at step</label><select id="dfu-step" onchange="dfuRender()"><option value="">Any step</option></select></div>
-            <div class="form-group"><label>Sort</label>
-                <select id="dfu-sort" onchange="dfuRender()">
-                    <option value="URGENT">Most urgent first</option>
-                    <option value="NEW">Newest order first</option>
-                    <option value="OLD">Oldest order first</option>
-                </select>
-            </div>
-        </div>
-        <div class="fr-actions">
-            <button type="button" class="fr-btn" onclick="dfuLoad()">Refresh</button>
-            <button type="button" class="fr-btn ghost" onclick="dfuExportCsv()">CSV</button>
-            <button type="button" class="fr-btn ghost" id="dfu-steps-btn" onclick="dfuOpenSettings()" style="display:none;">Step Settings</button>
-        </div>
-        <div id="dfu-banner"></div>
-    </div>
-    <div id="dfu-kpis"></div>
-    <div id="dfu-out"><p style="text-align:center;color:var(--text-muted);padding:20px;">Loading…</p></div>
-</div>
-
 <div class="container" id="labour-panel">
     <div class="card">
         <div class="card-title">Loading Contractor · Labour Payment</div>
@@ -2367,7 +2359,7 @@ function sarvPublic() { return supabaseClient.schema('public'); }
 
 /* NB SWITCH (2026-12-17, nb-switch.js): while an Admin / MD has the NB sections hidden (launcher: Sarv India logo x5 + PIN) the Bill Type of the Packing Slip form
    (#packing-type) and of the New Order form (#ord-type) is locked to Billed / Bill (disabled), and the NB data is left out of the lists: orders with order_type NB
-   (Saved Orders, the slip form's pending orders, parties, Dispatch Follow-Up) and slips with packing_type Non-Bill (Verify, its filters and its count). The CSV / PDF
+   (Saved Orders, the slip form's pending orders, parties) and slips with packing_type Non-Bill (Verify, its filters and its count). The CSV / PDF
    / Excel of those lists follow what is on screen. Nothing is deleted; a list already on screen refreshes the next time its tab is opened. */
 if (window.SarvNb) SarvNb.watch(SUPABASE_URL, SUPABASE_ANON_KEY);
 function pkNbOff() { return !!(window.SarvNb && SarvNb.hidden()); }
@@ -2405,8 +2397,6 @@ function pkNbApply() {
     }
 }
 if (window.SarvNb) SarvNb.onChange(function() { try { pkNbApply(); } catch (e) { } try { if (typeof APS !== 'undefined') APS.sig = ''; } catch (e) { }
-    // Dispatch Follow-Up: the loaded list is dropped and, when the tab is open, read again
-    try { if (typeof _dfu !== 'undefined') { _dfu.loadedAt = 0; var dpn = document.getElementById('dfu-panel'); if (dpn && dpn.style.display === 'block') dfuLoad(); } } catch (e) { }
 });
 pkNbApply();
 
@@ -8849,6 +8839,9 @@ function apsCancelEdit() {
 // ── handleFinish › Submit to Packing Incharge / Update Request (form already checked, interface locked) ──
 async function apsSubmitFromForm_(btn) {
     var mode = apsFormMode_();
+    if (mode === 'SUBMIT') {   // MY PACKING SLIPS: "PLEASE GIVE ME 5 STAR RATING FOR FAST LOADING" + Send for Approve
+        if (!(await msSendAsk_())) { unlockFinish(btn); return; }
+    }
     setSavingStage('saving');
     document.getElementById('savingTitle').textContent = mode === 'EDIT' ? 'Updating the request...' : 'Sending to the Packing Incharge...';
     if (!navigator.onLine) {
@@ -9131,8 +9124,9 @@ async function apsApprove(force) {
     var PV = APS.pvOpt || apsPvStart_(await pkSlipCfgGet_());
     isSubmitting = true;
     var okBtn = document.getElementById('aps-m-ok'); okBtn.disabled = true; okBtn.textContent = 'Approving...';
-    var claimed = false, req = null;
+    var claimed = false, req = null, rate = null;   // rate = the loading-supervisor star popup (MY PACKING SLIPS)
     var fail = function (msg) {
+        if (rate) { rate.close(); rate = null; }
         setSavingStage('error', msg);
         alert(msg);
         isSubmitting = false; okBtn.textContent = 'Approve'; apsSyncBtns_();
@@ -9160,6 +9154,7 @@ async function apsApprove(force) {
             alert('Not approved: ' + code); return;
         }
         claimed = true; req = c;
+        rate = msRatePopup_(req.madeByName || r.madeByName || '', r.reqNo);   // asked while the slip is saved and its PDF made
         var F = JSON.parse(JSON.stringify(req.form || r.form || {}));
         F.dispatch = F.dispatch || {}; F.header = F.header || {};
 
@@ -9235,6 +9230,16 @@ async function apsApprove(force) {
         if (result.otherWtError) alert('Slip ' + slipNo + ' is saved, BUT its Other Material Weight was not kept on the server:\n\n' + result.otherWtError);
         if (!done) alert('Slip ' + slipNo + ' is saved and its PDF made, BUT ' + r.reqNo + ' could not be marked approved (' + doneErr + ').\n\nDo NOT approve it again: tell the Admin (request ' + r.reqNo + ' = slip ' + slipNo + ').');
 
+        // the stars: wait for the choice (compulsory), then keep them; a failed save is told, the approval itself stands
+        if (rate) {
+            var stars = await rate.p;
+            if (done) {
+                rate.say('Saving the rating...');
+                var rs = await msRateSave_(r.id, stars);
+                if (!rs.ok) alert('The slip is approved, BUT the rating (' + stars + ' stars) could not be saved:\n\n' + rs.error);
+            }
+            rate.close(); rate = null;
+        }
         setSavingStage('done', 'Slip ' + slipNo + ' saved from ' + r.reqNo + '. PDF downloaded.');
         document.getElementById('savingTitle').textContent = 'Approved';
         setTimeout(function () { document.getElementById('savingOverlay').style.display = 'none'; }, 1800);
@@ -9242,6 +9247,7 @@ async function apsApprove(force) {
         apsClose();
         APS.sig = ''; apsLoad(false); apsBadge_();
     } catch (e) {
+        if (rate) { rate.close(); rate = null; }
         if (claimed) await apsRelease_(r.id);
         var m = apsErr_(e);
         if (apsMissing_(m)) m = 'Approve PS needs sql/PACKING_PS_APPROVAL_MIGRATION.sql (Admin, in the Supabase SQL Editor).';
@@ -15003,6 +15009,7 @@ async function updateSubOrderStatus(selectEl) {
 
 // Refresh Quick Pack panel if it's currently visible
 async function refreshQuickPackPanel() {
+    try { if (typeof dpRefreshIfOpen_ === 'function') dpRefreshIfOpen_(); } catch (e) {}   // Dispatch-Plan too
     var panel = document.getElementById('pack-orders-panel');
     var partySel = document.getElementById('po-party');
     // The device copies of every party are old now (an order was saved / changed / deleted)
@@ -18733,10 +18740,10 @@ function skTitle_(r) {
 
 // Quick Pack › Stock cells
 async function skFillQuickPack_() {
-    var cells = document.querySelectorAll('#po-table-container td.po-stock');
+    var cells = document.querySelectorAll('#po-table-container td.po-stock, #dp-table-container td.po-stock');   // Quick Pack + Dispatch-Plan
     if (!cells.length) return;
     await skLoad_(false);
-    document.querySelectorAll('#po-table-container td.po-stock').forEach(function(td) {
+    document.querySelectorAll('#po-table-container td.po-stock, #dp-table-container td.po-stock').forEach(function(td) {
         var r = _sk.map[td.getAttribute('data-sk')];
         td.className = 'num po-stock';
         td.style.color = '';
@@ -21418,692 +21425,10 @@ async function lbLoadActLog() {
     }
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// DISPATCH FOLLOW-UP — an FMS-style step workflow for every order
-//
-// One workflow = one MAIN order (order_no without its letter: 1234 for the
-// sub-orders 1234A, 1234B …), followed from entry to the buyer's signed
-// receiving copy. The steps come from packing.dfu_steps
-// (sql/PACKING_DISPATCH_FOLLOWUP_MIGRATION.sql; DFU_DEFAULT_STEPS here while it
-// has not run), in sort_order:
-//   ORDER_ENTRY   AUTO   order  the orders rows (when, who, how much)
-//   ORDER_STATUS  AUTO   order  every sub-order COMPLETED (CANCELLED ones left out)
-//   DISPATCH      AUTO   order  packing slips made for the order's sub-orders
-//   RATE_SAVED    AUTO   slip   Verify › Save Rates with charges (total_amount / Triplicate)
-//   SLIP_CHECK    MANUAL slip   marked here
-//   BUYER_COPY    MANUAL slip   marked here, with the photo of the signed copy
-// AUTO steps are read from the data (DFU_AUTO, one rule per code), never
-// typed, so the follow-up can never say something the records do not.
-// MANUAL steps are the FMS "Done" steps: marked only through packing.dfu_mark,
-// which checks the doer and the remark / photo rules and logs every change.
-// The Admin can add more MANUAL steps (order or slip level), change TAT,
-// doers and rules, or switch a step off in Step Settings, with no code change.
-//
-// Time (FMS rule): planned = the previous step's actual + this step's TAT
-// hours. A slip step after an order step starts from the slip's own time.
-// State per step: done / late (done after its plan) / na / pending / overdue
-// (pending past its plan) / waiting (the step before is not done yet). A
-// slip step of an order = all its slips: done when every slip is done.
-// dfuCompute is pure (no DOM, no network), so the rules can be checked alone.
-// ══════════════════════════════════════════════════════════════════════
-var DFU_DEFAULT_STEPS = [
-    { code: 'ORDER_ENTRY',  label: 'Order Entry',                   kind: 'AUTO',   level: 'ORDER', sort_order: 10, tat_hours: 0,   hint: 'The order is saved in Orders (party, qualities, quantities).' },
-    { code: 'ORDER_STATUS', label: 'Order Status',                  kind: 'AUTO',   level: 'ORDER', sort_order: 20, tat_hours: 72,  hint: 'Packing done: every sub-order COMPLETED (or CANCELLED).' },
-    { code: 'DISPATCH',     label: 'Dispatch Date',                 kind: 'AUTO',   level: 'ORDER', sort_order: 30, tat_hours: 24,  hint: 'Packing slip(s) made: the material left on the slip date.' },
-    { code: 'RATE_SAVED',   label: 'Rate Saved (Verify)',           kind: 'AUTO',   level: 'SLIP',  sort_order: 40, tat_hours: 24,  hint: 'Verify › Save Rates done for the slip (amount + Triplicate copy).' },
-    { code: 'SLIP_CHECK',   label: 'Packing Slip Check',            kind: 'MANUAL', level: 'SLIP',  sort_order: 50, tat_hours: 24,  hint: 'The packing slip is checked against the bill / material.' },
-    { code: 'BUYER_COPY',   label: 'Buyer Receiving Copy Received', kind: 'MANUAL', level: 'SLIP',  sort_order: 60, tat_hours: 168, hint: 'The buyer\'s signed / stamped receiving copy has come back. Attach its photo.', needs_photo: true }
-].map(function(s) { return Object.assign({ doer_roles: ['ADMIN', 'MD', 'PACKING_INCHARGE'], doer_users: [], needs_remark: false, needs_photo: false, active: true }, s); });
-var DFU_ROLES = [['ADMIN', 'Admin'], ['MD', 'MD'], ['PACKING_INCHARGE', 'Packing Incharge'], ['DATA_ENTRY', 'Data Entry']];
-var DFU_BUCKET = 'dispatch-followup';
-var DFU_HOUR = 3600000;
-var _dfu = { steps: DFU_DEFAULT_STEPS.slice(), ready: false, missing: false, groups: [], marks: {}, open: {}, seq: 0, loadedAt: null };
-
-function dfuDate_(v) { if (!v) return null; var d = new Date(v); return isNaN(d) ? null : d; }
-function dfuMax_(list) { var m = null; list.forEach(function(d) { if (d && (!m || d > m)) m = d; }); return m; }
-function dfuMin_(list) { var m = null; list.forEach(function(d) { if (d && (!m || d < m)) m = d; }); return m; }
-// A date-only value (slip_date / order_date) as that day's end of work, so a
-// plan is not counted from midnight.
-function dfuDay_(v) { var d = dfuDate_(v); if (d && /^\d{4}-\d{2}-\d{2}$/.test(String(v))) d.setHours(18, 0, 0, 0); return d; }
-var dfuBase_ = function(no) { return String(no == null ? '' : no).replace(/[A-Za-z]+$/, ''); };
-var dfuKey_ = function(level, ref, code) { return level + '|' + ref + '|' + code; };
-
-/* The rules of the AUTO steps. Each returns {state, actual, detail, flag}
-   for one order (ctx.order) or one slip (ctx.slip). state 'done' / 'na' /
-   'pending' (planned and overdue are added by dfuCompute). */
-var DFU_AUTO = {
-    ORDER_ENTRY: function(c) {
-        var g = c.order, subs = g.subs;
-        var qty = subs.reduce(function(t, o) { return t + (Number(o.quantity) || 0); }, 0);
-        return { state: 'done', actual: dfuMin_(subs.map(function(o) { return dfuDate_(o.created_at) || dfuDay_(o.order_date); })),
-                 detail: subs.length + ' sub-order' + (subs.length > 1 ? 's' : '') + ' · ' + qty + ' qty' + (g.orderBy ? ' · by ' + g.orderBy : '') };
-    },
-    ORDER_STATUS: function(c) {
-        var subs = c.order.subs, live = subs.filter(function(o) { return String(o.status || '').toUpperCase() !== 'CANCELLED'; });
-        if (!live.length) return { state: 'na', actual: null, detail: 'Order cancelled' };
-        var qty = 0, packed = 0, st = {};
-        live.forEach(function(o) {
-            var q = Number(o.quantity) || 0, pend = Math.max(0, Number(o.pending_qty) || 0);
-            qty += q; packed += (o.packed_qty != null ? Number(o.packed_qty) || 0 : q - pend);
-            var s = String(o.status || 'PENDING').toUpperCase(); st[s] = (st[s] || 0) + 1;
-        });
-        // CLOSED = packing of that sub-order finished by decision (Orders › Set Status), so it counts as done.
-        var done = live.every(function(o) { var s = String(o.status || '').toUpperCase(); return s === 'COMPLETED' || s === 'CLOSED' || (Number(o.pending_qty) || 0) <= 0; });
-        var pct = qty ? Math.min(100, Math.round(packed * 100 / qty)) : 0;
-        var detail = 'Packed ' + packed + ' / ' + qty + ' (' + pct + '%) · ' + Object.keys(st).map(function(k) { return st[k] + ' ' + k; }).join(', ');
-        // Finished when the last slip was made (packing ends with the slip).
-        var last = dfuMax_(c.order.slips.map(function(s) { return dfuDate_(s.created_at) || dfuDay_(s.slip_date); }));
-        return { state: done ? 'done' : 'pending', actual: done ? (last || dfuMax_(live.map(function(o) { return dfuDate_(o.updated_at); }))) : null,
-                 detail: detail, flag: st.HOLD ? 'ON HOLD' : st['PARTIAL HOLD'] ? 'PARTIAL HOLD' : '', pct: pct };
-    },
-    DISPATCH: function(c) {
-        var g = c.order, sl = g.slips;
-        if (!sl.length) return { state: 'pending', actual: null, detail: 'No packing slip yet' };
-        var st = c.prev && c.prev.state;
-        var last = dfuMax_(sl.map(function(s) { return dfuDate_(s.created_at) || dfuDay_(s.slip_date); }));
-        var days = sl.map(function(s) { return s.slip_date ? formatSlipDate(String(s.slip_date).slice(0, 10)) : ''; }).filter(Boolean);
-        days = days.filter(function(d, i) { return days.indexOf(d) === i; });
-        var detail = sl.length + ' slip' + (sl.length > 1 ? 's' : '') + (days.length ? ' · ' + days.join(', ') : '');
-        // Part dispatched while packing goes on: not done until the order is.
-        if (st !== 'done' && st !== 'late' && st !== 'na') return { state: 'pending', actual: null, detail: detail + ' · part dispatched' };
-        return { state: 'done', actual: last, detail: detail };
-    },
-    RATE_SAVED: function(c) {
-        var s = c.slip;
-        var saved = (s.total_amount !== null && s.total_amount !== undefined) || !!s.triplicate_pdf_link;
-        return { state: saved ? 'done' : 'pending', actual: saved ? (s._chargesAt || dfuDate_(s.updated_at)) : null,
-                 detail: saved ? (s.total_amount != null ? '₹ ' + Number(s.total_amount).toLocaleString('en-IN', { maximumFractionDigits: 2 }) : 'Triplicate made') + (s.actual_invoice_no ? ' · Inv ' + s.actual_invoice_no : '')
-                               : 'Rates not saved in Verify yet' };
-    }
-};
-
-/* One order's workflow. steps = active steps in order; marks = {key: mark}.
-   Returns {steps:[{step, state, actual, planned, detail, flag, slips:[…]}],
-   current, done, cancelled, overdue, worstLate, entryAt, dispatchAt}. */
-function dfuCompute(g, steps, marks, now) {
-    now = now || new Date();
-    var out = [], prevOrder = null, prevAny = null, perSlipPrev = {};
-    var finish = function(r, step, prevActual, prevState) {
-        var tat = (Number(step.tat_hours) || 0) * DFU_HOUR;
-        r.planned = prevActual ? new Date(prevActual.getTime() + tat) : null;
-        if (r.state === 'done' && r.planned && r.actual && r.actual > r.planned) r.state = 'late';
-        if (r.state === 'pending') {
-            var ready = !prevState || prevState === 'done' || prevState === 'late' || prevState === 'na';
-            if (!ready) r.state = 'waiting';
-            else if (r.planned && now > r.planned) { r.state = 'overdue'; r.lateBy = now - r.planned; }
-        }
-        if (r.state === 'late') r.lateBy = r.actual - r.planned;
-        return r;
-    };
-    var manual = function(step, level, ref) {
-        var m = marks[dfuKey_(level, ref, step.code)];
-        if (!m) return { state: 'pending', actual: null, detail: '' };
-        return { state: m.status === 'NA' ? 'na' : 'done', actual: dfuDate_(m.done_at), mark: m,
-                 detail: (m.status === 'NA' ? 'Not applicable' : 'Done') + (m.done_by ? ' · ' + m.done_by : '') + (m.remark ? ' · ' + m.remark : '') };
-    };
-    steps.forEach(function(step) {
-        var auto = step.kind === 'AUTO' && DFU_AUTO[step.code];
-        if (step.level === 'ORDER') {
-            var r = auto ? DFU_AUTO[step.code]({ order: g, prev: prevAny, now: now }) : manual(step, 'ORDER', g.base);
-            r.step = step;
-            finish(r, step, prevAny ? prevAny.actual : null, prevAny ? prevAny.state : null);
-            out.push(r); prevOrder = r; prevAny = r;
-            return;
-        }
-        // SLIP level: one result per slip, then the order's view of them
-        var per = g.slips.map(function(s) {
-            var key = String(s.id), p = perSlipPrev[key];
-            // The first slip step starts from the slip itself (dispatch of THIS slip).
-            var start = p ? p.actual : (dfuDate_(s.created_at) || dfuDay_(s.slip_date));
-            var pState = p ? p.state : 'done';
-            var x = auto ? DFU_AUTO[step.code]({ order: g, slip: s, now: now }) : manual(step, 'SLIP', key);
-            x.slip = s;
-            finish(x, step, start, pState);
-            perSlipPrev[key] = x;
-            return x;
-        });
-        var agg = { step: step, slips: per, actual: null, detail: '' };
-        if (!per.length) agg.state = 'waiting';
-        else {
-            var cnt = function(f) { return per.filter(f).length; };
-            var fin = cnt(function(x) { return x.state === 'done' || x.state === 'late' || x.state === 'na'; });
-            agg.state = fin === per.length ? (per.some(function(x) { return x.state === 'late'; }) ? 'late' : per.every(function(x) { return x.state === 'na'; }) ? 'na' : 'done')
-                : per.some(function(x) { return x.state === 'overdue'; }) ? 'overdue'
-                : per.some(function(x) { return x.state === 'pending'; }) ? 'pending' : 'waiting';
-            if (fin === per.length) agg.actual = dfuMax_(per.map(function(x) { return x.actual; }));
-            agg.planned = dfuMax_(per.map(function(x) { return x.planned; }));
-            agg.lateBy = Math.max.apply(null, per.map(function(x) { return x.lateBy || 0; }));
-            agg.detail = fin + ' / ' + per.length + ' slip' + (per.length > 1 ? 's' : '') + ' done';
-        }
-        out.push(agg); prevAny = agg;
-    });
-    var cancelled = out.some(function(r) { return r.step.code === 'ORDER_STATUS' && r.state === 'na'; });
-    // A cancelled order has nothing left to do: what was not done is N/A, never overdue.
-    if (cancelled) out.forEach(function(r) {
-        if (r.state === 'done' || r.state === 'late') return;
-        r.state = 'na'; r.lateBy = 0;
-        (r.slips || []).forEach(function(x) { if (x.state !== 'done' && x.state !== 'late') { x.state = 'na'; x.lateBy = 0; } });
-    });
-    var cur = out.find(function(r) { return r.state !== 'done' && r.state !== 'late' && r.state !== 'na'; }) || null;
-    var over = out.filter(function(r) { return r.state === 'overdue'; });
-    return {
-        steps: out, current: cancelled ? null : cur, done: !cancelled && !cur, cancelled: cancelled,
-        overdue: !cancelled && over.length > 0, worstLate: over.reduce(function(m, r) { return Math.max(m, r.lateBy || 0); }, 0),
-        entryAt: out[0] ? out[0].actual : null,
-        dispatchAt: (out.find(function(r) { return r.step.code === 'DISPATCH'; }) || {}).actual || null
-    };
-}
-
-// ── Loading ─────────────────────────────────────────────────────────
-async function showDfuPanel() {
-    var r = session ? session.role : '';
-    if (['ADMIN', 'MD', 'PACKING_INCHARGE'].indexOf(r) < 0) { alert('Dispatch Follow-Up: Admin / MD / Packing Incharge only'); return; }
-    hideAllPanels();
-    document.getElementById('dfu-panel').style.display = 'block';
-    updateNavButtons('dfu-panel');
-    if (slipSyncInterval) { clearInterval(slipSyncInterval); slipSyncInterval = null; }
-    stopAutoSaveDraft();
-    document.getElementById('dfu-steps-btn').style.display = r === 'ADMIN' ? '' : 'none';
-    var f = document.getElementById('dfu-from'), t = document.getElementById('dfu-to');
-    if (!f.value) { var d = new Date(); d.setDate(d.getDate() - 60); f.value = frDateInput(d); }
-    if (!t.value) t.value = frDateInput(new Date());
-    // Reloaded when opened again after 2 minutes (the Verify / Packing work moves it on).
-    if (!_dfu.loadedAt || Date.now() - _dfu.loadedAt > 120000) dfuLoad(); else dfuRender();
-}
-async function dfuLoadSteps_() {
-    try {
-        var { data, error } = await supabaseClient.from('dfu_steps').select('*').order('sort_order').order('code');
-        if (error) throw error;
-        _dfu.missing = false;
-        if (data && data.length) _dfu.steps = data.map(function(s) {
-            return Object.assign({}, s, { doer_roles: s.doer_roles || [], doer_users: s.doer_users || [], tat_hours: Number(s.tat_hours) || 0 });
-        });
-    } catch (e) {
-        _dfu.missing = true; _dfu.steps = DFU_DEFAULT_STEPS.slice();
-        console.warn('[DFU] dfu_steps not read (run sql/PACKING_DISPATCH_FOLLOWUP_MIGRATION.sql):', e.message || e);
-    }
-}
-async function dfuLoad() {
-    var out = document.getElementById('dfu-out'), seq = ++_dfu.seq;
-    var from = document.getElementById('dfu-from').value, to = document.getElementById('dfu-to').value;
-    out.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:20px;">Loading orders, slips and steps…</p>';
-    try {
-        await dfuLoadSteps_();
-        var orders = await pkFetchPaged(function() {
-            var q = pkNbOrders(supabaseClient.from('orders').select('*').order('order_no', { ascending: true }));
-            if (from) q = q.gte('order_date', from);
-            if (to) q = q.lte('order_date', to);
-            return q;
-        });
-        if (seq !== _dfu.seq) return;
-        // NB SWITCH: Non-Bill orders are left out (the query asks for it too; this keeps a stale answer out)
-        if (pkNbOff()) orders = orders.filter(function(o) { return String(o.order_type || '').trim().toUpperCase() !== 'NB'; });
-        // Main orders (empty-quality sub-orders are left out, as on the Orders tab)
-        var byBase = {};
-        orders.forEach(function(o) {
-            if (!o.quality) return;
-            var b = dfuBase_(o.order_no);
-            if (!byBase[b]) byBase[b] = { base: b, subs: [], slips: [], party: o.party_name || '', orderBy: o.order_by || '', orderDate: o.order_date || '',
-                                         subDealer: o.sub_dealer_name || '', destination: o.deliver_destination || '', transport: o.transport_type || '', mob: o.mob || '' };
-            byBase[b].subs.push(o);
-        });
-        var subNos = orders.filter(function(o) { return o.quality; }).map(function(o) { return o.order_no; });
-        // Slips that carry any of these sub-orders
-        var items = subNos.length ? await pkSelectIn('packing_slip_items', 'slip_id, order_id', 'order_id', subNos) : [];
-        var slipIds = [], slipBases = {};
-        items.forEach(function(it) {
-            if (!it.slip_id) return;
-            var k = String(it.slip_id), b = dfuBase_(it.order_id);
-            if (slipIds.indexOf(it.slip_id) < 0) slipIds.push(it.slip_id);
-            (slipBases[k] = slipBases[k] || {})[b] = true;
-        });
-        var slips = slipIds.length ? await pkSelectIn('packing_slips', '*', 'id', slipIds) : [];
-        if (pkNbOff()) slips = slips.filter(function(x) { return !pkIsNbType_(x.packing_type); });   // NB SWITCH
-        // When the charges were saved (Verify › Save Rates): the newest time stamp on its rows
-        var chAt = {};
-        if (slipIds.length) {
-            try {
-                (await pkSelectIn('slip_charges', '*', 'slip_id', slipIds)).forEach(function(c) {
-                    var t = dfuMax_([c.updated_at, c.saved_at, c.created_at].map(dfuDate_)), k = String(c.slip_id);
-                    if (t && (!chAt[k] || t > chAt[k])) chAt[k] = t;
-                });
-            } catch (e) { console.warn('[DFU] slip_charges not read:', e.message || e); }
-        }
-        slips.forEach(function(s) {
-            s._chargesAt = chAt[String(s.id)] || null;
-            Object.keys(slipBases[String(s.id)] || {}).forEach(function(b) { if (byBase[b]) byBase[b].slips.push(s); });
-        });
-        Object.keys(byBase).forEach(function(b) {
-            byBase[b].slips.sort(function(x, y) { return String(x.slip_date || '').localeCompare(String(y.slip_date || '')) || (x.id - y.id); });
-        });
-        // Marks of the MANUAL steps
-        _dfu.marks = {};
-        if (!_dfu.missing) {
-            var refs = Object.keys(byBase).concat(slipIds.map(String));
-            try {
-                (refs.length ? await pkSelectIn('dfu_marks', '*', 'ref', refs) : []).forEach(function(m) { _dfu.marks[dfuKey_(m.level, m.ref, m.step_code)] = m; });
-            } catch (e) { console.warn('[DFU] dfu_marks not read:', e.message || e); }
-        }
-        if (seq !== _dfu.seq) return;
-        _dfu.groups = Object.keys(byBase).map(function(b) { return byBase[b]; });
-        _dfu.loadedAt = Date.now(); _dfu.ready = true;
-        dfuFillStepFilter_();
-        dfuRender();
-    } catch (e) {
-        if (seq !== _dfu.seq) return;
-        out.innerHTML = '<p style="text-align:center;color:var(--error);padding:20px;">Could not load: ' + escapeHtmlJs(e.message || String(e)) + '</p>';
-    }
-}
-function dfuActiveSteps_() { return _dfu.steps.filter(function(s) { return s.active !== false; }).sort(function(a, b) { return (a.sort_order - b.sort_order) || String(a.code).localeCompare(b.code); }); }
-function dfuFillStepFilter_() {
-    var sel = document.getElementById('dfu-step'), cur = sel.value;
-    sel.innerHTML = '<option value="">Any step</option>' + dfuActiveSteps_().map(function(s) {
-        return '<option value="' + escapeHtmlAttr(s.code) + '"' + (s.code === cur ? ' selected' : '') + '>' + escapeHtmlJs(s.label) + '</option>';
-    }).join('');
-}
-// May this user mark this step? (the server decides again in dfu_mark)
-function dfuCanDo_(step) {
-    if (!session || _dfu.missing || step.kind !== 'MANUAL') return false;
-    var r = String(session.role || '').toUpperCase();
-    if (r === 'ADMIN') return true;
-    if ((step.doer_roles || []).indexOf(r) < 0) return false;
-    var us = (step.doer_users || []).map(function(u) { return String(u).toLowerCase(); });
-    return !us.length || us.indexOf(String(session.username || '').toLowerCase()) >= 0;
-}
-
-// ── Showing ─────────────────────────────────────────────────────────
-var DFU_ST = {
-    done:    { t: 'Done',        c: '#166534', bg: '#dcfce7', bd: '#86efac', i: '✓' },
-    late:    { t: 'Done late',   c: '#9a3412', bg: '#ffedd5', bd: '#fdba74', i: '✓' },
-    na:      { t: 'N/A',         c: '#475569', bg: '#f1f5f9', bd: '#cbd5e1', i: '–' },
-    pending: { t: 'Pending',     c: '#1d4ed8', bg: '#dbeafe', bd: '#93c5fd', i: '●' },
-    overdue: { t: 'Overdue',     c: '#b91c1c', bg: '#fee2e2', bd: '#fca5a5', i: '!' },
-    waiting: { t: 'Waiting',     c: '#64748b', bg: '#f8fafc', bd: '#e2e8f0', i: '○' }
-};
-function dfuFmt_(d) {
-    if (!d) return '';
-    var m = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
-    return String(d.getDate()).padStart(2, '0') + '-' + m + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-}
-function dfuDur_(ms) {
-    ms = Math.abs(ms || 0);
-    var h = Math.floor(ms / DFU_HOUR), d = Math.floor(h / 24);
-    return d ? d + 'd ' + (h % 24) + 'h' : h ? h + 'h' : Math.max(1, Math.round(ms / 60000)) + 'm';
-}
-// Plan / actual line under a step
-function dfuWhen_(r, now) {
-    if (r.state === 'done' || r.state === 'late') return (r.actual ? dfuFmt_(r.actual) : 'Done') + (r.state === 'late' ? ' · late ' + dfuDur_(r.lateBy) : '');
-    if (r.state === 'na') return 'Not applicable';
-    if (r.state === 'overdue') return 'Late ' + dfuDur_(r.lateBy) + (r.planned ? ' (plan ' + dfuFmt_(r.planned) + ')' : '');
-    if (r.state === 'pending') return r.planned ? 'Due ' + (r.planned > now ? 'in ' + dfuDur_(r.planned - now) : 'now') + ' · ' + dfuFmt_(r.planned) : 'Pending';
-    return 'After the step before';
-}
-var _dfuRenderT = null;
-function dfuRenderSoon() { clearTimeout(_dfuRenderT); _dfuRenderT = setTimeout(dfuRender, 200); }
-function dfuMineIn_(w) {
-    return w.steps.some(function(r) {
-        if (!dfuCanDo_(r.step) || r.step.kind !== 'MANUAL') return false;
-        return r.slips ? r.slips.some(function(x) { return x.state === 'pending' || x.state === 'overdue'; }) : (r.state === 'pending' || r.state === 'overdue');
-    });
-}
-function dfuRender() {
-    var out = document.getElementById('dfu-out'), kp = document.getElementById('dfu-kpis'), bn = document.getElementById('dfu-banner');
-    if (!_dfu.ready) return;
-    var now = new Date(), steps = dfuActiveSteps_();
-    bn.innerHTML = _dfu.missing ? '<div class="dfu-note">Dispatch Follow-Up is not set up on the server yet, so the manual steps cannot be marked. Admin: run <b>sql/PACKING_DISPATCH_FOLLOWUP_MIGRATION.sql</b> in the Supabase SQL Editor. The automatic steps below are shown from the data already.</div>' : '';
-    var view = document.getElementById('dfu-view').value, stepF = document.getElementById('dfu-step').value;
-    var q = document.getElementById('dfu-q').value.trim().toUpperCase().split(/\s+/).filter(Boolean);
-    var all = _dfu.groups.map(function(g) { return { g: g, w: dfuCompute(g, steps, _dfu.marks, now) }; });
-    // KPIs over the whole loaded period
-    var open = all.filter(function(x) { return !x.w.done && !x.w.cancelled; });
-    var over = open.filter(function(x) { return x.w.overdue; });
-    var doneN = all.filter(function(x) { return x.w.done; }).length;
-    var disp = all.filter(function(x) { return x.w.entryAt && x.w.dispatchAt; }).map(function(x) { return x.w.dispatchAt - x.w.entryAt; });
-    var avg = disp.length ? disp.reduce(function(a, b) { return a + b; }, 0) / disp.length : 0;
-    var kpi = function(n, l, cls, val) { return '<button type="button" class="dfu-kpi ' + (cls || '') + '"' + (val ? ' onclick="dfuQuick(\'' + val + '\')"' : '') + '><b>' + n + '</b><span>' + l + '</span></button>'; };
-    var pipe = steps.map(function(s) {
-        var n = open.filter(function(x) { return x.w.current && x.w.current.step.code === s.code; }).length;
-        var o = open.filter(function(x) { return x.w.current && x.w.current.step.code === s.code && x.w.current.state === 'overdue'; }).length;
-        return '<button type="button" class="dfu-pipe' + (stepF === s.code ? ' on' : '') + '" onclick="dfuQuick(\'STEP:' + escapeHtmlAttr(s.code) + '\')" title="Orders now at this step">'
-            + '<span>' + escapeHtmlJs(s.label) + '</span><b>' + n + '</b>' + (o ? '<i>' + o + ' overdue</i>' : '') + '</button>';
-    }).join('<span class="dfu-arrow">›</span>');
-    kp.innerHTML = '<div class="dfu-kpis">' + kpi(all.length, 'Orders in period', '', 'ALL') + kpi(open.length, 'Open', '', 'OPEN')
-        + kpi(over.length, 'Overdue', over.length ? 'bad' : '', 'OVERDUE') + kpi(doneN, 'Completed', 'ok', 'DONE')
-        + kpi(disp.length ? dfuDur_(avg) : '—', 'Avg order → dispatch', '', '') + '</div>'
-        + '<div class="dfu-pipeline">' + pipe + '</div>';
-    // Filter
-    var list = all.filter(function(x) {
-        var w = x.w;
-        if (view === 'OPEN' && (w.done || w.cancelled)) return false;
-        if (view === 'OVERDUE' && !w.overdue) return false;
-        if (view === 'DONE' && !w.done) return false;
-        if (view === 'MINE' && !dfuMineIn_(w)) return false;
-        if (stepF && !(w.current && w.current.step.code === stepF)) return false;
-        if (q.length) {
-            var g = x.g, hay = [g.base, g.party, g.subDealer, g.destination, g.orderBy].concat(g.subs.map(function(o) { return o.order_no + ' ' + (o.quality || '') + ' ' + (o.item || ''); }))
-                .concat(g.slips.map(function(s) { return [s.slip_no, s.actual_invoice_no, s.tempo_no, s.chalan_no].join(' '); })).join(' ').toUpperCase();
-            if (!q.every(function(t) { return hay.indexOf(t) >= 0; })) return false;
-        }
-        return true;
-    });
-    var sort = document.getElementById('dfu-sort').value;
-    list.sort(function(a, b) {
-        if (sort === 'NEW') return String(b.g.orderDate).localeCompare(String(a.g.orderDate)) || b.g.base.localeCompare(a.g.base, undefined, { numeric: true });
-        if (sort === 'OLD') return String(a.g.orderDate).localeCompare(String(b.g.orderDate)) || a.g.base.localeCompare(b.g.base, undefined, { numeric: true });
-        return (b.w.overdue - a.w.overdue) || (b.w.worstLate - a.w.worstLate) || String(a.g.orderDate).localeCompare(String(b.g.orderDate));
-    });
-    _dfu.view = list;
-    if (!list.length) { out.innerHTML = '<p style="text-align:center;color:var(--text-muted);padding:24px;">No order matches.</p>'; return; }
-    var MAX = 150;
-    out.innerHTML = list.slice(0, MAX).map(function(x) { return dfuCardHtml_(x.g, x.w, now); }).join('')
-        + (list.length > MAX ? '<p style="text-align:center;color:var(--text-muted);padding:12px;">Showing the first ' + MAX + ' of ' + list.length + '. Narrow the dates or search.</p>' : '');
-}
-function dfuQuick(v) {
-    var vs = document.getElementById('dfu-view'), ss = document.getElementById('dfu-step');
-    if (v.indexOf('STEP:') === 0) { var c = v.slice(5); ss.value = ss.value === c ? '' : c; if (ss.value) vs.value = 'OPEN'; }
-    else { vs.value = v; ss.value = ''; }
-    dfuRender();
-}
-function dfuChip_(state, small) {
-    var s = DFU_ST[state] || DFU_ST.waiting;
-    return '<span class="dfu-chip' + (small ? ' sm' : '') + '" style="color:' + s.c + ';background:' + s.bg + ';border-color:' + s.bd + ';">' + s.t + '</span>';
-}
-function dfuCardHtml_(g, w, now) {
-    var open = !!_dfu.open[g.base];
-    var cur = w.current, head = w.cancelled ? dfuChip_('na') + ' <b class="dfu-cur">Order cancelled</b>'
-        : w.done ? dfuChip_('done') + ' <b class="dfu-cur">All steps done</b>'
-        : dfuChip_(cur.state) + ' <b class="dfu-cur">Now: ' + escapeHtmlJs(cur.step.label) + '</b>';
-    var os = w.steps.find(function(r) { return r.step.code === 'ORDER_STATUS'; });
-    var track = w.steps.map(function(r, i) {
-        var s = DFU_ST[r.state] || DFU_ST.waiting;
-        return '<div class="dfu-node ' + r.state + '" title="' + escapeHtmlAttr(r.step.label + ': ' + (r.detail || s.t) + (r.step.hint ? '\n' + r.step.hint : '')) + '">'
-            + '<div class="dfu-dot" style="background:' + s.bg + ';border-color:' + s.c + ';color:' + s.c + ';">' + (r.state === 'done' || r.state === 'late' ? '✓' : r.state === 'na' ? '–' : (i + 1)) + '</div>'
-            + '<div class="dfu-nl">' + escapeHtmlJs(r.step.label) + (r.step.kind === 'MANUAL' ? ' <i>manual</i>' : '') + '</div>'
-            + '<div class="dfu-nw" style="color:' + s.c + ';">' + escapeHtmlJs(dfuWhen_(r, now)) + '</div>'
-            + (r.detail ? '<div class="dfu-nd">' + escapeHtmlJs(r.detail) + '</div>' : '') + '</div>';
-    }).join('');
-    var h = '<div class="card dfu-card' + (w.overdue ? ' over' : w.done ? ' fin' : '') + '">'
-        + '<div class="dfu-head" onclick="dfuToggle(\'' + escapeHtmlAttr(g.base) + '\')">'
-        + '<div class="dfu-ttl"><b>Order ' + escapeHtmlJs(g.base) + '</b> · ' + escapeHtmlJs(g.party || '—')
-        + '<small>' + escapeHtmlJs([g.orderDate ? formatSlipDate(String(g.orderDate).slice(0, 10)) : '', g.subDealer, g.destination, g.orderBy ? 'by ' + g.orderBy : ''].filter(Boolean).join(' · ')) + '</small></div>'
-        + '<div class="dfu-hr">' + head + (os && os.flag ? ' <span class="dfu-chip" style="color:#854d0e;background:#fef9c3;border-color:#fde047;">' + escapeHtmlJs(os.flag) + '</span>' : '')
-        + (os && os.pct != null ? '<div class="dfu-bar" title="Packed ' + os.pct + '%"><span style="width:' + os.pct + '%"></span></div>' : '') + '</div>'
-        + '<span class="dfu-tg">' + (open ? '▾' : '▸') + '</span></div>'
-        + '<div class="dfu-track">' + track + '</div>';
-    if (open) h += dfuDetailHtml_(g, w, now);
-    return h + '</div>';
-}
-function dfuToggle(base) { _dfu.open[base] = !_dfu.open[base]; dfuRender(); }
-function dfuDetailHtml_(g, w, now) {
-    var h = '<div class="dfu-det">';
-    // Sub-orders
-    h += '<div class="dfu-sec">Sub-orders</div><div class="dfu-tw"><table class="dfu-t"><thead><tr><th>Order</th><th>Quality</th><th>Item</th><th>Qty</th><th>Packed</th><th>Pending</th><th>Status</th><th>Marka</th></tr></thead><tbody>'
-        + g.subs.map(function(o) {
-            var q = Number(o.quantity) || 0, pend = Number(o.pending_qty) || 0;
-            return '<tr><td><b>' + escapeHtmlJs(o.order_no) + '</b></td><td>' + escapeHtmlJs(o.quality || '') + '</td><td>' + escapeHtmlJs(o.item || '') + '</td><td>' + q + '</td><td>'
-                + (o.packed_qty != null ? o.packed_qty : q - pend) + '</td><td>' + pend + '</td><td>' + escapeHtmlJs(o.status || '') + '</td><td>' + escapeHtmlJs(o.private_marka || '') + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
-    // Order-level MANUAL steps (added later by the Admin)
-    var om = w.steps.filter(function(r) { return r.step.level === 'ORDER' && r.step.kind === 'MANUAL'; });
-    if (om.length) h += '<div class="dfu-sec">Order steps</div><div class="dfu-om">' + om.map(function(r) { return dfuActHtml_(r, 'ORDER', g.base, 'Order ' + g.base, now); }).join('') + '</div>';
-    // Slips × slip steps
-    var ss = w.steps.filter(function(r) { return r.step.level === 'SLIP'; });
-    h += '<div class="dfu-sec">Packing slips &amp; their steps</div>';
-    if (!g.slips.length) h += '<p class="dfu-empty">No packing slip has been made for this order yet.</p>';
-    else {
-        h += '<div class="dfu-tw"><table class="dfu-t"><thead><tr><th>Slip</th><th>Date</th><th>Tempo</th><th>Invoice</th><th>Qty / Wt</th>'
-            + ss.map(function(r) { return '<th>' + escapeHtmlJs(r.step.label) + (r.step.tat_hours ? '<small>TAT ' + r.step.tat_hours + 'h</small>' : '') + '</th>'; }).join('') + '</tr></thead><tbody>'
-            + g.slips.map(function(s, si) {
-                var pdf = s.full_pdf_link || s.pdf_link || '';
-                return '<tr><td><b>' + escapeHtmlJs(s.slip_no || s.id) + '</b><small>' + escapeHtmlJs(s.packing_type || '') + '</small>'
-                    + (pdf ? '<a href="' + escapeHtmlAttr(pdf) + '" target="_blank" onclick="return pkOpenSlipPdf_(event,\'' + escapeHtmlAttr(String(s.id)) + '\',\'full\');">PDF</a> ' : '')
-                    + (s.triplicate_pdf_link ? '<a href="' + escapeHtmlAttr(s.triplicate_pdf_link) + '" target="_blank" onclick="return pkOpenSlipPdf_(event,\'' + escapeHtmlAttr(String(s.id)) + '\',\'tri\');">TRI</a>' : '') + '</td>'
-                    + '<td>' + escapeHtmlJs(s.slip_date ? formatSlipDate(String(s.slip_date).slice(0, 10)) : '') + '</td>'
-                    + '<td>' + escapeHtmlJs(s.tempo_no || '') + '</td>'
-                    + '<td>' + escapeHtmlJs(s.actual_invoice_no || '—') + (s.chalan_no ? '<small>Chalan ' + escapeHtmlJs(s.chalan_no) + '</small>' : '') + '</td>'
-                    + '<td>' + escapeHtmlJs(String(s.total_qty != null ? s.total_qty : '')) + '<small>' + escapeHtmlJs(s.total_weight != null ? Number(s.total_weight).toFixed(2) + ' kg' : '') + '</small></td>'
-                    + ss.map(function(r) { return '<td>' + dfuActHtml_(r.slips[si], 'SLIP', String(s.id), 'Slip ' + (s.slip_no || s.id), now, r.step) + '</td>'; }).join('')
-                    + '</tr>';
-            }).join('') + '</tbody></table></div>';
-    }
-    h += '<div class="dfu-foot"><button type="button" class="fr-btn ghost" onclick="dfuHistory(\'' + escapeHtmlAttr(g.base) + '\')">History</button>'
-        + '<span>Planned time = the step before + TAT. Automatic steps follow the data; manual steps are marked here and logged.</span></div>';
-    return h + '</div>';
-}
-// One step cell: state + time, and for a MANUAL step the Done / N/A / Undo controls
-function dfuActHtml_(r, level, ref, what, now, step) {
-    step = step || r.step;
-    var h = '<div class="dfu-cell">' + dfuChip_(r.state, true) + '<div class="dfu-cw">' + escapeHtmlJs(dfuWhen_(r, now)) + '</div>';
-    if (step.kind !== 'MANUAL') return h + (r.detail ? '<div class="dfu-cd">' + escapeHtmlJs(r.detail) + '</div>' : '') + '</div>';
-    if (level === 'ORDER') h = '<div class="dfu-cell"><b>' + escapeHtmlJs(step.label) + '</b> ' + dfuChip_(r.state, true) + '<div class="dfu-cw">' + escapeHtmlJs(dfuWhen_(r, now)) + '</div>';
-    var m = r.mark, args = "'" + level + "','" + escapeHtmlAttr(ref) + "','" + escapeHtmlAttr(step.code) + "','" + escapeHtmlAttr(what) + "'";
-    if (m) {
-        h += '<div class="dfu-cd">' + escapeHtmlJs((m.done_by || '') + (m.remark ? ' · ' + m.remark : '')) + '</div>'
-            + (m.file_path ? '<button type="button" class="dfu-lk" onclick="dfuViewFile(\'' + escapeHtmlAttr(m.file_path) + '\')">View attachment</button>' : '');
-        var mine = session && (String(session.role).toUpperCase() === 'ADMIN' || (m.done_by && m.done_by === (session.fullName || session.username)));
-        if (mine && !_dfu.missing) h += '<button type="button" class="dfu-lk red" onclick="dfuUndo(' + args + ')">Undo</button>';
-    } else if (dfuCanDo_(step)) {
-        h += '<button type="button" class="dfu-do" onclick="dfuOpenMark(' + args + ')">Mark done</button>';
-    } else if (!_dfu.missing) {
-        h += '<div class="dfu-cd">Done by ' + escapeHtmlJs((step.doer_users && step.doer_users.length ? step.doer_users.join(', ') : (step.doer_roles || []).join(' / ')) || 'Admin') + '</div>';
-    }
-    return h + '</div>';
-}
-
-// ── Mark a step (the FMS "Done") ─────────────────────────────────────
-function dfuStep_(code) { return _dfu.steps.find(function(s) { return s.code === code; }); }
-function dfuModal_(html, wide) {
-    var ov = document.getElementById('dfu-modal');
-    if (!ov) {
-        ov = document.createElement('div'); ov.id = 'dfu-modal';
-        ov.addEventListener('click', function(e) { if (e.target === ov) dfuCloseModal(); });
-        document.addEventListener('keydown', function(e) { if (e.key === 'Escape' && ov.style.display === 'flex') dfuCloseModal(); });
-        document.body.appendChild(ov);
-    }
-    ov.innerHTML = '<div class="dfu-mb' + (wide ? ' wide' : '') + '">' + html + '</div>'; ov.style.display = 'flex';
-    return ov;
-}
-function dfuCloseModal() { var ov = document.getElementById('dfu-modal'); if (ov) ov.style.display = 'none'; }
-function dfuOpenMark(level, ref, code, what) {
-    var step = dfuStep_(code); if (!step) return;
-    var g = _dfu.groups.find(function(x) { return level === 'ORDER' ? x.base === ref : x.slips.some(function(s) { return String(s.id) === ref; }); });
-    var r = null;
-    if (g) {
-        var w = dfuCompute(g, dfuActiveSteps_(), _dfu.marks, new Date()), st = w.steps.find(function(x) { return x.step.code === code; });
-        r = st && (st.slips ? st.slips.find(function(x) { return String(x.slip.id) === ref; }) : st);
-    }
-    var late = r && r.planned && new Date() > r.planned;
-    dfuModal_('<h3>' + escapeHtmlJs(step.label) + '</h3><div class="dfu-ms">' + escapeHtmlJs(what) + (g ? ' · Order ' + escapeHtmlJs(g.base) + ' · ' + escapeHtmlJs(g.party || '') : '') + '</div>'
-        + (step.hint ? '<p class="dfu-mh">' + escapeHtmlJs(step.hint) + '</p>' : '')
-        + (r && r.planned ? '<div class="dfu-mp' + (late ? ' late' : '') + '">Planned ' + dfuFmt_(r.planned) + (late ? ' · late by ' + dfuDur_(new Date() - r.planned) : ' · on time') + '</div>' : '')
-        + (r && r.state === 'waiting' ? '<div class="dfu-mp late">The step before is not done yet. You can still mark this one.</div>' : '')
-        + '<label class="dfu-ml">Remark' + (step.needs_remark ? ' <b>*</b>' : ' (optional for Done, needed for N/A)') + '</label>'
-        + '<textarea id="dfu-m-rm" rows="3" placeholder="What was checked / agreed"></textarea>'
-        + '<label class="dfu-ml">Photo / PDF' + (step.needs_photo ? ' <b>*</b>' : ' (optional)') + '</label>'
-        + '<input type="file" id="dfu-m-file" accept="image/*,application/pdf">'
-        + '<div class="dfu-mf"><button type="button" class="fr-btn" id="dfu-m-done" onclick="dfuSaveMark(\'DONE\',\'' + level + '\',\'' + escapeHtmlAttr(ref) + '\',\'' + escapeHtmlAttr(code) + '\')">Mark done</button>'
-        + '<button type="button" class="fr-btn ghost" onclick="dfuSaveMark(\'NA\',\'' + level + '\',\'' + escapeHtmlAttr(ref) + '\',\'' + escapeHtmlAttr(code) + '\')" title="This step does not apply here (reason needed)">Not applicable</button>'
-        + '<button type="button" class="fr-btn ghost" onclick="dfuCloseModal()">Cancel</button></div>');
-    setTimeout(function() { var t = document.getElementById('dfu-m-rm'); if (t) t.focus(); }, 50);
-}
-async function dfuUploadFile_(level, ref, code, f) {
-    var blob = await vehShrinkImage(f);
-    var pdf = f.type === 'application/pdf';
-    var path = level.toLowerCase() + '/' + String(ref).replace(/[^A-Za-z0-9_-]/g, '_') + '/' + code + '_' + Date.now() + (pdf ? '.pdf' : '.jpg');
-    var up = await supabaseClient.storage.from(DFU_BUCKET).upload(path, blob, { contentType: pdf ? 'application/pdf' : 'image/jpeg', upsert: false });
-    if (up.error) throw new Error('Upload failed: ' + up.error.message);
-    return path;
-}
-async function dfuSaveMark(action, level, ref, code) {
-    var step = dfuStep_(code); if (!step) return;
-    var rm = (document.getElementById('dfu-m-rm').value || '').trim();
-    var f = document.getElementById('dfu-m-file').files[0] || null;
-    if (action === 'NA' && rm.length < 3) return alert('Write why this step does not apply (at least 3 letters).');
-    if (action === 'DONE' && step.needs_remark && rm.length < 3) return alert(step.label + ' needs a remark.');
-    if (action === 'DONE' && step.needs_photo && !f) return alert(step.label + ' needs a photo / PDF of the document.');
-    if (f && f.size > 15 * 1024 * 1024) return alert('That file is too big (over 15 MB).');
-    var btn = document.getElementById('dfu-m-done'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
-    try {
-        var path = f ? await dfuUploadFile_(level, ref, code, f) : null;
-        var { data, error } = await supabaseClient.rpc('dfu_mark', { p_level: level, p_ref: ref, p_step: code, p_action: action, p_remark: rm, p_file_path: path });
-        if (error) throw error;
-        if (data && data.success === false) throw new Error(data.error || 'Not saved');
-        dfuCloseModal();
-        showToast(step.label + (action === 'NA' ? ': marked not applicable' : ': done'));
-        await dfuReloadMarks_();
-    } catch (e) {
-        alert('Not saved:\n\n' + (e.message || e));
-        if (btn) { btn.disabled = false; btn.textContent = 'Mark done'; }
-    }
-}
-async function dfuUndo(level, ref, code, what) {
-    var step = dfuStep_(code); if (!step) return;
-    var why = prompt('Undo "' + step.label + '" for ' + what + '?\n\nReason:', '');
-    if (why == null) return;
-    if (why.trim().length < 3) return alert('Write the reason (at least 3 letters).');
-    try {
-        var { data, error } = await supabaseClient.rpc('dfu_mark', { p_level: level, p_ref: ref, p_step: code, p_action: 'UNDO', p_remark: why.trim(), p_file_path: null });
-        if (error) throw error;
-        if (data && data.success === false) throw new Error(data.error || 'Not saved');
-        showToast(step.label + ': undone');
-        await dfuReloadMarks_();
-    } catch (e) { alert('Not undone:\n\n' + (e.message || e)); }
-}
-// After a mark: read the marks again (fast) instead of the whole period.
-async function dfuReloadMarks_() {
-    var refs = _dfu.groups.map(function(g) { return g.base; });
-    _dfu.groups.forEach(function(g) { g.slips.forEach(function(s) { refs.push(String(s.id)); }); });
-    refs = refs.filter(function(v, i) { return refs.indexOf(v) === i; });
-    try {
-        var rows = refs.length ? await pkSelectIn('dfu_marks', '*', 'ref', refs) : [];
-        _dfu.marks = {};
-        rows.forEach(function(m) { _dfu.marks[dfuKey_(m.level, m.ref, m.step_code)] = m; });
-    } catch (e) { console.warn('[DFU] marks reload failed:', e.message || e); }
-    dfuRender();
-}
-async function dfuViewFile(path) {
-    try {
-        var { data, error } = await supabaseClient.storage.from(DFU_BUCKET).createSignedUrl(path, 300);
-        if (error) throw error;
-        window.open(data.signedUrl, '_blank', 'noopener');
-    } catch (e) { alert('The attachment could not be opened: ' + (e.message || e)); }
-}
-
-// ── History of one order: what the data says + every mark change ─────
-async function dfuHistory(base) {
-    var g = _dfu.groups.find(function(x) { return x.base === base; }); if (!g) return;
-    var ev = [];
-    g.subs.forEach(function(o) { ev.push({ at: dfuDate_(o.created_at) || dfuDay_(o.order_date), t: 'Order ' + o.order_no + ' entered', d: [o.quality, o.item, o.quantity + ' qty', o.order_by ? 'by ' + o.order_by : ''].filter(Boolean).join(' · ') }); });
-    g.slips.forEach(function(s) {
-        ev.push({ at: dfuDate_(s.created_at) || dfuDay_(s.slip_date), t: 'Packing slip ' + (s.slip_no || s.id) + ' made', d: [s.packing_type, s.tempo_no, s.prepared_by_name ? 'by ' + s.prepared_by_name : ''].filter(Boolean).join(' · ') });
-        if (s._chargesAt) ev.push({ at: s._chargesAt, t: 'Rates saved for slip ' + (s.slip_no || s.id), d: s.total_amount != null ? '₹ ' + s.total_amount : '' });
-        if (s.after_invoice_datetime) ev.push({ at: dfuDate_(s.after_invoice_datetime), t: 'Invoice entered for slip ' + (s.slip_no || s.id), d: [s.actual_invoice_no, s.after_invoice_verifier].filter(Boolean).join(' · ') });
-    });
-    var logs = [];
-    if (!_dfu.missing) {
-        try {
-            var refs = [base].concat(g.slips.map(function(s) { return String(s.id); }));
-            logs = await pkSelectIn('dfu_mark_log', '*', 'ref', refs);
-        } catch (e) { console.warn('[DFU] log not read:', e.message || e); }
-    }
-    var slipNo = function(ref) { var s = g.slips.find(function(x) { return String(x.id) === String(ref); }); return s ? 'slip ' + (s.slip_no || s.id) : 'order ' + ref; };
-    logs.forEach(function(l) {
-        var st = dfuStep_(l.step_code);
-        ev.push({ at: dfuDate_(l.at), t: (st ? st.label : l.step_code) + ' · ' + (l.action === 'DONE' ? 'done' : l.action === 'NA' ? 'not applicable' : 'undone') + ' (' + slipNo(l.ref) + ')',
-                  d: [l.by_name, l.remark].filter(Boolean).join(' · '), file: l.file_path, undo: l.action === 'UNDO' });
-    });
-    ev = ev.filter(function(e) { return e.at; }).sort(function(a, b) { return b.at - a.at; });
-    dfuModal_('<h3>History · Order ' + escapeHtmlJs(base) + '</h3><div class="dfu-ms">' + escapeHtmlJs(g.party || '') + '</div>'
-        + '<div class="dfu-hist">' + (ev.length ? ev.map(function(e) {
-            return '<div class="' + (e.undo ? 'u' : '') + '"><span>' + dfuFmt_(e.at) + '</span><b>' + escapeHtmlJs(e.t) + '</b>' + (e.d ? '<small>' + escapeHtmlJs(e.d) + '</small>' : '')
-                + (e.file ? ' <button type="button" class="dfu-lk" onclick="dfuViewFile(\'' + escapeHtmlAttr(e.file) + '\')">attachment</button>' : '') + '</div>';
-        }).join('') : '<p class="dfu-empty">Nothing yet.</p>') + '</div>'
-        + '<div class="dfu-mf"><button type="button" class="fr-btn ghost" onclick="dfuCloseModal()">Close</button></div>');
-}
-
-// ── CSV of what is on screen ──────────────────────────────────────────
-function dfuExportCsv() {
-    var list = _dfu.view || [];
-    if (!list.length) { alert('Nothing to export.'); return; }
-    var now = new Date(), steps = dfuActiveSteps_();
-    var rows = [['Order', 'Party', 'Order Date', 'Sub-orders', 'Slips', 'Current Step', 'Current State', 'Overdue']
-        .concat([].concat.apply([], steps.map(function(s) { return [s.label + ' State', s.label + ' Planned', s.label + ' Actual', s.label + ' Detail']; })))];
-    list.forEach(function(x) {
-        var g = x.g, w = dfuCompute(g, steps, _dfu.marks, now);
-        rows.push([g.base, g.party, g.orderDate, g.subs.map(function(o) { return o.order_no; }).join(' '), g.slips.map(function(s) { return s.slip_no; }).join(' '),
-            w.cancelled ? 'CANCELLED' : w.done ? 'ALL DONE' : w.current.step.label, w.current ? (DFU_ST[w.current.state] || {}).t : '', w.overdue ? 'YES' : '']
-            .concat([].concat.apply([], w.steps.map(function(r) { return [(DFU_ST[r.state] || {}).t || r.state, dfuFmt_(r.planned), dfuFmt_(r.actual), r.detail || '']; }))));
-    });
-    var csv = rows.map(function(r) { return r.map(frCsvCell).join(','); }).join('\n');
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
-    a.download = 'Dispatch_FollowUp_' + frDateInput(new Date()) + '.csv';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function() { URL.revokeObjectURL(a.href); }, 4000);
-}
-
-// ── Step Settings (Admin) ──────────────────────────────────────────────
-function dfuOpenSettings() {
-    if (!session || session.role !== 'ADMIN') return alert('Step Settings: Admin only');
-    if (_dfu.missing) return alert('Run sql/PACKING_DISPATCH_FOLLOWUP_MIGRATION.sql first.');
-    var rows = _dfu.steps.slice().sort(function(a, b) { return a.sort_order - b.sort_order; });
-    var rowHtml = function(s, isNew) {
-        var auto = s.kind === 'AUTO';
-        return '<tr data-code="' + escapeHtmlAttr(s.code || '') + '"' + (isNew ? ' data-new="1"' : '') + '>'
-            + '<td>' + (isNew ? '<input class="dfu-s-code" placeholder="CODE" style="width:90px;">' : '<b>' + escapeHtmlJs(s.code) + '</b><small>' + (auto ? 'automatic' : 'manual') + '</small>') + '</td>'
-            + '<td><input class="dfu-s-label" value="' + escapeHtmlAttr(s.label || '') + '"><input class="dfu-s-hint" placeholder="What it means" value="' + escapeHtmlAttr(s.hint || '') + '"></td>'
-            + '<td>' + (auto ? escapeHtmlJs(s.level) + '<input type="hidden" class="dfu-s-level" value="' + s.level + '">' : '<select class="dfu-s-level"><option value="SLIP"' + (s.level !== 'ORDER' ? ' selected' : '') + '>Slip</option><option value="ORDER"' + (s.level === 'ORDER' ? ' selected' : '') + '>Order</option></select>') + '</td>'
-            + '<td><input type="number" class="dfu-s-sort" value="' + (s.sort_order != null ? s.sort_order : 100) + '" style="width:60px;"></td>'
-            + '<td><input type="number" min="0" class="dfu-s-tat" value="' + (s.tat_hours != null ? s.tat_hours : 24) + '" style="width:64px;"></td>'
-            + '<td>' + (auto ? '<small>from the data</small>' : DFU_ROLES.map(function(r) { return '<label class="dfu-s-cb"><input type="checkbox" class="dfu-s-role" value="' + r[0] + '"' + ((s.doer_roles || []).indexOf(r[0]) >= 0 ? ' checked' : '') + '>' + r[1] + '</label>'; }).join('')
-                + '<input class="dfu-s-users" placeholder="only these usernames (comma), empty = anyone above" value="' + escapeHtmlAttr((s.doer_users || []).join(', ')) + '">') + '</td>'
-            + '<td>' + (auto ? '' : '<label class="dfu-s-cb"><input type="checkbox" class="dfu-s-rm"' + (s.needs_remark ? ' checked' : '') + '>Remark</label><label class="dfu-s-cb"><input type="checkbox" class="dfu-s-ph"' + (s.needs_photo ? ' checked' : '') + '>Photo</label>') + '</td>'
-            + '<td><label class="dfu-s-cb"><input type="checkbox" class="dfu-s-on"' + (s.active !== false ? ' checked' : '') + '>On</label></td></tr>';
-    };
-    dfuModal_('<h3>Step Settings</h3><div class="dfu-ms">Order of the steps, TAT (hours after the step before), who does a manual step and what it needs. A step is never deleted: switch it off. New manual steps can be added.</div>'
-        + '<div class="dfu-tw"><table class="dfu-t dfu-set"><thead><tr><th>Code</th><th>Label / hint</th><th>Level</th><th>Order</th><th>TAT h</th><th>Doer</th><th>Needs</th><th>Active</th></tr></thead><tbody id="dfu-set-body">'
-        + rows.map(function(s) { return rowHtml(s, false); }).join('') + '</tbody></table></div>'
-        + '<div class="dfu-mf"><button type="button" class="fr-btn ghost" id="dfu-set-add">+ Add manual step</button><span style="flex:1"></span>'
-        + '<button type="button" class="fr-btn" onclick="dfuSaveSettings()">Save steps</button><button type="button" class="fr-btn ghost" onclick="dfuCloseModal()">Cancel</button></div>', true);
-    document.getElementById('dfu-set-add').onclick = function() {
-        var tb = document.getElementById('dfu-set-body'), tmp = document.createElement('tbody');
-        tmp.innerHTML = rowHtml({ kind: 'MANUAL', level: 'SLIP', sort_order: 100, tat_hours: 24, doer_roles: ['ADMIN', 'MD', 'PACKING_INCHARGE'], active: true }, true);
-        tb.appendChild(tmp.firstChild);
-    };
-}
-async function dfuSaveSettings() {
-    var out = [], bad = '';
-    document.querySelectorAll('#dfu-set-body tr').forEach(function(tr) {
-        var q = function(c) { return tr.querySelector(c); };
-        var code = tr.dataset.new ? (q('.dfu-s-code').value || '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_') : tr.dataset.code;
-        var label = (q('.dfu-s-label').value || '').trim();
-        if (tr.dataset.new && !code && !label) return;
-        if (!code || !label) { bad = 'Every step needs a code and a label.'; return; }
-        if (tr.dataset.new && _dfu.steps.some(function(s) { return s.code === code; })) { bad = 'The code ' + code + ' already exists.'; return; }
-        var roles = [].map.call(tr.querySelectorAll('.dfu-s-role:checked'), function(c) { return c.value; });
-        var users = q('.dfu-s-users') ? q('.dfu-s-users').value.split(',').map(function(u) { return u.trim(); }).filter(Boolean) : [];
-        var cur = dfuStep_(code) || {};
-        out.push({ code: code, label: label, hint: (q('.dfu-s-hint').value || '').trim(), level: q('.dfu-s-level').value,
-                   sort_order: parseInt(q('.dfu-s-sort').value, 10) || 100, tat_hours: Math.max(0, Number(q('.dfu-s-tat').value) || 0),
-                   doer_roles: q('.dfu-s-users') ? (roles.length ? roles : ['ADMIN']) : (cur.doer_roles || ['ADMIN']), doer_users: q('.dfu-s-users') ? users : (cur.doer_users || []),
-                   needs_remark: q('.dfu-s-rm') ? q('.dfu-s-rm').checked : false, needs_photo: q('.dfu-s-ph') ? q('.dfu-s-ph').checked : false,
-                   active: q('.dfu-s-on').checked });
-    });
-    if (bad) return alert(bad);
-    try {
-        var { data, error } = await supabaseClient.rpc('dfu_save_steps', { p_rows: out });
-        if (error) throw error;
-        if (data && data.success === false) throw new Error(data.error || 'Not saved');
-        dfuCloseModal();
-        showToast('Steps saved (' + (data && data.changed != null ? data.changed : 0) + ' changed)');
-        await dfuLoadSteps_(); dfuFillStepFilter_(); dfuRender();
-    } catch (e) { alert('Not saved:\n\n' + (e.message || e)); }
-}
-
 function hideAllPanels() {
     ['packing-slip-form','verification-panel','order-panel',
-     'vehicle-panel','pack-orders-panel','pdf-repair-panel','reports-panel','settings-panel',
-     'party-master-panel','quality-master-panel','shifting-panel','freight-panel','labour-panel','dfu-panel','tempo-bill-panel','approve-ps-panel','bag-issue-panel'
+     'vehicle-panel','pack-orders-panel','dispatch-plan-panel','my-slips-panel','pdf-repair-panel','reports-panel','settings-panel',
+     'party-master-panel','quality-master-panel','shifting-panel','freight-panel','labour-panel','tempo-bill-panel','approve-ps-panel','bag-issue-panel'
     ].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -22126,6 +21451,8 @@ var PK_TABS = [
     { key: 'PK_TAB_PARTIES',   btn: 'partyNavBtn',      panel: 'party-master-panel', show: 'showPartyMasterPanel', def: 'NO_DE' },
     { key: 'PK_TAB_QUALITY',   btn: 'qualityNavBtn',    panel: 'quality-master-panel', show: 'showQualityMasterPanel', def: 'NO_DE' },
     { key: 'PK_TAB_QUICKPACK', btn: 'packOrdersNavBtn', panel: 'pack-orders-panel',  show: 'showPackOrdersPanel',  def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
+    { key: 'PK_TAB_DISPATCHPLAN', btn: 'dispatchPlanNavBtn', panel: 'dispatch-plan-panel', show: 'showDispatchPlanPanel', def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
+    { key: 'PK_TAB_MYSLIPS', btn: 'mySlipsNavBtn', panel: 'my-slips-panel', show: 'showMySlipsPanel', def: ['ADMIN', 'PACKING_INCHARGE', 'DATA_ENTRY'] },
     { key: 'PK_TAB_VEHICLES',  btn: 'vehicleNavBtn',    panel: 'vehicle-panel',      show: 'showVehiclePanel',     def: 'ALL' },
     { key: 'PK_TAB_SHIFTING',  btn: 'shiftNavBtn',      panel: 'shifting-panel',     show: 'showShiftingPanel',    def: 'ALL' },
     // Fix PDFs: Packing Incharge too since 2026-12-04, for the Custom PDF section only (the repair part stays Admin / MD)
@@ -22134,15 +21461,14 @@ var PK_TABS = [
     { key: 'PK_TAB_FREIGHT',   btn: 'freightNavBtn',    panel: 'freight-panel',      show: 'showFreightPanel',     def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_TEMPOBILL', btn: 'tempoBillNavBtn',  panel: 'tempo-bill-panel',   show: 'showTempoBillPanel',   def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_LABOUR',    btn: 'labourNavBtn',     panel: 'labour-panel',       show: 'showLabourPanel',      def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
-    { key: 'PK_TAB_DFU',       btn: 'dfuNavBtn',        panel: 'dfu-panel',          show: 'showDfuPanel',         def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_BAGISSUE',  btn: 'bagNavBtn',        panel: 'bag-issue-panel',    show: 'showBagIssuePanel',    def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_SETTINGS',  btn: 'settingsNavBtn',   panel: 'settings-panel',     show: 'showSettingsPanel',    def: ['ADMIN', 'MD'] }   // MD: view only (SETTINGS VIEW ONLY)
 ];
 var PK_TAB_TITLES = {   // header line per open tab (keep in step with the nav button names)
     'packing-slip-form': 'PACKING SLIP', 'verification-panel': 'VERIFY', 'order-panel': 'ORDERS', 'party-master-panel': 'PARTIES',
-    'quality-master-panel': 'BRAND MASTER', 'pack-orders-panel': 'QUICK PACK', 'vehicle-panel': 'VEHICLES', 'shifting-panel': 'SHIFTING',
+    'quality-master-panel': 'BRAND MASTER', 'pack-orders-panel': 'QUICK PACK', 'dispatch-plan-panel': 'DISPATCH-PLAN', 'my-slips-panel': 'MY PACKING SLIPS', 'vehicle-panel': 'VEHICLES', 'shifting-panel': 'SHIFTING',
     'pdf-repair-panel': 'FIX PDFS', 'reports-panel': 'REPORTS', 'freight-panel': 'FREIGHT', 'tempo-bill-panel': 'TEMPO-BILL',
-    'labour-panel': 'LABOUR', 'dfu-panel': 'DISPATCH FOLLOW-UP', 'bag-issue-panel': 'BAG ISSUE', 'settings-panel': 'SETTINGS'
+    'labour-panel': 'LABOUR', 'bag-issue-panel': 'BAG ISSUE', 'settings-panel': 'SETTINGS'
 };
 function pkTabOn_(key) {
     var t = PK_TABS.find(function (x) { return x.key === key; });
@@ -22447,6 +21773,515 @@ function renderPackOrderTable() {
     btn.disabled = true; // user must check at least one row
     skFillQuickPack_();
 }
+
+// ═════════════════════════════════════════════════════════════════
+// MY PACKING SLIPS + LOADING STAR RATING (2026-12-30, tab key PK_TAB_MYSLIPS, panel #my-slips-panel, sql/PACKING_PS_RATING_MIGRATION.sql)
+//   * Data Entry, before a request goes to the Packing Incharge: the popup "PLEASE GIVE ME 5 STAR RATING FOR FAST LOADING" with Send for Approve
+//     (msSendAsk_, called by apsSubmitFromForm_);
+//   * Packing Incharge, at the final Approve: while the slip is saved and its PDF made, a popup asks how many marks (1-5 gold stars, Confirm Rating)
+//     the loading supervisor (the Data Entry user who made the request) gets (msRatePopup_, called by apsApprove; the stars are saved by
+//     ps_request_rate_save once the request is approved, a failed save is tried again);
+//   * the tab: every request of the Data Entry user (Admin / MD / Packing Incharge: any Data Entry user, user filter) as a card with the stars given,
+//     the approved slip (no. + PDF) and a pipeline Quick Pack > Submit > Approved with time stamps. SCORE = the speed of the user's own step
+//     (Quick Pack to Submit): inside the free minutes 100, then every started extra hour costs points (60 min free, 25 points an hour, set in
+//     packing.ps_score_cfg and worked out by the database). A request that did not start as a Quick Pack draft has no start time = no score.
+// A new figure on the card = one line in msCard_.
+// ═════════════════════════════════════════════════════════════════
+var MS = { rows: [], users: [], user: '', days: 60, busy: false, loaded: false, sig: '', timer: null, cfg: { freeMinutes: 60, perHour: 25, max: 100 }, canAll: false, err: '' };
+function msEsc_(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function msStarSvg_(on, size) {
+    var s = size || 22;
+    return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5 6.1 20.7l1.2-6.6L2.5 9.5l6.6-.9z" fill="' + (on ? 'url(#msGoldG)' : '#e2e8f0') + '" stroke="' + (on ? '#b7791f' : '#cbd5e1') + '" stroke-width="1" stroke-linejoin="round"/></svg>';
+}
+function msDefs_() {
+    if (document.getElementById('msGoldSvg')) return;
+    var d = document.createElement('div'); d.id = 'msGoldSvg'; d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+    d.innerHTML = '<svg width="0" height="0"><defs><linearGradient id="msGoldG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".45" stop-color="#f5b301"/><stop offset="1" stop-color="#b7791f"/></linearGradient></defs></svg>';
+    document.body.appendChild(d);
+}
+function msStars_(n, size) { var h = ''; for (var i = 1; i <= 5; i++) h += msStarSvg_(i <= n, size); return h; }
+function msMins_(m) { if (m == null) return '—'; m = Math.round(Number(m)); if (!isFinite(m)) return '—'; var h = Math.floor(m / 60), r = m % 60; return h ? h + ' h ' + ('0' + r).slice(-2) + ' m' : r + ' m'; }
+function msWhen_(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso); if (isNaN(d)) return '—';
+    var p = function (n) { return ('0' + n).slice(-2); };
+    return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function msCss_() {
+    if (document.getElementById('msCss')) return;
+    var s = document.createElement('style'); s.id = 'msCss';
+    s.textContent = [
+        '.ms-ov{position:fixed;inset:0;z-index:3000;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(3px)}',
+        '.ms-pop{background:#fff;border-radius:18px;max-width:520px;width:100%;padding:26px 22px 22px;text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.4)}',
+        '.ms-pop h2{font-size:24px;line-height:1.25;font-weight:900;color:#0f172a;margin:0 0 10px;letter-spacing:.01em}',
+        '.ms-pop p{font-size:13px;color:#64748b;margin:0 0 14px}',
+        '.ms-big{display:flex;justify-content:center;gap:6px;margin:6px 0 16px}',
+        '.ms-big button{border:0;background:none;padding:2px;cursor:pointer;transition:transform .12s}',
+        '.ms-big button:hover{transform:scale(1.12)}.ms-big button.on{transform:scale(1.08)}',
+        '.ms-btn{border:0;border-radius:12px;padding:13px 22px;font-size:15px;font-weight:800;cursor:pointer;background:var(--primary,#4f46e5);color:#fff;min-width:170px}',
+        '.ms-btn[disabled]{opacity:.4;cursor:default}',
+        '.ms-btn.ghost{background:#eef2ff;color:#3730a3;min-width:0;padding:10px 16px;font-size:13px;margin-left:8px}',
+        '.ms-top{display:flex;gap:12px;align-items:center;flex-wrap:wrap}',
+        '.ms-kpi{border:1px solid #e2e8f0;border-radius:10px;padding:7px 12px;background:#f8fafc;min-width:110px}',
+        '.ms-kpi span{display:block;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.03em}.ms-kpi b{font-size:20px;color:#0f172a}',
+        '.ms-filter{display:grid;grid-template-columns:1fr 150px;gap:8px;align-items:end}',
+        '.ms-filter label{font-size:10px;font-weight:700;color:var(--primary,#4f46e5);display:block;margin-bottom:2px}',
+        '.ms-filter select{width:100%;padding:8px;font-size:13px;border:1.5px solid #cbd5e1;border-radius:8px;font-weight:600}',
+        '.ms-card{border:1px solid #e2e8f0;border-left:5px solid var(--ms-c,#94a3b8);border-radius:12px;background:#fff;padding:12px 14px;margin-top:10px}',
+        '.ms-hd{display:flex;gap:10px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}',
+        '.ms-no{font-weight:900;font-size:14px;color:#0f172a}.ms-pty{font-size:12px;color:#475569;font-weight:600}',
+        '.ms-pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:10px;font-weight:800;color:#fff;background:#94a3b8}',
+        '.ms-pill.ok{background:#16a34a}.ms-pill.wait{background:#d97706}',
+        '.ms-rate{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:11px;color:#64748b;font-weight:600}',
+        '.ms-rate .ms-st{display:flex;gap:1px}',
+        '.ms-pipe{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:6px;align-items:start;margin-top:12px}',
+        '@media(max-width:620px){.ms-pipe{grid-template-columns:1fr}.ms-link{flex-direction:row!important;justify-content:flex-start}}',
+        '.ms-step{border:1px solid #e2e8f0;border-radius:10px;padding:7px 9px;background:#f8fafc;font-size:11px;color:#475569}',
+        '.ms-step b{display:block;font-size:11px;color:#0f172a;text-transform:uppercase;letter-spacing:.03em}',
+        '.ms-step.done{border-color:#bbf7d0;background:#f0fdf4}.ms-step.wait{border-color:#fde68a;background:#fffbeb}',
+        '.ms-step i{font-style:normal;font-weight:800;color:#0f172a;display:block;font-size:12px;margin-top:2px}',
+        '.ms-link{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#64748b;padding:0 2px;min-width:62px;text-align:center}',
+        '.ms-link em{font-style:normal;border-radius:99px;padding:1px 8px;color:#fff;background:var(--ms-c,#94a3b8);margin-top:2px}',
+        '.ms-score{margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:#475569}',
+        '.ms-score .n{font-size:26px;font-weight:900;line-height:1;color:var(--ms-c,#94a3b8)}',
+        '.ms-score .ded{font-weight:800;color:#dc2626}'
+    ].join('');
+    document.head.appendChild(s);
+}
+function msColor_(s) { return s == null ? '#94a3b8' : s >= 80 ? '#16a34a' : s >= 50 ? '#d97706' : '#dc2626'; }
+
+// ── 1. Data Entry: asked before the request is sent ──
+function msSendAsk_() {
+    return new Promise(function (resolve) {
+        msCss_(); msDefs_();
+        var ov = document.createElement('div'); ov.className = 'ms-ov'; ov.id = 'msSendOv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+        ov.innerHTML = '<div class="ms-pop"><div class="ms-big" style="margin:0 0 12px;pointer-events:none">' + msStars_(5, 40) + '</div>' +
+            '<h2>PLEASE GIVE ME 5 STAR RATING FOR FAST LOADING</h2>' +
+            '<p>Your Quick Pack slip goes to the Packing Incharge. When it is approved you get your stars.</p>' +
+            '<button type="button" class="ms-btn" id="msSendGo">Send for Approve</button><button type="button" class="ms-btn ghost" id="msSendBack">Back</button></div>';
+        var done = function (v) { document.removeEventListener('keydown', key, true); ov.remove(); resolve(v); };
+        var key = function (e) { if (e.key === 'Escape') { e.preventDefault(); done(false); } };
+        document.addEventListener('keydown', key, true);
+        ov.querySelector('#msSendGo').onclick = function () { done(true); };
+        ov.querySelector('#msSendBack').onclick = function () { done(false); };
+        document.body.appendChild(ov);
+        ov.querySelector('#msSendGo').focus();
+    });
+}
+
+// ── 2. Packing Incharge: asked while the final submit saves the slip and makes the PDF ──
+// returns { p: Promise<stars>, close() }; the popup stays until close() (compulsory: there is no way to skip it)
+function msRatePopup_(who, reqNo) {
+    msCss_(); msDefs_();
+    var ov = document.createElement('div'); ov.className = 'ms-ov'; ov.id = 'msRateOv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+    ov.innerHTML = '<div class="ms-pop"><h2>APP ISS PACKING SLIP KO COMPLETE KARNE WALE LOADING SUPERVISOR KO KITNE MARKS DOGE</h2>' +
+        '<p>' + (who ? 'Loading supervisor: <b>' + msEsc_(who) + '</b>' : '') + (reqNo ? ' &middot; ' + msEsc_(reqNo) : '') + '</p>' +
+        '<div class="ms-big" id="msRStars"></div>' +
+        '<div id="msRMsg" style="font-size:12px;color:#64748b;min-height:18px;margin-bottom:10px">Tap a star, then Confirm Rating. The slip is being saved meanwhile.</div>' +
+        '<button type="button" class="ms-btn" id="msRGo" disabled>Confirm Rating</button></div>';
+    var sel = 0, resolveP, p = new Promise(function (ok) { resolveP = ok; }), done = false;
+    var paint = function (hov) {
+        var h = '', n = hov || sel;
+        for (var i = 1; i <= 5; i++) h += '<button type="button" data-n="' + i + '" class="' + (i <= sel ? 'on' : '') + '" aria-label="' + i + ' star">' + msStarSvg_(i <= n, 52) + '</button>';
+        ov.querySelector('#msRStars').innerHTML = h;
+    };
+    paint(0);
+    var starsBox = ov.querySelector('#msRStars');
+    starsBox.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button[data-n]') : null; if (!b || done) return;
+        sel = +b.getAttribute('data-n'); paint(0);
+        ov.querySelector('#msRGo').disabled = false; ov.querySelector('#msRGo').textContent = 'Confirm Rating: ' + sel + (sel === 1 ? ' star' : ' stars');
+    });
+    starsBox.addEventListener('mouseover', function (e) { var b = e.target.closest ? e.target.closest('button[data-n]') : null; if (b && !done) paint(+b.getAttribute('data-n')); });
+    starsBox.addEventListener('mouseleave', function () { if (!done) paint(0); });
+    ov.querySelector('#msRGo').onclick = function () {
+        if (!sel || done) return; done = true;
+        this.disabled = true; this.textContent = 'Rating confirmed: ' + sel + (sel === 1 ? ' star' : ' stars');
+        ov.querySelector('#msRMsg').textContent = 'Thank you. Finishing the slip...';
+        starsBox.style.pointerEvents = 'none';
+        resolveP(sel);
+    };
+    document.body.appendChild(ov);
+    return {
+        p: p,
+        say: function (t) { var m = ov.querySelector('#msRMsg'); if (m) m.textContent = t; },
+        close: function () { try { ov.remove(); } catch (e) {} }
+    };
+}
+// the stars are saved once the request is approved; tried three times, the answer says whether it stuck
+async function msRateSave_(id, stars) {
+    var last = '';
+    for (var t = 0; t < 3; t++) {
+        try {
+            var res = await supabaseClient.rpc('ps_request_rate_save', { p_id: id, p_stars: stars });
+            if (res.error) throw res.error;
+            if (res.data && res.data.success) return { ok: true, stars: res.data.stars, already: !!res.data.already };
+            last = (res.data && res.data.error) || 'not saved';
+            if (/NOT_ALLOWED|NOT_APPROVED|NOT_FOUND/.test(last)) break;
+        } catch (e) {
+            last = (e && e.message) || String(e);
+            if (/PGRST202|42883|Could not find the function|schema cache/i.test(last + ' ' + ((e && e.code) || ''))) return { ok: false, error: 'The rating needs sql/PACKING_PS_RATING_MIGRATION.sql (Admin, in the Supabase SQL Editor).' };
+        }
+        await new Promise(function (ok) { setTimeout(ok, 700); });
+    }
+    return { ok: false, error: last };
+}
+
+// ── 3. the tab ──
+function msCanAll_() { return MS.canAll || (session && ['ADMIN', 'MD', 'PACKING_INCHARGE'].indexOf(String(session.role || '').toUpperCase()) >= 0); }
+function showMySlipsPanel() {
+    hideAllPanels();
+    document.getElementById('my-slips-panel').style.display = 'block';
+    updateNavButtons('my-slips-panel');
+    if (slipSyncInterval) { clearInterval(slipSyncInterval); slipSyncInterval = null; }
+    stopAutoSaveDraft();
+    msCss_(); msDefs_();
+    msLoad_(true);
+    if (MS.timer) clearInterval(MS.timer);
+    MS.timer = setInterval(function () {
+        var p = document.getElementById('my-slips-panel');
+        if (!p || p.style.display === 'none') { clearInterval(MS.timer); MS.timer = null; return; }
+        if (document.hidden) return;
+        msLoad_(false);
+    }, 60000);
+}
+async function msLoad_(force) {
+    if (MS.busy) return;
+    MS.busy = true;
+    var box = document.getElementById('ms-list');
+    if (force && !MS.loaded && box) box.innerHTML = '<p style="text-align:center;padding:20px;color:var(--text-muted);">Loading...</p>';
+    try {
+        var res = await supabaseClient.rpc('ps_my_slips', { p_days: MS.days, p_user: MS.user || null });
+        if (res.error) {
+            var miss = res.error.code === 'PGRST202' || res.error.code === '42883';
+            throw new Error(miss ? 'The server is not ready for My Packing slips yet. Admin: run PACKING_PS_RATING_MIGRATION.sql in the Supabase SQL Editor.' : (res.error.message || String(res.error)));
+        }
+        var d = res.data;
+        if (!d || d.success === false) throw new Error(String((d && d.error) || 'Not loaded').replace(/^[A-Z_]+:\s*/, ''));
+        var sig = JSON.stringify(d.rows) + '|' + JSON.stringify(d.users);
+        MS.err = ''; MS.canAll = !!d.canAll; MS.cfg = d.cfg || MS.cfg; MS.users = d.users || [];
+        if (sig !== MS.sig || force) { MS.sig = sig; MS.rows = d.rows || []; MS.loaded = true; msPaint_(); }
+    } catch (e) {
+        MS.err = e.message || String(e);
+        if (box && !MS.loaded) box.innerHTML = '<p style="color:#dc2626;padding:14px;font-weight:600;">' + msEsc_(MS.err) + '</p>';
+    }
+    MS.busy = false;
+}
+function msUserChange_() { MS.user = document.getElementById('ms-user').value; MS.sig = ''; MS.loaded = false; msLoad_(true); }
+function msDaysChange_() { MS.days = +document.getElementById('ms-days').value || 60; MS.sig = ''; msLoad_(true); }
+function msPaint_() {
+    var uw = document.getElementById('ms-user-wrap');
+    if (uw) {
+        uw.style.display = MS.canAll ? '' : 'none';
+        var us = document.getElementById('ms-user');
+        if (us && MS.canAll) {
+            var h = '<option value="">All Data Entry users</option>' + MS.users.map(function (u) { return '<option value="' + msEsc_(u.user) + '"' + (u.user === MS.user ? ' selected' : '') + '>' + msEsc_(u.name || u.user) + '</option>'; }).join('');
+            if (us.innerHTML !== h) us.innerHTML = h;
+        }
+    }
+    var rows = MS.rows, rated = rows.filter(function (r) { return r.stars; }), scored = rows.filter(function (r) { return r.score != null; });
+    var avgS = rated.length ? (rated.reduce(function (a, r) { return a + r.stars; }, 0) / rated.length) : null;
+    var avgP = scored.length ? (scored.reduce(function (a, r) { return a + r.score; }, 0) / scored.length) : null;
+    var top = document.getElementById('ms-top');
+    if (top) top.innerHTML =
+        '<div class="ms-kpi"><span>Packing slips</span><b>' + rows.length + '</b></div>' +
+        '<div class="ms-kpi"><span>Approved</span><b>' + rows.filter(function (r) { return r.status === 'APPROVED'; }).length + '</b></div>' +
+        '<div class="ms-kpi"><span>Average stars</span><b>' + (avgS == null ? '—' : (Math.round(avgS * 10) / 10) + ' ★') + '</b></div>' +
+        '<div class="ms-kpi"><span>Average speed score</span><b style="color:' + msColor_(avgP) + '">' + (avgP == null ? '—' : Math.round(avgP)) + '</b></div>';
+    var rule = document.getElementById('ms-rule');
+    if (rule) rule.textContent = 'Speed score: Quick Pack to Submit within ' + MS.cfg.freeMinutes + ' minutes = ' + MS.cfg.max + '; after that every started extra hour takes ' + MS.cfg.perHour + ' points.';
+    var box = document.getElementById('ms-list');
+    if (!box) return;
+    box.innerHTML = rows.length ? rows.map(msCard_).join('') : '<p style="text-align:center;padding:24px;color:var(--text-muted);">No packing slips in these days.</p>';
+}
+function msCard_(r) {
+    var c = msColor_(r.score), appr = r.status === 'APPROVED';
+    var pill = appr ? '<span class="ms-pill ok">APPROVED</span>' : '<span class="ms-pill wait">' + (r.status === 'APPROVING' ? 'BEING APPROVED' : 'WAITING FOR APPROVAL') + '</span>';
+    var slip = appr && r.slipNo ? '<div class="ms-pty">Generated slip <b>' + msEsc_(r.slipNo) + '</b>' + (r.pdf ? ' · <a href="' + msEsc_(r.pdf) + '" target="_blank" rel="noopener" style="color:#4f46e5;font-weight:700;">PDF</a>' : '') +
+        '<br>Approved by ' + msEsc_(r.approvedByName || '—') + ' · ' + msWhen_(r.approvedAt) + '</div>' : '';
+    var who = MS.canAll ? ' · <span style="color:#7c3aed;font-weight:700;">' + msEsc_(r.madeByName || r.madeBy || '') + '</span>' : '';
+    var rate = r.stars ? '<div class="ms-rate"><span class="ms-st">' + msStars_(r.stars, 20) + '</span>' + r.stars + ' / 5 for fast loading' + (r.ratedByName ? ' · given by ' + msEsc_(r.ratedByName) : '') + '</div>'
+        : '<div class="ms-rate"><span class="ms-st">' + msStars_(0, 20) + '</span>' + (appr ? 'No rating given' : 'Rating comes when the slip is approved') + '</div>';
+    var qpOn = !!r.quickPackAt;
+    var pipe = '<div class="ms-pipe">' +
+        '<div class="ms-step ' + (qpOn ? 'done' : '') + '"><b>1 · Quick Pack</b>' + (qpOn ? '<i>' + msWhen_(r.quickPackAt) + '</i>assigned draft made' : '<i>—</i>not from a Quick Pack draft') + '</div>' +
+        '<div class="ms-link" style="--ms-c:' + c + '">' + (r.qpMinutes != null ? msMins_(r.qpMinutes) + '<em>' + (r.score != null ? r.score : '') + '</em>' : '') + '</div>' +
+        '<div class="ms-step done"><b>2 · Submit</b><i>' + msWhen_(r.madeAt) + '</i>sent to the Packing Incharge</div>' +
+        '<div class="ms-link" style="--ms-c:#64748b">' + (r.approveMinutes != null ? msMins_(r.approveMinutes) : '') + '</div>' +
+        '<div class="ms-step ' + (appr ? 'done' : 'wait') + '"><b>3 · Approve packing slip</b>' + (appr ? '<i>' + msWhen_(r.approvedAt) + '</i>' + msEsc_(r.approvedByName || '') : '<i>Waiting</i>since ' + msWhen_(r.madeAt)) + '</div></div>';
+    var score;
+    if (r.score == null) score = '<div class="ms-score">Speed score: <b>—</b> (this request did not start from a Quick Pack draft, so there is no start time)</div>';
+    else score = '<div class="ms-score" style="--ms-c:' + c + '"><span class="n">' + r.score + '</span><span>/ ' + MS.cfg.max + ' speed score' +
+        (r.points > 0 ? ' · <span class="ded">−' + r.points + ' points</span> (' + r.lateHours + ' extra hour' + (r.lateHours === 1 ? '' : 's') + ' after the first ' + MS.cfg.freeMinutes + ' min, ' + MS.cfg.perHour + ' each)' : ' · no points lost') +
+        '<br>Quick Pack to Submit took ' + msMins_(r.qpMinutes) + '</span></div>';
+    return '<div class="ms-card" style="--ms-c:' + c + '"><div class="ms-hd"><div><div class="ms-no">' + msEsc_(r.reqNo) + ' ' + pill + '</div><div class="ms-pty">' + msEsc_(r.party || '') + who + '</div>' + slip + '</div></div>' +
+        rate + pipe + score + '</div>';
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// DISPATCH-PLAN (2026-12-30, tab key PK_TAB_DISPATCHPLAN, panel #dispatch-plan-panel, sql/PACKING_DISPATCH_PLAN_MIGRATION.sql)
+// The Active orders (Pending / In Progress with qty still to pack) by DELIVERY DATE, in the Quick Pack table layout:
+//   * the date box (default today) + Party: no party = every Active order due ON OR BEFORE the date (so every earlier, still open, order shows too:
+//     the same for any date chosen); a party = ALL that party's Active orders;
+//   * the last column is the Delivery Date with a Postpone Delivery Date button; tick rows and Postpone Delivery Date (selected) moves many order
+//     numbers in one go (one new date, one reason; each order must move LATER, the database skips and names any it cannot move);
+//   * the top shows the delivery score: every order starts at 100 and loses 10 points for every day it is late against its delivery date.
+// EVERY figure (late days, score, counts, the rule) is worked out by the database (dp_overview / dp_orders), so the page cannot differ from it. The rule
+// (points per day, current or first delivery date) is one row, changed by the Admin here. Postponing needs Admin / MD / Packing Incharge, a reason, and is
+// written to packing.order_delivery_log with the first delivery date and the postponed count kept on the order.
+// A new column = one entry in DP_COLS; a new figure at the top = one line in dpTop_.
+// ══════════════════════════════════════════════════════════════════════
+var DP = { rows: [], ov: null, party: '', date: '', today: '', sel: {}, busy: false, loaded: false, sig: '', timer: null, cfg: null, err: '' };
+var DP_REASONS = ['Party asked to delay', 'Stock not ready', 'Production pending', 'Transport not available', 'Payment pending', 'Other'];
+
+function dpCan_() { var r = session ? String(session.role || '').toUpperCase() : ''; return r === 'ADMIN' || r === 'MD' || r === 'PACKING_INCHARGE'; }
+function dpIsAdmin_() { return session && String(session.role || '').toUpperCase() === 'ADMIN'; }
+function dpColor_(s) { return s == null ? '#94a3b8' : s >= 80 ? '#16a34a' : s >= 50 ? '#d97706' : '#dc2626'; }
+function dpAdd_(iso, n) { var p = String(iso).split('-'); var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)); return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2); }
+function dpFmt_(iso) { return iso ? formatSlipDate(String(iso).slice(0, 10)) : '—'; }
+function dpNum_(v) { var n = Number(v); return isFinite(n) ? (Math.round(n * 100) / 100).toString() : String(v == null ? '' : v); }
+
+async function dpRpc_(fn, args) {
+    var res = await supabaseClient.rpc(fn, args || {});
+    if (res.error) {
+        var miss = res.error.code === 'PGRST202' || res.error.code === '42883';
+        throw new Error(miss ? 'The server is not ready for Dispatch-Plan yet. Admin: run PACKING_DISPATCH_PLAN_MIGRATION.sql in the Supabase SQL Editor.' : (res.error.message || String(res.error)));
+    }
+    var d = res.data;
+    if (!d || d.success === false) throw new Error(String((d && d.error) || 'Not done').replace(/^[A-Z_]+:\s*/, ''));
+    return d;
+}
+
+function showDispatchPlanPanel() {
+    hideAllPanels();
+    document.getElementById('dispatch-plan-panel').style.display = 'block';
+    updateNavButtons('dispatch-plan-panel');
+    if (slipSyncInterval) { clearInterval(slipSyncInterval); slipSyncInterval = null; }
+    stopAutoSaveDraft();
+    skLoad_(true).then(skFillQuickPack_);        // fresh Balance Stock for the Stock column
+    dpLoad_(true);
+    if (DP.timer) clearInterval(DP.timer);
+    DP.timer = setInterval(function () {         // re-read every minute while the tab is on screen; never over an open box / popup
+        var p = document.getElementById('dispatch-plan-panel');
+        if (!p || p.style.display === 'none') { clearInterval(DP.timer); DP.timer = null; return; }
+        if (document.hidden || document.querySelector('.dp-ov')) return;
+        dpLoad_(false);
+    }, 60000);
+}
+
+async function dpLoad_(force) {
+    if (DP.busy) return;
+    DP.busy = true;
+    var box = document.getElementById('dp-table-container');
+    if (force && !DP.loaded && box) box.innerHTML = '<p style="text-align:center;padding:20px;color:var(--text-muted);">Loading Dispatch-Plan…</p>';
+    try {
+        var nb = !pkNbOff(), date = DP.date || null;
+        var got = await Promise.all([dpRpc_('dp_overview', { p_date: date, p_nb: nb }), dpRpc_('dp_orders', { p_party: DP.party || null, p_date: date, p_nb: nb, p_limit: 2000 })]);
+        var ov = got[0], od = got[1];
+        DP.err = '';
+        DP.today = ov.today; DP.cfg = ov.cfg;
+        if (!DP.date) { DP.date = ov.date; var di = document.getElementById('dp-date'); if (di) di.value = DP.date; }
+        var sig = JSON.stringify([ov.totals, ov.parties, od.rows, DP.party, DP.date, ov.cfg]);
+        DP.ov = ov;
+        if (force || sig !== DP.sig || !DP.loaded) {
+            DP.sig = sig; DP.rows = od.rows || [];
+            var keep = {}; DP.rows.forEach(function (r) { if (DP.sel[r.orderNo]) keep[r.orderNo] = true; }); DP.sel = keep;   // ticks of rows that are gone drop out
+            DP.loaded = true;
+            dpRender_();
+        }
+    } catch (e) {
+        DP.err = e.message || String(e);
+        if (box && !DP.loaded) box.innerHTML = '<p style="color:#dc2626;padding:20px;">' + escapeHtmlJs(DP.err) + '</p>';
+        else showToast(DP.err);
+    } finally { DP.busy = false; }
+}
+
+function dpPartyChange_() { DP.party = document.getElementById('dp-party').value; DP.sel = {}; DP.loaded = false; DP.sig = ''; dpLoad_(true); }
+function dpDateChange_() { var v = document.getElementById('dp-date').value; if (!v) return; DP.date = v; DP.sel = {}; DP.sig = ''; dpLoad_(true); }
+function dpToday_() { DP.date = DP.today || ''; var di = document.getElementById('dp-date'); if (di && DP.date) di.value = DP.date; if (!DP.date) { DP.sig = ''; } DP.sel = {}; dpLoad_(true); }
+function dpPickParty_(key) { DP.party = DP.party === key ? '' : key; document.getElementById('dp-party').value = DP.party; DP.sel = {}; DP.loaded = false; DP.sig = ''; dpLoad_(true); }
+
+function dpRender_() {
+    dpPartySelect_();
+    dpTop_();
+    dpTable_();
+}
+
+function dpPartySelect_() {
+    var sel = document.getElementById('dp-party'), ov = DP.ov;
+    if (!sel || !ov) return;
+    var cur = DP.party, parties = (ov.parties || []).slice().sort(function (a, b) { return String(a.party).localeCompare(String(b.party)); });
+    sel.innerHTML = '<option value="">— All parties: due on or before the date —</option>' + parties.map(function (p) {
+        return '<option value="' + escapeHtmlAttr(p.key) + '"' + (p.key === cur ? ' selected' : '') + '>' + escapeHtmlJs(p.party) + ' (' + p.active + ' active' + (p.overdue ? ' · ' + p.overdue + ' late' : '') + ')</option>';
+    }).join('');
+    sel.value = cur;
+}
+
+function dpTop_() {
+    var ov = DP.ov, cfg = DP.cfg || { perDay: 10, max: 100, basis: 'CURRENT' }, t = ov.totals || {}, pr = null;
+    if (DP.party) pr = (ov.parties || []).find(function (p) { return p.key === DP.party; });
+    var avg = pr ? pr.avg : t.avg, active = pr ? pr.active : t.active, due = pr ? pr.due : t.due, over = pr ? pr.overdue : t.overdue,
+        lateDays = pr ? pr.lateDays : t.lateDays, lost = pr ? pr.pointsLost : t.pointsLost, noDate = pr ? pr.noDate : t.noDate;
+    var c = dpColor_(avg), ring = document.getElementById('dp-ring');
+    ring.style.setProperty('--dp-c', c); ring.style.setProperty('--dp-p', avg == null ? 0 : Math.max(0, Math.min(100, avg * 100 / (cfg.max || 100))));
+    document.getElementById('dp-score').textContent = avg == null ? '–' : (Math.round(avg * 10) / 10);
+    var k = function (label, val, cls) { return '<div class="dp-kpi ' + (cls || '') + '"><span>' + label + '</span><b>' + val + '</b></div>'; };
+    document.getElementById('dp-kpis').innerHTML =
+        k(DP.party ? 'Party Active' : 'Active orders', active || 0) + k('Due ≤ ' + dpFmt_(DP.date), due || 0, due ? 'warn' : '') + k('Overdue', over || 0, over ? 'bad' : '') +
+        k('Late days', lateDays || 0, lateDays ? 'bad' : '') + k('Points lost', lost || 0, lost ? 'bad' : '') + (noDate ? k('No date', noDate) : '') + (DP.party ? '' : k('Parties', t.parties || 0));
+    var msg = !(active) ? 'No Active orders.' : over ? over + ' order' + (over > 1 ? 's are' : ' is') + ' late: dispatch them to win the points back.' : 'Nothing is late: keep dispatching on time.';
+    document.getElementById('dp-rule').innerHTML = '<b style="color:' + c + '">' + escapeHtmlJs(msg) + '</b><span>Every order starts at ' + cfg.max + ' · −' + cfg.perDay + ' points for every day late against its ' +
+        (cfg.basis === 'ORIGINAL' ? 'FIRST' : 'present') + ' delivery date.</span>' +
+        (dpIsAdmin_() ? '<button type="button" class="dp-btn sm" onclick="dpCfgOpen_()">Change rule</button>' : '');
+    var parties = (ov.parties || []);
+    document.getElementById('dp-board').innerHTML = parties.length ? parties.map(function (p) {
+        return '<button type="button" class="dp-chip' + (p.key === DP.party ? ' on' : '') + '" style="--dp-c:' + dpColor_(p.avg) + '" onclick="dpPickParty_(\'' + escapeHtmlAttr(p.key).replace(/'/g, "\\'") + '\')" title="' +
+            escapeHtmlAttr(p.party + ': ' + p.active + ' active, ' + p.overdue + ' late, ' + p.lateDays + ' late days') + '">' + escapeHtmlJs(p.party) + ' <i>' + (p.avg == null ? '–' : Math.round(p.avg)) + '</i></button>';
+    }).join('') : '';
+}
+
+function dpTable_() {
+    var box = document.getElementById('dp-table-container'), rows = DP.rows, can = dpCan_();
+    var cnt = document.getElementById('dp-count');
+    if (cnt) cnt.textContent = DP.party ? rows.length + ' Active order' + (rows.length !== 1 ? 's' : '') + ' of this party' : rows.length + ' Active order' + (rows.length !== 1 ? 's' : '') + ' due on or before ' + dpFmt_(DP.date);
+    if (!rows.length) {
+        box.innerHTML = '<p style="text-align:center;padding:20px;color:var(--text-muted);">' + (DP.party ? 'No Active orders for this party' : 'No Active order is due on or before ' + escapeHtmlJs(dpFmt_(DP.date)) + '. Choose a later date or a party.') + '</p>';
+        dpBar_(); return;
+    }
+    var today = DP.today;
+    box.innerHTML = '<table class="po-table"><thead><tr>' +
+        (can ? '<th style="width:30px;"><input type="checkbox" class="po-check" id="dp-all" onchange="dpToggleAll_(this)"></th>' : '') +
+        '<th>Order ID</th><th>Party</th><th>Sub Dealer</th><th>Shipping Party</th><th>Address</th><th>Quality</th><th>Item</th><th class="num">Pending</th>' +
+        '<th class="num" title="Balance Stock of this Quality + Item (Shifting › Stock)">Stock</th><th>Late / Score</th><th title="The day the order was saved">Order Date</th><th>Delivery Date</th></tr></thead><tbody>' +
+        rows.map(function (o, i) {
+            var d = o.deliveryDate ? String(o.deliveryDate).slice(0, 10) : '', cls = !d ? '' : d < today ? 'dp-late' : d === today ? 'dp-today' : 'dp-ok';
+            var late = o.late == null ? '<span style="color:#94a3b8;">no date</span>' : (o.late > 0 ? '<span class="dp-late">' + o.late + ' day' + (o.late > 1 ? 's' : '') + ' late</span> ' : '<span class="dp-ok">on time</span> ') +
+                '<span class="dp-sc" style="--dp-c:' + dpColor_(o.score) + '" title="' + escapeHtmlAttr('Score ' + o.score + ' / ' + ((DP.cfg || {}).max || 100)) + '">' + o.score + '</span>';
+            var pp = o.postponed ? '<span class="dp-pp" onclick="dpHistory_(\'' + escapeHtmlAttr(o.orderNo).replace(/'/g, "\\'") + '\')" title="First delivery date ' + escapeHtmlAttr(dpFmt_(o.originalDate)) + '. Tap for the history">Postponed ' + o.postponed + '× · first ' + escapeHtmlJs(dpFmt_(o.originalDate)) + '</span>' : '';
+            return '<tr id="dp-row-' + i + '"' + (DP.sel[o.orderNo] ? ' class="dp-sel"' : '') + '>' +
+                (can ? '<td><input type="checkbox" class="po-check dp-row-check" data-no="' + escapeHtmlAttr(o.orderNo) + '"' + (DP.sel[o.orderNo] ? ' checked' : '') + ' onchange="dpRowToggle_(this)"></td>' : '') +
+                '<td style="font-weight:700;color:var(--primary);font-size:10px;white-space:nowrap;">' + escapeHtmlJs(o.orderNo) + '</td>' +
+                '<td style="font-size:10px;font-weight:600;">' + escapeHtmlJs(o.partyName || '') + '</td>' +
+                '<td style="font-size:10px;">' + escapeHtmlJs(o.subDealerName || '—') + '</td>' +
+                '<td style="font-size:10px;">' + escapeHtmlJs(o.shippingPartyName || '—') + '</td>' +
+                '<td style="font-size:10px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + escapeHtmlAttr(o.address || '') + '">' + escapeHtmlJs(o.address || '—') + '</td>' +
+                '<td style="font-weight:600;font-size:10px;">' + escapeHtmlJs(o.quality) + '</td>' +
+                '<td style="font-size:10px;">' + escapeHtmlJs(o.item) + '</td>' +
+                '<td class="num" style="color:#ef4444;font-weight:700;">' + dpNum_(o.pendingOrder) + '</td>' +
+                '<td class="num po-stock" data-sk="' + escapeHtmlAttr(skKey_(o.quality, o.item)) + '" data-pending="' + (Number(o.pendingOrder) || 0) + '" style="font-weight:700;color:#94a3b8;">…</td>' +
+                '<td style="font-size:10px;white-space:nowrap;">' + late + '</td>' +
+                '<td style="font-size:10px;white-space:nowrap;" title="' + escapeHtmlAttr(o.createdAt ? 'Saved ' + new Date(o.createdAt).toLocaleString('en-IN') : '') + '">' + escapeHtmlJs(dpFmt_(o.orderDate)) + '</td>' +
+                '<td style="font-size:10px;"><div class="dp-date"><span class="' + cls + '">' + escapeHtmlJs(dpFmt_(d)) + '</span>' +
+                    (can ? '<button type="button" class="dp-btn sm" onclick="dpPostponeOpen_(\'' + escapeHtmlAttr(o.orderNo).replace(/'/g, "\\'") + '\')">Postpone Delivery Date</button>' : '') + '</div>' + pp + '</td>' +
+            '</tr>';
+        }).join('') + '</tbody></table>';
+    dpBar_();
+    skFillQuickPack_();
+}
+
+function dpToggleAll_(el) {
+    document.querySelectorAll('#dp-table-container .dp-row-check').forEach(function (cb) { cb.checked = el.checked; DP.sel[cb.getAttribute('data-no')] = el.checked ? true : undefined; if (!el.checked) delete DP.sel[cb.getAttribute('data-no')]; cb.closest('tr').classList.toggle('dp-sel', el.checked); });
+    dpBar_();
+}
+function dpRowToggle_(cb) {
+    var no = cb.getAttribute('data-no');
+    if (cb.checked) DP.sel[no] = true; else delete DP.sel[no];
+    cb.closest('tr').classList.toggle('dp-sel', cb.checked);
+    dpBar_();
+}
+function dpClearSel_() { DP.sel = {}; document.querySelectorAll('#dp-table-container .dp-row-check').forEach(function (cb) { cb.checked = false; cb.closest('tr').classList.remove('dp-sel'); }); dpBar_(); }
+function dpSelNos_() { return Object.keys(DP.sel); }
+function dpBar_() {
+    var n = dpSelNos_().length, bar = document.getElementById('dp-bar');
+    bar.hidden = !n;
+    document.getElementById('dp-selcount').textContent = n + ' order' + (n !== 1 ? 's' : '') + ' selected';
+    var all = document.getElementById('dp-all'), cbs = document.querySelectorAll('#dp-table-container .dp-row-check');
+    if (all) { var c = 0; cbs.forEach(function (x) { if (x.checked) c++; }); all.checked = cbs.length > 0 && c === cbs.length; all.indeterminate = c > 0 && c < cbs.length; }
+}
+
+// ── popups ──
+function dpClose_() { var o = document.querySelector('.dp-ov'); if (o) o.remove(); }
+function dpOpen_(html) {
+    dpClose_();
+    var ov = document.createElement('div'); ov.className = 'dp-ov'; ov.innerHTML = '<div class="dp-box" role="dialog" aria-modal="true">' + html + '</div>';
+    ov.addEventListener('mousedown', function (e) { if (e.target === ov) dpClose_(); });
+    document.body.appendChild(ov);
+    return ov;
+}
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.querySelector('.dp-ov')) dpClose_(); });
+
+// Postpone Delivery Date: one order (its own button) or the ticked ones (the bar)
+function dpPostponeOpen_(orderNo) {
+    var nos = orderNo ? [orderNo] : dpSelNos_();
+    if (!nos.length) { showToast('Tick the orders first'); return; }
+    var byNo = {}; DP.rows.forEach(function (r) { byNo[r.orderNo] = r; });
+    var list = nos.map(function (n) { return byNo[n]; }).filter(Boolean);
+    if (!list.length) { showToast('These orders are not on the list any more'); return; }
+    var today = DP.today || new Date().toISOString().slice(0, 10), latest = '';
+    list.forEach(function (r) { var d = r.deliveryDate ? String(r.deliveryDate).slice(0, 10) : ''; if (d > latest) latest = d; });
+    // the earliest valid new date: later than every chosen order's present date, and not before today; the +n buttons count from the later of today and that date
+    var min = latest >= today ? dpAdd_(latest, 1) : today, base = latest > today ? latest : today;
+    var quick = [1, 2, 3, 7].map(function (n) { return '<button type="button" data-n="' + n + '">+' + n + (n === 7 ? ' week' : ' day' + (n > 1 ? 's' : '')) + '</button>'; }).join('');
+    var ov = dpOpen_('<h3>Postpone Delivery Date</h3><div class="dp-sub">' + list.length + ' order' + (list.length > 1 ? 's' : '') + ' · the new date must be later than the present one.</div>' +
+        '<div class="dp-ol">' + list.map(function (r) { return '<div><b>' + escapeHtmlJs(r.orderNo) + '</b> · ' + escapeHtmlJs(r.partyName || '') + ' · ' + escapeHtmlJs(r.quality || '') + ' · now <b>' + escapeHtmlJs(dpFmt_(r.deliveryDate)) + '</b></div>'; }).join('') + '</div>' +
+        '<label for="dp-nd">New Delivery Date</label><input type="date" id="dp-nd" value="' + min + '" min="' + min + '">' +
+        '<div class="dp-chips" id="dp-qd">' + quick + '</div>' +
+        '<label for="dp-rs">Reason (compulsory)</label><textarea id="dp-rs" placeholder="Why is the delivery postponed?"></textarea>' +
+        '<div class="dp-chips" id="dp-qr">' + DP_REASONS.map(function (r) { return '<button type="button">' + escapeHtmlJs(r) + '</button>'; }).join('') + '</div>' +
+        '<div class="dp-err" id="dp-er" hidden></div>' +
+        '<div class="dp-row"><button type="button" class="dp-btn" id="dp-cn">Cancel</button><button type="button" class="dp-btn pri" id="dp-ok">Postpone</button></div>');
+    var nd = ov.querySelector('#dp-nd'), rs = ov.querySelector('#dp-rs'), er = ov.querySelector('#dp-er');
+    ov.querySelector('#dp-qd').addEventListener('click', function (e) { var b = e.target.closest('button[data-n]'); if (b) nd.value = dpAdd_(base, +b.getAttribute('data-n')); });
+    ov.querySelector('#dp-qr').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { rs.value = b.textContent === 'Other' ? '' : b.textContent; rs.focus(); } });
+    ov.querySelector('#dp-cn').onclick = dpClose_;
+    ov.querySelector('#dp-ok').onclick = async function () {
+        var d = nd.value, why = rs.value.trim(), btn = ov.querySelector('#dp-ok');
+        var bad = !d ? 'Choose the new delivery date.' : d < min ? 'The new date must be ' + dpFmt_(min) + ' or later.' : why.length < 3 ? 'Write the reason.' : '';
+        if (bad) { er.hidden = false; er.textContent = bad; return; }
+        btn.disabled = true; btn.textContent = 'Saving…'; er.hidden = true;
+        try {
+            var r = await dpRpc_('dp_postpone_save', { p_order_nos: list.map(function (x) { return x.orderNo; }), p_date: d, p_reason: why });
+            dpClose_();
+            list.forEach(function (x) { delete DP.sel[x.orderNo]; });
+            showToast(r.changed + ' order' + (r.changed !== 1 ? 's' : '') + ' postponed to ' + dpFmt_(d));
+            if (r.skipped && r.skipped.length) alert('Not postponed (' + r.skipped.length + '):\n\n' + r.skipped.map(function (s) { return s.order_no + ': ' + s.why; }).join('\n'));
+            DP.sig = ''; dpLoad_(true);
+        } catch (e) { btn.disabled = false; btn.textContent = 'Postpone'; er.hidden = false; er.textContent = e.message || String(e); }
+    };
+    setTimeout(function () { rs.focus(); }, 50);
+}
+
+async function dpHistory_(orderNo) {
+    try {
+        var r = await dpRpc_('dp_log_get', { p_order_no: orderNo });
+        var rows = r.rows || [];
+        dpOpen_('<h3>Delivery date history · ' + escapeHtmlJs(orderNo) + '</h3><div class="dp-sub">Every change of the delivery date, newest first.</div>' +
+            (rows.length ? '<div style="overflow:auto"><table class="po-table"><thead><tr><th>When</th><th>From</th><th>To</th><th>Reason</th><th>By</th></tr></thead><tbody>' + rows.map(function (x) {
+                return '<tr><td style="font-size:10px;white-space:nowrap;">' + escapeHtmlJs(new Date(x.at).toLocaleString('en-IN')) + '</td><td style="font-size:10px;">' + escapeHtmlJs(dpFmt_(x.old)) + '</td><td style="font-size:10px;font-weight:700;">' + escapeHtmlJs(dpFmt_(x.new)) +
+                    '</td><td style="font-size:10px;">' + escapeHtmlJs(x.reason || (x.via || '')) + '</td><td style="font-size:10px;">' + escapeHtmlJs(x.by || '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
+                : '<p style="color:#64748b;font-size:12px;">No change recorded yet (older changes were made before the log existed).</p>') +
+            '<div class="dp-row"><button type="button" class="dp-btn pri" onclick="dpClose_()">Close</button></div>');
+    } catch (e) { showToast(e.message || String(e)); }
+}
+
+// the score rule (Admin only)
+function dpCfgOpen_() {
+    var c = DP.cfg || { perDay: 10, max: 100, basis: 'CURRENT' };
+    var ov = dpOpen_('<h3>Delivery score rule</h3><div class="dp-sub">Every Active order starts at ' + c.max + ' points. Applies to everybody at once.</div>' +
+        '<label for="dp-pd">Points lost for every day late</label><input type="number" id="dp-pd" min="0" max="100" step="1" value="' + c.perDay + '">' +
+        '<label for="dp-bs">Late is counted against</label><select id="dp-bs"><option value="CURRENT"' + (c.basis === 'CURRENT' ? ' selected' : '') + '>The present delivery date (a postponement resets the lateness)</option>' +
+        '<option value="ORIGINAL"' + (c.basis === 'ORIGINAL' ? ' selected' : '') + '>The FIRST delivery date (a postponement does not hide the lateness)</option></select>' +
+        '<div class="dp-err" id="dp-er" hidden></div><div class="dp-row"><button type="button" class="dp-btn" id="dp-cn">Cancel</button><button type="button" class="dp-btn pri" id="dp-ok">Save rule</button></div>');
+    ov.querySelector('#dp-cn').onclick = dpClose_;
+    ov.querySelector('#dp-ok').onclick = async function () {
+        var er = ov.querySelector('#dp-er'), pd = parseInt(ov.querySelector('#dp-pd').value, 10);
+        if (!(pd >= 0 && pd <= 100)) { er.hidden = false; er.textContent = 'Points per day: 0 to 100.'; return; }
+        try { await dpRpc_('dp_cfg_save', { p_per_day: pd, p_basis: ov.querySelector('#dp-bs').value }); dpClose_(); showToast('Score rule saved'); DP.sig = ''; dpLoad_(true); }
+        catch (e) { er.hidden = false; er.textContent = e.message || String(e); }
+    };
+}
+
+function dpRefreshIfOpen_() { var p = document.getElementById('dispatch-plan-panel'); if (p && p.style.display !== 'none' && DP.loaded) { DP.sig = ''; dpLoad_(false); } }
 
 /* ── QUICK PACK LIVE ───────────────────────────────────────────────
    Quick Pack used to read its Party list when the tab opened and each party's

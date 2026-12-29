@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261225a"></script><script src="sync-button.js?v=20261224j" defer></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script>
@@ -929,10 +929,21 @@ const APPS = [
     title:'Approvals',  sub:'PR / PO approve, Store check' },
   /* Complaint, UNIT-WISE (2026-12-24, the user's decision): the one Complaint button is split into Unit 1 / Unit 2 (the SAME key = same
      access, same Admin switch). complaint.html?unit=1 / ?unit=2 shows / raises that unit only and names it (CMP_UNIT_LOCK). */
-  { key:'HOME_COMPLAINT_APP', href:'complaint.html?unit=1',  ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>', accent:'#fb923c',
-    title:'Complaint · Unit 1', sub:'Complaints of Unit 1 only' },
-  { key:'HOME_COMPLAINT_APP', href:'complaint.html?unit=2',  ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>', accent:'#f43f5e',
-    title:'Complaint · Unit 2', sub:'Complaints of Unit 2 only' },
+  /* (2026-12-29) each unit has TWO buttons, one per register: complaint.html?reg=machine / ?reg=fabric + ?unit=1 / 2 opens that register of that unit only
+     (CMP_REG_LOCK + CMP_UNIT_LOCK); the register switch is not shown there. */
+  { key:'HOME_COMPLAINT_APP', href:'complaint.html?reg=machine&unit=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>', accent:'#fb923c',
+    title:'Machine Complaint · Unit 1', sub:'Machine complaints of Unit 1' },
+  { key:'HOME_COMPLAINT_APP', href:'complaint.html?reg=fabric&unit=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/></svg>', accent:'#3b82f6',
+    title:'Fabric Complaint · Unit 1', sub:'Fabric complaints of Unit 1' },
+  { key:'HOME_COMPLAINT_APP', href:'complaint.html?reg=machine&unit=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>', accent:'#f43f5e',
+    title:'Machine Complaint · Unit 2', sub:'Machine complaints of Unit 2' },
+  { key:'HOME_COMPLAINT_APP', href:'complaint.html?reg=fabric&unit=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 17.5l9 5 9-5"/></svg>', accent:'#8b5cf6',
+    title:'Fabric Complaint · Unit 2', sub:'Fabric complaints of Unit 2' },
+  /* (2026-12-29) House Keeping, one button per unit (housekeeping.html?unit=1 / 2); the Host right is HK_HOST (Manage access). */
+  { key:'HOME_HOUSEKEEPING_APP', href:'housekeeping.html?unit=1', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V10l7-6 7 6v11"/><path d="M9 21v-6h6v6"/></svg>', accent:'#10b981',
+    title:'House Keeping · Unit 1', sub:'House Keeping complaints of Unit 1' },
+  { key:'HOME_HOUSEKEEPING_APP', href:'housekeeping.html?unit=2', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V10l7-6 7 6v11"/><path d="M9 21v-6h6v6"/></svg>', accent:'#14b8a6',
+    title:'House Keeping · Unit 2', sub:'House Keeping complaints of Unit 2' },
   { key:'HOME_PACKING',       href:'packing.html',    ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg>', accent:'#34d399',
     title:'Packing',    sub:'Packing slips & dispatch' },
   { key:'HOME_ORDER_FORM',    href:'order-form.html', ico:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>', accent:'#f472b6',
@@ -2428,6 +2439,8 @@ async function fillEmpDatalist(){
 <script src="launcher-dupreq.js?v=20261222a"></script>
 <!-- Outward Approvals (launcher-outwardreq.js, ../sql/OUTWARD_GM_APPROVAL_MIGRATION.sql): the GM edits / rejects / approves / submits a Non-Returnable Store Outward -->
 <script src="launcher-outwardreq.js?v=20261224a"></script>
+<!-- House Keeping rating for the Host (launcher-hkrating.js, sql/HOUSEKEEPING_RATING_MIGRATION.sql): "YOU GOT n STAR" popup with a win sound -->
+<script src="launcher-hkrating.js?v=20261230a"></script>
 <!-- All Approvals (launcher-approvals.js): one home button for every approval tile; after the scripts that make them -->
 <script src="launcher-approvals.js?v=20261223a"></script>
 <!-- Find an app (launcher-find.js): floating search bar at the bottom middle of the home screen -->

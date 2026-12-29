@@ -37,10 +37,14 @@ body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Di
 .ios-tabbar svg { transition: transform 0.25s var(--ios-pop); }
 
 /* ── Inset-grouped list (the complaint list) ────────────────────────── */
-.ios-group { background: var(--ios-card); border-radius: 14px; overflow: hidden; }
-.ios-group > * + * { box-shadow: inset 0 0.5px 0 var(--ios-sep); }      /* hairline between rows, no layout cost */
-.ios-row { content-visibility: auto; contain-intrinsic-size: auto 96px; transition: background-color 0.15s; }
-.ios-row:active { background: #e5e5ea; }
+/* (2026-12-29) every complaint is its OWN bordered card: a 1 px outline, a 5 px edge in the status colour (set inline on the row: borderLeftColor),
+   rounded corners and a light shadow, with a gap between the cards (it was one grouped block with hairlines). The skeleton and the empty state
+   are direct children too, so they get the same card. */
+.ios-group { display: grid; gap: 10px; background: transparent; border-radius: 0; overflow: visible; }
+.ios-group > * { background: var(--ios-card); border: 1px solid rgba(60, 60, 67, 0.24); border-left: 5px solid #c7c7cc; border-radius: 14px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 4px 14px rgba(0, 0, 0, 0.04); }
+.ios-row { content-visibility: auto; contain-intrinsic-size: auto 110px; transition: background-color 0.15s, transform 0.15s; }
+.ios-row:active { background: #e5e5ea; transform: scale(0.992); }
 .ios-chev { color: #c4c4c6; }
 
 /* ── Tabs side bar (complaint tabs): slides in from the left ────────── */
