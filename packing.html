@@ -9,7 +9,7 @@
          the overlay is never painted. Must run first. -->
     <script src="sso-preboot.js"></script>
     <script src="nb-switch.js?v=20261217b"></script>
-    <script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+    <script src="sso-gate.js"></script><script src="upload-guard.js?v=20261230a"></script><script src="live-assist.js?v=20261127a" defer></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -8966,6 +8966,14 @@ function apsPvCss_() {
         + '#apsPv .pv-ft{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid #e2e8f0;flex-wrap:wrap;}'
         + '#apsPv .pv-ft button,#apsPv .pv-reset{padding:9px 16px;border-radius:8px;font-size:13px;font-weight:800;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#334155;}'
         + '#apsPv .pv-ft .ok{background:#16a34a;border-color:#16a34a;color:#fff;}#apsPv .pv-ft .ok:disabled{opacity:.5;cursor:default;}'
+        + '#apsPv .pv-rate{margin-right:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}'
+        + '#apsPv .pv-rate .t{font-size:12px;font-weight:900;color:#0f172a;max-width:320px;line-height:1.25;}'
+        + '#apsPv .pv-rate .t i{color:#dc2626;font-style:normal;}'
+        + '#apsPv .pv-rate .st{display:flex;gap:2px;}'
+        + '#apsPv .pv-rate .st button{border:0!important;background:none!important;padding:1px!important;cursor:pointer;transition:transform .12s;}'
+        + '#apsPv .pv-rate .st button:hover{transform:scale(1.12);}'
+        + '#apsPv .pv-rate .n{font-size:12px;font-weight:800;color:#b7791f;min-width:60px;}'
+        + '#apsPv .pv-rate.need .st{outline:2px solid #dc2626;border-radius:8px;}'
         + '#apsPv .pv-note{font-size:11px;color:#64748b;line-height:1.45;margin-top:6px;}'
         + '@media (max-width:760px){#apsPv{padding:0;}#apsPv .pv-box{border-radius:0;}#apsPv .pv-main{flex-direction:column;}#apsPv .pv-ctl{width:auto;max-height:42vh;border-right:0;border-bottom:1px solid #e2e8f0;}}';
     document.head.appendChild(st);
@@ -9011,9 +9019,20 @@ async function apsPvDraw_(blob, my) {
     return n;
 }
 function apsPvSay_(txt, cls) { var e = document.getElementById('apsPvSt'); if (e) { e.textContent = txt; e.className = 'pv-st' + (cls ? ' ' + cls : ''); } }
+// the compulsory star rating of the loading supervisor, given right here in the preview (no separate popup)
+function apsPvOkSync_() { var ok = document.getElementById('apsPvOk'); if (ok) ok.disabled = !(APS_PV.ready && APS_PV.stars >= 1); }
+function apsPvStarsPaint_(hov) {
+    var box = document.getElementById('apsPvStars'); if (!box) return;
+    var n = hov || APS_PV.stars || 0, h = '';
+    for (var i = 1; i <= 5; i++) h += '<button type="button" data-pvstar="' + i + '" aria-label="' + i + ' star">' + msStarSvg_(i <= n, 34) + '</button>';
+    box.innerHTML = h;
+    var t = document.getElementById('apsPvStarN');
+    if (t) t.textContent = APS_PV.stars ? APS_PV.stars + (APS_PV.stars === 1 ? ' star' : ' stars') : 'Not given';
+    var w = document.getElementById('apsPvRate'); if (w && APS_PV.stars) w.classList.remove('need');
+}
 async function apsPvRender_() {
     var my = ++APS_PV.seq, C = APS_PV.ctx; if (!C) return;
-    var ok = document.getElementById('apsPvOk'); if (ok) ok.disabled = true;
+    APS_PV.ready = false; apsPvOkSync_();
     apsPvSay_('Making the preview…');
     try {
         var blob = await apsPvPdf_(APS_PV.opt, 'PREVIEW', C.F, C.disp, C.prepName, C.prepSig, 0, 0);
@@ -9022,11 +9041,11 @@ async function apsPvRender_() {
         var n = await apsPvDraw_(blob, my);
         if (my !== APS_PV.seq) return;
         apsPvSay_('Preview ready' + (n ? ' · ' + n + ' page' + (n === 1 ? '' : 's') : '') + ' · the saved PDF will look exactly like this', 'ok');
-        if (ok) ok.disabled = false;
+        APS_PV.ready = true; apsPvOkSync_();
     } catch (e) {
         if (my !== APS_PV.seq) return;
         apsPvSay_('Preview failed: ' + (e && e.message || e), 'bad');
-        if (ok) ok.disabled = false;   // the slip can still be approved; the PDF is then made with these settings
+        APS_PV.ready = true; apsPvOkSync_();   // the slip can still be approved; the PDF is then made with these settings
     }
 }
 function apsPvSoon_() { clearTimeout(APS_PV.timer); APS_PV.timer = setTimeout(apsPvRender_, 400); }
@@ -9063,15 +9082,26 @@ function apsPvAsk_(ctx) {
     return new Promise(async function (done) {
         apsPvCss_();
         var old = document.getElementById('apsPv'); if (old) old.remove();
-        APS_PV.ctx = ctx; APS_PV.done = done; APS_PV.blob = null;
+        APS_PV.ctx = ctx; APS_PV.done = done; APS_PV.blob = null; APS_PV.stars = 0; APS_PV.ready = false;
+        try { msCss_(); msDefs_(); } catch (e) {}
         try { APS_PV.sty = await pkSlipCfgGet_(); } catch (e) { APS_PV.sty = {}; }
         APS_PV.opt = apsPvStart_(APS_PV.sty);
         var ov = document.createElement('div'); ov.id = 'apsPv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('data-no-caps', '1');
         ov.innerHTML = '<div class="pv-box"><div class="pv-hd"><b>PDF preview</b><span class="sub">' + escapeHtmlJs(ctx.title || '') + '</span></div>'
             + '<div class="pv-main"><div class="pv-ctl" id="apsPvCtl">' + apsPvCtlHtml_() + '</div>'
             + '<div class="pv-view" id="apsPvView"><div class="pv-st" id="apsPvSt">Making the preview…</div></div></div>'
-            + '<div class="pv-ft"><button type="button" data-pva="cancel">Cancel</button><button type="button" class="ok" id="apsPvOk" data-pva="ok" disabled>Approve &amp; Save PDF</button></div></div>';
+            + '<div class="pv-ft"><div class="pv-rate need" id="apsPvRate"><span class="t">APP ISS PACKING SLIP KO COMPLETE KARNE WALE LOADING SUPERVISOR' + (ctx.who ? ' (' + escapeHtmlJs(ctx.who) + ')' : '') + ' KO KITNE MARKS DOGE <i>*</i></span>'
+            + '<span class="st" id="apsPvStars"></span><span class="n" id="apsPvStarN">Not given</span></div>'
+            + '<button type="button" data-pva="cancel">Cancel</button><button type="button" class="ok" id="apsPvOk" data-pva="ok" disabled title="Give the star rating first">Approve &amp; Save PDF</button></div></div>';
         document.body.appendChild(ov);
+        apsPvStarsPaint_(0);
+        var sbox = document.getElementById('apsPvStars');
+        sbox.addEventListener('click', function (e) {
+            var b = e.target.closest ? e.target.closest('[data-pvstar]') : null; if (!b) return;
+            APS_PV.stars = +b.getAttribute('data-pvstar'); apsPvStarsPaint_(0); apsPvOkSync_();
+        });
+        sbox.addEventListener('mouseover', function (e) { var b = e.target.closest ? e.target.closest('[data-pvstar]') : null; if (b) apsPvStarsPaint_(+b.getAttribute('data-pvstar')); });
+        sbox.addEventListener('mouseleave', function () { apsPvStarsPaint_(0); });
         var finish = function (v) {
             clearTimeout(APS_PV.timer); APS_PV.seq++;
             window.removeEventListener('keydown', key, true);
@@ -9082,7 +9112,14 @@ function apsPvAsk_(ctx) {
         window.addEventListener('keydown', key, true);
         ov.addEventListener('click', function (e) {
             var a = e.target.closest('[data-pva]');
-            if (a) return finish(a.getAttribute('data-pva') === 'ok' ? Object.assign({}, APS_PV.opt) : null);
+            if (a) {
+                if (a.getAttribute('data-pva') === 'ok') {
+                    if (!(APS_PV.stars >= 1)) { var rw = document.getElementById('apsPvRate'); if (rw) rw.classList.add('need'); return; }
+                    APS.pvStars = APS_PV.stars;
+                    return finish(Object.assign({}, APS_PV.opt));
+                }
+                return finish(null);
+            }
             var st = e.target.closest('[data-pvs]');
             if (st) { var d = APS_PV_OPTS.find(function (x) { return x.k === st.getAttribute('data-pvs'); }); return apsPvSet_(d.k, Number(APS_PV.opt[d.k]) + d.step * Number(st.getAttribute('data-d'))); }
             if (e.target.id === 'apsPvReset') {
@@ -9115,18 +9152,20 @@ async function apsApprove(force) {
         try { pvPrep = await getSignatureForUsername(r.madeBy); } catch (e) { pvPrep = null; }
         try { pvMine = (session && session.signature === 'saved') ? await getMySignatureImage() : null; } catch (e) { pvMine = null; }
         var pvDisp = Object.assign({}, pvF.dispatch, { checkedBy: { name: (session && (session.fullName || session.username)) || '', sign: pvMine, at: new Date().toISOString() } });
-        var pvOpt = await apsPvAsk_({ F: pvF, disp: pvDisp, prepName: r.madeByName || '', prepSig: pvPrep,
+        APS.pvStars = 0;
+        var pvOpt = await apsPvAsk_({ F: pvF, disp: pvDisp, prepName: r.madeByName || '', prepSig: pvPrep, who: r.madeByName || '',
             title: r.reqNo + ' · ' + (r.party || '') + (r.tempo ? ' · ' + r.tempo : '') + ' · check the PDF, then Approve & Save' });
         if (!pvOpt) return;
         APS.pvOpt = pvOpt;
         if (isSubmitting || APS.cur !== r) return;
     }
     var PV = APS.pvOpt || apsPvStart_(await pkSlipCfgGet_());
+    var stars = APS.pvStars || 0;   // the loading-supervisor stars, given in the PDF preview (MY PACKING SLIPS)
+    if (!(stars >= 1)) { alert('Give the star rating in the PDF preview first.'); return; }
     isSubmitting = true;
     var okBtn = document.getElementById('aps-m-ok'); okBtn.disabled = true; okBtn.textContent = 'Approving...';
-    var claimed = false, req = null, rate = null;   // rate = the loading-supervisor star popup (MY PACKING SLIPS)
+    var claimed = false, req = null;
     var fail = function (msg) {
-        if (rate) { rate.close(); rate = null; }
         setSavingStage('error', msg);
         alert(msg);
         isSubmitting = false; okBtn.textContent = 'Approve'; apsSyncBtns_();
@@ -9154,7 +9193,6 @@ async function apsApprove(force) {
             alert('Not approved: ' + code); return;
         }
         claimed = true; req = c;
-        rate = msRatePopup_(req.madeByName || r.madeByName || '', r.reqNo);   // asked while the slip is saved and its PDF made
         var F = JSON.parse(JSON.stringify(req.form || r.form || {}));
         F.dispatch = F.dispatch || {}; F.header = F.header || {};
 
@@ -9230,15 +9268,11 @@ async function apsApprove(force) {
         if (result.otherWtError) alert('Slip ' + slipNo + ' is saved, BUT its Other Material Weight was not kept on the server:\n\n' + result.otherWtError);
         if (!done) alert('Slip ' + slipNo + ' is saved and its PDF made, BUT ' + r.reqNo + ' could not be marked approved (' + doneErr + ').\n\nDo NOT approve it again: tell the Admin (request ' + r.reqNo + ' = slip ' + slipNo + ').');
 
-        // the stars: wait for the choice (compulsory), then keep them; a failed save is told, the approval itself stands
-        if (rate) {
-            var stars = await rate.p;
-            if (done) {
-                rate.say('Saving the rating...');
-                var rs = await msRateSave_(r.id, stars);
-                if (!rs.ok) alert('The slip is approved, BUT the rating (' + stars + ' stars) could not be saved:\n\n' + rs.error);
-            }
-            rate.close(); rate = null;
+        // the stars given in the preview are kept now; a failed save is told, the approval itself stands
+        if (done) {
+            setSavingStage('done', 'Saving the rating...');
+            var rs = await msRateSave_(r.id, stars);
+            if (!rs.ok) alert('The slip is approved, BUT the rating (' + stars + ' stars) could not be saved:\n\n' + rs.error);
         }
         setSavingStage('done', 'Slip ' + slipNo + ' saved from ' + r.reqNo + '. PDF downloaded.');
         document.getElementById('savingTitle').textContent = 'Approved';
@@ -9247,7 +9281,6 @@ async function apsApprove(force) {
         apsClose();
         APS.sig = ''; apsLoad(false); apsBadge_();
     } catch (e) {
-        if (rate) { rate.close(); rate = null; }
         if (claimed) await apsRelease_(r.id);
         var m = apsErr_(e);
         if (apsMissing_(m)) m = 'Approve PS needs sql/PACKING_PS_APPROVAL_MIGRATION.sql (Admin, in the Supabase SQL Editor).';

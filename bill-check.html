@@ -10,7 +10,7 @@
 <title>Bill Check</title>
 <!-- First, so a logged-in user never sees a flash of anything else. -->
 <script src="sso-preboot.js"></script>
-<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261230a"></script><script src="live-assist.js?v=20261127a" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <!--
   BILL CHECK: the inbox of the bill check pipeline
@@ -476,7 +476,7 @@ const FLOW0 = [{code:'GM',label:'GM Bill Check',short:'GM'},{code:'EA',label:'EA
 const ISS_FLOW0 = [{code:'SA',label:'Stock Auditor Check',short:'SA',sign:'gm'},{code:'AUTH',label:'Authority Sign',short:'AUTH',sign:'md'}];
 const S = {
   user:null, flow:ISSUE_MODE ? ISS_FLOW0 : FLOW0, can:null, missing:false, rows:[], loaded:false, loading:false,
-  seg:'TODO', type:'ALL', store:'ALL', q:'', days:60, show:{}, sp:{ rows:[], missing:false }, pendStep:'',
+  seg:'TODO', type:'ALL', store:'ALL', q:'', days:60, show:{}, sp:{ rows:[], missing:false }, ch:{ rows:[], missing:false }, pendStep:'',
   map:{},                 // 'inward:12' -> pipeline row from scs_get
   att:{},                 // key -> {state, slides, errs}
   seen:{},                // key -> Set of slide numbers looked at in the viewer
@@ -899,6 +899,7 @@ async function loadList(){
     await loadPipelines();
     await loadPrinted();
     await loadStorePending();
+    await loadChallanPending();
     S.loaded = true;
   } catch (e) { S.loadErr = e.message || String(e); S.loaded = true; }
   finally { S.loading = false; }
@@ -908,6 +909,32 @@ async function loadList(){
 async function loadStorePending(){
   try { const d = await rpc('bc_store_pending', { p_issue:ISSUE_MODE }); S.sp = { rows:d.rows || [], missing:false }; }
   catch (e) { S.sp = { rows:[], missing:/bc_store_pending|PGRST202|42883/.test((e.code || '') + ' ' + (e.message || '')) || !!e.missing, err:e.message }; }
+}
+/* BILL-PENDING (part 2): STORE CHALLAN · INVOICE BILL PENDING (2026-12-30). An Inward saved as a Challan (ERP Inward › "only against Challan", sql/INWARD_CHALLAN_MIGRATION.sql:
+   inward_entries.challan_info {on, billDue, challanNo, ...}) is booked with no rate; the supplier's real invoice comes later and the Store then adds it (challan_info.billAt).
+   Every challan with NO billAt yet (not cancelled) is listed here, oldest first, with its Bill due date (red once it has passed). Read straight from inward_entries, like the bill list. */
+async function loadChallanPending(){
+  if (ISSUE_MODE) { S.ch = { rows:[], missing:false }; return; }
+  try {
+    const q = await restAll('inward_entries?select=id,document_no,entry_type,store,supplier_name,receiving_date,created_at,notes,invoice_no,challan_info&challan_info->>on=eq.true&order=created_at.asc', 1000);
+    S.ch = { missing:false, rows:q.filter(e => e.challan_info && e.challan_info.on && !e.challan_info.billAt && !isCancelled(e.notes)).map(e => {
+      const ci = e.challan_info || {}; return { key:'inward:' + e.id, id:e.id, no:e.document_no, type:e.entry_type || 'INWARD', store:e.store || 'STORE 2', party:e.supplier_name || '', challan:ci.challanNo || e.invoice_no || '',
+        due:ci.billDue || '', date:e.receiving_date || (e.created_at || '').slice(0, 10), at:e.created_at || '', by:ci.by || '', amount:ci.amount }; }) };
+  } catch (e) { S.ch = { rows:[], missing:/challan_info|42703/.test((e.code || '') + ' ' + (e.message || '')), err:e.message }; }
+}
+const chDays = x => { if (!x.due) return null; const t = new Date(x.due + 'T00:00:00'); if (isNaN(t)) return null; const n = new Date(); n.setHours(0, 0, 0, 0); return Math.round((t - n) / 86400000); };
+function chRows(){
+  const q = (S.q || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
+  return (S.ch && S.ch.rows || []).filter(x => typeOk(x) && (S.store === 'ALL' || x.store === S.store)
+    && (!q.length || q.every(w => [x.no, x.party, x.challan, x.by, x.type].join(' ').toLowerCase().includes(w))));
+}
+function chRowHtml(x, i){
+  const dd = chDays(x), late = dd != null && dd < 0;
+  const dueTxt = dd == null ? 'Bill due date not set' : dd < 0 ? 'Bill OVERDUE by ' + (-dd) + ' day' + (dd === -1 ? '' : 's') + ' (due ' + fmtDate(x.due) + ')' : dd === 0 ? 'Bill due today' : 'Bill due ' + fmtDate(x.due) + ' (in ' + dd + ' day' + (dd === 1 ? '' : 's') + ')';
+  const open = S.rows.some(r => r.key === x.key);
+  return '<button class="cell rec" style="--i:' + Math.min(i, 14) + '" ' + (open ? 'data-open="' : 'data-chal="') + esc(x.key) + '"><span class="ico" style="background:#14b8a6">CH</span>'
+    + '<span class="mid"><div class="t">' + esc(x.no || '—') + '</div><div class="s">' + esc('Challan No. ' + (x.challan || '-') + ' · ' + (x.party || '-') + ' · ' + dueTxt) + '</div></span>'
+    + '<span class="end"><span class="d">' + esc(fmtDate(x.date || x.at)) + '</span><span class="pill ' + (late ? 'red' : 'hold') + '">' + (late ? 'Overdue' : 'Invoice pending') + '</span></span><span class="chev">' + IC.chev + '</span></button>';
 }
 async function loadPipelines(){
   try {
@@ -1499,7 +1526,7 @@ function paintHeader(){
   // every bill in the Hold tab (held by them or view only) counts
   const alertUser = S.flow.some(s => canDo(s.code, 'STORE 1') || canDo(s.code, 'STORE 2'));
   const holdAny = heldMine + Object.keys(d.view).reduce((n, k) => n + d.view[k].length, 0), debitAny = d.deb.RAISED.length;
-  const defs = [['TODO', 'To Check', freshMine, 1, ''], ['DONE', 'Done', cnt(d.done), 0, ''], ['HOLD', 'Hold', holdAny, 1, alertUser && holdAny ? 't-hold' : ''], ['DEBIT', 'Debit', debitAny, 1, alertUser && debitAny ? 't-debit' : ''], ['PEND', 'Bill-Pending', spRows().length + pendMine(d).length, 0, ''], ['ALL', 'All', 0, 0, '']]
+  const defs = [['TODO', 'To Check', freshMine, 1, ''], ['DONE', 'Done', cnt(d.done), 0, ''], ['HOLD', 'Hold', holdAny, 1, alertUser && holdAny ? 't-hold' : ''], ['DEBIT', 'Debit', debitAny, 1, alertUser && debitAny ? 't-debit' : ''], ['PEND', 'Bill-Pending', spRows().length + chRows().length + pendMine(d).length, 0, ''], ['ALL', 'All', 0, 0, '']]
     .filter(x => !(ISSUE_MODE && x[0] === 'DEBIT'));                 // an Issue has no Debit Note
   // Print Account Copy: the EA's own filter, a separate button under the tabs (not one more tab)
   const ea = anyEa(), pb = $('accPrint'), pd = $('accPrinted');
@@ -1578,6 +1605,13 @@ function paintList(){
     else if (sp.length) h += '<div class="sec"><h3>Final Submit pending · not generated<span class="n">' + sp.length + '</span></h3><div class="grp">' + sp.slice(0, S.show.sp || 40).map(spRowHtml).join('') + '</div>'
       + (sp.length > (S.show.sp || 40) ? '<button class="more" data-more="sp">Show ' + Math.min(40, sp.length - (S.show.sp || 40)) + ' more</button>' : '')
       + '<div class="foot">The Store has not pressed Final Submit for these, so there is no bill to check yet (status: On hold). Each reaches ' + esc(stLbl) + ' as soon as the Store submits it.</div></div>';
+    // 2) STORE CHALLAN · INVOICE BILL PENDING: Inwards saved against a challan whose real invoice has not been added yet (oldest first)
+    const chl = chRows();
+    if (S.ch && S.ch.missing) h += '<div class="foot" style="margin:0 16px 12px;font-size:13px;color:var(--orange)">Admin: run sql/INWARD_CHALLAN_MIGRATION.sql to list the challan bills that are pending.</div>';
+    else if (chl.length) { const od = chl.filter(x => { const k = chDays(x); return k != null && k < 0; }).length;
+      h += '<div class="sec"><h3>Store Challan · Invoice bill pending<span class="n">' + chl.length + '</span></h3><div class="grp">' + chl.slice(0, S.show.ch || 40).map(chRowHtml).join('') + '</div>'
+        + (chl.length > (S.show.ch || 40) ? '<button class="more" data-more="ch">Show ' + Math.min(40, chl.length - (S.show.ch || 40)) + ' more</button>' : '')
+        + '<div class="foot">These Inwards were saved against a challan: the supplier\'s invoice is still to come' + (od ? ' (<b>' + od + ' overdue</b>)' : '') + '. The Store adds it in ERP › Inward › Gate Entry No. › Challan · Bill pending; the bill is then checked as usual.</div></div>'; }
     const pool = pendMine(d), cnt = {}; pool.forEach(x => { cnt[x.at] = (cnt[x.at] || 0) + 1; });
     const steps = [['', 'All', pool.length]].concat(S.flow.filter(s => cnt[s.code]).map(s => [s.code, s.label, cnt[s.code]]));
     if (S.pendStep && !steps.some(x => x[0] === S.pendStep)) S.pendStep = '';
@@ -2489,6 +2523,7 @@ document.addEventListener('click', async e => {
     }
     return openRecord(open.dataset.open);
   }
+  const chn = t.closest('[data-chal]'); if (chn) { const x = (S.ch.rows || []).find(y => y.key === chn.dataset.chal); if (x) iosAlert({ title:x.no, message:['Inward against a Challan', x.party, 'Challan No. ' + (x.challan || '-'), x.store, x.due ? 'Invoice bill due ' + fmtDate(x.due) : '', 'Entered by ' + (x.by || '-') + ' · ' + fmtStamp(x.at), 'The supplier\'s invoice has not been added yet.'].filter(Boolean).join('\n'), buttons:[{ t:'Close', s:'b' }] }); return; }
   const spn = t.closest('[data-spend]'); if (spn) { const x = (S.sp.rows || []).find(y => y.key === spn.dataset.spend); if (x) iosAlert({ title:x.no, message:[(x.type || '').replace('INWARD', 'Inward'), x.party, x.invoice ? 'Bill ' + x.invoice : '', x.store, 'Made by ' + (x.by || '-') + ' · ' + fmtStamp(x.at), x.gate ? 'Gate entry ' + x.gate : '', x.po ? 'PO ' + x.po : '', x.pr ? 'PR ' + x.pr : '', spLine(x), 'Not generated yet: the bill appears in the checks after the Store presses Final Submit.'].filter(Boolean).join('\n'), buttons:[{ t:'Close', s:'b' }] }); return; }
   const ps = t.closest('[data-pstep]'); if (ps) { S.pendStep = ps.dataset.pstep; paintList(); return buzz(6); }
   const sg = t.closest('[data-seg]'); if (sg) { S.seg = sg.dataset.seg; paintAll(); return buzz(6); }

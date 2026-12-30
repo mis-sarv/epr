@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>HR & Payroll</title>
 <script src="sso-preboot.js"></script>
-<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261230a"></script><script src="live-assist.js?v=20261127a" defer></script>
 <!--
   HR & PAYROLL: replaces the "MONTHLY ATTENDANCE UNIT-2" Google workbook.
 
@@ -249,7 +249,7 @@ textarea.paste{width:100%;min-height:120px;padding:10px;border:1.5px dashed var(
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a">
 <script src="ios-ui.js?v=20261118a" defer></script>
 <script src="ios-dropdown.js?v=20261219c" defer></script>
-<script src="ios-dialog.js?v=20261120a"></script><script src="photo-cam.js?v=20261220a"></script><script src="aadhaar-tools.js?v=20261220b"></script>
+<script src="ios-dialog.js?v=20261120a"></script><script src="photo-cam.js?v=20261220a"></script><script src="aadhaar-tools.js?v=20261220b"></script><script src="emp-field-rules.js?v=20261230a"></script>
 </head>
 <body>
 
@@ -514,6 +514,7 @@ const VIEWS = [
     buildMonthSelect();
     buildNav();
     await hrCfLoad();
+    await hrRulesLoad();
     await loadEmployees();
     window.addEventListener('hashchange', route);
     route();
@@ -851,6 +852,22 @@ function hrCfDef_(f){
   return [f.key, f.label, f.type, base];
 }
 const hrCfIs_ = f => f.length > 1 && f[3] && f[3].cf;
+/* ═══ MANDATORY / OPTIONAL BOXES, SET BY THE ADMIN (2026-12-30, emp-field-rules.js = EmpRules) ═══
+   The Admin chooses per box: Optional / Mandatory on New only / Mandatory on New + Update (Employees › Form rules).
+   hrRulesApply writes that choice into the box's options of EMP_FIELDS (req = New + Update, reqNew = New only); every check
+   below (form, wizard, import, Sheet edit) already reads those two flags. A custom column keeps its own "required" switch. */
+function hrOptReq(opt){ return Array.isArray(opt) ? { req: opt.req, reqNew: opt.reqNew } : (opt || {}); }
+function hrRulesApply(){
+  if (!window.EmpRules) return;
+  EMP_FIELDS.forEach(f => {
+    if (f.length < 2 || hrCfIs_(f) || !EmpRules.known(f[0])) return;
+    const st = EmpRules.state(f[0]);
+    if (!f[3]) f[3] = {};
+    f[3].req = st === 'A' ? 1 : 0; f[3].reqNew = st === 'O' ? 0 : 1;
+  });
+}
+async function hrRulesLoad(){ try { if (window.EmpRules) await EmpRules.load(true); } catch (e) { console.warn('[HR] form rules:', e.message || e); } hrRulesApply(); }
+window.hrFormRules = function(){ EmpRules.openAdmin(ok => { if (ok) { hrRulesApply(); toast('Form rules saved. They apply to the next form you open.'); } }); };
 function hrCfApply(list){
   for (let i = EMP_FIELDS.length - 1; i >= 0; i--) if (hrCfIs_(EMP_FIELDS[i])) EMP_FIELDS.splice(i, 1);
   (list || []).filter(f => f.active !== false).forEach(f => {
@@ -988,7 +1005,7 @@ function nextEmpCode(){
    nothing is required; on the form Code and Name always are. */
 function empRuleError(p, isNew, keepOf, blankKeeps){
   for (const [k, label, type, opt] of EMP_FIELDS.filter(f => f.length > 1)) {
-    const o = (opt && !Array.isArray(opt)) ? opt : (opt && opt.reqNew ? { reqNew: 1 } : {}), v = p[k];
+    const o = hrOptReq(opt), v = p[k];
     if (v == null || v === '') { if ((o.req && !blankKeeps) || ((o.req || o.reqNew) && isNew)) return label + ' is required.'; continue; }
     if (type === 'digits' && !new RegExp('^\\d{' + o.len + '}$').test(v)) return label + ' must be exactly ' + o.len + ' digits ("' + v + '").';
     if (type === 'pan' && !/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) return 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter, e.g. ABCDE1234F ("' + v + '").';
@@ -1030,6 +1047,7 @@ function renderEmployees(){
     <span class="sp"></span>
     <button class="btn" onclick="exportEmps('csv')">Export CSV</button><button class="btn" onclick="exportEmps('pdf')">Export PDF</button>
     ${can('HR_EMPLOYEES') ? '<button class="btn" onclick="window.HrSheet && HrSheet.open()" title="Edit many employees at once, like an Excel sheet">Sheet edit</button><button class="btn pri" onclick="editEmployee()">+ New Employee</button>' : ''}
+    ${window.EmpRules && EmpRules.isAdmin() ? '<button class="btn" onclick="hrFormRules()" title="Admin: choose which boxes of the New / Update Employee form are mandatory or optional">Form rules</button>' : ''}
   </div>
   <div id="empTbl"></div>`;
   drawEmps();
@@ -1299,7 +1317,7 @@ function hrNomOrig_(){ return new Set(((HR_WIZ && HR_WIZ.e && HR_WIZ.e.extra && 
 function hrNomError(isNew){
   hrNomCollect_();
   const rows = HR_NOMS.filter(n => (n.name || n.relation || n.contact || n.aadhaar));
-  if (isNew && !rows.length) return 'Add at least one Referral / Nominee member.';
+  if (EmpRules.req('nominee', isNew) && !rows.length) return 'Add at least one Referral / Nominee member.';
   for (const n of rows){
     if (!String(n.name || '').trim()) return 'Nominee: Name is required.';
     if (!String(n.relation || '').trim()) return 'Nominee: Relation is required.';
@@ -1355,7 +1373,8 @@ async function hrPinPrime(){
 }
 function hrPinSel_(id, label, list, v, act){
   if (v && list.indexOf(v) < 0) list = [v].concat(list);
-  return `<div class="fg"><label for="${id}">${label}</label><select id="${id}" data-iosdd-search onchange="hrPinChange('${act}',this)"><option value="">-- Select --</option>`
+  const rk = act === 'place' ? 'city' : act, star = window.EmpRules && (rk === 'state' || rk === 'city') && EmpRules.req(rk, !(HR_WIZ && HR_WIZ.isEdit)) ? ' *' : '';   // Admin's Form rules
+  return `<div class="fg"><label for="${id}">${label}${star}</label><select id="${id}" data-iosdd-search onchange="hrPinChange('${act}',this)"><option value="">-- Select --</option>`
     + list.map(o => '<option value="' + esc(o) + '"' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select></div>';
 }
 function hrPinOff_(label, why){ return `<div class="fg"><label>${label}</label><input disabled placeholder="${esc(why)}"></div>`; }
@@ -1408,7 +1427,7 @@ window.hrPinTyped = function(el){
 function hrStepBody(st){
   const e = HR_WIZ.e, isNew = !HR_WIZ.isEdit;
   let h = '';
-  if (st.custom === 'identity') h += '<div class="hr-ph-row">' + hrPhotoBox('photo', 'Employee Photo', true) + '</div>';
+  if (st.custom === 'identity') h += '<div class="hr-ph-row">' + hrPhotoBox('photo', 'Employee Photo', EmpRules.req('photo', isNew)) + '</div>';
   if (st.custom === 'identity' && !HR_WIZ.isEdit) h += '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0"><button type="button" class="btn sm pri" onclick="hrScanAadhaar()">📷 Scan Aadhaar QR</button><span class="muted" style="font-size:12px">Fills name, date of birth, gender and address from the card and checks UIDAI&#39;s digital signature.</span></div>'
     + (HR_WIZ.aqr ? '<div class="note" style="margin:0 0 8px">' + esc((HR_WIZ.aqr.state === 'VALID' ? '✓ UIDAI signature verified' : HR_WIZ.aqr.state === 'INVALID' ? '✗ UIDAI signature does NOT match' : '! Signature not checked') + ' · card of ' + HR_WIZ.aqr.name + ' (Aadhaar ending ' + HR_WIZ.aqr.last4 + ')') + '</div>' : '');
   if (st.fields && st.fields.length) {
@@ -1416,7 +1435,7 @@ function hrStepBody(st){
     h += '<div class="fgrid">' + fl.map(f => fieldHtml(f, hrCur(f[0]), isNew)).join('') + (addr ? hrAddrHtml(isNew) : '') + '</div>';
   }
   if (st.custom === 'identity') h += '<div class="fsec">Aadhaar Card (Front &amp; Back)</div>'
-    + '<div class="hr-ph-row">' + hrPhotoBox('aadhaar_front', 'Aadhaar Front', true) + hrPhotoBox('aadhaar_back', 'Aadhaar Back', true) + '</div>';
+    + '<div class="hr-ph-row">' + hrPhotoBox('aadhaar_front', 'Aadhaar Front', EmpRules.req('aadhaar_front', isNew)) + hrPhotoBox('aadhaar_back', 'Aadhaar Back', EmpRules.req('aadhaar_back', isNew)) + '</div>';
   if (st.custom === 'job') h += '<div class="fsec">Reporting</div><div class="fgrid"><div class="fg"><label>Reporting To</label>'
     + hrEmpSelect('ef_reporting_to', String(hrCur('reporting_to') || (e.extra && e.extra.reporting_to) || '')) + '</div></div>';
   if (st.custom === 'statutory') h = '<div class="note">If <b>PF</b> is ticked, UAN No. is required; if <b>ESI</b> is ticked, ESIC No. is required.</div>' + h;
@@ -1472,7 +1491,7 @@ function hrWizCollect(){
 }
 // Per-field rule (shared shape with empRuleError) for section validation.
 function hrFieldErr(f, p, isNew, keepOf){
-  const [k, label, type, opt] = f, o = (opt && !Array.isArray(opt)) ? opt : (opt && opt.reqNew ? { reqNew: 1 } : {}), v = p[k];
+  const [k, label, type, opt] = f, o = hrOptReq(opt), v = p[k];
   if (type === 'num' && v != null && v !== '') { const n = Number(String(v).replace(/,/g, ''));
     if (isNaN(n)) return label + ' must be a number ("' + v + '").';
     if (o.min != null && n < o.min) return label + ' must be ' + o.min + ' or more.';
@@ -1498,9 +1517,9 @@ function hrWizValidateStep(idx){
   for (const f of (st.fields || [])) { const err = hrFieldErr(f, p, isNew, keepOf); if (err) return err; }
   if (st.custom === 'identity') {
     if (p.pincode && !/^\d{6}$/.test(p.pincode) && p.pincode !== String(((HR_WIZ.e || {}).extra || {}).pincode || '')) return 'PIN code must be exactly 6 digits.';
-    if (isNew && !HR_PHOTOS.photo) return 'Employee Photo is required (take a live photo).';
-    if (isNew && !HR_PHOTOS.aadhaar_front) return 'Aadhaar Front is required.';
-    if (isNew && !HR_PHOTOS.aadhaar_back) return 'Aadhaar Back is required.';
+    if (EmpRules.req('photo', isNew) && !HR_PHOTOS.photo) return 'Employee Photo is required (take a live photo).';
+    if (EmpRules.req('aadhaar_front', isNew) && !HR_PHOTOS.aadhaar_front) return 'Aadhaar Front is required.';
+    if (EmpRules.req('aadhaar_back', isNew) && !HR_PHOTOS.aadhaar_back) return 'Aadhaar Back is required.';
   }
   if (st.custom === 'statutory') {
     if (p.pf_flag && !String(p.uan || '').trim()) return 'PF is ticked, so UAN No. is required.';

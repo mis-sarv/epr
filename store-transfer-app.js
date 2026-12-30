@@ -975,7 +975,7 @@
         + '<div class="sec">Items</div><div class="grp">' + S.lines.map(function (l, i) {
           return '<div class="item"><b>' + esc(l.it.name || '') + '</b><div class="sub">' + esc(itemSub2(l.it)) + '</div>' + (l.lot && l.lot.length ? '<div class="sub">' + (l.fabL ? 'Lot' : 'Machine') + ': <b>' + esc(l.lot.join(', ')) + '</b></div>' : '') + '<div class="sub">Sent: <b>' + esc(nNum_(l.qty)) + ' ' + esc(l.uom) + '</b>' + (l.weight > 0 ? ' · ' + esc(nNum_(l.weight) + ' ' + l.wu) : '') + '</div>'
             + '<div style="display:flex;gap:8px;margin-top:8px"><label style="flex:1"><span class="hint">Received qty</span><input data-rq="' + i + '" type="number" inputmode="decimal" min="0" step="any" value="' + esc(l.rq) + '" style="width:100%;background:var(--fill);border:0;border-radius:9px;padding:9px 10px;outline:0"></label>'
-            + '<label style="flex:1"><span class="hint">Received weight</span><input data-rw="' + i + '" type="number" inputmode="decimal" min="0" step="any" placeholder="Optional" value="' + esc(l.rw) + '" style="width:100%;background:var(--fill);border:0;border-radius:9px;padding:9px 10px;outline:0"></label>'
+            + '<label style="flex:1"><span class="hint">Received weight' + (l.fabL ? ' <span style="color:var(--bad)">*</span>' : '') + '</span><input data-rw="' + i + '" type="number" inputmode="decimal" min="0" step="any" placeholder="' + (l.fabL ? 'Required' : 'Optional') + '" value="' + esc(l.rw) + '" style="width:100%;background:var(--fill);border:0;border-radius:9px;padding:9px 10px;outline:0"></label>'
             + '<label style="width:78px"><span class="hint">Unit</span><select data-ru="' + i + '" style="width:100%;background:var(--fill);border:0;border-radius:9px;padding:9px 6px;outline:0">' + WUNITS.map(function (u) { return '<option' + (u === l.ru ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></label></div></div>';
         }).join('') + '</div>'
         + (function () {
@@ -988,9 +988,10 @@
               + thumbs(S.kanta, 'k') + adds(S.kanta, 'k')
               + '<div class="hint">' + (anyFab ? 'Compulsory: this Transfer has Fabric. Take the photo of the Kanta (weighing scale) with the fabric on it.' : 'Optional for this Transfer (no Fabric).')
               + (S.editId && S.hasKanta && !S.kanta.length ? ' A photo is already saved with this Receipt: it stays unless you add new ones (new ones replace the saved ones, so add the Kanta photo again too).' : '') + '</div></div></div></div>'
-              + '<div style="flex:1 1 280px;min-width:0"><div class="sec">Bill Photo (optional)</div><div class="grp"><div class="row stack">'
+              + '<div style="flex:1 1 280px;min-width:0"><div class="sec">Bill Photo' + (anyFab ? ' <span style="color:var(--bad)">*</span>' : ' (optional)') + '</div><div class="grp"><div class="row stack">'
               + thumbs(S.bill, 'b') + adds(S.bill, 'b')
-              + '<div class="hint">Optional: the photo of the Transfer bill / challan that came with the material. It is kept with the Receipt and shown in Bill Check.</div></div></div></div></div>';
+              + '<div class="hint">' + (anyFab ? 'Compulsory: this Transfer has Fabric. Upload the photo of the Transfer bill / challan that came with the material. ' : 'Optional: the photo of the Transfer bill / challan that came with the material. ') + 'It is kept with the Receipt and shown in Bill Check.'
+              + (S.editId && S.hasKanta && !S.bill.length ? ' Photos are already saved with this Receipt: they stay unless you add new ones (new ones replace the saved ones, so add the Bill photo again too).' : '') + '</div></div></div></div></div>';
           })()
         + '<div class="sec">Pipeline</div><div class="grp" style="padding:12px 16px">' + pipeHtml(stepsOf(o, ST.gate[keyOf(o)], null)) + '</div>'
         + '<div class="sec">Remarks</div><div class="grp"><label class="row stack"><textarea class="v" id="rRem" rows="2" placeholder="Compulsory when a received qty is less than the sent qty">' + esc(S.rem) + '</textarea></label></div>'
@@ -1041,12 +1042,14 @@
       if (q < l.qty - 1e-9) anyShort = true;
       var rw = pNum(l.rw);
       if (rw < 0) bad = bad || 'A received weight cannot be negative.';
+      if (q > 0 && l.fabL && !(rw > 0)) bad = bad || 'Enter the Received weight of ' + (l.it.name || 'the fabric') + ': it is compulsory for Fabric.';
       if (q > 0) lines.push({ l: l, qty: q, wt: rw, wu: l.ru || 'KGS' });
     });
     if (bad) return say(bad);
     if (!lines.length) return say('Enter the received qty of at least one item.');
     var emp = S.emp; if (!emp) return say('Choose Received by from the Employee list (compulsory).');
     if (kantaNeed_(S) && !(S.kanta || []).length && !(S.editId && S.hasKanta)) return say('Upload the Kanta Photo: it is compulsory for a Transfer with Fabric.');
+    if (kantaNeed_(S) && !(S.bill || []).length && !(ed && S.hasKanta && !(S.kanta || []).length)) return say('Upload the Bill Photo: it is compulsory for a Transfer with Fabric.');
     if (ed && S.hasKanta && !(S.kanta || []).length && (S.bill || []).length) return say('A Kanta photo is already saved with this Receipt and the new photos replace the saved ones: add the Kanta photo again together with the Bill photo.');
     if (anyShort && rem.length < 5) return say('A received qty is less than the sent qty: write the reason in Remarks.');
     var g = ST.gate[keyOf(o)];

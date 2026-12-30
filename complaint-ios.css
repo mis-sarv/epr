@@ -13,7 +13,11 @@
 html, body { background: var(--ios-bg); }
 body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", "Segoe UI", Roboto, system-ui, sans-serif;
        letter-spacing: -0.01em; color: var(--ios-label); }
-.ios-page { background: var(--ios-bg); }
+.ios-page { background: var(--ios-bg); min-width: 0; max-width: 100%; }
+/* (2026-12-30) safety net: whatever is still too wide must never push the page sideways on a phone (set on <html> only, so the sticky
+   header and the fixed bottom bar keep working) */
+html { overflow-x: hidden; max-width: 100%; }
+.ios-page main { min-width: 0; }
 
 /* ── Bars: translucent, hairline edge ───────────────────────────────── */
 .ios-navbar, .ios-tabbar {
@@ -40,7 +44,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Di
 /* (2026-12-29) every complaint is its OWN bordered card: a 1 px outline, a 5 px edge in the status colour (set inline on the row: borderLeftColor),
    rounded corners and a light shadow, with a gap between the cards (it was one grouped block with hairlines). The skeleton and the empty state
    are direct children too, so they get the same card. */
-.ios-group { display: grid; gap: 10px; background: transparent; border-radius: 0; overflow: visible; }
+/* (2026-12-30) FIT TO THE SCREEN: a grid's single implicit column is `auto`, which grows to the longest unwrapped line (a `truncate` problem
+   text), so on a phone the cards became wider than the screen and the header / filter chips stayed narrower than the cards. One column
+   that can never be wider than the container (minmax(0,1fr)) + min-width:0 on every card keeps each card inside the screen; the long
+   text is cut with "..." by its own `truncate`. */
+.ios-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; background: transparent; border-radius: 0; overflow: visible; max-width: 100%; }
+.ios-group > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .ios-group > * { background: var(--ios-card); border: 1px solid rgba(60, 60, 67, 0.24); border-left: 5px solid #c7c7cc; border-radius: 14px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 4px 14px rgba(0, 0, 0, 0.04); }
 .ios-row { content-visibility: auto; contain-intrinsic-size: auto 110px; transition: background-color 0.15s, transform 0.15s; }
@@ -163,3 +172,33 @@ html { -webkit-overflow-scrolling: touch; overscroll-behavior-y: none; }
 .cp-sub { font-size: 9.5px; line-height: 1.2; color: #8e8e93; font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-s.cur .cp-sub { color: var(--cp, #ff9500); }
 @media (prefers-reduced-motion: reduce) { .cp-s.cur.mine .cp-dot, .cp-s.cur.mine .cp-dot::after { animation: none; } .cmp-fchip { transition: none; } }
+
+/* ── Timing + photo thumbnails under each pipeline step of a complaint card (2026-12-30) ── */
+.cp-time { font-weight: 700; color: #636366; }
+.cp-s.cur .cp-time { color: inherit; }
+.cp-ph { display: flex; gap: 3px; justify-content: center; margin-top: 4px; max-width: 100%; }
+.cp-th { display: block; flex: 0 1 auto; width: min(30px, 44%); aspect-ratio: 1; border-radius: 7px; overflow: hidden; background: #e5e5ea; box-shadow: 0 0 0 1px rgba(60,60,67,.22); cursor: zoom-in; position: relative; -webkit-tap-highlight-color: transparent; }
+.cp-th img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.cp-th:active { transform: scale(.92); }
+.cp-th.cp-more { display: grid; place-items: center; background: #3c3c43; color: #fff; font-size: 10px; font-weight: 800; }
+/* the Host on the Assigned step: round HR employee photo (or initials) + the name (2026-12-30) */
+.cp-hostbox { flex-direction: column; align-items: center; gap: 2px; }
+.cp-th.cp-host { width: min(36px, 70%); border-radius: 50%; }
+.cp-th.cp-ini { display: grid; place-items: center; background: #d1d1d6; color: #3c3c43; font-size: 12px; font-weight: 800; cursor: default; box-shadow: none; }
+.cp-sub.cp-hn { font-weight: 700; color: #3c3c43; font-size: 9.5px; max-width: 100%; }
+/* the complaint / proof / maintenance-info photo preview: ONE big box, as tall as the Host block (round photo 36 px + name) so the two line up at the bottom (2026-12-30) */
+.cp-hostbox { min-height: 50px; justify-content: flex-start; }
+.cp-th.cp-host { height: 36px; }
+.cp-ph.cp-photos { height: 50px; width: 100%; }
+.cp-th.cp-big { width: min(50px, 100%); height: 50px; aspect-ratio: auto; border-radius: 9px; }
+.cp-th.cp-big img { height: 100%; }
+.cp-th .cp-cnt { position: absolute; right: 2px; bottom: 2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: rgba(0,0,0,.68); color: #fff; font-size: 10px; font-weight: 800; line-height: 17px; text-align: center; }
+
+/* ── Host rating (gold stars) + score on a complaint card (2026-12-30, like House Keeping) ── */
+.cp-scorerow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 9px; padding-top: 8px; border-top: 1px dashed rgba(60,60,67,.2); }
+.cp-rated { display: inline-flex; flex: 0 0 auto; }
+.cp-scorebar { --sc: #34c759; display: inline-flex; align-items: center; gap: 8px; flex: 1 1 150px; min-width: 0; font-size: 12px; font-weight: 800; }
+.cp-scorebar.good { --sc: #34c759; } .cp-scorebar.mid { --sc: #ff9500; } .cp-scorebar.bad { --sc: #ff3b30; }
+.cp-scorebar .bar { flex: 1; min-width: 40px; height: 7px; border-radius: 99px; background: rgba(120,120,128,.18); overflow: hidden; }
+.cp-scorebar .bar i { display: block; height: 100%; border-radius: 99px; background: var(--sc); }
+.cp-scorebar .txt { color: var(--sc); white-space: nowrap; }

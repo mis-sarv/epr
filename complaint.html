@@ -9,7 +9,7 @@
 <title>Sarv India — Complaint System</title>
 <!-- Prevents the login screen from flashing; must run first. -->
 <script src="sso-preboot.js"></script>
-<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261126a"></script><script src="live-assist.js?v=20261127a" defer></script>
+<script src="sso-gate.js"></script><script src="upload-guard.js?v=20261230a"></script><script src="live-assist.js?v=20261127a" defer></script>
 
 <!-- Tailwind CSS (play CDN) -->
 <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
@@ -62,7 +62,9 @@
 <script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- The iOS look of this page (system colours, translucent bars, sheets, segmented tabs, banner toasts): complaint-ios.css -->
-<link rel="stylesheet" href="complaint-ios.css?v=20261229e">
+<link rel="stylesheet" href="complaint-ios.css?v=20261230e">
+<!-- the Host sees the star rating the raiser gave ("YOU GOT 5 STAR" popup with a win sound): cmp-rating-popup.js, sql/CMP_RATING_MIGRATION.sql -->
+<script src="cmp-rating-popup.js?v=20261230a" defer></script>
 </head>
 <body class="text-black antialiased min-h-screen">
 
@@ -1252,25 +1254,156 @@ const SignaturePad = React.forwardRef(function SignaturePad(props, ref){
   );
 });
 
-function Lightbox({src, onClose}){
+/* PHOTO VIEWER (2026-12-30): every complaint photo opens FULL SCREEN with real zoom. `src` is a picture link (one photo) or {items:[{src,label,at}], index}
+   (the photos of one complaint card: Raised / Work done / Maintenance Info, swipe or arrows to move between them).
+   Zoom: mouse wheel / trackpad pinch at the pointer, two-finger pinch, double-tap / double-click (1x <-> 2.5x), + / - / Fit buttons and the keys + - 0,
+   drag to move a zoomed photo. At 1x: swipe left / right = next / previous photo, swipe down = close. Esc closes (first Esc = back to the fit). */
+function PhotoViewer({items, start, onClose}){
+  const N = items.length, MAXK = 8;
+  const [i, setI] = useState(Math.min(Math.max(0, start || 0), Math.max(0, N - 1)));
+  const [z, setZ] = useState({k:1, x:0, y:0});
+  const zr = useRef(z); zr.current = z;
+  const stage = useRef(null), img = useRef(null), ptrs = useRef(new Map()), gest = useRef(null), lastTap = useRef({t:0, x:0, y:0});
+  const it = items[i] || {};
+  const clamp = (k, x, y) => {
+    const s = stage.current, m = img.current; if (!s || !m || k <= 1) return {k:Math.max(1, k), x:0, y:0};
+    const mx = Math.max(0, (m.clientWidth * k - s.clientWidth) / 2), my = Math.max(0, (m.clientHeight * k - s.clientHeight) / 2);
+    return {k, x:Math.min(mx, Math.max(-mx, x)), y:Math.min(my, Math.max(-my, y))};
+  };
+  const go = d => { if (N < 2) return; setI(n => (n + d + N) % N); };
+  useEffect(()=>{ setZ({k:1, x:0, y:0}); }, [i]);
   useEffect(()=>{
-    const h = e => e.key === "Escape" && onClose();
+    const s = stage.current; if (!s) return;
+    const zoomFrom = (b, px, py, k2) => {          // zoom around the screen point (px, py), starting from the state b
+      const r = s.getBoundingClientRect(), cx = px - (r.left + r.width / 2), cy = py - (r.top + r.height / 2);
+      k2 = Math.min(MAXK, Math.max(1, k2)); const f = k2 / b.k;
+      setZ(clamp(k2, cx - (cx - b.x) * f, cy - (cy - b.y) * f));
+    };
+    const onWheel = e => { e.preventDefault(); const f = Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0016)); zoomFrom(zr.current, e.clientX, e.clientY, zr.current.k * f); };
+    const onBtn = e => !!(e.target && e.target.closest && e.target.closest("[data-pvbtn]"));   // the arrows sit on the stage: their taps must reach them (no pointer capture, no gesture)
+    const pd = e => {
+      if (onBtn(e)) return;
+      try { s.setPointerCapture(e.pointerId); } catch (x) {}
+      ptrs.current.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; gest.current = {t:'pinch', d:Math.hypot(a.x - b.x, a.y - b.y) || 1, base:{...zr.current}}; }
+      else if (ptrs.current.size === 1) gest.current = {t:'pan', x0:e.clientX, y0:e.clientY, zx:zr.current.x, zy:zr.current.y, moved:0};
+    };
+    const pm = e => {
+      if (onBtn(e) || !ptrs.current.has(e.pointerId)) return;
+      ptrs.current.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      const g = gest.current; if (!g) return;
+      if (g.t === 'pinch' && ptrs.current.size >= 2) { const [a, b] = [...ptrs.current.values()]; zoomFrom(g.base, (a.x + b.x) / 2, (a.y + b.y) / 2, g.base.k * Math.hypot(a.x - b.x, a.y - b.y) / g.d); }
+      else if (g.t === 'pan') { const dx = e.clientX - g.x0, dy = e.clientY - g.y0; g.moved = Math.max(g.moved, Math.abs(dx), Math.abs(dy)); if (zr.current.k > 1) setZ(clamp(zr.current.k, g.zx + dx, g.zy + dy)); }
+    };
+    const pu = e => {
+      if (!ptrs.current.has(e.pointerId)) return;      // a tap that began on an arrow button is the button's own
+      const g = gest.current; ptrs.current.delete(e.pointerId);
+      if (!g) return;
+      if (g.t === 'pinch') { gest.current = ptrs.current.size === 1 ? (()=>{ const p = [...ptrs.current.values()][0]; return {t:'pan', x0:p.x, y0:p.y, zx:zr.current.x, zy:zr.current.y, moved:99}; })() : null; return; }
+      gest.current = null;
+      const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+      if (zr.current.k <= 1.02) {
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) return go(dx < 0 ? 1 : -1);
+        if (dy > 110 && dy > Math.abs(dx) * 1.5) return onClose();
+      }
+      if (g.moved < 8) {                                // a tap: two quick taps = zoom in / back to the fit
+        const now = Date.now(), lt = lastTap.current;
+        if (now - lt.t < 320 && Math.abs(e.clientX - lt.x) < 30 && Math.abs(e.clientY - lt.y) < 30) { lastTap.current = {t:0, x:0, y:0}; zoomFrom(zr.current, e.clientX, e.clientY, zr.current.k > 1.05 ? 1 : 2.5); }
+        else lastTap.current = {t:now, x:e.clientX, y:e.clientY};
+      }
+    };
+    s.addEventListener("wheel", onWheel, {passive:false});
+    s.addEventListener("pointerdown", pd); s.addEventListener("pointermove", pm); s.addEventListener("pointerup", pu); s.addEventListener("pointercancel", pu);
+    return ()=>{ s.removeEventListener("wheel", onWheel); s.removeEventListener("pointerdown", pd); s.removeEventListener("pointermove", pm); s.removeEventListener("pointerup", pu); s.removeEventListener("pointercancel", pu); };
+  }, [i, N]); // eslint-disable-line
+  const step = f => { const s = stage.current; if (!s) return; const r = s.getBoundingClientRect(), c = zr.current, k2 = Math.min(MAXK, Math.max(1, c.k * f)); const g = k2 / c.k; setZ(clamp(k2, c.x * g, c.y * g)); };
+  useEffect(()=>{
+    const h = e => {
+      if (e.key === "Escape") { if (zr.current.k > 1.02) setZ({k:1, x:0, y:0}); else onClose(); }
+      else if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1);
+      else if (e.key === "+" || e.key === "=") step(1.4); else if (e.key === "-" || e.key === "_") step(1 / 1.4); else if (e.key === "0") setZ({k:1, x:0, y:0});
+    };
     window.addEventListener("keydown", h);
     return ()=>window.removeEventListener("keydown", h);
-  },[onClose]);
+  }, [onClose, N]); // eslint-disable-line
+  const btn = "grid place-items-center rounded-full bg-white/15 hover:bg-white/25 active:bg-white/30 text-white backdrop-blur-sm select-none";
   return (
-    // Deliberately kept dark regardless of the app's light theme — a photo
-    // viewer reads best on black, and it keeps the Btn "outline" variant
-    // (now styled for a white page) out of this overlay entirely.
-    <div className="fixed inset-0 z-[90] bg-slate-950/95 flex items-center justify-center p-5"
-         onClick={onClose}>
-      <img src={src} alt="Complaint photo" className="max-w-full max-h-full rounded-xl" />
-      <button onClick={onClose} type="button"
-        className="absolute top-4 right-4 inline-flex items-center gap-2 rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 text-white px-4 py-2.5 text-[15px] backdrop-blur-sm">
-        <Ico d={I.x} className="w-4 h-4" />Close
-      </button>
+    // Kept dark whatever the app's theme: a photo reads best on black.
+    <div className="fixed inset-0 z-[90] bg-black flex flex-col" style={{touchAction:"none"}} role="dialog" aria-modal="true" aria-label="Photo">
+      <div className="flex items-center gap-3 px-3 text-white" style={{paddingTop:"calc(10px + env(safe-area-inset-top,0px))", paddingBottom:8}}>
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold text-[15px] truncate">{it.label || "Photo"}</div>
+          <div className="text-[12px] text-white/65 truncate">{[it.at ? fmtDateTime(it.at) : "", N > 1 ? (i + 1) + " of " + N : ""].filter(Boolean).join(" · ")}</div>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close" className={btn} style={{width:44, height:44}}><Ico d={I.x} className="w-5 h-5" /></button>
+      </div>
+      <div ref={stage} className="relative flex-1 min-h-0 flex items-center justify-center overflow-hidden" style={{touchAction:"none", cursor: z.k > 1 ? "grab" : "zoom-in"}}>
+        <img ref={img} key={i} src={it.src} alt={it.label || "Photo"} draggable={false}
+          className="max-w-full max-h-full select-none"
+          style={{transform:`translate3d(${z.x}px, ${z.y}px, 0) scale(${z.k})`, transformOrigin:"50% 50%", transition: gest.current ? "none" : "transform .18s ease-out", willChange:"transform"}} />
+        {N > 1 && <button type="button" onClick={()=>go(-1)} aria-label="Previous photo" data-pvbtn="1" className={btn + " absolute left-2 top-1/2 -translate-y-1/2 text-[26px] leading-none"} style={{width:46, height:46}}>‹</button>}
+        {N > 1 && <button type="button" onClick={()=>go(1)} aria-label="Next photo" data-pvbtn="1" className={btn + " absolute right-2 top-1/2 -translate-y-1/2 text-[26px] leading-none"} style={{width:46, height:46}}>›</button>}
+      </div>
+      <div className="flex items-center justify-center gap-3 px-3 text-white" style={{paddingTop:10, paddingBottom:"calc(12px + env(safe-area-inset-bottom,0px))"}}>
+        <button type="button" onClick={()=>step(1 / 1.4)} aria-label="Zoom out" className={btn + " text-[24px] leading-none"} style={{width:46, height:46}}>−</button>
+        <button type="button" onClick={()=>setZ({k:1, x:0, y:0})} aria-label="Fit to screen" className={btn + " text-[13px] font-semibold px-4"} style={{height:46, minWidth:78}}>{z.k > 1.02 ? Math.round(z.k * 100) + "%  · Fit" : "Fit"}</button>
+        <button type="button" onClick={()=>step(1.4)} aria-label="Zoom in" className={btn + " text-[24px] leading-none"} style={{width:46, height:46}}>+</button>
+      </div>
     </div>
   );
+}
+/* GOLD STAR RATING + the Host SCORE (2026-12-30, sql/CMP_RATING_MIGRATION.sql). The raiser gives 1-5 gold stars when closing with "Yes, it's fixed"; the Host score is
+   100 minus 10 for every day late (India dates): the Completed date against the planned date (expected_completion), the same rule as House Keeping. */
+const STAR_PATH = "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z";
+function GoldStars({n, size = 15, label}){
+  return (
+    <span className="inline-flex items-center gap-[1px]" role="img" aria-label={(label || "Rating") + ": " + n + " of 5 stars"}>
+      {[1,2,3,4,5].map(i => (
+        <svg key={i} viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" style={{filter: i <= n ? "drop-shadow(0 1px 1.5px rgba(184,134,11,.5))" : "none"}}>
+          <path d={STAR_PATH} fill={i <= n ? "#ffc400" : "none"} stroke={i <= n ? "#b8860b" : "#c7c7cc"} strokeWidth="1.4" strokeLinejoin="round" />
+        </svg>))}
+    </span>
+  );
+}
+function StarPicker({value, onChange, disabled}){
+  return (
+    <div className="flex justify-center gap-1 sm:gap-2 my-3 mx-auto" style={{maxWidth:380}} role="radiogroup" aria-label="Give the Host 1 to 5 stars">
+      {[1,2,3,4,5].map(i => (
+        <button key={i} type="button" role="radio" aria-checked={value === i} aria-label={i + " star" + (i > 1 ? "s" : "")} disabled={disabled} onClick={()=>onChange(i)}
+          className="p-0.5 transition-transform active:scale-125 flex-1 grid place-items-center">
+          <svg viewBox="0 0 24 24" aria-hidden="true" style={{width:"100%", maxWidth:68, height:"auto", aspectRatio:"1", filter: i <= value ? "drop-shadow(0 3px 4px rgba(184,134,11,.6))" : "none"}}>
+            <path d={STAR_PATH} fill={i <= value ? "#ffc400" : "none"} stroke={i <= value ? "#b8860b" : "#c7c7cc"} strokeWidth="1.4" strokeLinejoin="round" />
+          </svg>
+        </button>))}
+    </div>
+  );
+}
+const istDay = v => { const d = new Date(v); return isNaN(d) ? null : new Date(d.getTime() + 19800000).toISOString().slice(0, 10); };
+function scoreOf(c){
+  if (!c.expected_completion) return null;
+  const done = c.status === "Completed" || c.status === "Closed";
+  if (!done && c.status !== "In Progress" && c.status !== "Material Received" && c.status !== "Pending for Material") return null;
+  const a = istDay(c.expected_completion), b = istDay(done ? (c.completed_at || c.closed_at) : new Date().toISOString());
+  if (!a || !b) return null;
+  const late = Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000));
+  if (!done && !late) return null;                    // still inside the planned date: nothing to score yet
+  return { late, score: Math.max(0, 100 - 10 * late), done };
+}
+function ScoreBar({c}){
+  const s = scoreOf(c); if (!s) return null;
+  const cls = s.score >= 80 ? "good" : s.score >= 50 ? "mid" : "bad";
+  return (
+    <span className={"cp-scorebar " + cls} title="100 minus 10 for every day late against the planned date">
+      <span className="bar"><i style={{width: s.score + "%"}} /></span>
+      <span className="txt">Score {s.score} / 100{s.late ? " · " + s.late + " day" + (s.late > 1 ? "s" : "") + " late" : s.done ? " · on time" : ""}</span>
+    </span>
+  );
+}
+function Lightbox({src, onClose}){
+  const obj = src && typeof src === "object";
+  const items = obj ? (src.items || []) : [{src, label:"Complaint photo"}];
+  if (!items.length) return null;
+  return <PhotoViewer items={items} start={obj ? src.index : 0} onClose={onClose} />;
 }
 
 // ============================================================
@@ -2219,6 +2352,8 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
 
   // User feedback state
   const [fbRemarks, setFbRemarks] = useState("");
+  const [fbStars, setFbStars] = useState(0);                 // the 1-5 gold stars the raiser gives the Host (needs the CMP_RATING_MIGRATION.sql columns)
+  const ratingOn = Object.prototype.hasOwnProperty.call(c, "rating");
 
   const [confirmDel, setConfirmDel] = useState(false);
   const [delBusy, setDelBusy] = useState(false);
@@ -2455,10 +2590,14 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
 
   // --- STEP 4: User feedback -> Closed or kick back
   const fbText = () => fbForOther ? (behalfTag(c.entered_by) + (fbRemarks.trim() ? " " + fbRemarks.trim() : "")) : (fbRemarks.trim() || null);
-  const confirmFixed = () =>
-    run({ status:"Closed", closed_at: new Date().toISOString(),
-          feedback_resolved:true, feedback_remarks: fbText(), feedback_at: new Date().toISOString() },
+  const confirmFixed = () => {
+    if (ratingOn && !fbStars) return setErr("Give the Host 1 to 5 stars first (tap the stars).");
+    const nowIso = new Date().toISOString();
+    return run({ status:"Closed", closed_at: nowIso,
+          feedback_resolved:true, feedback_remarks: fbText(), feedback_at: nowIso,
+          ...(ratingOn ? { rating: fbStars, rated_at: nowIso } : {}) },
         `${c.complaint_no} has been closed${fbForOther ? " for " + (c.entered_by || "the raiser") : ". Thank you!"}`);
+  };
   const notFixed = () =>
     run({ status:"In Progress", feedback_resolved:false, feedback_remarks: fbText() },
         `${c.complaint_no} sent back to the host${fbForOther ? " (for " + (c.entered_by || "the raiser") + ")" : ""}.`);
@@ -2497,7 +2636,7 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
             <Btn variant="primary" onClick={saveMaintInfo} disabled={busy}>{busy?<Spinner/>:null}Submit Maintenance Info</Btn>}
           {canFeedback && <>
             <Btn variant="outline" onClick={notFixed} disabled={busy}>No, the problem is still there{fbForOther ? " (for the raiser)" : ""}</Btn>
-            <Btn variant="ok" onClick={confirmFixed} disabled={busy}>{busy?<Spinner/>:null}Yes, it's fixed{fbForOther ? " (for the raiser)" : ""}</Btn>
+            <Btn variant="ok" onClick={confirmFixed} disabled={busy || (ratingOn && !fbStars)} title={ratingOn && !fbStars ? "Give the stars first" : undefined}>{busy?<Spinner/>:null}Yes, it's fixed{fbForOther ? " (for the raiser)" : ""}</Btn>
           </>}
         </>
       }>
@@ -2594,6 +2733,17 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
           <p className="text-[13.5px] text-slate-700 whitespace-pre-wrap">{c.completion_remarks}</p>
         </div>
       )}
+      {(c.rating || scoreOf(c)) ? (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-3">
+          <p className="text-[10.5px] uppercase tracking-wide text-amber-800 mb-1.5">Host rating &amp; score · {c.host_name || "Host"}</p>
+          {c.rating ? (
+            <div className="flex items-center gap-2 flex-wrap mb-2">
+              <GoldStars n={c.rating} size={26} />
+              <span className="text-[14px] font-extrabold text-amber-900">{c.rating} STAR{c.rating > 1 ? "S" : ""}</span>
+              <span className="text-[12px] text-slate-500">from {c.entered_by || "the raiser"}{c.rated_at ? " · " + fmtDateTime(c.rated_at) : ""}</span>
+            </div>) : null}
+          <ScoreBar c={c} />
+        </div>) : null}
       {c.feedback_remarks && (
         <div className="mb-4">
           <p className="text-[10.5px] uppercase tracking-wide text-slate-500 mb-1.5">User feedback</p>
@@ -2839,6 +2989,13 @@ function ComplaintDetail({complaint, profile, hosts, D, onClose, onSaved, toast,
               Admin: you are answering on behalf of <b>{c.entered_by || "the person who raised it"}</b>. Your name is written with the answer.
             </p>
           )}
+          {ratingOn && (
+            <div className="rounded-xl border border-amber-300/70 bg-amber-50/70 px-3 py-3 mb-3 text-center">
+              <p className="text-[15px] font-extrabold tracking-wide text-amber-900">PLEASE GIVE ME 5 STAR RATING ! <span className="text-red-600" title="Compulsory">*</span></p>
+              <p className="text-[12.5px] text-amber-800">Rate {c.host_name || "the Host"}'s work. <b>Compulsory</b>: the complaint cannot be closed without the stars.</p>
+              <StarPicker value={fbStars} onChange={setFbStars} disabled={busy} />
+              <p className={"text-[18px] font-extrabold min-h-[26px] " + (fbStars ? "text-amber-900" : "text-red-600 text-[13px] font-bold")}>{fbStars ? fbStars + " STAR" + (fbStars > 1 ? "S" : "") : "Tap a star to rate (compulsory)"}</p>
+            </div>)}
           <Field label="Your remarks" hindi="आपकी टिप्पणी">
             <textarea className={inputCls(false)+" min-h-[60px] resize-y"} value={fbRemarks}
                       onChange={e=>setFbRemarks(e.target.value)} placeholder="Optional" />
@@ -2923,21 +3080,96 @@ function needsMeOf(c, profile, D){
 function pipeStepsOf(c, D){
   const st = c.status, closed = st === "Closed", completed = st === "Completed" || closed;
   const steps = [
-    { k:"raise",  l:"Raised",    at:c.problem_date || c.created_at, done:true },
+    { k:"raise",  l:"Raised",    at:c.created_at || c.problem_date, done:true },
     { k:"assign", l:"Assigned",  at:c.assigned_at, done: !!c.assigned_at || st !== "Pending", tip: c.host_name || "" }];
   if (st === "Pending for Material") steps.push({ k:"mat", l:"Material", done:false, tip:"Waiting for the Store" });
   else if (st === "Material Received") steps.push({ k:"mat", l:"Material", done:true });
   steps.push({ k:"work", l:"Work Done", at:c.completed_at, done: completed });
-  if (D.key !== "fabric") steps.push({ k:"info", l:"Maint. Info", done: closed || (completed && !c._needInfo) });
+  if (D.key !== "fabric") steps.push({ k:"info", l:"Maint. Info", at:c._infoAt, done: closed || (completed && !c._needInfo) });
   steps.push({ k:"ok", l:"User OK", at:c.closed_at, done: closed });
   return steps;
 }
-function ComplaintPipe({c, D, color, mine}){
+/* CARD PHOTOS (2026-12-30): the photos behind each pipeline step, read when the card comes near the screen (links only, two cards at a time):
+   Raised = the complaint's own photos, Work Done = the Host's proof photos, Maint. Info = the Maintenance Info photo. The picture files themselves
+   load lazily (small thumbnails); a tap opens PhotoViewer (full screen, zoom, swipe between the photos of the card). */
+const CPH = { map:new Map(), pend:new Set(), q:[], run:0, subs:new Set() };
+const cphKey = c => [c.id, c.status, c.completed_at || "", c.closed_at || "", c.photo_count || 0, c._infoAt || ""].join("|");
+async function cphFetch(c, D){
+  const out = { raise:[], proof:[], info:[] };
+  try {
+    const { data, error } = await sb.from(D.photoTable).select("id,image_data,photo_type,created_at").eq("complaint_id", c.id).order("created_at");
+    if (!error) (data || []).forEach(p => { if (p.image_data) (p.photo_type === "proof" ? out.proof : out.raise).push({ src:p.image_data, at:p.created_at }); });
+  } catch(e){}
+  if (D.key !== "fabric" && (c.status === "Completed" || c.status === "Closed")) {
+    try {
+      const { data, error } = await sb.from("cmp_maint_info").select("photo,photo_at,created_at").eq("domain", D.key).eq("complaint_id", c.id).order("created_at");
+      if (!error) (data || []).forEach(m => { if (m.photo) out.info.push({ src:m.photo, at:m.photo_at || m.created_at }); });
+    } catch(e){}
+  }
+  return out;
+}
+function cphPump(){
+  while (CPH.run < 2 && CPH.q.length) {
+    const j = CPH.q.shift(); CPH.run++;
+    cphFetch(j.c, j.D).then(r => { CPH.map.set(j.key, r); }).catch(()=>{}).finally(() => { CPH.run--; CPH.pend.delete(j.key); CPH.subs.forEach(f => f(j.key)); cphPump(); });
+  }
+}
+function cphEnsure(key, c, D){ if (CPH.map.has(key) || CPH.pend.has(key)) return; CPH.pend.add(key); CPH.q.push({ key, c, D }); cphPump(); }
+/* HOST PHOTO on the Assigned step (2026-12-30, sql/CMP_HOST_PHOTOS_MIGRATION.sql): the Host's HR & Payroll employee photo (hr_employees.extra.photo) through the
+   token-checked cmp_host_photos; asked once for all the hosts on screen (batched 80 ms), kept for the page visit. No SQL / no photo = the Host's initials. */
+const HPH = { map:new Map(), want:new Map(), timer:0, off:false, subs:new Set() };
+function hphEnsure(id, unit){
+  if (!id || HPH.off || HPH.map.has(id) || HPH.want.has(id)) return;
+  HPH.want.set(id, unit || ""); clearTimeout(HPH.timer); HPH.timer = setTimeout(hphFlush, 80);
+}
+async function hphFlush(){
+  const pairs = [...HPH.want.entries()].slice(0, 200).map(([id, unit]) => ({ id, unit })); pairs.forEach(p => HPH.want.delete(p.id));
+  if (HPH.want.size) HPH.timer = setTimeout(hphFlush, 80);
+  if (!pairs.length) return;
+  let tok = ""; try { tok = (window.SARV_GATE && window.SARV_GATE.token) || localStorage.getItem("sarv_sso_token") || ""; } catch(e){}
+  try {
+    const { data, error } = await sb.rpc("cmp_host_photos", { p_token:tok, p_pairs:pairs });
+    if (error) { if (/cmp_host_photos|schema cache|does not exist/i.test(error.message || "")) { HPH.off = true; } }
+    else if (data && data.success !== false) pairs.forEach(p => HPH.map.set(p.id, (data.photos && data.photos[p.id]) || ""));
+  } catch(e){ /* offline: asked again the next time the card is drawn */ }
+  HPH.subs.forEach(f => f());
+}
+const hostInitials = n => String(n || "").trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0)).join("").toUpperCase() || "H";
+function ComplaintPipe({c, D, color, mine, onView}){
   const steps = pipeStepsOf(c, D);
   const cur = steps.findIndex(s => !s.done);
+  const pd2 = n => (n < 10 ? "0" : "") + n;
   const dm = v => { if (!v) return ""; const p = String(v).slice(0,10).split("-"); return p.length === 3 ? p[2] + "/" + p[1] : ""; };
+  const tm = v => { if (!v || String(v).length <= 10) return ""; const d = new Date(v); return isNaN(d) ? "" : pd2(d.getHours()) + ":" + pd2(d.getMinutes()); };
+  const key = cphKey(c), ref = useRef(null), [, tick] = useState(0);
+  const maybePh = (c.photo_count || 0) > 0 || (D.key !== "fabric" && (c.status === "Completed" || c.status === "Closed"));
+  useEffect(()=>{ const f = k => { if (k === key) tick(n => n + 1); }; CPH.subs.add(f); return ()=>{ CPH.subs.delete(f); }; }, [key]);
+  useEffect(()=>{
+    const f = () => tick(n => n + 1); HPH.subs.add(f);
+    if (c.host_user_id) hphEnsure(c.host_user_id, c.unit);
+    return ()=>{ HPH.subs.delete(f); };
+  }, [c.host_user_id, c.unit]);
+  const hostPh = c.host_user_id ? (HPH.map.get(c.host_user_id) || "") : "";
+  useEffect(()=>{
+    const el = ref.current; if (!el || !maybePh || CPH.map.has(key) || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { cphEnsure(key, c, D); io.disconnect(); } }, { rootMargin:"160px" });
+    io.observe(el); return ()=>io.disconnect();
+  }, [key, maybePh]); // eslint-disable-line
+  const P = CPH.map.get(key) || null, SRC = { raise:"raise", work:"proof", info:"info" };
+  const LAB = { raise:"Raised · complaint photo", work:"Work done · proof photo", info:"Maintenance Info photo" };
+  const open = (e, stepKey, j) => {
+    e.stopPropagation(); if (e.preventDefault) e.preventDefault(); if (!onView) return;
+    const PP = P || { raise:[], proof:[], info:[] }, items = [], at = {};
+    // the order of the full-screen viewer: Raised photos, the ASSIGNED HOST photo (HR employee photo), Work done photos, Maintenance Info photo
+    const addStep = k => { const arr = PP[SRC[k]] || []; at[k] = items.length; arr.forEach((p, n) => items.push({ src:p.src, at:p.at, label:LAB[k] + (arr.length > 1 ? " " + (n + 1) + " of " + arr.length : "") })); };
+    addStep("raise");
+    at.assign = items.length; if (hostPh) items.push({ src:hostPh, at:c.assigned_at, label:"Assigned Host · " + (c.host_name || "Host") });
+    addStep("work"); addStep("info");
+    if (!items.length) return;
+    onView({ items, index:Math.min(items.length - 1, (at[stepKey] || 0) + j) });
+  };
   return (
-    <div className="cmp-pipe" role="list" aria-label="Completion steps" style={{"--cp": color}}>
+    <div className="cmp-pipe" role="list" aria-label="Completion steps" style={{"--cp": color}} ref={ref}>
       {steps.map((s, i) => (
         <div key={s.k} role="listitem" className={`cp-s ${s.done ? "done" : i === cur ? "cur" + (mine ? " mine" : "") : "todo"}`}
           title={s.l + (s.done ? " · done" : i === cur ? (mine ? " · WAITING FOR YOUR STEP" : " · waiting") : "") + (s.tip ? " · " + s.tip : "") + (s.at ? " · " + fmtDateTime(s.at) : "")}>
@@ -2948,12 +3180,32 @@ function ComplaintPipe({c, D, color, mine}){
           </div>
           <span className="cp-lbl">{s.l}</span>
           <span className="cp-sub">{s.done ? dm(s.at) : i === cur ? (mine ? "your step" : "waiting") : ""}</span>
+          {s.done && tm(s.at) ? <span className="cp-sub cp-time">{tm(s.at)}</span> : null}
+          {s.k === "assign" && c.host_name ? (
+            <span className="cp-ph cp-hostbox">
+              {hostPh
+                ? <span role="button" tabIndex={0} className="cp-th cp-host" title={"Host: " + c.host_name + " (tap to enlarge)"}
+                    onClick={e => open(e, "assign", 0)}
+                    onKeyDown={e => { if (e.key === "Enter" || e.key === " ") open(e, "assign", 0); }}>
+                    <img src={hostPh} alt={c.host_name} loading="lazy" decoding="async" draggable={false} />
+                  </span>
+                : <span className="cp-th cp-host cp-ini" title={"Host: " + c.host_name}>{hostInitials(c.host_name)}</span>}
+              <span className="cp-sub cp-hn">{c.host_name}</span>
+            </span>) : null}
+          {(() => { const ph = (P && SRC[s.k] && P[SRC[s.k]]) || []; return ph.length ? (
+            <span className="cp-ph cp-photos">
+              {/* ONE large preview as tall as the Host block (photo + name), the other photos are counted on its corner; a tap opens all of them full screen */}
+              <span role="button" tabIndex={0} className="cp-th cp-big" title={ph.length > 1 ? ph.length + " photos: tap to view full screen" : "Tap to view full screen"} onClick={e => open(e, s.k, 0)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") open(e, s.k, 0); }}>
+                <img src={ph[0].src} alt="" loading="lazy" decoding="async" draggable={false} />
+                {ph.length > 1 ? <span className="cp-cnt">{ph.length}</span> : null}
+              </span>
+            </span>) : null; })()}
         </div>
       ))}
     </div>
   );
 }
-function ComplaintRow({c, profile, D, onOpen, showUnit}){
+function ComplaintRow({c, profile, D, onOpen, showUnit, onView}){
   const needsMe = needsMeOf(c, profile, D);
   // Blue double-tick: complaint raiser sees it when host has opened the complaint
   const showBlueTick = c.seen_by_host_at && c.raised_by_user_id === profile.id;
@@ -3009,14 +3261,19 @@ function ComplaintRow({c, profile, D, onOpen, showUnit}){
           {c.expected_completion && <span>· Plan: {fmtDateTime(c.expected_completion)}</span>}
         </div>
       ) : null}
-      <ComplaintPipe c={c} D={D} color={borderColor} mine={needsMe} />
+      <ComplaintPipe c={c} D={D} color={borderColor} mine={needsMe} onView={onView} />
+      {(c.rating || scoreOf(c)) ? (
+        <div className="cp-scorerow">
+          {c.rating ? <span className="cp-rated" title={"Rated " + c.rating + " star" + (c.rating > 1 ? "s" : "") + " by " + (c.entered_by || "the raiser")}><GoldStars n={c.rating} size={16} /></span> : null}
+          <ScoreBar c={c} />
+        </div>) : null}
       </div>
       <Ico d={I.chevR} className="ios-chev w-4 h-4 self-center shrink-0" />
     </button>
   );
 }
 
-function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, toast, tabSeenMap, onTabSeenRefresh, showUnit, irOn, onWantClosed, closedCount, closedOn}){
+function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, onView, toast, tabSeenMap, onTabSeenRefresh, showUnit, irOn, onWantClosed, closedCount, closedOn}){
   // The two material tabs only once the database has them (irOn from the probe in loadRows).
   // Fabric has no Maintenance Info step, so that tab is not shown in the fabric register (2026-12-07).
   const TABS_ = useMemo(() => TABS.filter(t => (!t.ir || irOn) && !(t.maint === true && D.key === "fabric")), [irOn, D.key]);
@@ -3183,7 +3440,7 @@ function ComplaintsView({profile, rows, loading, D, onRefresh, onOpen, toast, ta
               {rows.length ? "Try clearing the filter or search." : 'Log a new complaint with "New Complaint".'}
             </p>
           </div>
-        ) : shown.slice(0, lim).map(c => <ComplaintRow key={c.id} c={c} profile={profile} D={D} onOpen={onOpen} showUnit={showUnit} />)}
+        ) : shown.slice(0, lim).map(c => <ComplaintRow key={c.id} c={c} profile={profile} D={D} onOpen={onOpen} onView={onView} showUnit={showUnit} />)}
       </div>
       {/* The next 40 rows are drawn when this comes near the screen */}
       {!loading && shown.length > lim ? <div ref={moreRef} className="py-4 text-center text-[13px] text-[#8e8e93]">Loading more…</div> : null}
@@ -4896,15 +5153,15 @@ function App(){
        is on or after required_from and has no entry yet still needs one.
        Only the light columns are read (never the photo). Any error (the
        migration not run yet) = no step, as before. */
-    let miFrom = null, miDone = new Set();
+    let miFrom = null, miDone = new Set(), miAt = new Map();
     try {
       const [cfg, mi] = await Promise.all([
         sb.from("cmp_maint_info_cfg").select("required_from").eq("id", 1).maybeSingle(),
-        sb.from("cmp_maint_info").select("complaint_id,completed_at").eq("domain", D.key),
+        sb.from("cmp_maint_info").select("complaint_id,completed_at,created_at").eq("domain", D.key),
       ]);
       if (!cfg.error && !mi.error && cfg.data && cfg.data.required_from) {
         miFrom = new Date(cfg.data.required_from).getTime();
-        (mi.data || []).forEach(m => miDone.add(String(m.complaint_id) + "|" + new Date(m.completed_at).getTime()));
+        (mi.data || []).forEach(m => { const mk = String(m.complaint_id) + "|" + new Date(m.completed_at).getTime(); miDone.add(mk); miAt.set(mk, m.created_at); });
       }
     } catch(e){ console.warn("Maintenance Info:", e.message || e); }
     // Fabric complaints have no Maintenance Info step (2026-12-07): a completed one goes straight to Awaiting OK.
@@ -4928,7 +5185,7 @@ function App(){
       const doneAt = r.completed_at ? new Date(r.completed_at).getTime() : NaN;
       const _needInfo = miFrom !== null && r.status === "Completed" && isFinite(doneAt) && doneAt >= miFrom &&
         !miDone.has(String(r.id) + "|" + doneAt);
-      return {...r, photo_count: r.photo_count?.[0]?.count ?? 0, _needInfo};
+      return {...r, photo_count: r.photo_count?.[0]?.count ?? 0, _needInfo, _infoAt: miAt.get(String(r.id) + "|" + doneAt) || null};
     }));
   },[toast, D.table, D.photoTable, D.key]);
   loadRowsRef.current = loadRows;
@@ -5314,7 +5571,7 @@ function App(){
               </div>
             )}
             <ComplaintsView profile={dp} rows={viewRows} loading={loading} D={D}
-              onRefresh={()=>loadRows(true)} onOpen={setDetail} toast={toast}
+              onRefresh={()=>loadRows(true)} onOpen={setDetail} onView={setLightbox} toast={toast}
               tabSeenMap={tabSeenMap} onTabSeenRefresh={reloadTabSeen} irOn={irOn}
               onWantClosed={wantClosed} closedCount={closedCount} closedOn={closedOn}
               showUnit={allUnits && (effUnitF === "All" || effUnitF === MINE)} />

@@ -128,6 +128,7 @@
       + opt('search', 'ic-search', 'Search', 'Name or code, any way you type it → ID card', I.search)
       + opt('list', 'ic-list', 'List view', 'Photo, name, department, sub department, designation', I.list)
       + opt('add', 'ic-add', 'Add new employee', S.me.canAdd ? 'Same data as HR &amp; Payroll, entered on the phone' : 'Needs the HR &amp; Payroll “Employees” right', I.add, !S.me.canAdd)
+      + (S.me.isAdmin ? opt('formrules', 'ic-tpl', 'Form rules', 'Admin: which boxes of the New / Update employee form are mandatory or optional', I.tpl) : '')
       + (S.me.isAdmin ? opt('aqcert', 'ic-tpl', 'Aadhaar QR certificate', 'Admin: the UIDAI certificate that proves a scanned Aadhaar QR is genuine', I.tpl) : '')
       + (S.me.isAdmin ? opt('tpls', 'ic-tpl', 'ID card templates', 'Admin: which data goes where, colours, default template', I.tpl) : '')
       + '</div><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:4px 2px 0"><button type="button" class="chip" data-act="chunit">⇄ Change unit</button>'
@@ -386,8 +387,12 @@
   function newForm() {
     return { step: 0, p: { emp_code: nextCode(), status: 'ACTIVE', unit: S.unit, salary_class: 'MONTHLY', emp_category: 'ON ROLL', emp_type: 'COMPANY', gender: '' }, photos: { photo: '', aadhaar_front: '', aadhaar_back: '' }, noms: [], sal: { from: '', duty: '', sal: '' }, reporting_to: '' };
   }
+  /* MANDATORY / OPTIONAL boxes are the Admin's choice (emp-field-rules.js, Menu › Form rules): New only, or New + Update.
+     rq_(key, builtIn) = is this box required on THIS form (a new employee, or an update)? A box the Admin's list does not know keeps its own flag. */
+  function rq_(k, builtIn) { var R = window.EmpRules; return (R && R.known(k)) ? R.req(k, !(A && (A.isEdit || A.edit))) : !!builtIn; }
   function inp(k, label, o) {
-    o = o || {}; var v = A.p[k] == null ? '' : A.p[k], req = o.req ? ' <b>*</b>' : '', id = 'f_' + k, ph = o.ph || '';
+    o = o || {}; var v = A.p[k] == null ? '' : A.p[k], id = 'f_' + k, ph = o.ph || '';
+    var req = rq_(k, o.req) ? ' <b>*</b>' : '';
     var h = '';
     if (o.type === 'select') h = '<select class="inp" id="' + id + '" data-k="' + k + '">' + o.opts.map(function (x) { var val = Array.isArray(x) ? x[0] : x, lab = Array.isArray(x) ? x[1] : x; return '<option value="' + esc(val) + '"' + (val === v ? ' selected' : '') + '>' + esc(lab || '-- Select --') + '</option>'; }).join('') + '</select>';
     else if (o.type === 'dd') {
@@ -401,7 +406,7 @@
   }
   function phBox(key, label, camera, noReq) {
     var v = A.photos[key], img = v ? '<img alt="" src="' + esc(v) + '">' : 'No photo yet';
-    return '<div class="phbox"><div class="pv">' + img + '</div><div><div style="font-weight:800;margin-bottom:8px">' + esc(label) + (noReq ? '' : ' <b style="color:var(--red)">*</b>') + '</div><div class="pb"><button type="button" class="btn sm primary" data-act="cam" data-key="' + key + '">📷 ' + (camera === 'user' ? 'Live photo' : 'Camera') + '</button>'
+    return '<div class="phbox"><div class="pv">' + img + '</div><div><div style="font-weight:800;margin-bottom:8px">' + esc(label) + (rq_(key, !noReq) ? ' <b style="color:var(--red)">*</b>' : '') + '</div><div class="pb"><button type="button" class="btn sm primary" data-act="cam" data-key="' + key + '">📷 ' + (camera === 'user' ? 'Live photo' : 'Camera') + '</button>'
       + (key === 'photo' ? '' : '<button type="button" class="btn sm soft" data-act="gal" data-key="' + key + '">Upload</button>') + '</div></div></div>';
   }
   function stepBody(id) {
@@ -451,6 +456,17 @@
   function stepError(idx) {
     var id = STEPS[idx].id, p = A.p, must = function (k, l) { return String(p[k] || '').trim() ? '' : l + ' is required.'; };
     var e = '';
+    /* the Admin's Mandatory / Optional choice for the boxes of this step (EmpRules): blank + required on this form = stopped */
+    var rqKeys = { id: ['emp_code', 'name', 'father_name', 'gender', 'religion', 'dob', 'mobile', 'aadhaar', 'pan', 'address', 'city', 'state'],
+      job: ['doj', 'doe', 'department', 'sub_department', 'designation', 'unit', 'lwf_id', 'shift_from', 'shift_to'], stat: ['uan', 'esic_no', 'bank_name', 'bank_ac', 'ifsc', 'remarks'] }[id] || [];
+    rqKeys.forEach(function (k) { if (!e && rq_(k) && !String(p[k] == null ? '' : p[k]).trim()) e = (window.EmpRules ? EmpRules.label(k) : k) + ' is required.'; });
+    if (!e && id === 'id') {
+      var isNewF = !A.isEdit;
+      if (rq_('photo') && !A.photos.photo) e = 'Employee photo is required (take a live photo).';
+      else if (rq_('aadhaar_front') && !A.photos.aadhaar_front) e = 'Aadhaar front is required.';
+      else if (rq_('aadhaar_back') && !A.photos.aadhaar_back) e = 'Aadhaar back is required.';
+    }
+    if (e) return e;
     if (id === 'id' && A.isEdit) {
       /* EDIT: the same form, but only what was CHANGED is checked again (an older record may have gaps that were never asked for) */
       var ch = function (k) { return String(p[k] || '') !== String((A.orig || {})[k] || ''); };
@@ -461,16 +477,14 @@
       if (!e && ch('pincode') && p.pincode && !/^\d{6}$/.test(p.pincode)) e = 'PIN code must be exactly 6 digits.';
       if (!e && ch('pan') && !/^[A-Z]{5}\d{4}[A-Z]$/.test(p.pan || '')) e = 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter (ABCDE1234F).';
     } else if (id === 'id') {
-      e = must('emp_code', 'Emp. Code') || must('name', 'Name') || must('religion', 'Religion');
-      if (!e && !/^\d{10}$/.test(p.mobile || '')) e = 'Mobile must be exactly 10 digits.';
-      if (!e) { var ac = AT().check(p.aadhaar || ''); if (!ac.ok) e = ac.error; }
-      if (!e && A.aqr && A.aqr.last4 && String(p.aadhaar).slice(-4) !== A.aqr.last4) e = 'The last 4 digits of this Aadhaar number do not match the card QR that was scanned (' + A.aqr.last4 + '). Scan the right card or correct the number.';
-      if (!e && !/^[A-Z]{5}\d{4}[A-Z]$/.test(p.pan || '')) e = 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter (ABCDE1234F).';
+      e = must('emp_code', 'Emp. Code') || must('name', 'Name');
+      /* required-ness is the Admin's rule (above); a box that was filled must still be in the right format */
+      if (!e && p.mobile && !/^\d{10}$/.test(p.mobile || '')) e = 'Mobile must be exactly 10 digits.';
+      if (!e && p.aadhaar) { var ac = AT().check(p.aadhaar || ''); if (!ac.ok) e = ac.error; }
+      if (!e && p.aadhaar && A.aqr && A.aqr.last4 && String(p.aadhaar).slice(-4) !== A.aqr.last4) e = 'The last 4 digits of this Aadhaar number do not match the card QR that was scanned (' + A.aqr.last4 + '). Scan the right card or correct the number.';
+      if (!e && p.pan && !/^[A-Z]{5}\d{4}[A-Z]$/.test(p.pan || '')) e = 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter (ABCDE1234F).';
       if (!e && p.pincode && !/^\d{6}$/.test(p.pincode)) e = 'PIN code must be exactly 6 digits.';
       if (!e && S.rows.some(function (r) { return up(r.emp_code) === up(p.emp_code); })) e = 'Emp. Code ' + p.emp_code + ' already belongs to ' + S.rows.filter(function (r) { return up(r.emp_code) === up(p.emp_code); })[0].name + '. Type another code.';
-      if (!e && !A.photos.photo) e = 'Employee photo is required (take a live photo).';
-      if (!e && !A.photos.aadhaar_front) e = 'Aadhaar front is required.';
-      if (!e && !A.photos.aadhaar_back) e = 'Aadhaar back is required.';
     } else if (id === 'job') {
       ['department', 'sub_department', 'designation'].forEach(function (k) {
         if (e || !p[k] || (A.isEdit && p[k] === A.orig[k])) return; var l = k === 'department' ? ddList(k) : k === 'sub_department' ? subOpts(p.department) : desigOpts(p.department, p.sub_department);
@@ -481,7 +495,7 @@
       else if (p.esi_flag && !String(p.esic_no || '').trim()) e = 'ESI is ticked, so the ESIC No. is required.';
     } else if (id === 'nom') {
       var rows = A.noms.filter(function (n) { return n.name || n.relation || n.contact || n.aadhaar; });
-      if (!rows.length && !A.isEdit) e = 'Add at least one referral / nominee member.';
+      if (!rows.length && rq_('nominee')) e = 'Add at least one referral / nominee member.';
       rows.forEach(function (n) {
         if (e) return;
         if (!String(n.name || '').trim()) e = 'Nominee: Name is required.'; else if (!String(n.relation || '').trim()) e = 'Nominee: Relation is required.';
@@ -676,6 +690,10 @@
     collect();
     var p = A.p, e = '';
     if (!String(p.name || '').trim()) e = 'Name is required.';
+    if (!e && window.EmpRules) ['father_name', 'gender', 'religion', 'dob', 'mobile', 'address', 'city', 'state', 'doj', 'doe', 'department', 'sub_department', 'designation', 'unit', 'lwf_id', 'shift_from', 'shift_to'].forEach(function (k) {
+      if (!e && rq_(k) && !String(p[k] == null ? '' : p[k]).trim()) e = EmpRules.label(k) + ' is required.'; });   // the Admin's "Mandatory · New + Update" boxes
+    if (!e && rq_('photo') && !A.photos.photo) e = 'Employee photo is required.';
+    if (e) { /* stopped above */ }
     else if (p.mobile && !/^\d{10}$/.test(p.mobile)) e = 'Mobile must be exactly 10 digits.';
     else if (p.pincode && p.pincode !== A.orig.pincode && !/^\d{6}$/.test(p.pincode)) e = 'PIN code must be exactly 6 digits.';
     ['department', 'sub_department', 'designation'].forEach(function (k) {
@@ -828,6 +846,7 @@
     else if (act === 'cam') { collect(); if (a.dataset.key === 'photo') livePhoto('photo'); else pickFile(a.dataset.key, 'environment'); }
     else if (act === 'edit') openEdit(a.dataset.code);
     else if (act === 'aqr') { collect(); scanAadhaar(); }
+    else if (act === 'formrules') { if (window.EmpRules) EmpRules.openAdmin(function (ok) { if (ok) toast('Form rules saved. They apply to the next form you open.'); }); }
     else if (act === 'aqcert') push({ title: 'Aadhaar QR certificate', render: paintCerts });
     else if (act === 'certadd') addCert();
     else if (act === 'certscan') testScan();
@@ -892,6 +911,7 @@
       o = o || {}; var h = new Headers(o.headers || {}); if (S.unit) h.set('x-hr-unit', S.unit === 'UNIT-1' ? 'U1' : 'U2'); o.headers = h; return fetch(u, o); } } });
     if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone();
     paintHome(); openUnit();
+    try { if (window.EmpRules) await EmpRules.load(true); } catch (e) { /* the last copy on this device (or the built-in rules) is used */ }
     try { await loadAll(); } catch (e) { return; }
     if (S.stack.length === 1 && S.stack[0].noClose) S.stack[0].render();   // the unit buttons now show the counts
     paintHome();

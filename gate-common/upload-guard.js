@@ -23,7 +23,8 @@
         is drawn bigger: at least that % of the photo's OWN pixels on each side (100 % = as taken, at most 4096 px),
         under the same coordinates the page uses (transform + the canvas keeps reporting the page's own width /
         height), and its JPEG quality is raised to at least 0.6 + 0.4 × % (100 % = 1.0). The live camera follows it
-        too. A higher % = sharper but bigger files. */
+        too. A higher % = sharper but bigger files.
+     5. PHOTO CHECK (2026-12-30): a picked image that is too small / too blurry / too dark is not attached (the user is asked to take it again); see the block of that name. */
 (function () {
   'use strict';
   if (window.__sarvUpGuard) return;
@@ -358,6 +359,126 @@
     });
     start();
   }
+
+  /* ── PHOTO CHECK (2026-12-30): a photo that is too small, too blurry or too dark is NOT attached ──
+     Every picked image of every <input type=file> (the Store forms' Photos / Original Invoice boxes, Unloader, Issue Supervisor, Gate, Complaint,
+     My Requests, Bill Check attachments ... : every page loads this file) is looked at BEFORE the page sees it. The page's own change / input
+     handlers are held back (stopImmediatePropagation), the picture is decoded, and
+        TOO SMALL   the long side is under MIN_LONG px or the short side under MIN_SHORT px (a bill or an item can not be read at that size);
+        TOO BLURRY  the sharpness (variance of the Laplacian of an 800 px grey copy, best of 9 areas) is under MIN_SHARP;
+        TOO DARK    the average brightness is under MIN_BRIGHT.
+     A good photo goes on to the page exactly as before (the same event, sent again); a poor one is taken off the box and the user is told to take
+     it again properly. Several photos in one pick: the good ones are attached, the poor ones are named and left out. A file that cannot be decoded
+     (a HEIC on a browser that cannot read it, a PDF) is never blocked. The numbers can be changed without a code change: app_settings 'photo_check'
+     = {on:true|false, minLong, minShort, minSharp, minBright, skip:['page#key', ...]}. A box that must take small pictures (a signature, a logo) carries
+     data-no-qcheck, or its key says sign / logo / stamp / icon / avatar. */
+  var PCK = { on:true, minLong:1000, minShort:640, minSharp:40, minBright:30, skip:[], keys:{} }, LS_PCK = 'sarv_photo_check_v1';
+  try { var p0 = JSON.parse(localStorage.getItem(LS_PCK) || 'null'); if (p0 && p0.v) for (var k0 in p0.v) PCK[k0] = p0.v[k0]; } catch (e) {}
+  (function () {
+    try {
+      fetch(SB_URL + '/rest/v1/app_settings?key=eq.photo_check&select=value', { headers:{ apikey:SB_KEY, Authorization:'Bearer ' + SB_KEY } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!Array.isArray(d)) return; var v = d[0] && d[0].value; if (!v || typeof v !== 'object') return;
+          ['on', 'minLong', 'minShort', 'minSharp', 'minBright', 'skip', 'keys'].forEach(function (k) { if (v[k] != null) PCK[k] = v[k]; });
+          try { localStorage.setItem(LS_PCK, JSON.stringify({ at:Date.now(), v:v })); } catch (e) {}
+        }).catch(function () {});
+    } catch (e) {}
+  })();
+  /* grey pixels (0-255) of a picture, w x h  ->  {mean, sharp}; pure, no DOM (tested in Node). sharp = the best of a 3 x 3 grid of cells, each cell's variance of the Laplacian,
+     so a photo whose middle is plain (a sack on a floor) is still judged by the part that has edges; a whole picture out of focus has no sharp cell. */
+  function pcAnalyse(g, w, h) {
+    var n = w * h, s = 0, i, x, y;
+    for (i = 0; i < n; i++) s += g[i];
+    var mean = n ? s / n : 0, best = 0;
+    for (var cy = 0; cy < 3; cy++) for (var cx = 0; cx < 3; cx++) {
+      var x0 = Math.max(1, Math.floor(cx * w / 3)), x1 = Math.min(w - 1, Math.floor((cx + 1) * w / 3)), y0 = Math.max(1, Math.floor(cy * h / 3)), y1 = Math.min(h - 1, Math.floor((cy + 1) * h / 3));
+      var sum = 0, sum2 = 0, c = 0, v;
+      for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) { i = y * w + x; v = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w]; sum += v; sum2 += v * v; c++; }
+      if (c > 50) { var m = sum / c, vr = sum2 / c - m * m; if (vr > best) best = vr; }
+    }
+    return { mean:mean, sharp:best };
+  }
+  /* PER-BOX LEVEL (Admin Panel > Uploads > Photo check): '' = the general rule above, OFF = not checked, LOW / STD / HIGH = the sizes below. app_settings photo_check.keys = {key: level} */
+  var PC_LEVELS = { LOW:{ minLong:700, minShort:480, minSharp:20, minBright:25 }, STD:{ minLong:1000, minShort:640, minSharp:40, minBright:30 }, HIGH:{ minLong:1600, minShort:1200, minSharp:80, minBright:40 } };
+  function pcRules(el) {
+    var key = ''; try { key = keyOf(el); } catch (e) {}
+    var lv = String((PCK.keys || {})[key] || '').toUpperCase();
+    if (lv === 'OFF') return null;
+    var R = { minLong:PCK.minLong, minShort:PCK.minShort, minSharp:PCK.minSharp, minBright:PCK.minBright };
+    if (PC_LEVELS[lv]) for (var k in PC_LEVELS[lv]) R[k] = PC_LEVELS[lv][k];
+    return R;
+  }
+  function pcJudge(w, h, a, R) {
+    R = R || PCK;
+    var long_ = Math.max(w, h), short_ = Math.min(w, h);
+    if (long_ < R.minLong || short_ < R.minShort) return { ok:false, why:'small', text:'is too small (' + w + ' × ' + h + ' px). Writing on a bill or the item cannot be read at this size: it needs at least ' + R.minLong + ' px on the long side' };
+    if (a && a.mean < R.minBright) return { ok:false, why:'dark', text:'is too dark. Take it in good light (or switch the torch on)' };
+    if (a && a.sharp < R.minSharp) return { ok:false, why:'blur', text:'is blurry / not clear. Hold the phone steady, let it focus, then take it' };
+    return { ok:true };
+  }
+  function pcDecode(file) {
+    return new Promise(function (res) {
+      var done = function (src, w, h, rev) { res({ src:src, w:w, h:h, rev:rev }); };
+      var viaImg = function () {
+        var u = URL.createObjectURL(file), im = new Image();
+        im.onload = function () { done(im, im.naturalWidth, im.naturalHeight, function () { URL.revokeObjectURL(u); }); };
+        im.onerror = function () { URL.revokeObjectURL(u); res(null); };
+        im.src = u;
+      };
+      if (typeof createImageBitmap === 'function') createImageBitmap(file).then(function (b) { done(b, b.width, b.height, function () { try { b.close(); } catch (e) {} }); }, viaImg);
+      else viaImg();
+    });
+  }
+  function pcCheck(file, R) {
+    if (!file || !/^image\//i.test(file.type || '') && !/\.(jpe?g|png|webp|bmp)$/i.test(file.name || '')) return Promise.resolve({ ok:true, skip:true });
+    return pcDecode(file).then(function (d) {
+      if (!d || !d.w || !d.h) return { ok:true, skip:true };                               // cannot be read here: never blocked
+      var k = Math.min(1, 800 / Math.max(d.w, d.h)), W = Math.max(8, Math.round(d.w * k)), H = Math.max(8, Math.round(d.h * k)), a = null;
+      try {
+        var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        var g = cv.getContext('2d', { willReadFrequently:true }); g.drawImage(d.src, 0, 0, W, H);
+        var px = g.getImageData(0, 0, W, H).data, gr = new Float32Array(W * H);
+        for (var i = 0, j = 0; j < gr.length; i += 4, j++) gr[j] = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+        a = pcAnalyse(gr, W, H);
+      } catch (e) { a = null; }
+      d.rev();
+      var r = pcJudge(d.w, d.h, a, R); r.w = d.w; r.h = d.h; r.a = a; return r;
+    }).catch(function () { return { ok:true, skip:true }; });
+  }
+  function pcSkipBox(el) {
+    if (!PCK.on || !pcRules(el) || el.hasAttribute('data-no-qcheck') || (el.closest && el.closest('[data-no-qcheck]'))) return true;
+    var key = ''; try { key = keyOf(el); } catch (e) {}
+    if (/sign|logo|stamp|icon|avatar/i.test(key)) return true;
+    return (PCK.skip || []).indexOf(key) >= 0;
+  }
+  function onPickEvt(e) {
+    var el = e.target;
+    if (!el || el.tagName !== 'INPUT' || el.type !== 'file' || e.__pcOk || !el.files || !el.files.length || pcSkipBox(el)) return;
+    var list = [].slice.call(el.files);
+    if (!list.some(function (f) { return /^image\//i.test(f.type || '') || /\.(jpe?g|png|webp|bmp)$/i.test(f.name || ''); })) return;   // a PDF / other file: not looked at
+    e.stopImmediatePropagation();                       // the page sees nothing until the picture is judged
+    if (el.__pcBusy) return; el.__pcBusy = true;
+    var R = pcRules(el);
+    Promise.all(list.map(function (f) { return pcCheck(f, R); })).then(function (rs) {
+      el.__pcBusy = false;
+      var good = [], bad = [];
+      list.forEach(function (f, i) { (rs[i].ok ? good : bad).push({ f:f, r:rs[i] }); });
+      if (bad.length) {
+        var lines = bad.slice(0, 4).map(function (b) { return (b.f.name || 'Photo') + ' ' + b.r.text + '.'; });
+        try {
+          alert('Photo is not clear enough\n' + lines.join('\n') + (bad.length > 4 ? '\n… and ' + (bad.length - 4) + ' more.' : '')
+            + '\n\nPlease take the photo again with a perfect, clear picture (the whole page in the frame, steady hand, good light, camera on full quality). Dobara saaf photo lein.');
+        } catch (x) {}
+      }
+      if (!good.length) { try { el.value = ''; } catch (x) {} return; }
+      if (bad.length) { try { var dt = new DataTransfer(); good.forEach(function (g) { dt.items.add(g.f); }); el.files = dt.files; } catch (x) { try { el.value = ''; } catch (y) {} return; } }
+      ['input', 'change'].forEach(function (t) { var ev = new Event(t, { bubbles:true }); ev.__pcOk = true; el.dispatchEvent(ev); });   // the page now gets its event, as before
+    });
+  }
+  document.addEventListener('input', onPickEvt, true);
+  document.addEventListener('change', onPickEvt, true);
+  window.SarvPhotoCheck = { check:pcCheck, analyse:pcAnalyse, judge:pcJudge, rules:PCK };
 
   /* ── PHOTO QUALITY: the page's own photo shrink, kept to the Admin's % (see 4. above) ── */
   var UPQ = null;   // {q, until, n}: a photo of a box with a % was just picked

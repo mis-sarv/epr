@@ -39437,7 +39437,10 @@ function srvProofView_(id){
    PHOTO QUALITY % (2026-11-26): per photo box, how much of the photo's own pixels a page may keep at least (100 % =
    as taken) and its JPEG quality (0.6 + 0.4 × %); empty = the page's own shrink. Kept in app_settings 'upload_quality'
    {key: %} (admin_save_setting + the same Admin PIN, no migration), applied by upload-guard.js (PHOTO QUALITY). */
-const UPC={rows:null,draft:{},q:'',page:'',show:'ACTIVE',err:'',busy:false,qmap:{}};
+const UPC={rows:null,draft:{},q:'',page:'',show:'ACTIVE',err:'',busy:false,qmap:{},pcdoc:{}};
+/* PHOTO CHECK (2026-12-30): per photo box, how strict upload-guard.js is about a poor picture (too small / blurry / dark): empty = the general rule, OFF = not checked, LOW / STANDARD / HIGH.
+   Kept in app_settings 'photo_check' = {on, minLong, minShort, minSharp, minBright, skip, keys:{key: level}} (the general numbers are left as they are); same Admin PIN, no migration. */
+const UPC_PCHECK=[['','General rule (1000 x 640 px)'],['OFF','Off (no check)'],['LOW','Low (700 x 480 px)'],['STD','Standard (1000 x 640 px)'],['HIGH','High (1600 x 1200 px, sharper)']];
 const UPC_QUALITY=['','100','90','80','70','60','50','40','30'];
 const UPC_PAGE={'index.html':'ERP','mobile.html':'Mobile approvals','my-requests.html':'Track My Store Request','task_manager.html':'Task Manager','complaint.html':'Complaint',
   'gate_2.html':'Gate-2','packing.html':'Packing','unloader.html':'Unloader Supervisor','issuer.html':'Issue Supervisor','bypass.html':'By-Pass System','bill-check.html':'Bill Check','sop.html':'SOP',
@@ -39455,6 +39458,8 @@ async function sarvUpLoad_(){
     // PHOTO QUALITY %: the saved map, one value per row ('' = the page's own)
     try{const qr=await SB.from('app_settings').select('value').eq('key','upload_quality').maybeSingle();UPC.qmap=(qr.data&&qr.data.value&&typeof qr.data.value==='object')?qr.data.value:{};}catch(e){UPC.qmap={};}
     UPC.rows.forEach(x=>{const v=UPC.qmap[x.key];x.quality=v!=null&&v!==''?String(v):'';});
+    try{const pr=await SB.from('app_settings').select('value').eq('key','photo_check').maybeSingle();UPC.pcdoc=(pr.data&&pr.data.value&&typeof pr.data.value==='object')?pr.data.value:{};}catch(e){UPC.pcdoc={};}
+    UPC.rows.forEach(x=>{const v=(UPC.pcdoc.keys||{})[x.key];x.pcheck=v?String(v).toUpperCase():'';});
   }catch(e){
     const m=String((e&&e.message)||e);
     UPC.err=/up_admin_list|could not find|schema cache|does not exist/i.test(m)?'Not set up yet. Admin: run sql/UPLOAD_POLICY_MIGRATION.sql in the Supabase SQL Editor.':m;
@@ -39497,15 +39502,17 @@ function sarvUpRender_(){
       +'<button type="button" class="btn btn-success" id="ap_upSave" style="height:32px;font-size:11px;">Save</button></div>'
       +'<div id="ap_upInfo" class="ap-hint" style="margin:6px 2px 8px;display:block"></div>'
       +'<div class="table-container"><table class="ap-table up-tbl"><thead><tr><th>#</th><th>Screen</th><th>Upload point</th>'
-      +'<th style="text-align:center;">Upload from Files /<br>device storage</th><th style="text-align:center;">Camera<br>Upload</th><th style="text-align:center;">Camera type</th><th style="text-align:center;" title="How much of the photo\'s own pixels are kept (100 % = as taken) and its JPEG quality. Empty = the screen\'s own shrink.">Photo quality<br>(pixels kept)</th><th style="text-align:center;">Hide</th></tr></thead>'
+      +'<th style="text-align:center;">Upload from Files /<br>device storage</th><th style="text-align:center;">Camera<br>Upload</th><th style="text-align:center;">Camera type</th><th style="text-align:center;" title="How much of the photo\'s own pixels are kept (100 % = as taken) and its JPEG quality. Empty = the screen\'s own shrink.">Photo quality<br>(pixels kept)</th><th style="text-align:center;" title="How strict the screen is about a poor photo: too small, blurry or too dark. A photo that fails is not attached and the user is asked to take it again.">Photo check<br>(regulation)</th><th style="text-align:center;">Hide</th></tr></thead>'
       +'<tbody id="ap_upTable"></tbody></table></div>'
       +'<div class="ap-note">New upload boxes appear here by themselves the first time anyone opens that screen after an update. A new box starts with what its screen offers, so nothing changes until you change it here. '
       +'<b>Live Photo Required</b> opens the in-app camera only (the photo is stamped with the name and time, a gallery photo is not possible); <b>Normal Camera Photo</b> opens the phone\'s camera. '
       +'With both Files and Camera on, the user is asked which one. <b>Photo quality</b>: the least share of the photo\'s own pixels a screen keeps on each side (100 % = the photo exactly as taken, at most 4096 px) and a matching JPEG quality; <i>Screen default</i> = the screen shrinks it as it always did. A higher % gives sharper but bigger files (slower on a weak network). '
+      +'<b>Photo check (regulation)</b>: a photo that is too small, too blurry or too dark is NOT attached and the user is asked to try again with a clear photo. <i>General rule</i> = at least 1000 px on the long side and 640 px on the short side; <i>Off</i> = never checked (a signature, a small logo); <i>Low</i> 700 x 480 px; <i>High</i> 1600 x 1200 px and sharper. '
       +'Changes reach every phone within 10 minutes (at once on a page opened after the save).</div>';
     box.addEventListener('input',e=>{if(e.target.id==='ap_upQ'){UPC.q=e.target.value;sarvUpRender_();}});
     box.addEventListener('change',e=>{if(e.target.id==='ap_upPage'){UPC.page=e.target.value;sarvUpRender_();}if(e.target.id==='ap_upShow'){UPC.show=e.target.value;sarvUpRender_();}
-      const qs=e.target.closest&&e.target.closest('[data-upq]');if(qs)sarvUpSet_(qs.dataset.key,'quality',qs.value);});
+      const qs=e.target.closest&&e.target.closest('[data-upq]');if(qs)sarvUpSet_(qs.dataset.key,'quality',qs.value);
+      const pc=e.target.closest&&e.target.closest('[data-upp]');if(pc)sarvUpSet_(pc.dataset.key,'pcheck',pc.value);});
     box.addEventListener('click',e=>{
       const t=e.target;
       if(t.closest('#ap_upReload')){if(Object.keys(UPC.draft).length&&!confirm('Drop the changes that are not saved?'))return;UPC.draft={};return sarvUpLoad_();}
@@ -39521,8 +39528,8 @@ function sarvUpRender_(){
   byId('ap_upShow').value=UPC.show;
   const nChg=Object.keys(UPC.draft).length;
   const sv=byId('ap_upSave');sv.textContent=nChg?'Save '+nChg+' change'+(nChg>1?'s':''):'Save';sv.disabled=!nChg;
-  if(UPC.busy&&!UPC.rows){tb.innerHTML='<tr><td colspan="8" class="ap-empty">Loading…</td></tr>';return;}
-  if(UPC.err&&!rows.length){tb.innerHTML='<tr><td colspan="8" class="ap-empty">'+escText(UPC.err)+'</td></tr>';byId('ap_upInfo').textContent='';return;}
+  if(UPC.busy&&!UPC.rows){tb.innerHTML='<tr><td colspan="9" class="ap-empty">Loading…</td></tr>';return;}
+  if(UPC.err&&!rows.length){tb.innerHTML='<tr><td colspan="9" class="ap-empty">'+escText(UPC.err)+'</td></tr>';byId('ap_upInfo').textContent='';return;}
   const list=rows.filter(r=>{
     const arch=sarvUpVal_(r,'archived');
     if(UPC.show==='ACTIVE'&&arch)return false;
@@ -39551,18 +39558,21 @@ function sarvUpRender_(){
       +'<td style="text-align:center;">'+(r.image?'<select class="form-control" data-upq="1" data-key="'+escText(r.key)+'" style="height:30px;font-size:11px;min-width:118px;'+(String(sarvUpVal_(r,'quality')||'')?'font-weight:800;color:#0f766e;':'')+'">'
         +UPC_QUALITY.map(v=>'<option value="'+v+'"'+(String(sarvUpVal_(r,'quality')||'')===v?' selected':'')+'>'+(v?v+' %'+(v==='100'?' (original)':''):'Screen default')+'</option>').join('')+'</select>'
         :'<span class="up-sub">—</span>')+'</td>'
+      +'<td style="text-align:center;">'+(r.image?'<select class="form-control" data-upp="1" data-key="'+escText(r.key)+'" style="height:30px;font-size:11px;min-width:150px;'+(String(sarvUpVal_(r,'pcheck')||'')?'font-weight:800;color:#b45309;':'')+'">'
+        +UPC_PCHECK.map(o=>'<option value="'+o[0]+'"'+(String(sarvUpVal_(r,'pcheck')||'')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>':'<span class="up-sub">—</span>')+'</td>'
       +'<td style="text-align:center;">'+sw('archived',arch)+'</td></tr>';
-  }).join(''):'<tr><td colspan="8" class="ap-empty">'+(UPC.busy?'Loading…':'Nothing matches.')+'</td></tr>';
+  }).join(''):'<tr><td colspan="9" class="ap-empty">'+(UPC.busy?'Loading…':'Nothing matches.')+'</td></tr>';
 }
 async function sarvUpSave_(){
   const keys=Object.keys(UPC.draft);if(!keys.length)return;
   // the box rules (server up_policy_save) only for rows whose switches changed; the Photo quality % on its own
-  const ruleKeys=keys.filter(k=>Object.keys(UPC.draft[k]).some(x=>x!=='quality'));
+  const ruleKeys=keys.filter(k=>Object.keys(UPC.draft[k]).some(x=>x!=='quality'&&x!=='pcheck'));
+  const pKeys=keys.filter(k=>Object.prototype.hasOwnProperty.call(UPC.draft[k],'pcheck'));
   const qKeys=keys.filter(k=>Object.prototype.hasOwnProperty.call(UPC.draft[k],'quality'));
   const rows=ruleKeys.map(k=>{const r=UPC.rows.find(x=>x.key===k);return {key:k,file:!!sarvUpVal_(r,'file'),camera:!!sarvUpVal_(r,'camera')&&r.image,mode:sarvUpVal_(r,'mode')||'NORMAL',archived:!!sarvUpVal_(r,'archived')};});
   const bad=rows.filter(x=>!x.archived&&!x.file&&!x.camera);
   if(bad.length)return showToast('Keep Files or Camera on for: '+bad.map(x=>escText((UPC.rows.find(r=>r.key===x.key)||{}).label||x.key)).join(', '),'warn');
-  const nAll=rows.length+qKeys.length;
+  const nAll=rows.length+qKeys.length+pKeys.length;
   const pin=await askSecret({title:'Confirm with Admin PIN',subtitle:'To save '+nAll+' upload change'+(nAll>1?'s':''),
     recordInfo:'Applies on every screen and phone (within 10 minutes)',label:'Admin PIN',confirmText:'Save'});
   if(pin==null)return;
@@ -39587,7 +39597,18 @@ async function sarvUpSave_(){
       if(w.error)throw w.error;
       if(w.data===false)return showToast('Incorrect Admin PIN: the Photo quality was not saved','error');
     }
-    showToast(escText([rows.length?(d.saved||rows.length)+' upload rule'+(rows.length>1?'s':''):'',qKeys.length?qKeys.length+' photo quality setting'+(qKeys.length>1?'s':''):''].filter(Boolean).join(' + ')+' saved'));
+    // PHOTO CHECK: the whole setting is read fresh; only its keys map changes (the general numbers are kept)
+    if(pKeys.length){
+      const cur=await SB.from('app_settings').select('value').eq('key','photo_check').maybeSingle();
+      const doc=Object.assign({},(cur.data&&cur.data.value&&typeof cur.data.value==='object')?cur.data.value:{});
+      const km=Object.assign({},doc.keys&&typeof doc.keys==='object'?doc.keys:{});
+      pKeys.forEach(k=>{const v=String(UPC.draft[k].pcheck||'');if(v)km[k]=v;else delete km[k];});
+      doc.keys=km;
+      const w2=await SB.rpc('admin_save_setting',{p_key:'photo_check',p_value:doc,p_admin_pin:pin.trim()});
+      if(w2.error)throw w2.error;
+      if(w2.data===false)return showToast('Incorrect Admin PIN: the Photo check was not saved','error');
+    }
+    showToast(escText([rows.length?(d.saved||rows.length)+' upload rule'+(rows.length>1?'s':''):'',qKeys.length?qKeys.length+' photo quality setting'+(qKeys.length>1?'s':''):'',pKeys.length?pKeys.length+' photo check setting'+(pKeys.length>1?'s':''):''].filter(Boolean).join(' + ')+' saved'));
     UPC.draft={};
     if(window.SARV_UPLOAD&&window.SARV_UPLOAD.reload)window.SARV_UPLOAD.reload();
     sarvUpLoad_();
