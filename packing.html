@@ -151,6 +151,18 @@
         .aps-head .t { font-size: 16px; font-weight: 800; color: #0f172a; }
         .aps-head .s { font-size: 12px; color: #64748b; margin-top: 2px; }
         .aps-body { padding: 10px 16px; overflow-y: auto; flex: 1; }
+        .aps-rate { border: 2px solid #f5b301; background: #fffbeb; border-radius: 12px; padding: 12px 14px; margin-top: 12px; text-align: center; }
+        .aps-rate.need { border-color: #dc2626; background: #fef2f2; }
+        .aps-rate .rt { font-size: 14px; font-weight: 900; color: #0f172a; line-height: 1.3; margin-bottom: 8px; }
+        .aps-rate .rt i { color: #dc2626; font-style: normal; }
+        .aps-stars { display: flex; justify-content: center; gap: 6px; }
+        .aps-stars button { border: 0; background: none; padding: 2px; cursor: pointer; line-height: 0; transition: transform .12s; }
+        .aps-stars button svg { width: 46px; height: 46px; display: block; }
+        .aps-stars button svg path { fill: #e2e8f0; stroke: #cbd5e1; stroke-width: 1; stroke-linejoin: round; }
+        .aps-stars button.on svg path { fill: #f5b301; stroke: #b7791f; }
+        .aps-stars button:hover { transform: scale(1.12); }
+        .aps-stars button:hover svg path, .aps-stars button:has(~ button:hover) svg path { fill: #fbbf24; stroke: #b7791f; }
+        .aps-rate .rn { margin-top: 6px; font-size: 13px; font-weight: 800; color: #b7791f; }
         .aps-sec { font-size: 11px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 5px; }
         .aps-ck { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 6px; cursor: pointer; }
         .aps-ck.on { background: #f0fdf4; border-color: #86efac; }
@@ -8585,7 +8597,7 @@ function apsPaint() {
 function apsOpen(id) {
     var r = APS.rows.find(function (x) { return Number(x.id) === Number(id); });
     if (!r) return;
-    APS.cur = r; APS.ticks = {}; APS.keys = [];
+    APS.cur = r; APS.ticks = {}; APS.keys = []; APS.stars = 0;
     var e = escapeHtmlJs, F = r.form || {}, H = F.header || {}, D = F.dispatch || {}, can = APS.canApprove;
     var ck = function (key, label, valHtml) {
         if (!(key === 'tempoPhoto' && !APS_CFG.tph)) APS.keys.push(key);   // an optional Tempo Photo line never holds Approve back
@@ -8625,6 +8637,13 @@ function apsOpen(id) {
         ows.forEach(function (o, i) {
             h += ck('ow:' + i, o.label, e(o.qty) + ' × ' + e(o.avg) + ' Kg = <b>' + apsKg_(o.weight) + ' Kg</b>');
         });
+    }
+    if (can) {
+        // the compulsory 5-star rating of the loading supervisor (the maker of this request), given here before Approve
+        var starSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5 6.1 20.7l1.2-6.6L2.5 9.5l6.6-.9z"/></svg>', sb = '';
+        for (var si = 1; si <= 5; si++) sb += '<button type="button" data-s="' + si + '" aria-label="' + si + ' star" onclick="apsStar(' + si + ')">' + starSvg + '</button>';
+        h += '<div class="aps-rate need" id="aps-rate"><div class="rt">APP ISS PACKING SLIP KO COMPLETE KARNE WALE LOADING SUPERVISOR' + (r.madeByName ? ' (' + e(r.madeByName) + ')' : '') + ' KO KITNE MARKS DOGE <i>*</i></div>'
+            + '<div class="aps-stars" id="aps-stars">' + sb + '</div><div class="rn" id="aps-rate-n">Give the stars to approve</div></div>';
     }
     document.getElementById('aps-m-title').textContent = r.reqNo + ' · ' + (r.party || '');
     document.getElementById('aps-m-sub').textContent = (r.packingType || '') + ' · made by ' + (r.madeByName || r.madeBy || '') + ' · ' + apsWhen_(r.madeAt)
@@ -8780,6 +8799,16 @@ function apsTickAll() {
     apsSyncBtns_();
 }
 function apsAllTicked_() { return APS.keys.length > 0 && APS.keys.every(function (k) { return APS.ticks[k]; }); }
+// the star row only changes the classes of its five buttons (nothing is redrawn), so a chosen rating can never be lost by a repaint
+function apsStar(n) {
+    n = Number(n) || 0; if (n < 1 || n > 5) return;
+    APS.stars = n;
+    var box = document.getElementById('aps-stars');
+    if (box) Array.prototype.forEach.call(box.querySelectorAll('button[data-s]'), function (b) { b.classList.toggle('on', Number(b.getAttribute('data-s')) <= n); });
+    var t = document.getElementById('aps-rate-n'); if (t) t.textContent = n + (n === 1 ? ' star' : ' stars') + ' given';
+    var w = document.getElementById('aps-rate'); if (w) w.classList.remove('need');
+    apsSyncBtns_();
+}
 function apsSyncBtns_() {
     var allBtn = document.getElementById('aps-m-all');
     if (allBtn) {
@@ -8787,11 +8816,12 @@ function apsSyncBtns_() {
         allBtn.style.display = APS.canApprove && open.length ? '' : 'none';
         allBtn.textContent = open.length && open.every(function (cb) { return cb.checked; }) ? 'Untick all' : 'Tick all';
     }
-    var n = APS.keys.filter(function (k) { return APS.ticks[k]; }).length, all = apsAllTicked_();
+    var n = APS.keys.filter(function (k) { return APS.ticks[k]; }).length, all = apsAllTicked_(), rated = (APS.stars || 0) >= 1;
     document.getElementById('aps-m-prog').textContent = APS.canApprove
-        ? (all ? 'All ' + n + ' checked: Approve or Edit' : n + ' of ' + APS.keys.length + ' checked · tick every line to approve')
+        ? (all ? (rated ? 'All ' + n + ' checked, ' + APS.stars + ' star' + (APS.stars === 1 ? '' : 's') + ' given: Approve or Edit' : 'All ' + n + ' checked · now give the star rating to approve')
+            : n + ' of ' + APS.keys.length + ' checked · tick every line' + (rated ? '' : ' and give the star rating') + ' to approve')
         : 'Waiting for the Packing Incharge';
-    document.getElementById('aps-m-ok').disabled = !all;
+    document.getElementById('aps-m-ok').disabled = !(all && rated);
     document.getElementById('aps-m-edit').disabled = !all;
 }
 function apsClose() {
@@ -8966,14 +8996,6 @@ function apsPvCss_() {
         + '#apsPv .pv-ft{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid #e2e8f0;flex-wrap:wrap;}'
         + '#apsPv .pv-ft button,#apsPv .pv-reset{padding:9px 16px;border-radius:8px;font-size:13px;font-weight:800;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#334155;}'
         + '#apsPv .pv-ft .ok{background:#16a34a;border-color:#16a34a;color:#fff;}#apsPv .pv-ft .ok:disabled{opacity:.5;cursor:default;}'
-        + '#apsPv .pv-rate{margin-right:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}'
-        + '#apsPv .pv-rate .t{font-size:12px;font-weight:900;color:#0f172a;max-width:320px;line-height:1.25;}'
-        + '#apsPv .pv-rate .t i{color:#dc2626;font-style:normal;}'
-        + '#apsPv .pv-rate .st{display:flex;gap:2px;}'
-        + '#apsPv .pv-rate .st button{border:0!important;background:none!important;padding:1px!important;cursor:pointer;transition:transform .12s;}'
-        + '#apsPv .pv-rate .st button:hover{transform:scale(1.12);}'
-        + '#apsPv .pv-rate .n{font-size:12px;font-weight:800;color:#b7791f;min-width:60px;}'
-        + '#apsPv .pv-rate.need .st{outline:2px solid #dc2626;border-radius:8px;}'
         + '#apsPv .pv-note{font-size:11px;color:#64748b;line-height:1.45;margin-top:6px;}'
         + '@media (max-width:760px){#apsPv{padding:0;}#apsPv .pv-box{border-radius:0;}#apsPv .pv-main{flex-direction:column;}#apsPv .pv-ctl{width:auto;max-height:42vh;border-right:0;border-bottom:1px solid #e2e8f0;}}';
     document.head.appendChild(st);
@@ -9019,17 +9041,7 @@ async function apsPvDraw_(blob, my) {
     return n;
 }
 function apsPvSay_(txt, cls) { var e = document.getElementById('apsPvSt'); if (e) { e.textContent = txt; e.className = 'pv-st' + (cls ? ' ' + cls : ''); } }
-// the compulsory star rating of the loading supervisor, given right here in the preview (no separate popup)
-function apsPvOkSync_() { var ok = document.getElementById('apsPvOk'); if (ok) ok.disabled = !(APS_PV.ready && APS_PV.stars >= 1); }
-function apsPvStarsPaint_(hov) {
-    var box = document.getElementById('apsPvStars'); if (!box) return;
-    var n = hov || APS_PV.stars || 0, h = '';
-    for (var i = 1; i <= 5; i++) h += '<button type="button" data-pvstar="' + i + '" aria-label="' + i + ' star">' + msStarSvg_(i <= n, 34) + '</button>';
-    box.innerHTML = h;
-    var t = document.getElementById('apsPvStarN');
-    if (t) t.textContent = APS_PV.stars ? APS_PV.stars + (APS_PV.stars === 1 ? ' star' : ' stars') : 'Not given';
-    var w = document.getElementById('apsPvRate'); if (w && APS_PV.stars) w.classList.remove('need');
-}
+function apsPvOkSync_() { var ok = document.getElementById('apsPvOk'); if (ok) ok.disabled = !APS_PV.ready; }
 async function apsPvRender_() {
     var my = ++APS_PV.seq, C = APS_PV.ctx; if (!C) return;
     APS_PV.ready = false; apsPvOkSync_();
@@ -9082,26 +9094,15 @@ function apsPvAsk_(ctx) {
     return new Promise(async function (done) {
         apsPvCss_();
         var old = document.getElementById('apsPv'); if (old) old.remove();
-        APS_PV.ctx = ctx; APS_PV.done = done; APS_PV.blob = null; APS_PV.stars = 0; APS_PV.ready = false;
-        try { msCss_(); msDefs_(); } catch (e) {}
+        APS_PV.ctx = ctx; APS_PV.done = done; APS_PV.blob = null; APS_PV.ready = false;
         try { APS_PV.sty = await pkSlipCfgGet_(); } catch (e) { APS_PV.sty = {}; }
         APS_PV.opt = apsPvStart_(APS_PV.sty);
         var ov = document.createElement('div'); ov.id = 'apsPv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('data-no-caps', '1');
         ov.innerHTML = '<div class="pv-box"><div class="pv-hd"><b>PDF preview</b><span class="sub">' + escapeHtmlJs(ctx.title || '') + '</span></div>'
             + '<div class="pv-main"><div class="pv-ctl" id="apsPvCtl">' + apsPvCtlHtml_() + '</div>'
             + '<div class="pv-view" id="apsPvView"><div class="pv-st" id="apsPvSt">Making the preview…</div></div></div>'
-            + '<div class="pv-ft"><div class="pv-rate need" id="apsPvRate"><span class="t">APP ISS PACKING SLIP KO COMPLETE KARNE WALE LOADING SUPERVISOR' + (ctx.who ? ' (' + escapeHtmlJs(ctx.who) + ')' : '') + ' KO KITNE MARKS DOGE <i>*</i></span>'
-            + '<span class="st" id="apsPvStars"></span><span class="n" id="apsPvStarN">Not given</span></div>'
-            + '<button type="button" data-pva="cancel">Cancel</button><button type="button" class="ok" id="apsPvOk" data-pva="ok" disabled title="Give the star rating first">Approve &amp; Save PDF</button></div></div>';
+            + '<div class="pv-ft"><button type="button" data-pva="cancel">Cancel</button><button type="button" class="ok" id="apsPvOk" data-pva="ok" disabled>Approve &amp; Save PDF</button></div></div>';
         document.body.appendChild(ov);
-        apsPvStarsPaint_(0);
-        var sbox = document.getElementById('apsPvStars');
-        sbox.addEventListener('click', function (e) {
-            var b = e.target.closest ? e.target.closest('[data-pvstar]') : null; if (!b) return;
-            APS_PV.stars = +b.getAttribute('data-pvstar'); apsPvStarsPaint_(0); apsPvOkSync_();
-        });
-        sbox.addEventListener('mouseover', function (e) { var b = e.target.closest ? e.target.closest('[data-pvstar]') : null; if (b) apsPvStarsPaint_(+b.getAttribute('data-pvstar')); });
-        sbox.addEventListener('mouseleave', function () { apsPvStarsPaint_(0); });
         var finish = function (v) {
             clearTimeout(APS_PV.timer); APS_PV.seq++;
             window.removeEventListener('keydown', key, true);
@@ -9112,14 +9113,7 @@ function apsPvAsk_(ctx) {
         window.addEventListener('keydown', key, true);
         ov.addEventListener('click', function (e) {
             var a = e.target.closest('[data-pva]');
-            if (a) {
-                if (a.getAttribute('data-pva') === 'ok') {
-                    if (!(APS_PV.stars >= 1)) { var rw = document.getElementById('apsPvRate'); if (rw) rw.classList.add('need'); return; }
-                    APS.pvStars = APS_PV.stars;
-                    return finish(Object.assign({}, APS_PV.opt));
-                }
-                return finish(null);
-            }
+            if (a) return finish(a.getAttribute('data-pva') === 'ok' ? Object.assign({}, APS_PV.opt) : null);
             var st = e.target.closest('[data-pvs]');
             if (st) { var d = APS_PV_OPTS.find(function (x) { return x.k === st.getAttribute('data-pvs'); }); return apsPvSet_(d.k, Number(APS_PV.opt[d.k]) + d.step * Number(st.getAttribute('data-d'))); }
             if (e.target.id === 'apsPvReset') {
@@ -9142,6 +9136,7 @@ function apsPvAsk_(ctx) {
 }
 async function apsApprove(force) {
     var r = APS.cur; if (!r || !apsAllTicked_() || !APS.canApprove) return;
+    if (!((APS.stars || 0) >= 1)) { var rb = document.getElementById('aps-rate'); if (rb) { rb.classList.add('need'); rb.scrollIntoView({ block: 'center' }); } return; }
     if (force !== true && document.getElementById('apsPv')) return;   // the preview is already open
     if ((typeof _editMode !== 'undefined' && _editMode) || APS.edit) { alert('A slip / request is open for editing in the form. Finish or cancel it first.'); return; }
     if (isSubmitting) return;
@@ -9152,16 +9147,15 @@ async function apsApprove(force) {
         try { pvPrep = await getSignatureForUsername(r.madeBy); } catch (e) { pvPrep = null; }
         try { pvMine = (session && session.signature === 'saved') ? await getMySignatureImage() : null; } catch (e) { pvMine = null; }
         var pvDisp = Object.assign({}, pvF.dispatch, { checkedBy: { name: (session && (session.fullName || session.username)) || '', sign: pvMine, at: new Date().toISOString() } });
-        APS.pvStars = 0;
-        var pvOpt = await apsPvAsk_({ F: pvF, disp: pvDisp, prepName: r.madeByName || '', prepSig: pvPrep, who: r.madeByName || '',
+        var pvOpt = await apsPvAsk_({ F: pvF, disp: pvDisp, prepName: r.madeByName || '', prepSig: pvPrep,
             title: r.reqNo + ' · ' + (r.party || '') + (r.tempo ? ' · ' + r.tempo : '') + ' · check the PDF, then Approve & Save' });
         if (!pvOpt) return;
         APS.pvOpt = pvOpt;
         if (isSubmitting || APS.cur !== r) return;
     }
     var PV = APS.pvOpt || apsPvStart_(await pkSlipCfgGet_());
-    var stars = APS.pvStars || 0;   // the loading-supervisor stars, given in the PDF preview (MY PACKING SLIPS)
-    if (!(stars >= 1)) { alert('Give the star rating in the PDF preview first.'); return; }
+    var stars = APS.stars || 0;   // the loading-supervisor stars, given in the approval checklist popup (MY PACKING SLIPS)
+    if (!(stars >= 1)) { alert('Give the star rating in the approval popup first.'); return; }
     isSubmitting = true;
     var okBtn = document.getElementById('aps-m-ok'); okBtn.disabled = true; okBtn.textContent = 'Approving...';
     var claimed = false, req = null;
