@@ -59,6 +59,11 @@
     returnable: (r, code) => {
       const out = D('OUTWARD', r.docNo), inw = D('INWARD', (st_(r, 'STORE') || {}).docNo);
       return code === '*' ? [out, inw] : code === 'OUTWARD' ? [out] : code === 'STORE' ? [inw] : [];
+    },
+    // a visitor who needed a Store entry (paid job / Working): the Inward bill booked against his gate entry (step STORE)
+    visitor: (r, code) => {
+      const bill = D('INWARD', (st_(r, 'STORE') || {}).docNo);
+      return code === '*' || code === 'STORE' ? [bill] : [];
     }
   };
   const docsFor = (flow, r, code) => { try { const f = DX_RULES[flow]; return f ? uniq(f(r, code || '*')) : []; } catch (e) { return []; } };

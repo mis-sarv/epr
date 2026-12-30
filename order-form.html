@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<head><script src="offline-sync.js?v=20261230c"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin><link rel="preconnect" href="https://fonts.googleapis.com" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
 <meta charset="UTF-8">
 <script src="date-dmy.js"></script><script src="caps-input.js?v=20261202a"></script><script src="hover-tip.js?v=20261223a"></script>
@@ -717,7 +717,89 @@ body{background:
 .ofh-type{box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .ofh-type:hover{box-shadow:0 4px 14px rgba(0,0,0,.24)}
 .pc-hdr{background:#1A3C5E}
-.pc-hdr::after{background:#2E6DA4}</style>
+.pc-hdr::after{background:#2E6DA4}
+
+/* ═══════════════════════ THEME: MAKE TO STOCK (2026-12-31) ═══════════════════════
+   Make to Order keeps the navy / blue look above. A Make to Stock order (body.of-mts, set by ofSetMode from the Order No
+   prefix; the Home step 2 screen carries .m-mts) wears a deep teal / emerald look with a gold accent, so the two kinds
+   can never be mistaken for each other. Colours only: no id, size or script is changed and the PDF (#printDoc) is not touched.
+   Another type later = a copy of this block with its own body class. */
+body.of-mts{--navy:#0B4F4A;--blue:#0F8B7F;--lblue:#CDEFE9;--muted:#5B7773;--bg:#F0F7F5;--input:#F6FBFA;--border:#D8E7E3;
+  background:
+  radial-gradient(1200px 500px at 10% -10%,#CFEBE5 0%,transparent 60%),
+  radial-gradient(900px 400px at 110% 10%,#FDF3D6 0%,transparent 55%),
+  #F0F7F5;background-attachment:fixed}
+body.of-mts .hdr{background:linear-gradient(120deg,#052E2B 0%,#0B4F4A 45%,#0F8B7F 100%);box-shadow:0 4px 20px rgba(11,79,74,.35)}
+body.of-mts .hdr span,body.of-mts .ofh-top span{color:#A7E3DA}
+body.of-mts .hdr-tag.mts{background:rgba(245,179,1,.2);border-color:rgba(245,179,1,.7);color:#FDE68A}
+body.of-mts .sec-order{--ac:#0F766E;--acl:#E6F7F4}
+body.of-mts .sec-buyer{--ac:#0E7490;--acl:#E8F7FB}
+body.of-mts .sec-prod {--ac:#0B4F4A;--acl:#E3F2EF}
+body.of-mts .sec-sum  {--ac:#B45309;--acl:#FFF6E0}
+body.of-mts .sec-bill {--ac:#A16207;--acl:#FEF9E3}
+body.of-mts .sec-terms{--ac:#3F5F5B;--acl:#EEF4F3}
+body.of-mts .ps-item  {--ac:#B7791F;--acl:#FFFAEB}
+body.of-mts .ps-spec  {--ac:#0F766E;--acl:#E8F8F5}
+body.of-mts .ps-pack  {--ac:#0E7490;--acl:#E8F7FB}
+body.of-mts .ps-photo {--ac:#6D5BD0;--acl:#F3F1FD}
+body.of-mts .ps-trim  {--ac:#C2410C;--acl:#FFF4EC}
+body.of-mts .ps-price {--ac:#15803D;--acl:#EEFBF2}
+body.of-mts .card[class*="sec-"] .fg label,body.of-mts .psec .fg label{color:color-mix(in srgb,var(--ac) 70%,#0B3B37)}
+body.of-mts .pc{border-color:#CFE3DF;box-shadow:0 10px 30px -12px rgba(11,79,74,.38),0 1px 3px rgba(15,23,42,.06)}
+body.of-mts .pc-hdr{background:#0B4F4A}
+body.of-mts .pc-hdr::after{background:#F5B301}
+body.of-mts .pc-body{background:#F7FCFB}
+body.of-mts .btn-add{background:linear-gradient(180deg,#fff,#F0FAF8);border-color:#7DD3C7;box-shadow:0 4px 14px -8px rgba(15,139,127,.5)}
+body.of-mts .btn-add:hover{background:#E3F6F2}
+body.of-mts .bill{background:linear-gradient(135deg,#052E2B 0%,#0B4F4A 55%,#0F7A70 100%);border-color:rgba(245,179,1,.35);box-shadow:0 14px 34px -12px rgba(5,46,43,.6)}
+body.of-mts .bill-tot{border-top-color:rgba(245,179,1,.5)}
+body.of-mts .btn-submit{background:linear-gradient(135deg,#F5B301 0%,#D97706 100%);color:#2A1A00;box-shadow:0 4px 16px rgba(217,119,6,.35)}
+body.of-mts .btn-home{border-color:#9ED8CF}
+body.of-mts .btn-home:hover{background:var(--lblue)}
+body.of-mts .pf-btn{background:#DDF3EF;color:#0B4F4A}
+/* Home › step 2 of a Make to Stock order */
+.ofh.m-mts{background:linear-gradient(160deg,#052E2B 0%,#0B4F4A 55%,#0F7A70 100%)}
+.ofh.m-mts .ofh-sub,.ofh.m-mts .ofh-user,.ofh.m-mts .ofh-next{color:#A7E3DA}
+.ofh.m-mts .ofh-mode.mts{background:#F5B301;color:#2A1A00}
+.ofh.m-mts .ofh-tile{border-top-color:var(--c,#0B4F4A)}
+.ofh.m-mts .ofh-tile.new{background:linear-gradient(135deg,#0F8B7F,#0B4F4A)}
+.ofh.m-mts .ofh-tile.new .n{color:#FDE68A}
+.ofh.m-mts .ofh-back{background:rgba(255,255,255,.14)}
+.oh-type-tag.mts{background:#0F8B7F}
+.ofh-type.mts{background:linear-gradient(135deg,#0F8B7F,#0B4F4A)}
+
+/* ══ MAKE TO STOCK: what does NOT apply to a stock order (2026-12-30) ══════
+   Make to Stock = we produce for our OWN stock: there is no buyer price, no
+   bill, no payment / delivery terms and no bank details. Those boxes are only
+   HIDDEN (display:none), never removed from the page: every id the code reads
+   (calcAll, getProd, collectPayload, applyOrderToForm, the Rate Master
+   auto-fill) still exists, so the whole workflow runs untouched and the
+   figures stay saved — switch the same order back to Make to Order and
+   everything shows again. A Make to Order order is exactly as before.
+   Hidden for MTS:
+     Order Info  → Payment Terms, Delivery Terms (Completion Target Date instead)
+     each product→ the Pricing box and the Cost/Pc + Discount% columns of
+                   Bags & Trims, plus the money strip under that table
+     the page    → Final Bill and Terms & Bank Details
+     the summary → the "Trims Total (Rs)" column                            */
+#fgCompTarget{display:none}                       /* only a Make to Stock order has it */
+.req-star{color:#C62828}
+body.of-mts #fgPayTerms,
+body.of-mts #fgDelivTerms{display:none}
+body.of-mts #fgCompTarget{display:block}
+body.of-mts .sl.sec-bill,
+body.of-mts .bill,
+body.of-mts .sl.sec-terms,
+body.of-mts .card.sec-terms,
+body.of-mts .psec.ps-price{display:none}
+/* Bags & Trims: 4th column = Cost/Pc, 5th = Discount% (head + every row, so the
+   Packing Charge row's cost goes with them). The note row's cell is the 1st. */
+body.of-mts .ps-trim .tt th:nth-child(4),
+body.of-mts .ps-trim .tt td:nth-child(4),
+body.of-mts .ps-trim .tt th:nth-child(5),
+body.of-mts .ps-trim .tt td:nth-child(5),
+body.of-mts .trim-sum,
+body.of-mts .sum-tbl .sum-trims{display:none}</style>
 <!-- ══ RESPONSIVE LAYER (2026-12-08) ══ its own <style> so generatePdfBlob can switch it OFF while the PDF
      document (in this same page) is laid out and captured. `screen and`: printing keeps its own rules. -->
 <style id="ofRwd">
@@ -886,7 +968,7 @@ body #sarvAppBack{bottom:calc(86px + env(safe-area-inset-bottom)) !important}
     <div class="g2">
       <div class="fg"><label>Order Date</label><input type="text" id="orderDate" placeholder="DD-MM-YYYY" readonly></div>
       <div class="fg"><label>Order No.</label><input type="text" id="orderNo" readonly></div>
-      <div class="fg"><label>Payment Terms</label>
+      <div class="fg" id="fgPayTerms"><label>Payment Terms</label>
         <div class="combo-wrap">
           <input type="text" id="payTerms" placeholder="Select or type..." autocomplete="off"
             oninput="filterCombo('payTerms')" onfocus="openCombo('payTerms')" onblur="delayClose('payTerms')">
@@ -894,13 +976,21 @@ body #sarvAppBack{bottom:calc(86px + env(safe-area-inset-bottom)) !important}
           <div class="combo-list" id="payTerms-list"></div>
         </div>
       </div>
-      <div class="fg"><label>Delivery Terms</label>
+      <div class="fg" id="fgDelivTerms"><label>Delivery Terms</label>
         <div class="combo-wrap">
           <input type="text" id="delivTerms" placeholder="e.g. 1st Week of July 2026" autocomplete="off"
             oninput="filterCombo('delivTerms')" onfocus="openCombo('delivTerms')" onblur="delayClose('delivTerms')">
           <svg class="combo-arrow" width="11" height="7" viewBox="0 0 11 7" fill="none"><path d="M1 1l4.5 4.5L10 1" stroke="#6B7897" stroke-width="1.5" stroke-linecap="round"/></svg>
           <div class="combo-list" id="delivTerms-list"></div>
         </div>
+      </div>
+      <!-- MAKE TO STOCK only (CSS "MAKE TO STOCK: what does not apply"): a stock
+           order has no buyer, so no Payment / Delivery Terms; instead the date by
+           which the stock has to be ready. It is compulsory for an MTS order
+           (handleSubmit) and is kept in the payload as `completionTarget`, which
+           goes into sales_orders.full_order — no new column, no migration. -->
+      <div class="fg" id="fgCompTarget"><label>Completion Target Date <span class="req-star">*</span></label>
+        <input type="date" id="compTarget" onchange="syncMeta()">
       </div>
     </div>
   </div>
@@ -6080,7 +6170,9 @@ const SUM_MAT_ORDER=['TAG','BAG','INNER BOX','FOAM','MICRO LABEL','SMALL LABEL',
   'BORA','BALE','BOX','OUTER BOX BORA','LABEL','BORE','OUTER BOX'];
 function updateBagsTable(prods){
   const tb=document.getElementById('bagsTbody'), th=document.getElementById('bagsThead');
-  const thHtml=cols=>'<th>Product</th>'+cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'<th>Trims Total (₹)</th>';
+  // class sum-trims on the money column: a Make to Stock order hides it (CSS
+  // "MAKE TO STOCK: what does NOT apply"); for MTO it is as before.
+  const thHtml=cols=>'<th>Product</th>'+cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'<th class="sum-trims">Trims Total (₹)</th>';
   if(!prods.length){
     if(th) th.innerHTML=thHtml([]);
     tb.innerHTML='<tr><td colspan="2" style="text-align:center;color:var(--muted);padding:14px;font-size:12px">Add a product to see summary</td></tr>';
@@ -6110,7 +6202,7 @@ function updateBagsTable(prods){
           return x ? `<td>${b(x.supp)}${x.supp!=='na'&&x.pcs?`<div class="sum-pcs">${fmtN(x.pcs)} pcs</div>`:''}</td>`
                    : '<td class="sum-nr" title="Not required for this product"></td>'; }).join('')
       : '<td style="color:var(--muted);font-size:11.5px">No Bags &amp; Trims material is marked YES in the Brand Master</td>'}
-    <td><b style="font-family:'DM Mono',monospace;color:var(--navy)">${fmt(p.trimsCostTotal)}</b></td>
+    <td class="sum-trims"><b style="font-family:'DM Mono',monospace;color:var(--navy)">${fmt(p.trimsCostTotal)}</b></td>
   </tr>`).join('');
 }
 
@@ -6187,6 +6279,11 @@ function collectPayload(){
     outOfHaryana:  document.getElementById('outOfHaryana').checked,
     paymentTerms:  document.getElementById('payTerms').value,
     deliveryTerms: document.getElementById('delivTerms').value,
+    /* Make to Stock only: the date the stock must be ready by (YYYY-MM-DD, the
+       box is a date-dmy.js DD/MM/YYYY field). It is NOT a column of
+       `sales_orders` — no key of that name is sent to `sales_save_order` — it
+       travels inside `full_order`, from where Edit reopens the order. */
+    completionTarget: (document.getElementById('compTarget')||{}).value||'',
     transportName: document.getElementById('transportName').value||'',
     products:      prods,
     summary:{exGST:totalExGST.toFixed(2),gst:totalGst.toFixed(2),grandTotal:Math.round(totalExGST+totalGst).toString()},
@@ -6513,6 +6610,13 @@ async function handleSubmit(){
     document.getElementById('buyerName').focus(); return;
   }
   if(payload.saleChannel==='Through Agency' && !payload.agencyName.trim()){ toast('Enter Agency Name'); document.getElementById('agencyName').focus(); return; }
+  /* Make to Stock: Payment / Delivery Terms are not asked at all (there is no
+     buyer), so the Completion Target Date is the one date that says when the
+     stock has to be ready — it is compulsory. An MTO order never asks for it. */
+  if(ofIsMts_(payload) && !String(payload.completionTarget||'').trim()){
+    toast('Enter the Completion Target Date (required for a Make to Stock order)');
+    document.getElementById('compTarget')?.focus(); return;
+  }
   if(!payload.products.length){ toast('Add at least one product'); return; }
   if(Object.keys(STANDARD_ITEMS).length){
     const cards=[...document.querySelectorAll('.product-card')];
@@ -6596,10 +6700,16 @@ async function handleSubmit(){
 
     // Show success modal
     document.getElementById('modalOrderNo').textContent=data.orderNo;
+    // Make to Stock has no price, so its saved-order card shows the quantity
+    // instead of a Grand Total that would always read ₹0.
+    const mtsSaved=ofIsMts_(payload);
+    const savedQty=payload.products.reduce((s,x)=>s+(Number(x.qty)||0),0);
     document.getElementById('modalDetail').innerHTML=`
       <span><b>Saved At</b><em>${fmtIST(data.savedAt)}</em></span>
       <span><b>File Name</b><em>${esc(lastPdfFileName||'—')}</em></span>
-      <span><b>Grand Total</b><em>₹${Math.round(Number(payload.summary.grandTotal)).toLocaleString('en-IN')}</em></span>
+      ${mtsSaved
+        ? `<span><b>Total Qty</b><em>${savedQty.toLocaleString('en-IN')} pcs</em></span>`
+        : `<span><b>Grand Total</b><em>₹${Math.round(Number(payload.summary.grandTotal)).toLocaleString('en-IN')}</em></span>`}
     `;
     showPdfState(pdfRes);
     document.getElementById('successModal').classList.add('open');
@@ -6686,7 +6796,7 @@ function closeModal(){
   Object.keys(existingProductPhotos).forEach(k=>delete existingProductPhotos[k]);
   Object.keys(embossPhotos).forEach(k=>delete embossPhotos[k]);
   Object.keys(existingEmbossPhotos).forEach(k=>delete existingEmbossPhotos[k]);
-  ['agencyName','agencyContact','agencyMobile','buyerName','buyerMobile','buyerAddress','buyerGST','payTerms','delivTerms','contactPerson','transportName'].forEach(id=>{
+  ['agencyName','agencyContact','agencyMobile','buyerName','buyerMobile','buyerAddress','buyerGST','payTerms','delivTerms','compTarget','contactPerson','transportName'].forEach(id=>{
     const el=document.getElementById(id); if(el) el.value='';
   });
   const oohCb=document.getElementById('outOfHaryana'); if(oohCb) oohCb.checked=false;
@@ -7125,7 +7235,7 @@ function resetFormSilent(){
   Object.keys(existingProductPhotos).forEach(k=>delete existingProductPhotos[k]);
   Object.keys(embossPhotos).forEach(k=>delete embossPhotos[k]);
   Object.keys(existingEmbossPhotos).forEach(k=>delete existingEmbossPhotos[k]);
-  ['agencyName','agencyContact','agencyMobile','buyerName','buyerMobile','buyerAddress','buyerGST','payTerms','delivTerms','contactPerson','transportName'].forEach(id=>{
+  ['agencyName','agencyContact','agencyMobile','buyerName','buyerMobile','buyerAddress','buyerGST','payTerms','delivTerms','compTarget','contactPerson','transportName'].forEach(id=>{
     const el=document.getElementById(id); if(el) el.value='';
   });
   const oohCb=document.getElementById('outOfHaryana'); if(oohCb) oohCb.checked=false;
@@ -7165,6 +7275,7 @@ function applyOrderToForm(o){
   setVal('buyerGST', o.buyerGST);
   setVal('payTerms', o.paymentTerms);
   setVal('delivTerms', o.deliveryTerms);
+  setVal('compTarget', o.completionTarget);   // Make to Stock (full_order); empty on an MTO / older order
   setVal('transportName', o.transportName);
   const oohCb=document.getElementById('outOfHaryana'); if(oohCb) oohCb.checked=!!o.outOfHaryana;
 
@@ -7386,6 +7497,20 @@ const OF_LOT_STATUSES=['Confirmed','Hold','Closed'];
 let OH_VIEW={mode:'MTO',bucket:''};
 
 function ofTypeOf(no){ const m=String(no||'').trim().toUpperCase().match(/^(MT[OS])-/); return m?m[1]:'MTO'; }
+/* The ONE test for "this order is a Make to Stock one", used by the Submit
+   check and by the PDF builder: the payload's own orderType, else the Order No
+   prefix (a legacy number without a prefix counts as MTO, as everywhere else). */
+function ofIsMts_(p){
+  p=p||{};
+  return String(p.orderType||'').toUpperCase()==='MTS' || /^MTS-/i.test(String(p.orderNo||'').trim());
+}
+/* A date box's value (YYYY-MM-DD, as date-dmy.js keeps it) written the way the
+   rest of the document writes dates: DD-MM-YYYY. Anything else is returned as
+   it is, so an old value typed by hand still prints. */
+function ofDmyText_(v){
+  const s=String(v||'').trim(); const m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? (m[3]+'-'+m[2]+'-'+m[1]) : s;
+}
 function ofIsLegacyNo(no){ return !/^MT[OS]-/i.test(String(no||'').trim()); }
 function ofBucketOf(status){
   const s=String(status||'').trim();
@@ -7437,6 +7562,9 @@ function ofSetMode(mode){
   OF_MODE=OF_MODES.includes(mode)?mode:'MTO';
   const t=document.getElementById('hdrTag');
   if(t){ t.textContent=OF_MODE_LABEL[OF_MODE].toUpperCase(); t.className='hdr-tag '+OF_MODE.toLowerCase(); }
+  // colour theme of the kind of order (CSS: "THEME: MAKE TO STOCK"); Make to Order keeps the original look
+  document.body.classList.toggle('of-mts', OF_MODE==='MTS');
+  const h=document.getElementById('ofHome'); if(h) h.classList.toggle('m-mts', OF_MODE==='MTS' && document.getElementById('ofhStep2').style.display!=='none');
 }
 
 // ── Home screen ─────────────────────────────────────────────────────────
@@ -7450,6 +7578,7 @@ function ofHideHome(){ document.getElementById('ofHome').style.display='none'; }
 function ofBackToTypes(){
   document.getElementById('ofhStep1').style.display='';
   document.getElementById('ofhStep2').style.display='none';
+  document.getElementById('ofHome').classList.remove('m-mts');   // the type chooser stays in the neutral colours
   OF_MODES.forEach(m=>{ const el=document.getElementById('ofhPat'+m); if(el) el.textContent=ofPrefix(m)+'0001'; });
   ofRefreshHome();
 }
@@ -7458,6 +7587,7 @@ function ofPickMode(mode){
   if(mode!==OF_MODE){ ofSetMode(mode); if(!ofIsEditing()) ofAssignOrderNo(); }
   document.getElementById('ofhStep1').style.display='none';
   document.getElementById('ofhStep2').style.display='';
+  document.getElementById('ofHome').classList.toggle('m-mts', OF_MODE==='MTS');
   const b=document.getElementById('ofhMode'); b.textContent=OF_MODE_LABEL[OF_MODE]; b.className='ofh-mode '+OF_MODE.toLowerCase();
   const nx=document.getElementById('ofhNextNo'), on=document.getElementById('orderNo').value;
   nx.textContent=(!ofIsEditing() && on.startsWith(ofPrefix(OF_MODE)))?on:'…';
@@ -7793,6 +7923,20 @@ const SARV_LOGO_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAUAAAAChCAYAAAC2/2Y5AAAAAXNSR0
 
 function buildOrderHtml(p) {
 
+  /* ── MAKE TO STOCK (2026-12-30) ────────────────────────────────────────────
+     The SAME builder makes both documents; a Make to Stock order is production
+     for our own stock, not a quotation to a buyer, so these blocks are simply
+     LEFT OUT of it (everything else — items, qty, packs, weight, packing
+     materials, photos, signatures — is identical):
+       · the Price / Disc% / Amount columns of the items table and its money total
+       · the Cost/Pc, Disc% and Amount columns of the packing materials table
+       · Total Taxable + GST + Net Amount + Amount in Words
+       · Payment Terms / Delivery Terms (the Completion Target Date instead)
+       · Bank Details and the quotation Terms & Conditions
+       · the title says MAKE TO STOCK ORDER, not PROFORMA INVOICE
+     A Make to Order PDF is exactly as before. */
+  var isMTS = ofIsMts_(p);
+
   // Extract signature data (base64 PNG strings)
   var sigs = p.signatures || {};
 
@@ -7890,9 +8034,10 @@ function buildOrderHtml(p) {
         td(esc(x.emboss || "-"), "center", "") +
         td(isRoll ? naCell : (n(x.qty) ? (intIN(n(x.qty)) + (n(x.packPcs) ? '<br><small style="color:#2E6DA4;font-size:5.5pt">' + n(x.packPcs) + ' pcs/' + esc(x.packType || 'pack') + '</small>' : '')) : "-"), "center", "font-weight:700;") +
         td(isRoll ? (tw ? inr(tw) + ' KG' : 'Roll') : ((n(x.packs) ? (n(x.packs) + ' ' + esc(x.packType || '')) : esc(x.packType || "-")) + (tw ? '<br><small style="color:#1B6B3A;font-size:5.5pt;font-weight:700">' + inr(tw) + ' KG</small>' : '')), "center", isRoll ? "font-weight:700;color:#1B6B3A;" : "") +
-        td(priceCell, "center", "font-weight:700;color:#1A3C5E;white-space:nowrap;") +
-        td(disc > 0 ? disc + "%" : "&mdash;", "center", "font-weight:700;color:#D4870A;") +
-        td(fabCost ? "Rs" + inr(fabCost) : "-", "center", "font-weight:700;color:#1B6B3A;white-space:nowrap;") +
+        (isMTS ? "" :                       // Make to Stock: no price / discount / amount
+          td(priceCell, "center", "font-weight:700;color:#1A3C5E;white-space:nowrap;") +
+          td(disc > 0 ? disc + "%" : "&mdash;", "center", "font-weight:700;color:#D4870A;") +
+          td(fabCost ? "Rs" + inr(fabCost) : "-", "center", "font-weight:700;color:#1B6B3A;white-space:nowrap;")) +
       '</tr>';
   });
 
@@ -8052,12 +8197,13 @@ function buildOrderHtml(p) {
           td(esc(r.mat || "-"), "left", "font-weight:700;" + (r.charge ? "color:#92400E;" : "")) +
           td(suppTxt, "center", isSeller ? "color:#1B6B3A;font-weight:700;" : "color:#999;") +
           td(pcs ? intIN(pcs) : "&mdash;", "center", "") +
-          td(cost ? ("Rs" + inr(cost)) : "&mdash;", "center", "") +
-          td(dsc > 0 ? (dsc + "%") : "&mdash;", "center", dsc > 0 ? "color:#D4870A;font-weight:700;" : "color:#999;") +
-          td(amt ? ("Rs" + inr(amt)) : "&mdash;", "center", "font-weight:700;color:#D4870A;") +
+          (isMTS ? "" :                     // Make to Stock: no rate / discount / amount
+            td(cost ? ("Rs" + inr(cost)) : "&mdash;", "center", "") +
+            td(dsc > 0 ? (dsc + "%") : "&mdash;", "center", dsc > 0 ? "color:#D4870A;font-weight:700;" : "color:#999;") +
+            td(amt ? ("Rs" + inr(amt)) : "&mdash;", "center", "font-weight:700;color:#D4870A;")) +
         '</tr>';
     });
-    if (p.products.length > 1) {
+    if (p.products.length > 1 && !isMTS) {
       pmRowsHtml += '<tr style="background:#EEF2F7">' +
         '<td colspan="7" style="padding:3pt 4pt;border:0.5pt solid #ccc;text-align:right;font-weight:700;font-size:7pt;color:#1A3C5E">Product #' + (i + 1) + ' total</td>' +
         td("Rs" + inr(prodTotal), "center", "font-weight:700;color:#1A3C5E;") + '</tr>';
@@ -8065,19 +8211,22 @@ function buildOrderHtml(p) {
   });
   var pmGrand = totalTrimsGrand + totalPackChargeGrand;
   var pmTableHtml =
-    '<div style="font-size:8pt;font-weight:700;color:#1A3C5E;text-transform:uppercase;letter-spacing:.5px;margin:4pt 0 2pt;padding-bottom:2pt;border-bottom:1pt solid #1A3C5E">PACKING MATERIALS PRICING SUMMARY</div>' +
+    '<div style="font-size:8pt;font-weight:700;color:#1A3C5E;text-transform:uppercase;letter-spacing:.5px;margin:4pt 0 2pt;padding-bottom:2pt;border-bottom:1pt solid #1A3C5E">' +
+      (isMTS ? 'PACKING MATERIALS' : 'PACKING MATERIALS PRICING SUMMARY') + '</div>' +
     '<table style="width:100%;font-size:7pt">' +
       '<thead><tr style="background:#1A3C5E;color:#fff">' +
-        thInline("SR", "4%") + thInline("Item Code", "12%") + thInline("Material", "22%") +
-        thInline("Supplied By", "12%") + thInline("No. of Pcs", "12%") +
-        thInline("Cost/Pc", "12%") + thInline("Disc%", "8%") + thInline("Amount", "18%") +
+        thInline("SR", "4%") + thInline("Item Code", isMTS ? "18%" : "12%") + thInline("Material", isMTS ? "36%" : "22%") +
+        thInline("Supplied By", isMTS ? "18%" : "12%") + thInline("No. of Pcs", isMTS ? "24%" : "12%") +
+        (isMTS ? "" : thInline("Cost/Pc", "12%") + thInline("Disc%", "8%") + thInline("Amount", "18%")) +
       '</tr></thead>' +
-      '<tbody>' + (pmRowsHtml || '<tr><td colspan="8" style="padding:5pt;border:0.5pt solid #ccc;text-align:center;color:#999">No packing material</td></tr>') + '</tbody>' +
+      '<tbody>' + (pmRowsHtml || '<tr><td colspan="' + (isMTS ? 5 : 8) + '" style="padding:5pt;border:0.5pt solid #ccc;text-align:center;color:#999">No packing material</td></tr>') + '</tbody>' +
+      // Make to Stock: nothing to total — the table only says WHAT is packed, by whom
+      (isMTS ? "" :
       '<tfoot><tr style="background:#1A3C5E;color:#fff">' +
         '<td colspan="7" style="padding:5pt 4pt;border:0.5pt solid #1A3C5E;text-align:right;font-weight:700;font-size:8.5pt">TOTAL' +
           '<span style="font-weight:400;font-size:6.5pt"> (Trims Rs' + inr(totalTrimsGrand) + ' + Packing Charge Rs' + inr(totalPackChargeGrand) + ')</span></td>' +
         '<td style="padding:5pt 4pt;border:0.5pt solid #1A3C5E;text-align:center;font-weight:700;font-size:9pt">Rs' + inr(pmGrand) + '</td>' +
-      '</tr></tfoot>' +
+      '</tr></tfoot>') +
     '</table>';
 
   // ── Full document ────────────────────────────────────────────────────────────
@@ -8101,16 +8250,17 @@ function buildOrderHtml(p) {
       '</div>' +
     '</div>' +
     '<div style="text-align:right">' +
-      '<div style="font-size:13pt;font-weight:700;color:#D4870A">PROFORMA INVOICE</div>' +
+      '<div style="font-size:13pt;font-weight:700;color:#D4870A">' + (isMTS ? 'MAKE TO STOCK ORDER' : 'PROFORMA INVOICE') + '</div>' +
       '<div style="font-size:8pt;color:#2E6DA4;font-style:italic">www.sarvindia.com</div>' +
       '<div style="font-size:7pt;color:#555;font-style:italic">Premium Blanket Manufacturer</div>' +
     '</div>' +
   '</div>' +
 
-  // Buyer + Order + Bank details (three columns)
+  // Buyer + Order + Bank details (three columns; Make to Stock has no Bank
+  // Details column, so the other two share its width)
   '<table style="width:100%;margin-bottom:4pt;font-size:7.5pt">' +
     '<tr>' +
-      '<td style="width:38%;border:0.5pt solid #ccc;vertical-align:top">' +
+      '<td style="width:' + (isMTS ? '55%' : '38%') + ';border:0.5pt solid #ccc;vertical-align:top">' +
         '<div style="background:#1A3C5E;color:#fff;font-weight:700;font-size:7.5pt;padding:3pt 8pt">BUYER DETAILS</div>' +
         (p.saleChannel === "Through Agency" ?
           '<div style="border-bottom:0.5pt solid #ccc;padding:4pt 8pt;background:#F0F7FF">' +
@@ -8134,16 +8284,22 @@ function buildOrderHtml(p) {
           '</td>' +
         '</tr></table>' +
       '</td>' +
-      '<td style="width:32%;border:0.5pt solid #ccc;border-left:none;vertical-align:top">' +
+      '<td style="width:' + (isMTS ? '45%' : '32%') + ';border:0.5pt solid #ccc;border-left:none;vertical-align:top">' +
         '<div style="background:#1A3C5E;color:#fff;font-weight:700;font-size:7.5pt;padding:3pt 8pt">ORDER DETAILS</div>' +
         '<div style="padding:5pt 8pt">' +
           '<div style="margin-bottom:3pt"><b style="color:#1A3C5E">Order No.:</b> ' + esc(p.orderNo || "-") + '</div>' +
           '<div style="margin-bottom:3pt"><b style="color:#1A3C5E">Order Date:</b> ' + esc(p.orderDate || "-") + '</div>' +
-          '<div style="margin-bottom:3pt"><b style="color:#1A3C5E">Payment Terms:</b> ' + esc(p.paymentTerms || "-") + '</div>' +
-          '<div style="margin-bottom:3pt"><b style="color:#1A3C5E">Delivery Terms:</b> ' + esc(p.deliveryTerms || "-") + '</div>' +
+          // Make to Stock: no buyer, so no Payment / Delivery Terms — the date
+          // the stock has to be ready by takes their place.
+          (isMTS
+            ? '<div style="margin-bottom:3pt"><b style="color:#1A3C5E">Order Type:</b> MAKE TO STOCK</div>' +
+              '<div style="margin-bottom:3pt"><b style="color:#1A3C5E">Completion Target Date:</b> ' + esc(ofDmyText_(p.completionTarget) || "-") + '</div>'
+            : '<div style="margin-bottom:3pt"><b style="color:#1A3C5E">Payment Terms:</b> ' + esc(p.paymentTerms || "-") + '</div>' +
+              '<div style="margin-bottom:3pt"><b style="color:#1A3C5E">Delivery Terms:</b> ' + esc(p.deliveryTerms || "-") + '</div>') +
           '<div><b style="color:#1A3C5E">Transport:</b> ' + esc(p.transportName || "-") + '</div>' +
         '</div>' +
       '</td>' +
+      (isMTS ? '' :                         // Make to Stock: nothing is paid, so no bank details
       '<td style="width:30%;border:0.5pt solid #ccc;border-left:none;vertical-align:top">' +
         '<div style="background:#1B6B3A;color:#fff;font-weight:700;font-size:7.5pt;padding:3pt 8pt">BANK DETAILS</div>' +
         '<div style="padding:5pt 8pt;line-height:1.7">' +
@@ -8152,7 +8308,7 @@ function buildOrderHtml(p) {
           '<div style="margin-bottom:3pt"><b style="color:#1A3C5E">A/C No.:</b> 50200053404079</div>' +
           '<div><b style="color:#1A3C5E">IFSC:</b> HDFC0000171</div>' +
         '</div>' +
-      '</td>' +
+      '</td>') +
     '</tr>' +
   '</table>' +
 
@@ -8167,8 +8323,8 @@ function buildOrderHtml(p) {
         thInline(hasGSM ? "GSM" : "Wt (KG)", "5%") + thInline("Size", "7%") + thInline("DB/SB", "4%") +
         thInline("Ply", "4%") + thInline("Sattan", "6%") + thInline("Design Type", "9%") +
         thInline("MOQ", "5%") + thInline("Emboss", "4%") + thInline("Qty", "6%") +
-        thInline("Pack", "8%") +
-        thInline("Price (Rs/KG)", "7%") + thInline("Disc%", "5%") + thInline("Amount", "7%") +
+        thInline("Pack", isMTS ? "27%" : "8%") +
+        (isMTS ? "" : thInline("Price (Rs/KG)", "7%") + thInline("Disc%", "5%") + thInline("Amount", "7%")) +
       '</tr>' +
     '</thead>' +
     '<tbody>' + itemsHtml + '</tbody>' +
@@ -8177,8 +8333,9 @@ function buildOrderHtml(p) {
         '<td colspan="11" style="padding:5pt 4pt;border:0.5pt solid #1A3C5E;text-align:right;font-weight:700;font-size:9pt">Grand Total</td>' +
         '<td style="padding:5pt 4pt;border:0.5pt solid #1A3C5E;text-align:center;font-weight:700;font-size:9pt">' + (totalQtyAll ? intIN(totalQtyAll) : '-') + '</td>' +
         '<td style="padding:5pt 4pt;border:0.5pt solid #1A3C5E;text-align:center;font-weight:700;font-size:9pt">' + (totalPacksAll || '-') + (totalWtAll ? '<br><small style="font-size:6pt;color:#FFD580">' + inr(totalWtAll) + ' KG</small>' : '') + '</td>' +
-        '<td colspan="2" style="padding:5pt 4pt;border:0.5pt solid #1A3C5E"></td>' +
-        '<td style="padding:5pt 4pt;border:0.5pt solid #1A3C5E;text-align:center;font-weight:700;font-size:10pt">Rs' + intIN(Math.round(grandFabric)) + '</td>' +
+        (isMTS ? "" :                       // Make to Stock: no amount column to total
+          '<td colspan="2" style="padding:5pt 4pt;border:0.5pt solid #1A3C5E"></td>' +
+          '<td style="padding:5pt 4pt;border:0.5pt solid #1A3C5E;text-align:center;font-weight:700;font-size:10pt">Rs' + intIN(Math.round(grandFabric)) + '</td>') +
       '</tr>' +
     '</tfoot>' +
   '</table>' +
@@ -8187,7 +8344,8 @@ function buildOrderHtml(p) {
   pmTableHtml +
 
   // Total Taxable & GST Breakup & Net Amount & Amount in Words
-  (function() {
+  // (a Make to Stock order is not billed to anybody, so this whole block is left out)
+  (isMTS ? '' : (function() {
     var grandGstAmt = grand - grandTaxable;
     var isInterState = !!p.outOfHaryana;
     var gstRows = '';
@@ -8227,10 +8385,13 @@ function buildOrderHtml(p) {
         '</td>' +
       '</tr>' +
     '</table>';
-  })() +
+  })()) +
 
-  // Terms & Conditions + Signatures (page-break-inside:avoid wrapper)
+  // Terms & Conditions + Signatures (page-break-inside:avoid wrapper).
+  // The terms are a QUOTATION's terms (price validity, GST, goods sold) — they
+  // mean nothing on a Make to Stock order, so only the signatures are printed.
   '<div style="page-break-inside:avoid;break-inside:avoid">' +
+  (isMTS ? '' :
   '<div style="border:0.5pt solid #ccc;margin-top:4pt;font-size:7pt">' +
     '<div style="background:#1A3C5E;color:#fff;font-size:7.5pt;font-weight:700;padding:3pt 7pt">TERMS &amp; CONDITIONS</div>' +
     '<table style="width:100%;border-collapse:collapse"><tr>' +
@@ -8245,13 +8406,13 @@ function buildOrderHtml(p) {
         '6. Material once sold will not be taken back under any circumstances.' +
       '</td>' +
     '</tr></table>' +
-  '</div>' +
+  '</div>') +
 
-  // Signatures
+  // Signatures (a Make to Stock order has no buyer, so no buyer's signature)
   '<div style="font-size:7.5pt;font-weight:700;color:#1A3C5E;text-transform:uppercase;margin:4pt 0 2pt;padding-bottom:2pt;border-bottom:1pt solid #1A3C5E">ACKNOWLEDGEMENT &amp; SIGNATURES</div>' +
   '<table style="width:100%;font-size:7.5pt">' +
     '<tr>' +
-      sigCell("BUYER\'S SIGNATURE", sigs.buyer, sigs.buyerTs) +
+      (isMTS ? '' : sigCell("BUYER\'S SIGNATURE", sigs.buyer, sigs.buyerTs)) +
       sigCell("PREPARED BY (SIHF)", sigs.prepared, sigs.preparedTs) +
       sigCell("AUTHORISED SIGN (SARV INDIA)", sigs.auth, sigs.authTs) +
     '</tr>' +

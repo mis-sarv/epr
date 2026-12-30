@@ -1460,6 +1460,31 @@
   window.sarvCalcToggle = toggle;
 })();
 
+/* ═══ HELP BUTTON ON EVERY PAGE (2026-12-30) ═══
+   help-widget.js draws the floating half-transparent gear button: a tap takes a screenshot of the
+   screen and raises a query (Help Desk, help-desk.html). It is loaded FROM HERE instead of a tag in
+   every page, so a NEW page gets it by itself and there is one `?v=` to bump. Off on a device:
+   localStorage sarv_help = 0. (Gate Links copy: the gate's own help-widget.js sits next to this file.) */
+(function () {
+  'use strict';
+  if (window.__sarvHelpLoad) return;
+  window.__sarvHelpLoad = true;
+  try { if (localStorage.getItem('sarv_help') === '0') return; } catch (e) { }
+  var src = '';
+  try { src = (document.currentScript && document.currentScript.src) || ''; } catch (e) { }
+  var base = src.replace(/[^\/]*(\?.*)?$/, '');
+  function go() {
+    if (window.SarvHelp || document.querySelector('script[data-sarv-help]')) return;
+    var s = document.createElement('script');
+    s.src = (base || '') + 'help-widget.js?v=20261230b';
+    s.defer = true;
+    s.setAttribute('data-sarv-help', '1');
+    s.onerror = function () { console.warn('[HELP] help-widget.js could not be loaded from ' + s.src); };
+    (document.head || document.documentElement).appendChild(s);
+  }
+  if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
+})();
+
 /* ═══ APP SWITCH (2026-11-28) ═══
    ERP › Admin Panel › App Switch turns a whole app OFF / ON (app_settings 'app_off' = {KEY: {off, at, by, reason,
    jobs}}, written by app_switch_set in sql/APP_SWITCH_MIGRATION.sql with the Admin PIN; that RPC also pauses the
@@ -1513,6 +1538,8 @@
     ['HOME_SOP_MASTER', 'SOP Master', 'sop.html#master'],
     ['APP_MY_SOPS', 'My SOPs', 'sop.html'],
     ['APP_NOTEPAD', 'My Notepad', 'notepad.html'],
+    // Help Desk: the app AND the gear button of every page (help-widget.js hides itself when this is off)
+    ['APP_HELP_DESK', 'Help Desk (and the gear "report an issue" button of every page)', 'help-desk.html', /^help_/],
     ['APP_LEAVE', 'Leave Approval', 'ios_leave_approval.html'],
     ['APP_LIVE_ASSIST', 'Live Assist (and its presence on every page)', 'live-assist.html', /^la_/],
     ['APP_FMS', 'FMS Builder / View / Task Tracker', 'fms.html'],

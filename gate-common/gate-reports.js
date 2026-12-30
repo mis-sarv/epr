@@ -120,6 +120,39 @@
     return fail;
   }
   COLS.splice(4, 0, { k: 'storeBill', h: 'Store Bill No.', v: function (e) { return storeBillOf(e); }, onCats: ['IN', 'INNB', 'OUT', 'TRN', 'RCV'] });   // right after Name / Party
+  /* ── VISITOR TYPE columns (2026-12-30) ───────────────────────────────────
+     The VIS report shows what the New Visitor Pass asked for: the Visitor
+     Type, the Firm Name, and the type's two flags FOC (free of cost) and
+     Store entry required (the ones the Admin ticks in System Settings >
+     Visitor Types). Every one of them is read from the ENTRY's own copy
+     (visitorType / visitorTypeLabel / firm / foc / storeEntry, written by the
+     visitor form), so a type the Admin renames, re-flags or removes later
+     never changes a visitor already made; only an older entry that kept just
+     the code falls back to the live list (VIS_TYPES / visTypeOf of the page).
+     Empty = not a visitor entry, or a visitor from before the Visitor Type
+     was asked for. They are ON by default in the VIS report only (onCats) and
+     can be ticked on in any other report. */
+  function visTypeTxt(e) {
+    if (!e || !e.visitorType) return '';
+    var lbl = e.visitorTypeLabel || '';
+    if (!lbl) { try { if (typeof VIS_TYPES !== 'undefined' && VIS_TYPES) lbl = VIS_TYPES[e.visitorType] || ''; } catch (x) { } }
+    return lbl || e.visitorType;
+  }
+  // 'foc' / 'storeEntry' of the entry; an older entry without its own copy is read from the type list (WORKING always needs a store entry).
+  function visFlagTxt(e, key) {
+    if (!e || !e.visitorType) return '';
+    if (typeof e[key] === 'boolean') return e[key] ? 'YES' : 'NO';
+    try {
+      var t = (typeof visTypeOf === 'function') ? visTypeOf(e.visitorType) : null;
+      if (t) return (key === 'foc' ? !!t.foc : (!!t.store || e.visitorType === 'WORKING')) ? 'YES' : 'NO';
+    } catch (x) { }
+    return key === 'storeEntry' && e.visitorType === 'WORKING' ? 'YES' : '';
+  }
+  COLS.splice(5, 0,
+    { k: 'visType',  h: 'Visitor Type',         onCats: ['VIS'], v: function (e) { return visTypeTxt(e); } },
+    { k: 'visFirm',  h: 'Firm Name',            onCats: ['VIS'], v: function (e) { return e.firm || ''; } },
+    { k: 'visFoc',   h: 'FOC',                  onCats: ['VIS'], v: function (e) { return visFlagTxt(e, 'foc'); } },
+    { k: 'visStore', h: 'Store Entry Required', onCats: ['VIS'], v: function (e) { return visFlagTxt(e, 'storeEntry'); } });
   /* ── Dispatch Outward ───────────────────────────────────────────────── */
   var DL = {};   // Dharam Kanta slip id -> { at, data }: the ERP slips on that tempo (gate_dk_loaded), kept 10 minutes
   function dkOf(e) { var m = /DK: ([^ |]+)/.exec(e.host || ''); return m ? m[1] : ''; }

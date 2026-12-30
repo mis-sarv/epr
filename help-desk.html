@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script src="offline-sync.js?v=20261230c"></script>
+<script src="sync-button.js?v=20261224j" defer></script>
+<script src="sso-preboot.js"></script>
+<script src="sso-gate.js"></script>
+<script>
+/* HELP DESK (2026-12-30): every query raised with the gear button of any page (help-widget.js).
+   A user sees only their own, the Admin sees everyone's, answers them and marks them resolved;
+   ONLY the user who raised a query can close it, with a 1-5 star rating.
+   Server: sql/HELP_DESK_MIGRATION.sql (token-checked help_* RPCs; the launcher session is the only
+   login, so there is no login form here and no app key: every logged-in user has it). */
+if (typeof SARV_GATE !== 'undefined') SARV_GATE.requireSession(); else console.error('[SARV] sso-gate.js did not load.');
+</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Help Desk</title>
+<script>
+/* Dark / Light = the launcher's choice (localStorage sarv_theme), before the first paint */
+try { var t = localStorage.getItem('sarv_theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+</script>
+<link rel="stylesheet" href="ios-dialog.css?v=20261120a">
+<style>
+:root{
+  --bg:#F2F2F7; --card:#fff; --card2:#F9F9FB; --txt:#000; --sub:#6C6C70; --sep:rgba(60,60,67,.16); --tint:#0a84ff; --tint-bg:rgba(10,132,255,.12);
+  --ok:#34C759; --okd:#1f8f3d; --warn:#FF9500; --bad:#FF3B30; --fill:rgba(120,120,128,.12); --bar:rgba(249,249,251,.82); --shadow:0 1px 2px rgba(0,0,0,.05);
+  --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#000; --card:#1C1C1E; --card2:#2C2C2E; --txt:#fff; --sub:#98989F; --sep:rgba(84,84,88,.55); --tint:#4da3ff; --tint-bg:rgba(77,163,255,.18);
+  --ok:#30D158; --okd:#30D158; --warn:#FF9F0A; --bad:#FF453A; --fill:rgba(120,120,128,.24); --bar:rgba(28,28,30,.82); --shadow:none; }}
+:root[data-theme="dark"]{
+  --bg:#000; --card:#1C1C1E; --card2:#2C2C2E; --txt:#fff; --sub:#98989F; --sep:rgba(84,84,88,.55); --tint:#4da3ff; --tint-bg:rgba(77,163,255,.18);
+  --ok:#30D158; --okd:#30D158; --warn:#FF9F0A; --bad:#FF453A; --fill:rgba(120,120,128,.24); --bar:rgba(28,28,30,.82); --shadow:none; }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:16px;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+body{min-height:100vh;min-height:100dvh}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+input,textarea,select{font:inherit;color:inherit}
+#app{max-width:720px;margin:0 auto;min-height:100dvh;padding-bottom:calc(28px + var(--sab))}
+.nav{position:sticky;top:0;z-index:20;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid var(--sep);padding:calc(8px + var(--sat)) 14px 8px}
+.nav-top{display:flex;align-items:center;gap:8px;min-height:32px}
+.nav-top .t{font-weight:700;font-size:17px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nbtn{color:var(--tint);font-size:15px;font-weight:600;padding:7px 10px;border-radius:10px;background:var(--fill)}
+.nbtn:active{opacity:.5}
+.large{padding:8px 16px 2px}
+.large h1{margin:0;font-size:30px;line-height:36px;font-weight:700}
+.large p{margin:3px 0 0;color:var(--sub);font-size:13.5px}
+.seg{display:flex;background:var(--fill);border-radius:9px;padding:2px;margin:10px 14px 0;overflow:auto}
+.seg button{flex:1;min-width:84px;text-align:center;padding:7px 6px;border-radius:7px;font-size:13px;font-weight:600;white-space:nowrap;color:var(--sub)}
+.seg button.on{background:var(--card);color:var(--txt);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.seg button .n{display:inline-block;min-width:17px;height:17px;border-radius:9px;background:var(--bad);color:#fff;font-size:10.5px;line-height:17px;margin-left:5px;padding:0 4px}
+.search{margin:10px 14px 0;display:flex;align-items:center;gap:6px;background:var(--fill);border-radius:10px;padding:0 10px;height:36px}
+.search input{flex:1;background:none;border:0;outline:0;font-size:16px;height:100%}
+.list{padding:6px 0 0}
+.card{background:var(--card);margin:10px 14px 0;border-radius:14px;padding:12px 14px;box-shadow:var(--shadow);display:block;width:calc(100% - 28px);text-align:left;position:relative}
+.card:active{opacity:.6}
+.card .r1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.card .no{font-weight:700;font-size:14px}
+.card .ttl{margin-top:4px;font-size:15px;line-height:1.35;word-break:break-word}
+.card .meta{margin-top:5px;color:var(--sub);font-size:12.5px;line-height:1.4;word-break:break-word}
+.card .thumb{float:right;width:62px;height:46px;margin:0 0 6px 10px;border-radius:8px;object-fit:cover;background:var(--fill)}
+.badge{border-radius:999px;padding:3px 9px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.b-open{background:rgba(255,149,0,.18);color:var(--warn)}
+.b-prog{background:var(--tint-bg);color:var(--tint)}
+.b-res{background:rgba(52,199,89,.16);color:var(--okd)}
+.b-closed{background:var(--fill);color:var(--sub)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--bad);display:inline-block}
+.stars{color:var(--warn);font-size:13px;letter-spacing:1px}
+.empty{text-align:center;color:var(--sub);padding:46px 24px;font-size:15px;line-height:1.5}
+.spin{display:inline-block;width:18px;height:18px;border:2.2px solid var(--fill);border-top-color:var(--tint);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-3px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.err{margin:12px 14px 0;padding:10px 14px;border-radius:12px;background:rgba(255,59,48,.1);color:var(--bad);font-size:14px;font-weight:600;display:none}
+.err.on{display:block}
+.note{margin:10px 14px 0;padding:10px 14px;border-radius:12px;background:var(--tint-bg);color:var(--tint);font-size:13px;line-height:1.45}
+/* thread */
+.th{padding:0 0 10px}
+.q-head{background:var(--card);margin:10px 14px 0;border-radius:14px;padding:14px;box-shadow:var(--shadow)}
+.q-head h2{margin:6px 0 0;font-size:17px;line-height:1.35;font-weight:600;word-break:break-word}
+.q-head .meta{color:var(--sub);font-size:12.5px;margin-top:7px;line-height:1.5;word-break:break-word}
+.q-head .shot{margin-top:10px;border-radius:10px;width:100%;display:block;cursor:zoom-in;background:var(--fill)}
+.msg{margin:10px 14px 0;border-radius:14px;padding:11px 13px;box-shadow:var(--shadow);max-width:calc(100% - 28px);background:var(--card)}
+.msg.me{background:var(--tint-bg)}
+.msg.sys{background:var(--fill);text-align:center;font-size:12.5px;color:var(--sub);box-shadow:none}
+.msg .who{font-size:12px;font-weight:700;color:var(--sub);margin-bottom:3px}
+.msg .bd{font-size:15px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.msg img{margin-top:8px;border-radius:9px;width:100%;display:block;cursor:zoom-in;background:var(--fill)}
+.act{margin:14px 14px 0;display:flex;flex-direction:column;gap:10px}
+textarea.rep{width:100%;min-height:86px;border-radius:12px;border:1px solid var(--sep);background:var(--card);color:var(--txt);padding:11px 12px;font:15px/1.4 inherit;resize:vertical;outline:0}
+textarea.rep:focus{border-color:var(--tint)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:48px;border-radius:13px;background:var(--tint);color:#fff;font-size:16px;font-weight:600}
+.btn:active{opacity:.7}
+.btn:disabled{opacity:.45}
+.btn.sec2{background:var(--tint-bg);color:var(--tint)}
+.btn.gray{background:var(--fill);color:var(--txt)}
+.btn.ok{background:var(--ok);color:#fff}
+.btn.row{height:42px;font-size:15px}
+.brow{display:flex;gap:10px}
+.shotbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.shotbox img{width:84px;height:60px;object-fit:cover;border-radius:8px;cursor:zoom-in;background:var(--fill)}
+/* star rating */
+.rate{display:flex;gap:6px;justify-content:center;padding:4px 0 2px}
+.rate button{font-size:34px;line-height:1;color:var(--fill);padding:2px 4px}
+.rate button.on{color:var(--warn)}
+.big{position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.93);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.big img{max-width:100%;max-height:100%;object-fit:contain}
+#toasts{position:fixed;top:calc(8px + var(--sat));left:0;right:0;z-index:320;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;padding:0 12px}
+.toast{max-width:560px;width:100%;background:var(--card2);color:var(--txt);border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);animation:tin .3s}
+.toast.error{background:var(--bad);color:#fff}.toast.warn{background:var(--warn);color:#000}
+@keyframes tin{from{transform:translateY(-30px);opacity:0}}
+#boot{padding:80px 24px;text-align:center;color:var(--sub)}
+</style>
+</head>
+<body>
+<div id="toasts"></div>
+<div id="app"><div id="boot"><span class="spin"></span>Opening the Help Desk…</div></div>
+<script src="help-desk.js?v=20261230a"></script>
+</body>
+</html>

@@ -78,6 +78,7 @@
     { key: 'CMP_MC', grp: 'Other series', label: 'Machine Complaint No.',         tpl: 'MC-{CY}-',      pad: 4, server: true, where: 'Complaint app, machine complaints (one running sequence: the figure does not restart with the year)' },
     { key: 'CMP_FC', grp: 'Other series', label: 'Fabric Complaint No.',          tpl: 'FC-{CY}-',      pad: 4, server: true, where: 'Complaint app, fabric complaints (one running sequence: the figure does not restart with the year)' },
     { key: 'ULR',    grp: 'Other series', label: 'Unloader Supervisor Request No.', tpl: 'UL-',          pad: 5, server: true, noFy: true, idBased: true, where: 'Unloader Supervisor requests (the figure is the id of the request itself: prefix and digits only)' },
+    { key: 'HELPQ',  grp: 'Other series', label: 'Help Desk Query No.',            tpl: 'HQ-',          pad: 5, server: true, noFy: true, idBased: true, where: 'Help Desk queries raised with the gear button of any screen (the figure is the query\'s own id: prefix and digits only)' },
     { key: 'ISR',    grp: 'Other series', label: 'Issue Supervisor Request No.',  tpl: 'IS-',           pad: 5, server: true, noFy: true, idBased: true, where: 'Requests waiting for the Issue Supervisor (the figure is the id of the request itself: prefix and digits only)' },
     { key: 'SRQ', grp: 'Other series', label: 'Store Item Request No.',        tpl: 'SRQ-',          pad: 4, server: true, noFy: true, where: 'My Requests > Request Items (a running sequence, no year reset)' }
   ];

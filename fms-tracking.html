@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="offline-sync.js?v=20261229a"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
+<head><script src="offline-sync.js?v=20261230c"></script><script src="sync-button.js?v=20261224j" defer></script><link rel="preconnect" href="https://jdlzgjgxxjkjejkhvdij.supabase.co" crossorigin>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
@@ -270,10 +270,10 @@ textarea.inp{resize:vertical;display:block}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" style="display:none"></div>
 <div class="toast" id="toast"></div>
 
-<script src="fms-flows-gate.js?v=20261229c"></script>
+<script src="fms-flows-gate.js?v=20261230a"></script>
 <script src="fms-followup.js?v=20261229c"></script>
 <script src="fms-manual.js?v=20261216a"></script>
-<script src="fms-docs.js?v=20261216a"></script>
+<script src="fms-docs.js?v=20261230a"></script>
 <script src="fms-shutdown.js?v=20261210a"></script>
 <script src="fms-score.js?v=20261210a"></script>
 <script src="fms-followups.js?v=20261229h"></script>
@@ -822,7 +822,13 @@ const FLOW_KEEP = { returnable: r => String(r.nature || '').trim().toLowerCase()
   // (2026-12-25) the Waste Sale vehicles are their own FMS "Waste Sale Outward"; Dispatch to Gate Outward keeps the packing ones (fms-flows-gate.js isWasteTrip)
   dispatchout: r => !FMS_GATE.isWasteTrip(r), wasteout: r => FMS_GATE.isWasteTrip(r),
   // (2026-12-25) PR to Bill-Check: no Store Inter-Transfer receive and no Repair Return (not purchases; sql/FMS_TRACKING_INWARD_HIDE_TR_REP_MIGRATION.sql)
-  inward: r => !inwHidden_(r) };
+  inward: r => !inwHidden_(r),
+  // (2026-12-30) Store Transfer: only the Transfers store-transfer.html made. A bill the Store made in the ordinary Material Outward form before that app
+  // existed (Nature Transfer / Non-Returnable / Repair, party = the other unit) and the guard then sent with "Send to Unit-X" is NOT this workflow:
+  // the server marks it interTransfer false (sql/FMS_TRACKING_STRANSFER_HIDE_PRE_APP_MIGRATION.sql = Nature Transfer + the note "Inter-Transfer …",
+  // which the Send form and the Admin's "Fix a wrong Outward" both write), never by the text of the number. No bill on record (null) or an older
+  // server without the flag (undefined) = kept, as before.
+  stransfer: r => r.interTransfer !== false };
 /* a Store Inter-Transfer receive (Nature Transfer / note Inter-Transfer; without the SQL: its TF/IN or TG/IN number) or a Repair Return
    (Nature Repaired / Return, or the gate entry came through Pending Returnable = refType REPAIR) */
 const inwHidden_ = r => {
