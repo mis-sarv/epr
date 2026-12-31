@@ -2,15 +2,15 @@
    LAUNCHER: Edit / Cancel Requests   (launcher.html, with launcher-visitor.css + launcher-lock.css)
    ────────────────────────────────────────────────────────────────────
    ERP › Store › Print History / Reports: Edit and Cancel of a saved Inward / Outward / Issue bill are shown to every user,
-   but each one needs the approval of a user with the MD role (rcr_request, sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql).
-   The MD decides HERE, on the launcher, and nowhere else:
-     - an "Edit / Cancel Requests" tile (only when something waits for the MD, was decided in the last 3 days, or is the
+   but each one needs the approval of a user with the MD or GM role (rcr_request, sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql).
+   The MD or GM decides HERE, on the launcher, and nowhere else:
+     - an "Edit / Cancel Requests" tile (only when something waits for the MD / GM, was decided in the last 3 days, or is the
        user's own request);
      - the list -> one request with the bill's full details (Bill No., type, party, invoice, date, amount, items ...),
-       the requester and the REMARKS he wrote -> Approve with the MD's OWN PIN (the requester may then edit / cancel that
+       the requester and the REMARKS he wrote -> Approve with that person's OWN PIN (the requester may then edit / cancel that
        one bill ONCE within 24 hours) or Reject with a reason (and PIN).
    An MD may decide his own request (decided with the owner). Everybody sees their own requests and can withdraw a pending
-   one. The server (rcr_inbox / rcr_decide / rcr_withdraw) checks the MD role, the PIN and that the bill is still there.
+   one. The server (rcr_inbox / rcr_decide / rcr_withdraw) checks the MD / GM role, the PIN and that the bill is still there.
    Without the migration there is no tile. Re-read every sarvSyncMs('launcher_approvals') while the launcher is on screen,
    with a short buzz on a new request. Plain classic script; uses the launcher's own supabase client (SB) and the sheet /
    button / toast styles of launcher-lock.css and launcher-visitor.css.
@@ -66,10 +66,12 @@
       return { ok: true, data: d };
     } catch (e) { return { ok: false, error: 'NET' }; }
   }
+  /* whoever decided, with the role the server recorded (decided_role: MD or GM) */
+  function rcrWho(r) { return String((r && r.decidedBy) || '') + (r && r.decidedRole ? ' (' + r.decidedRole + ')' : ''); }
   var STATUS = { PENDING: ['Waiting', ''], APPROVED: ['Approved', 'ok'], REJECTED: ['Rejected', 'no'], USED: ['Done', 'ok'], WITHDRAWN: ['Withdrawn', 'gr'], EXPIRED: ['Expired', 'gr'] };
   var ERR = {
     WRONG_PIN: 'Incorrect PIN', TOO_MANY_ATTEMPTS: 'Too many wrong PINs. Wait 15 minutes and try again.', PIN_CHECK_UNAVAILABLE: 'The PIN could not be checked now. Try again.',
-    REASON_REQUIRED: 'Write the reason first', NOT_ALLOWED: 'Only a user with the MD role can decide', NOT_FOUND: 'This request no longer exists',
+    REASON_REQUIRED: 'Write the reason first', NOT_ALLOWED: 'Only a user with the MD or GM role can decide', NOT_FOUND: 'This request no longer exists',
     NO_SESSION: 'Your session ended. Log in again.', NET: 'No internet. Try again.', NO_MIGRATION: 'The server needs RECORD_CHANGE_APPROVAL_MIGRATION.sql (Admin)',
     RECORD_GONE: 'The bill is no longer in the database.', CANCELLED: 'The bill was cancelled meanwhile, so there is nothing to approve.'
   };
@@ -160,8 +162,8 @@
     var s = r.summary || {}, st = STATUS[r.status] || [r.status, 'gr'];
     var chip = actChip(r) + (kind === 'pending' ? '<span class="lv-chip">' + esc(ago(r.requestedAt)) + '</span>' : '<span class="lv-chip ' + st[1] + '">' + esc(st[0]) + '</span>');
     var line = kind === 'pending' ? 'By ' + (r.requestedBy || '-') + (r.requestedEmp ? ' (' + r.requestedEmp + ')' : '') + ' · ' + when(r.requestedAt)
-      : kind === 'mine' ? when(r.requestedAt) + (r.decidedBy ? ' · ' + (r.status === 'REJECTED' ? 'rejected' : 'approved') + ' by ' + r.decidedBy : '') + (r.status === 'REJECTED' && r.decideRemarks ? ' · ' + r.decideRemarks : '') + (r.status === 'APPROVED' && r.validUntil ? ' · use it before ' + when(r.validUntil) : '')
-      : (r.decidedBy ? 'By ' + r.decidedBy + ' · ' : '') + when(r.decidedAt) + ' · asked by ' + (r.requestedBy || '-');
+      : kind === 'mine' ? when(r.requestedAt) + (r.decidedBy ? ' · ' + (r.status === 'REJECTED' ? 'rejected' : 'approved') + ' by ' + rcrWho(r) : '') + (r.status === 'REJECTED' && r.decideRemarks ? ' · ' + r.decideRemarks : '') + (r.status === 'APPROVED' && r.validUntil ? ' · use it before ' + when(r.validUntil) : '')
+      : (r.decidedBy ? 'By ' + rcrWho(r) + ' · ' : '') + when(r.decidedAt) + ' · asked by ' + (r.requestedBy || '-');
     return '<button class="lv-row" data-id="' + esc(r.id) + '">'
       + '<span class="lv-av' + (r.action === 'CANCEL' || r.status === 'REJECTED' ? ' r' : '') + '">' + esc((r.action === 'CANCEL' ? 'C' : 'E')) + '</span>'
       + '<span class="lv-tx"><b>' + esc(r.documentNo || '-') + '</b><small>' + esc([s.type, s.party].filter(Boolean).join(' · ') || '-') + '</small><small class="l2">' + esc(line) + '</small>'
@@ -173,7 +175,7 @@
     var d = lists(), isApr = !!(INBOX && INBOX.isApprover), wait = d.pending || [], rec = d.recent || [], mine = d.mine || [];
     var h = '<div class="lv-head"><div class="ls-title">Edit / Cancel Requests</div><button class="lv-ref rc-ref" title="Refresh" aria-label="Refresh">' + IC.ref + '</button></div>'
       + '<p class="ls-sub" style="text-align:left;margin:0 2px 4px">' + (isApr ? 'Users ask to edit or cancel a saved Store bill. Open one, read the bill and the remarks, then approve with your PIN (they can then do it ONCE within 24 hours) or reject with a reason.'
-        : 'Your requests to edit or cancel a saved Store bill. The MD decides; after approval press the button again in ERP Print History within 24 hours.') + '</p>';
+        : 'Your requests to edit or cancel a saved Store bill. The MD or GM decides; after approval press the button again in ERP Print History within 24 hours.') + '</p>';
     if (isApr) {
       h += '<div class="lv-sec">Waiting for you · ' + wait.length + '</div>'
         + (wait.length ? '<div class="lv-group">' + wait.map(function (r) { return rowHtml(r, 'pending'); }).join('') + '</div>' : '<div class="lv-group"><div class="lv-empty">Nothing is waiting for you.</div></div>');
@@ -230,7 +232,7 @@
     }
     if (!pending) {
       h += '<div class="lv-sec">Decision</div><div class="lv-group">'
-        + kv('Status', esc(st[0])) + kv('Decided by', r.decidedBy ? esc(r.decidedBy) + (r.decidedEmp ? ' (' + esc(r.decidedEmp) + ')' : '') : '') + kv('When', r.decidedAt ? esc(when(r.decidedAt)) : '')
+        + kv('Status', esc(st[0])) + kv('Decided by', r.decidedBy ? esc(rcrWho(r)) + (r.decidedEmp ? ' (' + esc(r.decidedEmp) + ')' : '') : '') + kv('When', r.decidedAt ? esc(when(r.decidedAt)) : '')
         + kv('Remarks', esc(r.decideRemarks || '')) + kv('Valid until', r.status === 'APPROVED' && r.validUntil ? esc(when(r.validUntil)) : '') + kv('Used', r.usedAt ? esc(when(r.usedAt)) : '') + '</div>';
     }
     h += '<div class="lv-err" aria-live="polite"></div><div class="lv-acts">';

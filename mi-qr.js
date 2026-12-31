@@ -69,7 +69,7 @@
     });
     if (!els.length) return defLabel();
     return { id: String(raw.id || 'mi-item'), name: String(raw.name || 'Item QR').slice(0, 60),
-      w: clamp(raw.w, 50, 15, 200), h: clamp(raw.h, 25, 10, 297), els: els };   // 200 x 300 mm is what SarvLabels.normalize keeps; stay inside it
+      w: clamp(raw.w, 50, 10, 200), h: clamp(raw.h, 25, 10, 300), els: els };   // the same range as the editor's own boxes and SarvLabels.normalize
   }
   function label() { return need() ? normLabel(S.MI.cfg && S.MI.cfg.label) : defLabel(); }
 
@@ -460,8 +460,8 @@
           + '<button type="button" class="add" data-q="add"><span class="ic">+</span>Add a part</button></div>'
           + (el ? elForm(el) : '')
           + '<div class="sec">Sticker</div><div class="grp">'
-          + '<label class="row"><span class="l">Width (mm)</span><input class="v" type="number" step="0.5" min="15" max="210" value="' + lay.w + '" data-lay="w"></label>'
-          + '<label class="row"><span class="l">Height (mm)</span><input class="v" type="number" step="0.5" min="10" max="297" value="' + lay.h + '" data-lay="h"></label>'
+          + '<label class="row"><span class="l">Width (mm)</span><input class="v" type="number" step="0.5" min="10" max="200" value="' + lay.w + '" data-lay="w"></label>'
+          + '<label class="row"><span class="l">Height (mm)</span><input class="v" type="number" step="0.5" min="10" max="300" value="' + lay.h + '" data-lay="h"></label>'
           + '<label class="row"><span class="l">Name</span><input class="v" value="' + S.esc(lay.name) + '" maxlength="60" data-lay="name"></label>'
           + '</div>'
           + '<div class="sec">Check</div><div class="grp" id="warn"></div>'
@@ -570,7 +570,7 @@
         var k = inp.getAttribute('data-lay');
         remember();
         if (k === 'name') Q.lay.name = inp.value.slice(0, 60);
-        else Q.lay[k] = clamp(inp.value, Q.lay[k], k === 'w' ? 15 : 10, k === 'w' ? 210 : 297);
+        else Q.lay[k] = clamp(inp.value, Q.lay[k], 10, k === 'w' ? 200 : 300);   // the same range normLabel keeps
         var r3 = previewInto(box, Q.lay, SAMPLE); paintWarn(w, r3);
       });
     });
@@ -656,11 +656,38 @@
     var w = typeof width === 'number' ? width : window.innerWidth;
     return w >= 900 && !!window.SarvDesigner;
   }
+  /* drawPdfLabel draws the sticker with jsPDF's own primitives, so a few of the editor's
+     settings have no meaning in the printed label; they are not offered (keep this list in step
+     with drawPdfLabel when it learns one of them) */
+  var DZ_OFF = { text: ['italic', 'spacing', 'border', 'fit'], barcode: ['showText', 'size'], box: ['radius'] };
+  /* The editor shows one sticker and normLabel keeps another only when something is out of range.
+     Rather than save a sticker the Admin never saw, the save is refused and says what to correct. */
+  function sameVal_(a, b) { return (a === undefined || a === null ? '' : String(a)) === (b === undefined || b === null ? '' : String(b)); }
+  function whyNotSavable_(shown, kept) {
+    if (!shown || !Array.isArray(shown.els) || !shown.els.length)
+      return 'A sticker needs at least one part. Add something, or press "Reset to the original".';
+    if (!sameVal_(shown.w, kept.w) || !sameVal_(shown.h, kept.h))
+      return 'The sticker can be 10 to 200 mm wide and 10 to 300 mm tall. Put the size inside that and press Save again.';
+    if (shown.els.length !== kept.els.length) return 'One of the parts cannot be saved. Remove it and press Save again.';
+    for (var i = 0; i < shown.els.length; i++) {
+      var a = shown.els[i], b = kept.els[i], keys = Object.keys(a).concat(Object.keys(b));
+      for (var k = 0; k < keys.length; k++) {
+        if (keys[k] === 'id') continue;
+        if (!sameVal_(a[keys[k]], b[keys[k]]))
+          return 'The part "' + (elName(a) || a.type) + '" cannot be saved as it is (' + keys[k] + '). Put it back on the sticker and press Save again.';
+      }
+    }
+    return '';
+  }
+
   function openDesigner() {
     if (!need()) return;
     var lay = label();
     /* the QR section's own screen is z-index 150 and the editor is 55, so the Studio screen steps
        aside while the editor is open and comes back the moment it closes */
+    /* barcode-designer.js says things through window.toast and falls back to a browser alert;
+       Material Issue has its own banner, so it is lent to the editor */
+    if (typeof window.toast !== 'function') window.toast = function (m, bad) { S.toast(String(m), bad ? 'error' : ''); };
     var wrap = document.getElementById('qrWrap');
     var back = function () { if (wrap) wrap.style.display = ''; };
     if (wrap) wrap.style.display = 'none';
@@ -668,7 +695,7 @@
       doc: wrapDoc(lay), rev: 0, layoutId: lay.id,
       single: true, title: 'QR code studio',
       fields: FIELDS.map(function (f) { return { key: f[0], label: f[1], group: 'Item' }; }),
-      types: EL_TYPES.map(function (t) { return t.t; }),
+      types: EL_TYPES.map(function (t) { return t.t; }), props: DZ_OFF,
       resetTo: function () { return defLabel(); },
       samples: function () { return [{ id: 'sample', label: SAMPLE.name }]; },
       sample: function () { return { vals: valsOf(SAMPLE), rows: [], extras: [], logo: 'logo.png' }; },
@@ -679,7 +706,10 @@
       save: function (doc) {
         /* a refused save (wrong Admin PIN, no network) must REJECT: the editor then keeps the
            changes and goes on showing Save, so nothing the Admin drew is lost */
-        return S.saveCfg({ label: unwrapDoc(doc) }, 'Save the sticker for everybody').then(function (ok) {
+        var shown = ((doc && doc.layouts) || []).filter(function (l) { return l && l.kind === 'slave'; })[0] || (doc && doc.layouts || [])[0];
+        var lay2 = unwrapDoc(doc), why = whyNotSavable_(shown, lay2);
+        if (why) return Promise.reject(new Error(why));   // never tell the Admin "Saved" for a sticker that is not the one on screen
+        return S.saveCfg({ label: lay2 }, 'Save the sticker for everybody').then(function (ok) {
           if (!ok) throw new Error('The sticker was not saved. Press Save again.');
           Q.lay = label();                 // the list editor reads the saved sticker next time
           return 1;

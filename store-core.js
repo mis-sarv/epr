@@ -4248,6 +4248,7 @@ window.loadRepairTracker=async function(){
   if(statusText)statusText.textContent='Loading...';
   try{
     await sarvCheckStoreCol_();
+    await sarvCheckCancelLinesCol_();   // a cancelled bill's kept item copy, when the migration has run
     const outwards=await fetchAllRows('outward_entries','*','outward_date',q=>sarvStoreQ(q.eq('nature_of_dispatch','Repair')));
     if(!outwards.length){
       sarvRepairTrackerRows=[];
@@ -21654,7 +21655,7 @@ window.loadReports=async function(){
     const fetchInward=['ALL','INWARD','INWARD_ONLY','INWARD NB',SARV_IR_TYPE,'PREVIOUS STOCK','TRANSFER_IN'].includes(typeF)&&!(nbOff&&typeF==='INWARD NB');
     if(fetchInward){
       const build=()=>{
-        let q=SB.from('inward_entries').select(`id,document_no,entry_type,nature_of_inward,receiving_date,invoice_no,supplier_name,po_number,notes,created_at,inward_lines(qty,rate,line_total,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
+        let q=SB.from('inward_entries').select(`id,document_no,entry_type,nature_of_inward,receiving_date,invoice_no,supplier_name,po_number,notes,${sarvCancelLinesCol_()}created_at,inward_lines(qty,rate,line_total,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
         q=sarvStoreQ(q);   // this store's entries only (Store 1 / Store 2)
         if(typeF==='INWARD_ONLY')q=q.eq('entry_type','INWARD');
         else if(typeF==='INWARD NB')q=q.eq('entry_type','INWARD NB');
@@ -21672,7 +21673,7 @@ window.loadReports=async function(){
       if(data)data.forEach(e=>{
         const lines=e.inward_lines||[];
         const trIn=sarvRptTransfer_(e.nature_of_inward,e.notes,e.document_no);
-        results.push({type:trIn?'TRANSFER IN':(e.entry_type||'INWARD'),etype:e.entry_type||'INWARD',transfer:trIn,kind:'inward',no:e.document_no,invoice:e.invoice_no||'—',date:e.receiving_date||e.created_at?.slice(0,10)||'',party:e.supplier_name||e.po_number||'—',receiver:'—',amount:lines.reduce((s,l)=>s+(+l.line_total||0),0),qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
+        results.push(sarvRptCancelFill_({type:trIn?'TRANSFER IN':(e.entry_type||'INWARD'),etype:e.entry_type||'INWARD',transfer:trIn,kind:'inward',no:e.document_no,invoice:e.invoice_no||'—',date:e.receiving_date||e.created_at?.slice(0,10)||'',party:e.supplier_name||e.po_number||'—',receiver:'—',amount:lines.reduce((s,l)=>s+(+l.line_total||0),0),qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''},e));
       });
       // RETURN EXPENSE ROWS: a Return bill's amount is its expense rows (its items are 0). Best-effort: no table = items only.
       await rexAddToAmounts_(results.filter(r=>r.kind==='inward'));
@@ -21681,7 +21682,7 @@ window.loadReports=async function(){
     const fetchOutward=['ALL','OUTWARD','OUTWARD_ONLY','ISSUE','TRANSFER_OUT'].includes(typeF);
     if(fetchOutward){
       const build=()=>{
-        let q=SB.from('outward_entries').select(`id,document_no,entry_type,nature_of_dispatch,outward_date,gate_pass_no,party_name,receiver_name,notes,created_at,outward_lines(qty,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
+        let q=SB.from('outward_entries').select(`id,document_no,entry_type,nature_of_dispatch,outward_date,gate_pass_no,party_name,receiver_name,notes,${sarvCancelLinesCol_()}created_at,outward_lines(qty,${sarvItemStampCol_()}items(name))`).order('created_at',{ascending:false}).order('id',{ascending:false});
         q=sarvStoreQ(q);
         if(typeF==='OUTWARD_ONLY')q=q.eq('entry_type','OUTWARD');
         else if(typeF==='ISSUE')q=q.eq('entry_type','ISSUE');
@@ -21697,7 +21698,7 @@ window.loadReports=async function(){
       if(data)data.forEach(e=>{
         const lines=e.outward_lines||[];
         const trOut=sarvRptTransfer_(e.nature_of_dispatch,e.notes,e.document_no);
-        results.push({type:trOut?'TRANSFER OUT':(e.entry_type||'OUTWARD'),etype:e.entry_type||'OUTWARD',transfer:trOut,kind:'outward',no:e.document_no,invoice:e.gate_pass_no||'—',date:e.outward_date||e.created_at?.slice(0,10)||'',party:e.party_name||'—',receiver:e.receiver_name||'—',amount:0,qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''});
+        results.push(sarvRptCancelFill_({type:trOut?'TRANSFER OUT':(e.entry_type||'OUTWARD'),etype:e.entry_type||'OUTWARD',transfer:trOut,kind:'outward',no:e.document_no,invoice:e.gate_pass_no||'—',date:e.outward_date||e.created_at?.slice(0,10)||'',party:e.party_name||'—',receiver:e.receiver_name||'—',amount:0,qty:lines.reduce((s,l)=>s+(+l.qty||0),0),items:lines.map(l=>itemLineName_(l)).filter(Boolean).slice(0,3).join(', '),id:e.id,cancelled:isStoreRecordCancelled_(e.notes),notes:e.notes||'',createdAt:e.created_at||''},e));
       });
     }
     if(nbOff)for(let i=results.length-1;i>=0;i--)if((results[i].etype||results[i].type)==='INWARD NB'&&!results[i].transfer)results.splice(i,1);
@@ -21757,7 +21758,7 @@ function sarvRenderReports_(){
     if(!filtered.length){tb.innerHTML='<tr><td colspan="11" style="text-align:center;padding:30px;color:#94a3b8;">No records found</td></tr>';return;}
     const tc={'INWARD':'#0284c7','INWARD NB':'#dc2626','OUTWARD':'#166534','ISSUE':'#7c3aed','ISSUE RETURN':'#0e7490','PREVIOUS STOCK':'#b45309','TRANSFER IN':'#0f766e','TRANSFER OUT':'#c2410c'};
     /* RECORD CHANGE APPROVAL (sql/RECORD_CHANGE_APPROVAL_MIGRATION.sql, 2026-12-01): Edit and Cancel are shown to EVERY
-       user; pressing one asks the MD for approval (see the block above cancelStoreRecord). A server without the
+       user; pressing one asks the MD or the GM for approval (see the block above cancelStoreRecord). A server without the
        migration keeps the old rule: Edit / Delete rights from Admin Panel › Feature Access. */
     sarvRcrRefresh_().catch(()=>{});
     const rcrOn=!SARV_RCR.noMig;
@@ -21782,11 +21783,11 @@ function sarvRenderReports_(){
           <div style="display:flex;flex-direction:column;align-items:center;gap:3px;">
             <button type="button" data-pv-key="${escText(srsKey_(r))}" title="Preview: Store PDF, actual bill, Unloader and Field Boy photos one by one, PDF downloads at the top; the record status is on the last slide" style="display:inline-flex;align-items:center;gap:4px;background:#0f172a;border:1px solid #0f172a;color:#fff;border-radius:5px;padding:3px 12px;font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap;">Preview ▸${(n=>n?`<span style="font-weight:600;color:#cbd5e1;">· ${n} PDF${n>1?'s':''}</span>`:'')([r.pdfSingle,r.pdfTwoPage,r.pdfInvoice].filter(Boolean).length)}</button>
             ${sarvNeedsPdf_(r)?`<button type="button" data-mkpdf-id="${escText(r.id)}" data-mkpdf-kind="${escText(r.kind)}" data-mkpdf-no="${escText(r.no)}" title="This entry was saved but its PDF was never made. Make it now from what is saved: no edit, nothing changes." style="background:#fef2f2;border:1px solid #dc2626;color:#b91c1c;border-radius:5px;padding:3px 10px;font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap;">Make PDF</button>`:''}
-            <span style="font-size:9px;color:#94a3b8;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escText(r.items)}">${escText(r.items||'—')}</span>
+            ${sarvRptItemsCell_(r)}
           </div>
         </td>
         <td style="padding:5px 6px;text-align:center;">
-          ${(canEdit&&!r.cancelled)?`<div style="display:flex;gap:4px;justify-content:center;">${(canEditRec&&!(rcrOn&&(r.type==='ISSUE RETURN'||r.type==='PREVIOUS STOCK')))?`<button type="button" data-edit-kind="${escText(r.kind)}" data-edit-id="${escText(r.id)}" data-edit-no="${escText(r.no||'')}" title="${rcrOn?'Edit this bill: the MD must approve first (you ask with remarks; once approved you can edit it one time)':'Open this Record No.\'s full entry in edit mode'}" style="background:#eff6ff;border:1px solid #93c5fd;color:#1d4ed8;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;">✎</button>`:''}${canCancelRec?`<button type="button" data-cancel-kind="${escText(r.kind)}" data-cancel-id="${escText(r.id)}" data-cancel-no="${escText(r.no||'')}" title="${rcrOn?'Cancel this bill: the MD must approve first (you ask with remarks; once approved you can cancel it one time)':'Cancel this Record No.'}" style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:800;cursor:pointer;">✕</button>`:''}</div>${rcrOn?sarvRcrChip_(r):''}`:'<span style="color:#cbd5e1;">—</span>'}
+          ${(canEdit&&!r.cancelled)?`<div style="display:flex;gap:4px;justify-content:center;">${(canEditRec&&!(rcrOn&&(r.type==='ISSUE RETURN'||r.type==='PREVIOUS STOCK')))?`<button type="button" data-edit-kind="${escText(r.kind)}" data-edit-id="${escText(r.id)}" data-edit-no="${escText(r.no||'')}" title="${rcrOn?'Edit this bill: the MD or GM must approve first (you ask with remarks; once approved you can edit it one time)':'Open this Record No.\'s full entry in edit mode'}" style="background:#eff6ff;border:1px solid #93c5fd;color:#1d4ed8;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;">✎</button>`:''}${canCancelRec?`<button type="button" data-cancel-kind="${escText(r.kind)}" data-cancel-id="${escText(r.id)}" data-cancel-no="${escText(r.no||'')}" title="${rcrOn?'Cancel this bill: the MD or GM must approve first (you ask with remarks; once approved you can cancel it one time)':'Cancel this Record No.'}" style="background:#fef2f2;border:1px solid #fca5a5;color:#dc2626;border-radius:5px;padding:3px 8px;font-size:11px;font-weight:800;cursor:pointer;">✕</button>`:''}</div>${rcrOn?sarvRcrChip_(r):''}`:'<span style="color:#cbd5e1;">—</span>'}
         </td>
       </tr>`;
     }).join('');
@@ -21879,8 +21880,8 @@ function sarvRcrChip_(r){
   const hm=iso=>{try{return new Date(iso).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+' '+new Date(iso).toLocaleDateString('en-IN',{day:'2-digit',month:'short'});}catch(e){return '';}};
   const chip=(bg,fg,bd,t,title)=>'<div title="'+escText(title||t)+'" style="margin-top:3px;background:'+bg+';color:'+fg+';border:1px solid '+bd+';border-radius:4px;padding:1px 5px;font-size:8.5px;font-weight:800;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;">'+escText(t)+'</div>';
   if(x.status==='PENDING')return x.mine?chip('#fffbeb','#92400e','#fcd34d',act+' · waiting for MD'):chip('#f1f5f9','#475569','#cbd5e1',act+' asked by '+(x.by||'someone'));
-  if(x.status==='APPROVED')return x.mine?chip('#f0fdf4','#166534','#86efac',act+' approved · till '+hm(x.validUntil),'Approved by '+(x.decidedBy||'MD')+'. Press the button to '+act.toLowerCase()+' (one time).'):chip('#f1f5f9','#475569','#cbd5e1',act+' approved for '+(x.by||'someone'));
-  if(x.status==='REJECTED')return chip('#fef2f2','#991b1b','#fca5a5',act+' rejected','Rejected by '+(x.decidedBy||'MD')+(x.decideRemarks?': '+x.decideRemarks:''));
+  if(x.status==='APPROVED')return x.mine?chip('#f0fdf4','#166534','#86efac',act+' approved · till '+hm(x.validUntil),'Approved by '+(x.decidedBy||'MD')+(x.decidedRole?' ('+x.decidedRole+')':'')+'. Press the button to '+act.toLowerCase()+' (one time).'):chip('#f1f5f9','#475569','#cbd5e1',act+' approved for '+(x.by||'someone'));
+  if(x.status==='REJECTED')return chip('#fef2f2','#991b1b','#fca5a5',act+' rejected','Rejected by '+(x.decidedBy||'MD')+(x.decidedRole?' ('+x.decidedRole+')':'')+(x.decideRemarks?': '+x.decideRemarks:''));
   return '';
 }
 // true = go ahead (approved, mine); false = stopped (a box / toast said why or took the request)
@@ -21895,8 +21896,8 @@ async function sarvRcrGate_(action,kind,id,no){
   }
   const st=r.data.state, q=r.data.request||{}, act=action==='EDIT'?'edit':'cancel';
   if(st==='APPROVED'){
-    SARV_RCR.act[sarvRcrKey_(kind,id)+'|'+action]={id:q.id,kind,recId:String(id),action,requestedBy:q.requestedBy,decidedBy:q.decidedBy};
-    showToast('Approved by <b>'+escText(q.decidedBy||'MD')+'</b>: you can '+act+' '+escText(no)+' now, one time (valid till '+escText(new Date(q.validUntil).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))+').');
+    SARV_RCR.act[sarvRcrKey_(kind,id)+'|'+action]={id:q.id,kind,recId:String(id),action,requestedBy:q.requestedBy,decidedBy:q.decidedBy,decidedRole:q.decidedRole||''};
+    showToast('Approved by <b>'+escText((q.decidedBy||'MD')+(q.decidedRole?' ('+q.decidedRole+')':''))+'</b>: you can '+act+' '+escText(no)+' now, one time (valid till '+escText(new Date(q.validUntil).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))+').');
     return true;
   }
   if(st==='PENDING'){
@@ -21996,16 +21997,16 @@ async function sarvRcrAsk_(action,kind,id,no){
   const row=((typeof sarvReportsAll!=='undefined'?sarvReportsAll:[]).find(x=>String(x.id)===String(id)&&x.kind===kind))||{};
   const lines=['Bill No.: '+no,'Type: '+(row.type||'-'),'Party: '+(row.party||'-'),'Invoice / Gate Pass: '+(row.invoice||'-'),'Date: '+(row.date||'-'),
     'Amount: '+(row.amount>0?'₹'+Number(row.amount).toFixed(2):'-'),'Items: '+(row.items||'-')].join('\n');
-  const txt=await sarvAskText_({title:(action==='EDIT'?'Ask the MD to allow EDIT of ':'Ask the MD to allow CANCEL of ')+no,
-    message:lines+'\n\nThe MD sees these details and your remarks on the launcher. After approval you can '+(action==='EDIT'?'edit this bill one time':'cancel this bill one time')+', within 24 hours.',
-    label:'Remarks for the MD',placeholder:action==='EDIT'?'What is wrong in this bill and what will you change?':'Why must this bill be cancelled?',okText:'Send request to MD',required:true,minLen:10});
+  const txt=await sarvAskText_({title:(action==='EDIT'?'Ask the MD or GM to allow EDIT of ':'Ask the MD or GM to allow CANCEL of ')+no,
+    message:lines+'\n\nThe MD or GM sees these details and your remarks on the launcher. After approval you can '+(action==='EDIT'?'edit this bill one time':'cancel this bill one time')+', within 24 hours.',
+    label:'Remarks for the MD / GM',placeholder:action==='EDIT'?'What is wrong in this bill and what will you change?':'Why must this bill be cancelled?',okText:'Send the request',required:true,minLen:10});
   if(txt===null)return;
   const r=await sarvRcrRpc_('rcr_request',{p_kind:kind,p_record_id:String(id),p_action:action,p_remarks:txt});
   if(!r.ok){
     if(r.error==='REQUEST_OPEN'){const q=(r.data||{}).request||{};showToast('A request for '+escText(no)+' is already open ('+escText(q.requestedBy||'someone')+'). Only one request can be open on a bill.','warn');sarvRcrRefresh_(true);return;}
     showToast('Request not sent: '+escText(SARV_RCR_ERR[r.error]||r.detail||r.error),'error');return;
   }
-  showToast('Request sent to the MD. It shows on the launcher (Edit / Cancel Requests). You will see "approved" here; then press the button again.');
+  showToast('Request sent to the MD / GM. It shows on the launcher (Edit / Cancel Requests). You will see "approved" here; then press the button again.');
   sarvRcrRefresh_(true);
 }
 // the save / cancel went through: the approval is used up (ONE time). Never stops the save.
@@ -22083,7 +22084,7 @@ window.cancelStoreRecord=async function(kind,id,no){
 
   // who cancelled and who approved it (RECORD CHANGE APPROVAL); without the approval flow it was always "Admin"
   const cxAp=SARV_RCR.act[sarvRcrKey_(kind,id)+'|CANCEL']||null;
-  const stamp=SARV_CANCEL_MARK+' on '+pStamp()+' by '+(cxAp?(cxAp.requestedBy||'user')+' (approved by '+(cxAp.decidedBy||'MD')+', request #'+cxAp.id+')':'Admin')+' — Reason: '+reason.trim()+' | Items: '+(itemsTxt||'—')+(h.data.notes?' | Earlier notes: '+h.data.notes:'');
+  const stamp=SARV_CANCEL_MARK+' on '+pStamp()+' by '+(cxAp?(cxAp.requestedBy||'user')+' (approved by '+(cxAp.decidedBy||'MD')+(cxAp.decidedRole?' ('+cxAp.decidedRole+')':'')+', request #'+cxAp.id+')':'Admin')+' — Reason: '+reason.trim()+' | Items: '+(itemsTxt||'—')+(h.data.notes?' | Earlier notes: '+h.data.notes:'');
   /* The stamp, the freed Yarn Unloading / Gate Entry / unloading bill numbers and the line delete in ONE server call
      (store_cancel), which also re-checks the stock and the returns made against it. */
   await sarvAtomicCall_('store_cancel',{p_kind:kind,p_id:id,p_stamp:stamp});
@@ -22102,6 +22103,19 @@ window.cancelStoreRecord=async function(kind,id,no){
     }catch(e){console.warn('[SARV] PR status sync after cancel failed:',e.message||e);}
   }
   showToast(''+escText(no)+' cancelled; stock updated');
+  /* CANCELLED WATERMARK — the SAVED file is stamped right away, so every copy of this bill
+     (Bill Check, the gates, an old link, a forwarded one) carries the mark, not only a copy
+     opened from here. The cancel is already done and reported: nothing below can undo it, and
+     a failure only delays the mark to the next time the PDF is opened (srvOpen / the stored
+     PDF links stamp a cancelled bill that has no cancel_pdf_at). */
+  try{
+    const wmList=await sarvCancelPdfList_(no);
+    if(wmList.length&&!await sarvStampCancelFiles_(kind,id,no,sarvCancelInfo_(stamp),wmList))
+      showToast(escText(no)+' is cancelled. Its PDF will be marked CANCELLED when it is next opened.','warn');
+  }catch(e){
+    console.warn('[SARV] cancel watermark skipped for '+no+':',e&&e.message||e);
+    showToast(escText(no)+' is cancelled. Its PDF will be marked CANCELLED when it is next opened.','warn');
+  }
   await sarvRcrUse_(kind,id,'CANCEL');   // RECORD CHANGE APPROVAL: the one-time approval is used up
   await loadReports();
   if(typeof loadItemMaster==='function')loadItemMaster().catch(()=>{});
@@ -27156,6 +27170,159 @@ let PR_TEAL=[13,92,83];
      page.drawText(t,{x:(width-w)/2,y:4,size,font,color:rgb(0.28,0.33,0.41)});
    });
    return new Blob([await pdf.save()],{type:'application/pdf'});
+ }
+ /* ══ A CANCELLED BILL SAYS SO ON ITS OWN PAPER ═══════════════════════════
+    cancelStoreRecord writes ONE line into the record's notes:
+      CANCELLED on <dd/mm/yyyy hh:mm:ss> by <who> (approved by <name> (<ROLE>), request #<n>) — Reason: <text> | Items: …
+    and that line is everything the watermark needs — for a bill cancelled this
+    minute and for one cancelled a year ago. The bill's item lines are DELETED by
+    the cancel (that is what puts the stock back), so the PDF can never be built
+    again from the record: the saved file itself is stamped, once, and every
+    reader everywhere then sees it. A cancel is never held up by this — the entry
+    is cancelled first and the paper follows (sarvStampCancelFiles_ never throws). */
+ function sarvCancelInfo_(notes){
+   const t=String(notes||'').trim();
+   if(!t.startsWith(SARV_CANCEL_MARK))return null;
+   const info={at:'',by:'',approvedBy:'',role:'',reqNo:'',reason:'',items:''};
+   let head=t;
+   const cut=s=>{const i=s.indexOf('| Items:');if(i<0)return s;info.items=s.slice(i+8).trim();return s.slice(0,i);};
+   const rAt=head.search(/\s[\u2014-]\s*Reason:\s*/);          // the em dash the stamp uses, or a plain hyphen
+   if(rAt>=0){
+     info.reason=cut(head.slice(rAt).replace(/^\s[\u2014-]\s*Reason:\s*/,'')).trim();
+     head=head.slice(0,rAt);
+   }else head=cut(head);
+   const ap=/\(approved by\s+(.+?)(?:\s*\(([A-Za-z0-9 -]{1,12})\))?,\s*request\s*#(\d+)\)/.exec(head);
+   if(ap){info.approvedBy=ap[1].trim();info.role=(ap[2]||'').trim();info.reqNo=ap[3];head=head.slice(0,ap.index);}
+   const m=/^CANCELLED\s+on\s+(.+?)\s+by\s+(.+?)\s*$/.exec(head.trim());
+   if(m){info.at=m[1].trim();info.by=m[2].trim();}
+   return info;
+ }
+ /* the big word + the two red lines, on every page of a saved copy. Stamping the
+    same file twice would only darken the word, so the copy is marked once. */
+ const SARV_CANCEL_TAG='SARV CANCELLED';
+ /* THE ITEMS A CANCELLED BILL HAD. store_cancel DELETES the lines (that delete is what puts the stock
+    back), so a cancelled bill has nothing left to show. It keeps a copy on the header first
+    (inward_entries.cancel_lines / outward_entries.cancel_lines, sql/CANCEL_WATERMARK_GM_MIGRATION.sql).
+    That copy is for READING ONLY: no stock figure, PO / PR receipt, report total or check ever counts
+    it — that is the whole reason it sits on the header instead of staying in the line tables. */
+ let sarvHasCancelLines=null;                                   // null = the column has not been asked about yet
+ async function sarvCheckCancelLinesCol_(){
+   if(sarvHasCancelLines!==null||!SB_READY)return sarvHasCancelLines;
+   try{const r=await SB.from('inward_entries').select('cancel_lines').limit(1);sarvHasCancelLines=!r.error;}
+   catch(e){sarvHasCancelLines=false;}
+   if(!sarvHasCancelLines)console.warn('[SARV] inward_entries.cancel_lines missing — run sql/CANCEL_WATERMARK_GM_MIGRATION.sql; until then a cancelled bill shows no item list.');
+   return sarvHasCancelLines;
+ }
+ function sarvCancelLinesCol_(){return sarvHasCancelLines?'cancel_lines,':'';}
+ function sarvCancelLines_(e){
+   let raw=e&&e.cancel_lines;
+   if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch(_){raw=null;}}
+   if(!Array.isArray(raw))return [];
+   return raw.filter(l=>l&&typeof l==='object').map(l=>({
+     name:String(l.name==null?'':l.name),desc:String(l.desc==null?'':l.desc),uom:String(l.uom==null?'':l.uom),
+     qty:+l.qty||0,weight:+l.weight||0,rate:+l.rate||0,amount:+l.amount||0,
+     machine:String(l.machine==null?'':l.machine),lot:String(l.lot==null?'':l.lot)}));
+ }
+ /* the Print History row of a cancelled bill: its qty / amount / items come from that copy */
+ function sarvRptCancelFill_(row,e){
+   if(!row||!row.cancelled)return row;
+   const cl=sarvCancelLines_(e);
+   row.cancelLines=cl;
+   if(cl.length){
+     row.qty=cl.reduce((t,l)=>t+l.qty,0);
+     row.amount=cl.reduce((t,l)=>t+l.amount,0);
+     row.items=cl.map(l=>l.name).filter(Boolean).slice(0,3).join(', ');
+   }
+   return row;
+ }
+ /* the items line under the Preview button; a cancelled bill says where its figures stand */
+ function sarvRptItemsCell_(r){
+   const span='<span style="font-size:9px;color:#94a3b8;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+escText(r.items)+'">'+escText(r.items||'—')+'</span>';
+   if(!r.cancelled)return span;
+   const note=(r.cancelLines&&r.cancelLines.length)
+     ?'<span style="font-size:8.5px;font-weight:800;color:#b91c1c;" title="The bill is cancelled: this quantity is NOT in stock any more. It is shown so the record says what the bill had.">· not in stock</span>'
+     :'<span style="font-size:8.5px;font-weight:700;color:#b91c1c;" title="This bill was cancelled before the ERP kept a copy of its items (sql/CANCEL_WATERMARK_GM_MIGRATION.sql). The item names are in the cancel remark on the record number.">· no item list (cancelled earlier)</span>';
+   return span+'<div style="margin-top:1px;">'+note+'</div>';
+ }
+ async function sarvCancelWatermark_(blob,info){
+   const {PDFDocument,StandardFonts,rgb,degrees}=await sarvLoadPdfLib_();
+   const pdf=await PDFDocument.load(await blob.arrayBuffer(),{ignoreEncryption:true});
+   let done='';try{done=pdf.getSubject()||'';}catch(e){}
+   if(done===SARV_CANCEL_TAG)return blob;                       // already carries it
+   const font=await pdf.embedFont(StandardFonts.HelveticaBold);
+   const red=rgb(0.72,0.11,0.11);
+   // Helvetica knows Latin-1 only; anything else would throw, so it is dropped (as sarvStampPdf_ does)
+   const latin=s=>String(s==null?'':s).replace(/[^\x20-\x7E]/g,'');
+   const i=info||{};
+   const l1=latin('CANCELLED'+(i.at?' on '+i.at:'')+(i.by?' by '+i.by:'')
+     +(i.approvedBy?('   Approved by '+i.approvedBy+(i.role?' ('+i.role+')':'')+(i.reqNo?', request #'+i.reqNo:'')):''));
+   const l2=i.reason?latin('Reason: '+i.reason):'';
+   const fit=(txt,size,max)=>{                                   // cut with … rather than run off the paper
+     if(!txt)return '';
+     let s=txt;
+     while(s.length>4&&font.widthOfTextAtSize(s+'...',size)>max)s=s.slice(0,-1);
+     return font.widthOfTextAtSize(txt,size)>max?s+'...':txt;
+   };
+   pdf.getPages().forEach(page=>{
+     const {width,height}=page.getSize();
+     const big=Math.max(24,Math.min(160,(width*0.8)/font.widthOfTextAtSize('CANCELLED',100)*100));
+     page.drawText('CANCELLED',{x:width*0.07,y:height*0.30,size:big,font,color:red,opacity:0.14,rotate:degrees(30)});
+     const fs=7,pad=10;
+     page.drawText(fit(l1,fs,width-pad*2),{x:pad,y:21,size:fs,font,color:red});
+     if(l2)page.drawText(fit(l2,fs,width-pad*2),{x:pad,y:13,size:fs,font,color:red});
+   });
+   try{pdf.setSubject(SARV_CANCEL_TAG);}catch(e){}
+   return new Blob([await pdf.save()],{type:'application/pdf'});
+ }
+ /* the saved copies of one bill: the Supplier / Receiver Copy, and the two-page
+    one older bills still have. The supplier's own bill pages (INVOICE) are left
+    alone — they are the supplier's document, not ours. */
+ async function sarvCancelPdfList_(no){
+   if(!SB_READY||!no)return [];
+   const r=await SB.from('pdf_documents').select('variant,public_url,file_path').eq('document_no',no).in('variant',['SINGLE','TWO_PAGE']);
+   if(r.error)throw r.error;
+   return (r.data||[]).map(x=>({variant:x.variant,url:x.public_url||'',path:x.file_path||''}));
+ }
+ async function sarvStampCancelFiles_(kind,id,no,info,list){
+   let done=0;
+   try{
+     const rows=list||await sarvCancelPdfList_(no);
+     for(const row of rows){
+       try{
+         const href=row.url||(row.path?pdfPublicUrlFor_(row.path):'');
+         if(!href)continue;
+         const res=await fetch(href,{cache:'no-store'});
+         if(!res.ok)continue;
+         const blob=await res.blob();
+         const out=await sarvCancelWatermark_(blob,info);
+         if(out===blob){done++;continue;}                          // it already carries the mark: nothing to write
+         const art=await uploadPdfArtifact(out,String(kind||'').toUpperCase(),no,row.variant,'',{quiet:true});
+         if(!art||!art.url)continue;                               // the file could not be written: leave the old one
+         await indexPdfArtifact(String(kind||'').toUpperCase(),id,no,row.variant,art);
+         done++;
+       }catch(e){console.warn('[SARV] cancel watermark skipped for '+no+'/'+row.variant+':',e.message||e);}
+     }
+     if(done&&SB_READY){
+       const t=kind==='inward'?'inward_entries':'outward_entries';
+       await SB.from(t).update({cancel_pdf_at:new Date().toISOString()}).eq('id',id);
+     }
+   }catch(e){console.warn('[SARV] cancel watermark skipped for '+no+':',e.message||e);}
+   return done;
+ }
+ /* The same mark, late: a bill cancelled BEFORE this feature — or one whose stamping could not
+    run at the time — is marked the next time its PDF is opened from the ERP. Once per record per
+    page visit (SARV_CANCEL_LATE); after that cancel_pdf_at on the record stops it for good. */
+ const SARV_CANCEL_LATE=new Set();
+ async function sarvCancelStampLate_(kind,id,no,rec){
+   try{
+     if(!rec||rec.cancel_pdf_at||!isStoreRecordCancelled_(rec.notes))return 0;
+     const k=kind+':'+id;
+     if(SARV_CANCEL_LATE.has(k))return 0;                         // asked already on this page visit
+     SARV_CANCEL_LATE.add(k);
+     const info=sarvCancelInfo_(rec.notes);
+     if(!info)return 0;                                          // a stamp this code cannot read: leave the file as it is
+     return await sarvStampCancelFiles_(kind,id,no,info);
+   }catch(e){console.warn('[SARV] late cancel watermark skipped for '+no+':',e&&e.message||e);return 0;}
  }
  /* ── CSV → Excel (.xlsx) with a PRINT-ONLY header / footer ─────────────
     A CSV has no notion of a page: anything written into it becomes a row of
@@ -38219,6 +38386,7 @@ const SRV={seq:0,rec:null,row:null,slides:[],i:0,zoom:false,pick:'',hist:null,hi
   mode:'slide',order:[],hidden:new Set(),layouts:{},drag:null,io:null};
 const SRV_SOURCES=[
   {id:'PSTOCK',label:()=>'Previous Stock',when:(r,ctx)=>srvIsPs_(r,ctx),load:srvSrcPrevStock_},
+  {id:'CXLITEMS',label:()=>'Items (cancelled)',when:r=>!!r.cancelled,load:srvSrcCancelLines_},
   {id:'STORE',label:r=>r.kind==='inward'?'In PDF':'Out PDF',when:(r,ctx)=>!srvIsPs_(r,ctx),load:srvSrcStorePdf_},   // a Previous Stock entry has no PDF at all (not a bill)
   {id:'ACCOUNT',label:()=>'Accountant Copy',when:(r,ctx)=>!srvIsPs_(r,ctx),load:srvSrcAccount_},
   {id:'YARN',label:()=>'Yarn Unloading',when:r=>r.kind==='inward',load:srvSrcYarn_},
@@ -38392,6 +38560,10 @@ window.srvOpen=async function(key){
     if(q.error)throw q.error;
     SRV.rec=q.data||{};
   }catch(e){console.warn('[SARV] Preview: record not read:',e.message||e);SRV.rec={};}
+  if(seq!==SRV.seq)return;
+  /* CANCELLED WATERMARK, late: mark the saved file BEFORE the sources read it, so the slides,
+     the Download buttons of this viewer and every later reader of that file all show the mark. */
+  await sarvCancelStampLate_(r.kind,r.id,r.no,SRV.rec);
   if(seq!==SRV.seq)return;
   const ctx={r,rec:SRV.rec,invUnloadPages:[],invIssuePages:[]};
   /* BILL first: it may hand the Unloader pages of the Original Invoice to
@@ -38943,6 +39115,41 @@ async function srvSrcIssuer_(r,ctx){
    no supplier, no photo. Its Preview is ONE details slide (type 'html'): store, stock-as-on date, number, who made it and when (previous_stock_entries when
    readable, else the entry), remarks, and every item with qty / UOM / weight. In PDF / Accountant Copy / Actual Bill / Unloader are not shown for it. */
 const srvIsPs_=(r,ctx)=>r.kind==='inward'&&String((ctx&&ctx.rec&&ctx.rec.entry_type)||r.type||'').toUpperCase()==='PREVIOUS STOCK';
+/* ITEMS (CANCELLED) in the Preview (2026-12-31): a cancelled bill's lines are gone from the line table —
+   the delete is what returned the stock — so this slide reads the copy store_cancel kept on the header
+   (cancel_lines). It is a record of what the bill HAD: the sentence on it says the quantities are not
+   counted in stock. A bill cancelled before that copy was kept says so instead of showing nothing. */
+async function srvSrcCancelLines_(r,ctx){
+  const rec=(ctx&&ctx.rec)||{},e=escText,td='padding:6px 8px;border-bottom:1px solid #334155;';
+  const lines=sarvCancelLines_(rec),info=sarvCancelInfo_(rec.notes)||{};
+  const who=[info.at?'on '+info.at:'',info.by?'by '+info.by:'',
+    info.approvedBy?'approved by '+info.approvedBy+(info.role?' ('+info.role+')':'')+(info.reqNo?', request #'+info.reqNo:''):''].filter(Boolean).join(' · ');
+  const head='<b style="font-size:16px">Items (cancelled) · '+e(rec.document_no||r.no||'')+'</b>'
+    +'<div style="margin:6px 0 10px;color:#cbd5e1;font-size:13px;line-height:1.6">'
+    +'<span style="color:#fca5a5;font-weight:800">CANCELLED</span>'+(who?' '+e(who):'')
+    +(info.reason?'<br>Reason: '+e(info.reason):'')
+    +'<br>These quantities are <b>not counted in stock</b>: the cancel put them back. They are kept so the record still says what the bill had.</div>';
+  if(!lines.length)return {slides:[{type:'html',title:'Items (cancelled)',text:'no item list',
+    caption:'Items (cancelled) '+(rec.document_no||''),
+    html:head+'<div style="color:#fca5a5">This bill was cancelled before the ERP kept a copy of its items, so there is no list. The item names are in the cancel remark on the record number.</div>'}]};
+  const th=(t,al)=>'<th style="'+td+'text-align:'+al+'">'+t+'</th>';
+  const cell=(h,al)=>'<td style="'+td+'text-align:'+(al||'left')+'">'+h+'</td>';
+  const num=v=>Number(v)>0?e(String(Number(v).toFixed(2))):'-';
+  const rows=lines.map((l,i)=>'<tr>'+cell(String(i+1))
+    +cell('<b>'+e(l.name||'Item')+'</b>'+(l.desc?'<br><small style="color:#94a3b8">'+e(l.desc)+'</small>':'')
+      +(l.machine||l.lot?'<br><small style="color:#94a3b8">'+e([l.machine,l.lot].filter(Boolean).join(' · '))+'</small>':''))
+    +cell(e(String(l.qty))+' '+e(l.uom),'right')+cell(Number(l.weight)>0?e(String(l.weight)):'-','right')
+    +cell(num(l.rate),'right')+cell(num(l.amount),'right')+'</tr>').join('');
+  const tQty=lines.reduce((t,l)=>t+l.qty,0),tAmt=lines.reduce((t,l)=>t+l.amount,0);
+  const total='<tr><td style="'+td+'font-weight:800" colspan="2">TOTAL · not in stock</td>'
+    +'<td style="'+td+'text-align:right;font-weight:800">'+e(String(tQty))+'</td><td style="'+td+'"></td><td style="'+td+'"></td>'
+    +'<td style="'+td+'text-align:right;font-weight:800">'+(tAmt>0?e(tAmt.toFixed(2)):'-')+'</td></tr>';
+  return {slides:[{type:'html',title:'Items (cancelled)',text:lines.length+' item(s)',
+    caption:'Items (cancelled) '+(rec.document_no||'')+' · '+lines.length+' item(s)',
+    html:head+'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>'
+      +th('#','left')+th('Item','left')+th('Qty','right')+th('Weight','right')+th('Rate','right')+th('Amount','right')
+      +'</tr></thead><tbody>'+rows+total+'</tbody></table>'}]};
+}
 async function srvSrcPrevStock_(r,ctx){
   const rec=ctx.rec||{},e=escText,td='padding:6px 8px;border-bottom:1px solid #334155;';
   let ps=null;
