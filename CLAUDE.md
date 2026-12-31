@@ -181,6 +181,17 @@ end of <body>:     store-core.js → store-design-master.js → store-nav-keys.j
   marks overlapping texts red. **Per store**: `pdf_layout` = `{v:2, stores:{'STORE 1':{docs}, 'STORE 2':{docs}}, docs}`
   (`docs` = older common set, used by a store not saved on its own); builders set `SARV_PDF_STORE` from the record and
   read through `sarvPdfDocs_()`; the draft applies only while previewing / with the PDF Settings pane open.
+  **EVERY Store PDF data object MUST carry `store`** (2026-12-31, `collectInwardData` / `collectOutwardData` in store-core.js;
+  tests in the scratchpad `pdfstore/fix.test.mjs` 7, run against the pre-fix file too): `buildStoreNativePdfBlob` reads it
+  TWICE — `SARV_PDF_STORE=(d&&d.store)||'STORE 2'` (whose PDF Settings apply) and `sarvStoreCode_(d&&d.store)` (the SIHF-I /
+  SIHF-II heading) — so a missing `store` silently makes the bill a STORE 2 bill. The two ERP collectors were the only ones
+  without it (every other builder sets it: `sarvMakePdf_` `d.store=e.store||sarvStore`, the duplicate / GM / Issue PDF workers,
+  `sirPdfData_`, store-transfer-app.js, material-issue.js), so EVERY Inward / Inward NB / Outward / Issue PDF made at Submit
+  read Store 2's settings: after MANJEET saved `head.code` text "SIHF-II" for Store 2 on 29-12-2026, Store 1 bills printed
+  SIHF-II (8 bills of 30-12 need Print History › Rebuild PDF, which was always right) and no Store 1 PDF Settings ever applied.
+  A NEW place that builds a Store PDF must put the record's own store in `d`. Note `head.code` (and every `text:true` element)
+  FREEZES that text for the store it is saved under, and PDF Settings › Copy from Store 2 / Import would carry it across:
+  leave the Store code text empty so the heading stays the store's own code.
 - **Print History › Preview + Record Status** (RECORD STATUS section at the end of `store-core.js`): the PDF / Items cell has
   only a **Preview ▸** button (`srvOpen`); the 1-Pg / 2-Pg / Invoice PDFs are downloaded from the viewer's top bar (`SRV_DL`).
   Full-screen slides, swipe / ← → / chips: In/Out PDF, Actual Bill (INVOICE pages; pages whose footer says "UNLOADING PHOTO"
@@ -598,6 +609,17 @@ end of <body>:     store-core.js → store-design-master.js → store-nav-keys.j
   marks overlapping texts red. **Per store**: `pdf_layout` = `{v:2, stores:{'STORE 1':{docs}, 'STORE 2':{docs}}, docs}`
   (`docs` = older common set, used by a store not saved on its own); builders set `SARV_PDF_STORE` from the record and
   read through `sarvPdfDocs_()`; the draft applies only while previewing / with the PDF Settings pane open.
+  **EVERY Store PDF data object MUST carry `store`** (2026-12-31, `collectInwardData` / `collectOutwardData` in store-core.js;
+  tests in the scratchpad `pdfstore/fix.test.mjs` 7, run against the pre-fix file too): `buildStoreNativePdfBlob` reads it
+  TWICE — `SARV_PDF_STORE=(d&&d.store)||'STORE 2'` (whose PDF Settings apply) and `sarvStoreCode_(d&&d.store)` (the SIHF-I /
+  SIHF-II heading) — so a missing `store` silently makes the bill a STORE 2 bill. The two ERP collectors were the only ones
+  without it (every other builder sets it: `sarvMakePdf_` `d.store=e.store||sarvStore`, the duplicate / GM / Issue PDF workers,
+  `sirPdfData_`, store-transfer-app.js, material-issue.js), so EVERY Inward / Inward NB / Outward / Issue PDF made at Submit
+  read Store 2's settings: after MANJEET saved `head.code` text "SIHF-II" for Store 2 on 29-12-2026, Store 1 bills printed
+  SIHF-II (8 bills of 30-12 need Print History › Rebuild PDF, which was always right) and no Store 1 PDF Settings ever applied.
+  A NEW place that builds a Store PDF must put the record's own store in `d`. Note `head.code` (and every `text:true` element)
+  FREEZES that text for the store it is saved under, and PDF Settings › Copy from Store 2 / Import would carry it across:
+  leave the Store code text empty so the heading stays the store's own code.
 - **Print History › Preview + Record Status** (RECORD STATUS section at the end of `store-core.js`): the PDF / Items cell has
   only a **Preview ▸** button (`srvOpen`); the 1-Pg / 2-Pg / Invoice PDFs are downloaded from the viewer's top bar (`SRV_DL`).
   Full-screen slides, swipe / ← → / chips: In/Out PDF, Actual Bill (INVOICE pages; pages whose footer says "UNLOADING PHOTO"

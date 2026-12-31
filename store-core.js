@@ -28038,7 +28038,16 @@ let PR_TEAL=[13,92,83];
    const grossWeight=pNum(pVal('calcGrossWeight')), freightRate=pNum(pVal('calcFreightRate'));
    const freightAmt=grossWeight*freightRate;
    const costOnYarn=netWeight>0?Math.round(freightAmt/netWeight*100)/100:0;   // 2 decimals, as the Cost on Yarn row uses it
-   return {inwardNo:no,entryType:pVal('entryTypeSelect'),receivingDate:pVal('receivingDate'),supplier:pVal('supplierName'),state:pVal('partyState'),payTo:inwPayToVal_(),supplierIsPerson:!!sarvSupPerson.on,supplierPersonKind:sarvSupPerson.on?(sarvSupPerson.kind||'PERSON'):'',actualSupplier:sarvSupPerson.on?String(sarvSupPerson.prev||''):'',
+   /* WHICH STORE this bill is of. Every other builder of a Store PDF puts it in the
+      data (sarvMakePdf_, the duplicate / GM / Issue workers, Issue Return, Store
+      Inter-Transfer, Material Issue) and buildStoreNativePdfBlob reads it TWICE:
+      SARV_PDF_STORE (whose PDF Settings apply) and sarvStoreCode_ (the SIHF-I /
+      SIHF-II heading). Without it both fell back to STORE 2, so every bill made at
+      Submit printed with Store 2's settings: a Store 1 Inward NB showed the Store
+      code text the Admin had typed for Store 2 ("SIHF-II") and no Store 1 PDF
+      Settings ever applied (2026-12-31). It is the same store the header is saved
+      with (head.store=sarvStore), so the bill and its PDF can never disagree. */
+   return {store:sarvStore,inwardNo:no,entryType:pVal('entryTypeSelect'),receivingDate:pVal('receivingDate'),supplier:pVal('supplierName'),state:pVal('partyState'),payTo:inwPayToVal_(),supplierIsPerson:!!sarvSupPerson.on,supplierPersonKind:sarvSupPerson.on?(sarvSupPerson.kind||'PERSON'):'',actualSupplier:sarvSupPerson.on?String(sarvSupPerson.prev||''):'',
      // Not getSelectedPoNos() alone — that is empty on every Admin edit, which
      // is what used to print "PO Reference: -". See inwardPoRefList_.
      poNum:inwardPoRefList_(rows).join(', '),
@@ -28066,7 +28075,8 @@ let PR_TEAL=[13,92,83];
  }
  // The Submit preview's "PR/PO details on Supplier Copy" choice; true = as before.
  let sarvInwSupplierRef=true;
- function collectOutwardData(no){return {outwardNo:no,entryType:pVal('outEntryTypeSelect'),date:pVal('outDate'),natureOfDispatch:pVal('outNatureOfDispatch'),partyName:pVal('outPartyName'),location:pVal('outLocation'),targetReturnDate:pVal('outTargetReturnDate'),transport:pVal('outTransport'),gatePass:pVal('outGatePassNo'),lotNo:pVal('outLotNo'),receiverName:pVal('outReceiverName'),designation:pVal('outDesignation'),department:pVal('outDepartment'),remarks:pVal('outRemarks'),
+ // store: as in collectInwardData — the PDF Settings and the SIHF-I / SIHF-II heading of an Outward / Issue follow its own store.
+ function collectOutwardData(no){return {store:sarvStore,outwardNo:no,entryType:pVal('outEntryTypeSelect'),date:pVal('outDate'),natureOfDispatch:pVal('outNatureOfDispatch'),partyName:pVal('outPartyName'),location:pVal('outLocation'),targetReturnDate:pVal('outTargetReturnDate'),transport:pVal('outTransport'),gatePass:pVal('outGatePassNo'),lotNo:pVal('outLotNo'),receiverName:pVal('outReceiverName'),designation:pVal('outDesignation'),department:pVal('outDepartment'),remarks:pVal('outRemarks'),
    /* The saved Trims sheet this ISSUE was loaded from, if any — Order No,
       Party, Brand and the designs. Null for every other outward, and then the
       PDFs print nothing extra. */
