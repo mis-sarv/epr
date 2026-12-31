@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script src="offline-sync.js?v=20261230c"></script>
+<script src="offline-sync.js?v=20261231c"></script>
 <script src="sync-button.js?v=20261224j" defer></script>
 <script src="sso-preboot.js"></script>
 <script src="sso-gate.js"></script>
@@ -30,6 +30,7 @@ try { var t = localStorage.getItem('sarv_theme'); if (t === 'light' || t === 'da
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js" defer></script>
 <link rel="stylesheet" href="ios-dialog.css?v=20261120a">
 <link rel="stylesheet" href="ios-dropdown.css?v=20261126a">
+<link rel="stylesheet" href="barcode-designer.css?v=20261231a">
 <style>
 :root{
   --bg:#F2F2F7; --card:#fff; --card2:#F9F9FB; --txt:#000; --sub:#6C6C70; --sep:rgba(60,60,67,.16); --tint:#0A84FF; --tint-bg:rgba(10,132,255,.12);
@@ -235,11 +236,13 @@ body.qr-on>#app{display:none}
 <script src="store-core.js?v=20261231a"></script>
 <script src="sarv-qr.js?v=20261123a"></script>
 <script src="barcode-labels.js?v=20261208a"></script>
+<!-- the QR code studio opens barcode.html's own sticker designer on a PC (SarvDesigner) -->
+<script src="barcode-designer.js?v=20261231a"></script>
 <script src="ios-dialog.js?v=20261120a"></script>
 <!-- every <select> of the QR code studio opens as an iOS popover / sheet (ios-dropdown.js) -->
 <script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="material-issue.js?v=20261230a"></script>
-<script src="mi-qr.js?v=20261230a"></script>
+<script src="mi-qr.js?v=20261231a"></script>
 <script src="app-back.js?v=20261203a"></script>
 </body>
 </html>

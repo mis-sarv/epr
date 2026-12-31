@@ -83,6 +83,8 @@
     paint();
   }
   function fieldList() {
+    // a caller of its own (Material Issue) hands the field list it fills a sticker from; with none, the Amazon catalog's fields
+    if (S.opts.fields && S.opts.fields.length) return S.opts.fields;
     var master = layout().kind === 'master';
     return L().fields(S.doc, S.opts.custom()).filter(function (f) { return !(master && (f.group === 'Slave SKU' || f.group === 'Custom (Slave)')); });
   }
@@ -170,19 +172,21 @@
   }
   function paintTop() {
     var sel = $$('[data-el="layout"]');
-    sel.innerHTML = ['slave', 'master'].map(function (kind) {
+    // in single mode the layout picker is hidden: there is nothing to list in it
+    if (sel && !sel.hidden) { sel.innerHTML = ['slave', 'master'].map(function (kind) {
       return '<optgroup label="' + (kind === 'slave' ? 'Slave stickers' : 'Master carton stickers') + '">' + S.doc.layouts.filter(function (l) { return l.kind === kind; }).map(function (l) {
         return '<option value="' + esc(l.id) + '">' + esc(l.name + ' · ' + l.w + ' x ' + l.h + (S.doc.defaults[kind] === l.id ? ' · default' : '')) + '</option>';
       }).join('') + '</optgroup>';
-    }).join('');
-    sel.value = S.cur;
+    }).join(''); sel.value = S.cur; }
     $$('[data-a="undo"]').disabled = !S.undo.length;
     $$('[data-a="redo"]').disabled = !S.redo.length;
     $$('[data-a="save"]').disabled = !dirty() || S.saving;
     $$('[data-a="save"]').textContent = S.saving ? 'Saving…' : dirty() ? 'Save' : 'Saved';
     $$('[data-el="addfield"]').innerHTML = fieldOptions('+ Add a field…');
-    $$('[data-add="table"]').hidden = layout().kind !== 'master';
-    $$('[data-add="extras"]').hidden = layout().kind !== 'slave';
+    // a caller may not offer these two buttons at all (opts.types), so only set what the shell built
+    var tbBtn = $$('[data-add="table"]'), exBtn = $$('[data-add="extras"]');
+    if (tbBtn) tbBtn.hidden = layout().kind !== 'master';
+    if (exBtn) exBtn.hidden = layout().kind !== 'slave';
   }
   function paintSamples() {
     var kind = layout().kind, list = S.opts.samples(kind), sel = $$('[data-el="sample"]');
@@ -277,13 +281,13 @@
     var actions = '<div class="ldz-row"><button type="button" class="ldz-btn" data-a="duplicate">Duplicate</button><button type="button" class="ldz-btn" data-a="front">To front</button><button type="button" class="ldz-btn" data-a="back">To back</button><button type="button" class="ldz-btn danger" data-a="remove">Delete</button></div>';
     if (!list.length) {
       var isDefault = S.doc.defaults[l.kind] === l.id;
-      box.innerHTML = '<h3>' + (l.kind === 'master' ? 'Master carton sticker' : 'Slave sticker') + '</h3>' +
+      box.innerHTML = '<h3>' + (S.opts.single ? 'Sticker' : (l.kind === 'master' ? 'Master carton sticker' : 'Slave sticker')) + '</h3>' +
         '<label class="ldz-f col"><span>Layout name</span><input type="text" data-layout="name" value="' + esc(l.name) + '" maxlength="60"></label>' +
         '<div class="ldz-grid"><label class="ldz-f"><span>Width (mm)</span><input type="number" data-layout="w" value="' + l.w + '" min="10" max="200"></label>' +
         '<label class="ldz-f"><span>Height (mm)</span><input type="number" data-layout="h" value="' + l.h + '" min="10" max="300"></label></div>' +
         '<div class="ldz-row">' + [[100, 100], [100, 150], [100, 50], [75, 50], [50, 25]].map(function (p) { return '<button type="button" class="ldz-btn" data-size="' + p[0] + 'x' + p[1] + '">' + p[0] + '×' + p[1] + '</button>'; }).join('') + '</div>' +
         '<div class="ldz-row"><button type="button" class="ldz-btn" data-a="default"' + (isDefault ? ' disabled' : '') + '>' + (isDefault ? 'This is the default ✓' : 'Make this the default') + '</button>' +
-        (l.origin ? '<button type="button" class="ldz-btn" data-a="reset">Reset to the original</button>' : '') + '</div>' +
+        (l.origin || S.opts.resetTo ? '<button type="button" class="ldz-btn" data-a="reset">Reset to the original</button>' : '') + '</div>' +
         '<p class="ldz-help">Click something on the sticker to change it. Shift + click picks several.<br>Arrows move (Shift = 5 mm) · Delete · Ctrl+D copy · Ctrl+Z undo · Ctrl+S save.</p>';
     } else if (list.length > 1) {
       box.innerHTML = '<h3>' + list.length + ' selected</h3><p class="ldz-help">Align them with each other:</p>' + alignHtml + actions;
@@ -488,7 +492,8 @@
     });
   }
   function resetLayout() {
-    var l = layout(), orig = L().starter(l.origin);
+    // a caller with one sticker of its own (Material Issue) hands back its built-in design; barcode.html's layouts come from SarvLabels
+    var l = layout(), orig = S.opts.resetTo ? S.opts.resetTo(copy(l)) : L().starter(l.origin);
     if (!orig) return;
     confirmBox('Put "' + l.name + '" back to the original design? (You can still Undo.)').then(function (yes) {
       if (yes) change(function () { l.els = orig.els; l.w = orig.w; l.h = orig.h; S.sel = []; });
@@ -738,14 +743,14 @@
   var onResize = function () { if (S && !S.zoom) paintCanvas(); };
   var onUnload = function (ev) { if (S && dirty()) { ev.preventDefault(); ev.returnValue = ''; } };
 
-  function shell() {
+  function shell(opts) {
     var btn = function (a, text, title, more) { return '<button type="button" class="ldz-btn' + (more || '') + '" data-a="' + a + '"' + (title ? ' title="' + title + '" aria-label="' + title + '"' : '') + '>' + text + '</button>'; };
     return '<header class="ldz-top">' + btn('close', '‹ Close', 'Close the editor (Esc)') + '<select data-el="layout" aria-label="Layout"></select>' + btn('new', 'New') + btn('copy', 'Copy') + btn('delete', 'Delete', 'Delete this layout') +
       '<span class="ldz-sep"></span>' + btn('rules', 'Rules', 'Which layout for which Brand / Parent SKU') + btn('boxes', 'Print boxes') + btn('history', 'History') + btn('export', 'Export') + btn('import', 'Import') +
       '<span class="ldz-grow"></span>' + btn('undo', '↶', 'Undo (Ctrl+Z)') + btn('redo', '↷', 'Redo (Ctrl+Y)') + btn('test', 'Test print') + btn('save', 'Save', 'Save (Ctrl+S)', ' primary') + '</header>' +
       '<p class="ldz-note" hidden></p>' +
       '<div class="ldz-body"><aside class="ldz-left"><h3>Add</h3><select data-el="addfield" data-iosdd-search aria-label="Add a field"></select><div class="ldz-add">' +
-      ['text', 'barcode', 'qr', 'image', 'line', 'box', 'table', 'extras'].map(function (t) { return '<button type="button" class="ldz-btn" data-add="' + t + '">' + TYPE_NAME[t] + '</button>'; }).join('') +
+      (opts.types || ['text', 'barcode', 'qr', 'image', 'line', 'box', 'table', 'extras']).map(function (t) { return '<button type="button" class="ldz-btn" data-add="' + t + '">' + TYPE_NAME[t] + '</button>'; }).join('') +
       '</div>' + btn('newfield', '+ New custom field…', '', ' wide') + '<h3>On this sticker</h3><ul class="ldz-layers"></ul></aside>' +
       '<section class="ldz-mid"><div class="ldz-tools"><label>Sample <select data-el="sample" data-iosdd-search></select></label><span class="ldz-grow"></span>' +
       '<label class="ldz-c"><input type="checkbox" data-el="snap" checked><span>Snap (Alt = free)</span></label>' + btn('zoomout', '−', 'Zoom out') + '<span data-el="zoom">100%</span>' + btn('zoomin', '+', 'Zoom in') + btn('zoomfit', 'Fit') + '</div>' +
@@ -765,9 +770,15 @@
     root.className = 'ldz';
     root.setAttribute('data-no-caps', '');
     root.setAttribute('data-no-ios-pop', '');
-    root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'Design sticker layouts');
-    root.innerHTML = shell();
+    root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', opts.title || 'Design sticker layouts');
+    root.innerHTML = shell(opts);
     document.body.appendChild(root);
+    // one sticker only (Material Issue): there is nothing to pick, copy, delete, rule or keep a history of
+    if (opts.single) {
+      ['[data-el="layout"]', '[data-a="new"]', '[data-a="copy"]', '[data-a="delete"]', '[data-a="rules"]', '[data-a="boxes"]', '[data-a="history"]', '[data-a="import"]', '[data-a="newfield"]'].forEach(function (sel) {
+        var n = root.querySelector(sel); if (n) n.hidden = true;
+      });
+    }
     document.documentElement.classList.add('ldz-open');
     var doc = L().normalize(opts.doc);
     S = { opts: opts, root: root, doc: doc, saved: JSON.stringify(doc), rev: opts.rev || 0, cur: opts.layoutId, sel: [], undo: [], redo: [], zoom: 0, z: 1, snap: true, sample: {}, typing: null, saving: false };

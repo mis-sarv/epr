@@ -1561,7 +1561,7 @@
   function go() {
     if (window.SarvHelp || document.querySelector('script[data-sarv-help]')) return;
     var s = document.createElement('script');
-    s.src = (base || '') + 'help-widget.js?v=20261230b';
+    s.src = (base || '') + 'help-widget.js?v=20261231c';
     s.defer = true;
     s.setAttribute('data-sarv-help', '1');
     s.onerror = function () { console.warn('[HELP] help-widget.js could not be loaded from ' + s.src + ' (upload it with offline-sync.js)'); };

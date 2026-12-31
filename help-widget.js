@@ -71,11 +71,14 @@
      into plain rgba() right in the clone (nothing on the real page is touched):
        • the browser itself does the maths (a 1x1 canvas: set the colour, read the pixel back),
          so oklch / lab / lch / hwb / color() / color-mix() all come out right;
-       • REAL elements get the value inline, worked out from the LIVE element, so the colour in the
-         picture is exactly the colour on screen (CSS variables are already resolved there);
-       • ::before / ::after cannot take an inline style, so the cloned page's own style RULES are
-         fixed too (a value with a var() in it cannot be worked out per element: that one
-         declaration is dropped, which only costs a tint in the picture);
+       • every element OF THE CLONE gets the value inline (the clone has the same CSS and the same
+         inline --variables, so its computed value is already resolved, and it is the very value
+         html2canvas is about to read); html2canvas turns ::before / ::after into real nodes in the
+         clone, so they are covered as well;
+       • the cloned page's own style RULES are cleaned afterwards, SHORTHANDS included: a shorthand
+         with a var() in it (background: color-mix(in srgb, var(--a) 16%, transparent) — how every
+         colour of this project is written) answers "" under each longhand name, so it is asked for
+         by its own name and dropped, and the plain fallback line above it applies again;
        • pages with no modern colour at all are not walked (BAD_FN is looked for once).
      A newer html2canvas fork would also do it, but this keeps the project on one known library,
      works offline, and is tested. */
@@ -137,6 +140,18 @@
     } catch (e) {}
     return n;
   }
+  /* A modern colour is nearly always written through a SHORTHAND (background / border-color /
+     outline …) with a var() in it — every color-mix() of this project is:
+         background: color-mix(in srgb, var(--a) 16%, transparent);
+     Chrome keeps that as a "pending-substitution value": the style object enumerates the LONGHANDS
+     (background-color, border-top-color …) but answers "" for every one of them, and the colour is
+     visible only under the shorthand's own name. A loop over the enumerated names alone therefore
+     removed NOTHING, the declaration reached html2canvas and the capture died (2026-12-31,
+     launcher.html app tiles). So the shorthands are asked for by name as well; removing a shorthand
+     drops its longhands with it and the plain fallback line above it applies again. */
+  var SHORT_PROPS = ['background', 'border-color', 'border', 'border-top', 'border-right', 'border-bottom',
+    'border-left', 'outline', 'text-decoration', 'column-rule', 'text-emphasis', '-webkit-text-stroke',
+    'mask', 'border-image'];
   function fixRule(rule) {
     var n = 0;
     try {
@@ -145,9 +160,12 @@
       }
       var st = rule.style;
       if (!st || !BAD_FN.test(rule.cssText || '')) return n;
-      for (var p = st.length - 1; p >= 0; p--) {
-        var name = st[p], val = st.getPropertyValue(name);
-        if (!BAD_FN.test(val || '')) continue;
+      var names = [];
+      for (var p = st.length - 1; p >= 0; p--) names.push(st[p]);    // longhands, last first
+      for (var q = 0; q < SHORT_PROPS.length; q++) names.push(SHORT_PROPS[q]);
+      for (var r = 0; r < names.length; r++) {
+        var name = names[r], val = st.getPropertyValue(name);
+        if (!val || !BAD_FN.test(val)) continue;
         var pri = st.getPropertyPriority(name);
         var fixed = /var\(/.test(val) ? null : fixValue(val);
         if (fixed && !BAD_FN.test(fixed)) st.setProperty(name, fixed, pri);
@@ -157,55 +175,132 @@
     } catch (e) {}
     return n;
   }
-  /* The real elements: the LIVE colour (variables resolved) written inline on the clone.
-     The two trees are NOT the same shape — html2canvas leaves out whatever ignoreElements skips
-     (this widget's own button, the Sync button …) and some pages' clones drop other nodes — so the
-     pair is found by walking both together and only matching a node whose tag AND class are the
-     same. A branch that does not line up is simply left to the stylesheet pass; nothing is ever
-     written on a node we are not sure about, and the live page is never touched. */
-  function pairWalk(a, b, fn, left) {
-    if (!a || !b || left.n <= 0) return;
-    fn(a, b);
-    left.n--;
-    var ka = [], kb = [];
-    try {
-      ka = [].slice.call(a.children || []).filter(function (x) { return !(x.getAttribute && x.getAttribute('data-html2canvas-ignore')); });
-      kb = [].slice.call(b.children || []);
-    } catch (e) { return; }
-    var i = 0, j = 0;
-    while (i < ka.length && j < kb.length && left.n > 0) {
-      var x = ka[i], y = kb[j];
-      if (x.tagName === y.tagName && String(x.className) === String(y.className)) { pairWalk(x, y, fn, left); i++; j++; }
-      else if (ka.length >= kb.length) i++;        // the clone has fewer: skip this live node
-      else j++;
-    }
-  }
-  function fixElements(live, clone) {
-    var done = 0, left = { n: 6000 };
-    pairWalk(live, clone, function (a, b) {
-      var cs; try { cs = getComputedStyle(a); } catch (e) { return; }
-      if (!cs) return;
-      for (var p = 0; p < COLOR_PROPS.length; p++) {
-        var v = cs.getPropertyValue(COLOR_PROPS[p]);
-        if (!v || !BAD_FN.test(v)) continue;
-        var r = toRgba(v);
-        if (r) { try { b.style.setProperty(COLOR_PROPS[p], r, 'important'); done++; } catch (e) {} }
+  /* The elements: every element OF THE CLONE is given the plain rgba() of its OWN computed value,
+     inline and !important. The clone is what is read, not the live page, because:
+       • the clone carries the same CSS and the same inline --variables, so its computed value is
+         already resolved — and it is the very value html2canvas is about to read;
+       • the two trees do NOT line up, so walking them side by side was hopeless: html2canvas drops
+         every <script> (launcher.html's body has 31 of them), adds nodes of its own for ::before /
+         ::after and for custom elements, and leaves out whatever ignoreElements skips. On the
+         launcher's home screen the live body had 37 children against the clone's 9, the walk ran off
+         at the first clone-only node and NOT ONE element below the body was fixed — the app tiles
+         kept their color-mix() and every screenshot failed (2026-12-31);
+       • html2canvas turns ::before / ::after into real nodes in the clone, so they are covered here
+         too, which a walk of the live page could never do. */
+  function fixElements(root, win) {
+    var done = 0, left = 9000;
+    (function walk(b) {
+      if (!b || left <= 0) return;
+      left--;
+      var cs = null;
+      try { cs = win.getComputedStyle(b); } catch (e) {}
+      if (cs) {
+        for (var p = 0; p < COLOR_PROPS.length; p++) {
+          var v = cs.getPropertyValue(COLOR_PROPS[p]);
+          if (!v || !BAD_FN.test(v)) continue;
+          var rgb = toRgba(v);
+          if (rgb) { try { b.style.setProperty(COLOR_PROPS[p], rgb, 'important'); done++; } catch (e) {} }
+        }
+        for (var q = 0; q < MIX_PROPS.length; q++) {
+          var v2 = cs.getPropertyValue(MIX_PROPS[q]);
+          if (!v2 || !BAD_FN.test(v2)) continue;
+          var f = fixValue(v2);
+          if (f && !BAD_FN.test(f)) { try { b.style.setProperty(MIX_PROPS[q], f, 'important'); done++; } catch (e) {} }
+        }
       }
-      for (var q = 0; q < MIX_PROPS.length; q++) {
-        var v2 = cs.getPropertyValue(MIX_PROPS[q]);
-        if (!v2 || !BAD_FN.test(v2)) continue;
-        var f = fixValue(v2);
-        if (f && !BAD_FN.test(f)) { try { b.style.setProperty(MIX_PROPS[q], f, 'important'); done++; } catch (e) {} }
-      }
-    }, left);
+      var kids = b.children || [];
+      for (var i = 0; i < kids.length && left > 0; i++) walk(kids[i]);
+    })(root);
     return done;
   }
-  function safeColours(doc, el, live) {
+  /* ELEMENTS FIRST, then the rules: the inline value is worked out while the real colour is still
+     in force, and the !important keeps it after the rules that carried it are dropped. The other way
+     round every element would have been painted with the plain fallback line instead of its colour. */
+  function safeColours(doc, el) {
     try {
+      var win = doc.defaultView || window;
+      var m = fixElements(el || doc.body, win);
       var n = fixSheets(doc);
-      var m = fixElements(live || document.body, el || doc.body);
-      if (n || m > 0) console.debug('[HELP] modern colours made plain for the screenshot:', n, 'rules,', m, 'elements');
+      if (n || m > 0) console.debug('[HELP] modern colours made plain for the screenshot:', m, 'elements,', n, 'rules');
     } catch (e) { console.warn('[HELP] colour fix:', e); }
+  }
+  /* ── OPEN POPUPS · PIN THEIR REAL GEOMETRY (2026-12-31) ─────────────────────────────────────
+     html2canvas lays the page out AGAIN inside its own iframe, and that layout is not always the
+     one on screen. complaint.html is the clear case: it is the only page on Tailwind v4
+     (@tailwindcss/browser@4), whose responsive variants simply do not take effect in the clone —
+     measured: a plain `hidden sm:block` element computes `display:block` on the page and
+     `display:none` in the clone, although the clone is the same width and its media queries do
+     work (a hand-written @media rule applies there). So the modal, which is
+     `flex items-end sm:items-center`, came out in its PHONE layout: stuck to the bottom, full
+     width, clipped — the user reported a screenshot with no popup in it. Re-inserting the page's
+     whole CSS into the clone changes nothing, so this is not something the widget can fix in the
+     cascade.
+     What the user is reporting is usually the popup itself, so the popup's geometry is taken from
+     the LIVE page and pinned onto the clone: the overlay and the card inside it get exactly the
+     rectangle they have on screen. The text inside the card still lays itself out (inside the
+     right box), and every other page is unaffected — nothing is pinned when no popup is open.
+     The live page only gets a marker attribute, which is taken off again as soon as the shot is
+     made (it changes nothing on screen and no page of this project watches attributes). */
+  var OV_ATTR = 'data-sarv-shot-ov';
+  /* An open popup = the OUTERMOST position:fixed box under a probe point, big enough to be a popup
+     and not one of our own floating buttons. Probing a few points costs nothing, where walking every
+     element of a big page to look for fixed boxes would cost hundreds of milliseconds. A modal covers
+     the middle, a bottom sheet the lower point, a side drawer one of the side points. */
+  function openOverlays() {
+    var de = document.documentElement, vw = de.clientWidth || window.innerWidth || 0, vh = de.clientHeight || window.innerHeight || 0;
+    if (!vw || !vh) return [];
+    var pts = [[0.5, 0.5], [0.5, 0.18], [0.5, 0.82], [0.18, 0.5], [0.82, 0.5]], out = [];
+    for (var i = 0; i < pts.length; i++) {
+      var list = [];
+      try { list = document.elementsFromPoint(Math.round(vw * pts[i][0]), Math.round(vh * pts[i][1])) || []; } catch (e) {}
+      var box = null;
+      for (var j = 0; j < list.length; j++) {            // innermost first, so the LAST fixed one is the outermost
+        var el = list[j];
+        if (!el || el === document.body || el === de) break;
+        if (el.getAttribute && el.getAttribute('data-html2canvas-ignore')) { box = null; break; }   // our own button / sheet
+        var cs = null; try { cs = getComputedStyle(el); } catch (e) {}
+        if (cs && cs.position === 'fixed' && cs.visibility !== 'hidden' && (+cs.opacity || 1) > 0.1) box = el;
+      }
+      if (!box) continue;
+      var r = null; try { r = box.getBoundingClientRect(); } catch (e) {}
+      if (!r || r.width * r.height < vw * vh * 0.05) continue;    // a pill, a toolbar or a badge is not a popup
+      if (out.indexOf(box) < 0) out.push(box);
+    }
+    return out;
+  }
+  function markOverlays() {
+    var ovs = openOverlays(), n = 0;
+    for (var i = 0; i < ovs.length && i < 6; i++) { try { ovs[i].setAttribute(OV_ATTR, String(i + 1)); n++; } catch (e) {} }
+    return n;
+  }
+  function unmarkOverlays() {
+    try { [].forEach.call(document.querySelectorAll('[' + OV_ATTR + ']'), function (el) { el.removeAttribute(OV_ATTR); }); } catch (e) {}
+  }
+  /* one box: the rectangle it has on screen, written on the clone as fixed + left/top/width/height.
+     The live rect already includes whatever transform it carries, so the clone's transform is dropped. */
+  function pinBox(live, cl) {
+    var r = null; try { r = live.getBoundingClientRect(); } catch (e) {}
+    if (!r || r.width < 2 || r.height < 2) return 0;
+    try {
+      var s = cl.style, P = [['position', 'fixed'], ['left', Math.round(r.left) + 'px'], ['top', Math.round(r.top) + 'px'],
+        ['right', 'auto'], ['bottom', 'auto'], ['width', Math.round(r.width) + 'px'], ['height', Math.round(r.height) + 'px'],
+        ['max-width', 'none'], ['max-height', 'none'], ['min-width', '0'], ['min-height', '0'], ['margin', '0'], ['transform', 'none']];
+      for (var i = 0; i < P.length; i++) s.setProperty(P[i][0], P[i][1], 'important');
+    } catch (e) { return 0; }
+    return 1;
+  }
+  function pinOverlays(doc) {
+    var n = 0;
+    try {
+      [].forEach.call(document.querySelectorAll('[' + OV_ATTR + ']'), function (live) {
+        var id = live.getAttribute(OV_ATTR), cl = doc.querySelector('[' + OV_ATTR + '="' + id + '"]');
+        if (!cl) return;
+        n += pinBox(live, cl);
+        var lk = live.children || [], ck = cl.children || [];      // the card inside the backdrop
+        for (var i = 0; i < lk.length && i < ck.length && i < 24; i++) n += pinBox(lk[i], ck[i]);
+      });
+    } catch (e) {}
+    return n;
   }
   /* the page itself (no frames): html2canvas of the body, cut to what is on screen unless whole = true.
      force = do the colour fix whatever the page's own stylesheets say (a second try after a colour error). */
@@ -214,14 +309,30 @@
       var de = document.documentElement, dpr = Math.min(2, window.devicePixelRatio || 1);
       var vw = de.clientWidth || window.innerWidth || 1024, vh = de.clientHeight || window.innerHeight || 768;
       var fix = force || pageHasModernColour();
+      /* OPEN POPUPS (2026-12-31) · every popup of this project is a position:fixed overlay, and
+         html2canvas draws a fixed element at (the scroll it is TOLD) + (its place in the viewport).
+         scrollX / scrollY used to be 0 while the crop below starts at the page's REAL scroll, so on
+         any scrolled page an open popup was painted at the top of the document, outside the picture,
+         and the user got a screenshot without the very thing being reported. Telling html2canvas the
+         real scroll puts the popup where the user sees it; the page's own content does not move,
+         because the crop is in document coordinates either way (measured both ways on a scrolled
+         page: the page markers came out at the same pixel, the popup only with the real scroll).
+         The whole-page shot likewise draws the popup over the band the user is looking at. */
+      var sx = window.scrollX || 0, sy = window.scrollY || 0;
       var o = {
         useCORS: true, allowTaint: false, logging: false, backgroundColor: bgOf(), scale: dpr,
         ignoreElements: function (el) { return !!(el && el.getAttribute && el.getAttribute('data-html2canvas-ignore')); },
-        scrollX: 0, scrollY: 0, windowWidth: vw, windowHeight: vh
+        scrollX: sx, scrollY: sy, windowWidth: vw, windowHeight: vh
       };
-      if (fix) o.onclone = function (doc, el) { safeColours(doc, el, document.body); };
-      if (!whole) { o.x = window.scrollX || 0; o.y = window.scrollY || 0; o.width = vw; o.height = vh; }
-      return h2c(document.body, o);
+      /* the popup is pinned in the SAME onclone, after the colours: both work on the clone only */
+      var marked = markOverlays();
+      if (fix || marked) o.onclone = function (doc, el) {
+        if (fix) safeColours(doc, el);
+        if (marked) pinOverlays(doc);
+      };
+      if (!whole) { o.x = sx; o.y = sy; o.width = vw; o.height = vh; }
+      return h2c(document.body, o).then(function (cv) { unmarkOverlays(); return cv; },
+                                        function (e) { unmarkOverlays(); throw e; });
     });
   }
   /* every visible same-origin frame draws itself and the picture is put in its place */

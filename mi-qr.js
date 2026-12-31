@@ -69,7 +69,7 @@
     });
     if (!els.length) return defLabel();
     return { id: String(raw.id || 'mi-item'), name: String(raw.name || 'Item QR').slice(0, 60),
-      w: clamp(raw.w, 50, 15, 210), h: clamp(raw.h, 25, 10, 297), els: els };
+      w: clamp(raw.w, 50, 15, 200), h: clamp(raw.h, 25, 10, 297), els: els };   // 200 x 300 mm is what SarvLabels.normalize keeps; stay inside it
   }
   function label() { return need() ? normLabel(S.MI.cfg && S.MI.cfg.label) : defLabel(); }
 
@@ -270,7 +270,7 @@
           + '</div>'
           + '<div class="sec f">The sticker is saved for everybody by the Admin. One label per page, so a thermal label printer prints the PDF as it is.</div>';
       },
-      act: function (k) { if (k === 'print') catScreen(); if (k === 'studio') studio(); }
+      act: function (k) { if (k === 'print') catScreen(); if (k === 'studio') { if (useDesigner()) openDesigner(); else studio(); } }
     });
   }
 
@@ -634,6 +634,62 @@
       });
     });
   }
+  /* ── 5b · the DESKTOP designer: barcode.html's own editor on this one sticker ──────
+     barcode-designer.js (SarvDesigner) works on a document of MANY layouts; Material Issue has
+     exactly one, so it goes in wrapped as {layouts:[lay]} and comes back through normLabel, which
+     keeps this app's own rules. Every option below is one barcode-designer.js understands; the
+     ones that are only for the Amazon catalog (layout picker, rules, print boxes, history, new
+     custom field) are switched off with `single`. The phone keeps the list editor in studio(). */
+  function wrapDoc(lay) {
+    var l = Object.assign({}, lay, { kind: 'slave' });   // the designer only knows slave / master
+    return { v: 1, layouts: [l], defaults: { slave: l.id, master: '' }, rules: [], inputs: [] };
+  }
+  /* SarvLabels.normalize always adds a starter MASTER layout to a document that has none, so the
+     sticker is taken by its kind, never by its position */
+  function unwrapDoc(doc) {
+    var list = (doc && doc.layouts) || [];
+    var mine = list.filter(function (l) { return l && l.kind === 'slave'; })[0] || list[0];
+    return normLabel(mine);
+  }
+  /* the editor needs a PC-sized screen; below that the Studio button opens the list editor */
+  function useDesigner(width) {
+    var w = typeof width === 'number' ? width : window.innerWidth;
+    return w >= 900 && !!window.SarvDesigner;
+  }
+  function openDesigner() {
+    if (!need()) return;
+    var lay = label();
+    /* the QR section's own screen is z-index 150 and the editor is 55, so the Studio screen steps
+       aside while the editor is open and comes back the moment it closes */
+    var wrap = document.getElementById('qrWrap');
+    var back = function () { if (wrap) wrap.style.display = ''; };
+    if (wrap) wrap.style.display = 'none';
+    SarvDesigner.open({
+      doc: wrapDoc(lay), rev: 0, layoutId: lay.id,
+      single: true, title: 'QR code studio',
+      fields: FIELDS.map(function (f) { return { key: f[0], label: f[1], group: 'Item' }; }),
+      types: EL_TYPES.map(function (t) { return t.t; }),
+      resetTo: function () { return defLabel(); },
+      samples: function () { return [{ id: 'sample', label: SAMPLE.name }]; },
+      sample: function () { return { vals: valsOf(SAMPLE), rows: [], extras: [], logo: 'logo.png' }; },
+      startSample: function () { return 'sample'; },
+      custom: function () { return { slave: [], parent: [] }; },
+      brands: [], parents: [],
+      printTest: function (a) { makePdf([SAMPLE], (a && a.layout) || label(), 'sticker-test.pdf'); },
+      save: function (doc) {
+        /* a refused save (wrong Admin PIN, no network) must REJECT: the editor then keeps the
+           changes and goes on showing Save, so nothing the Admin drew is lost */
+        return S.saveCfg({ label: unwrapDoc(doc) }, 'Save the sticker for everybody').then(function (ok) {
+          if (!ok) throw new Error('The sticker was not saved. Press Save again.');
+          Q.lay = label();                 // the list editor reads the saved sticker next time
+          return 1;
+        });
+      },
+      closed: back
+    });
+    if (!SarvDesigner.isOpen()) back();   // a screen too small to design on: nothing was opened
+  }
+
   async function saveLay() {
     var ok = await S.saveCfg({ label: Q.lay }, 'Save the sticker for everybody');
     if (ok) { Q.hist = []; draw(); }
@@ -647,5 +703,6 @@
   };
 
   window.SarvMIQr = { open: open, makePdf: makePdf, defLabel: defLabel, normLabel: normLabel,
-    valsOf: valsOf, qrOf: qrOf, drawPdfLabel: drawPdfLabel, FIELDS: FIELDS, _q: Q };
+    valsOf: valsOf, qrOf: qrOf, drawPdfLabel: drawPdfLabel, FIELDS: FIELDS, _q: Q,
+    openDesigner: openDesigner, useDesigner: useDesigner, wrapDoc: wrapDoc, unwrapDoc: unwrapDoc };
 })();
