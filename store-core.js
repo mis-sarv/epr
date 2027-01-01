@@ -4248,7 +4248,6 @@ window.loadRepairTracker=async function(){
   if(statusText)statusText.textContent='Loading...';
   try{
     await sarvCheckStoreCol_();
-    await sarvCheckCancelLinesCol_();   // a cancelled bill's kept item copy, when the migration has run
     const outwards=await fetchAllRows('outward_entries','*','outward_date',q=>sarvStoreQ(q.eq('nature_of_dispatch','Repair')));
     if(!outwards.length){
       sarvRepairTrackerRows=[];
@@ -21644,6 +21643,7 @@ window.loadReports=async function(){
   if(statusEl)statusEl.textContent='Loading...';
   try{
     await sarvCheckStoreCol_();
+    await sarvCheckCancelLinesCol_();   // the kept item copy of a cancelled bill, when the migration has run
     const typeF=byId('searchTypeFilter')?.value||'ALL';
     const search=(byId('searchQuery')?.value||'').toLowerCase().trim();
     const dateFrom=byId('filterDateFrom')?.value||'';
@@ -21879,7 +21879,7 @@ function sarvRcrChip_(r){
   const act=x.action==='CANCEL'?'Cancel':'Edit';
   const hm=iso=>{try{return new Date(iso).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+' '+new Date(iso).toLocaleDateString('en-IN',{day:'2-digit',month:'short'});}catch(e){return '';}};
   const chip=(bg,fg,bd,t,title)=>'<div title="'+escText(title||t)+'" style="margin-top:3px;background:'+bg+';color:'+fg+';border:1px solid '+bd+';border-radius:4px;padding:1px 5px;font-size:8.5px;font-weight:800;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis;">'+escText(t)+'</div>';
-  if(x.status==='PENDING')return x.mine?chip('#fffbeb','#92400e','#fcd34d',act+' · waiting for MD'):chip('#f1f5f9','#475569','#cbd5e1',act+' asked by '+(x.by||'someone'));
+  if(x.status==='PENDING')return x.mine?chip('#fffbeb','#92400e','#fcd34d',act+' · waiting for the MD / GM'):chip('#f1f5f9','#475569','#cbd5e1',act+' asked by '+(x.by||'someone'));
   if(x.status==='APPROVED')return x.mine?chip('#f0fdf4','#166534','#86efac',act+' approved · till '+hm(x.validUntil),'Approved by '+(x.decidedBy||'MD')+(x.decidedRole?' ('+x.decidedRole+')':'')+'. Press the button to '+act.toLowerCase()+' (one time).'):chip('#f1f5f9','#475569','#cbd5e1',act+' approved for '+(x.by||'someone'));
   if(x.status==='REJECTED')return chip('#fef2f2','#991b1b','#fca5a5',act+' rejected','Rejected by '+(x.decidedBy||'MD')+(x.decidedRole?' ('+x.decidedRole+')':'')+(x.decideRemarks?': '+x.decideRemarks:''));
   return '';
@@ -21901,7 +21901,7 @@ async function sarvRcrGate_(action,kind,id,no){
     return true;
   }
   if(st==='PENDING'){
-    if(confirm('Your '+(q.action==='CANCEL'?'Cancel':'Edit')+' request for '+no+' is waiting for the MD (asked '+new Date(q.requestedAt).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+').\n\nWithdraw the request?')){
+    if(confirm('Your '+(q.action==='CANCEL'?'Cancel':'Edit')+' request for '+no+' is waiting for the MD or GM (asked '+new Date(q.requestedAt).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+').\n\nWithdraw the request?')){
       const w=await sarvRcrRpc_('rcr_withdraw',{p_id:q.id});
       showToast(w.ok?'Request withdrawn':'Not withdrawn: '+escText(SARV_RCR_ERR[w.error]||w.error),w.ok?'':'warn');
       sarvRcrRefresh_(true);
@@ -21917,7 +21917,7 @@ async function sarvRcrGate_(action,kind,id,no){
     return false;
   }
   if(st==='OPEN_OTHER'){
-    showToast('Another request for '+escText(no)+' is open ('+escText(q.action==='CANCEL'?'Cancel':'Edit')+' by <b>'+escText(q.requestedBy||'someone')+'</b>, '+escText(q.status==='APPROVED'?'approved':'waiting for the MD')+'). Only one request can be open on a bill.','warn');
+    showToast('Another request for '+escText(no)+' is open ('+escText(q.action==='CANCEL'?'Cancel':'Edit')+' by <b>'+escText(q.requestedBy||'someone')+'</b>, '+escText(q.status==='APPROVED'?'approved':'waiting for the MD or GM')+'). Only one request can be open on a bill.','warn');
     return false;
   }
   if(action==='EDIT'){
@@ -21940,7 +21940,7 @@ async function sarvRcrRpcGm_(fn,args){
 }
 const SARV_RCR_GM_ERR={WRONG_PIN:'Wrong PIN. Try again.',TOO_MANY_ATTEMPTS:'Too many wrong PINs for this person. Wait 15 minutes, or ask the MD.',NOT_ON_HOLD:'This bill is no longer on hold.',
   NOT_STEP_USER:'This person cannot check bills at the step that holds this bill.',REQUEST_OPEN:'Another request is already open on this bill.',CANCELLED:'This bill is already cancelled.',
-  PIN_CHECK_UNAVAILABLE:'The PIN could not be checked. Try again.',MD_CHECKED:'The MD has already checked this bill in Bill Check: only the MD can allow the edit now. Press "Ask the MD".',GM_NO_MIG:'The GM / EA unlock is not set up on the server yet (the Admin must run sql/RCR_GM_HOLD_UNLOCK_MIGRATION.sql).'};
+  PIN_CHECK_UNAVAILABLE:'The PIN could not be checked. Try again.',MD_CHECKED:'The MD has already checked this bill in Bill Check, so it cannot be unlocked here any more. Press "Ask the MD or GM" and they will approve the edit.',GM_NO_MIG:'The GM / EA unlock is not set up on the server yet (the Admin must run sql/RCR_GM_HOLD_UNLOCK_MIGRATION.sql).'};
 // 'DONE' = the GM / EA unlocked it, 'MD' = ask the MD instead, null = closed
 /* GM UNLOCK AFTER THE MD (2026-12-25, the user's rule; sql/RCR_GM_UNLOCK_AFTER_MD_MIGRATION.sql): once the MD-1 Bill Check step is done
    (OKAY / DEBIT) the GM / EA can no longer allow the edit with his / her PIN: the box stays (so it is clear why) but "Unlock edit" is OFF and
@@ -21967,7 +21967,7 @@ function sarvRcrGmUnlock_(kind,id,no,info){
         +'<div class="fg"><label>'+escText(who)+'\'s PIN <span class="req">*</span></label><input data-f="pin" data-pin="1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;letter-spacing:.3em;"></div>'
         :'<div style="font-size:12px;color:#b45309;">No user has the '+escText(who)+' Bill Check right. Ask the MD instead.</div>')
       +'</div><div class="ft"><button type="button" class="b no" data-f="cancel">Cancel</button><button type="button" class="b no" data-f="md">Ask the MD instead</button>'
-      +(mdDone?'<button type="button" class="b ok" data-f="ok" disabled style="opacity:.45;cursor:not-allowed;" title="The MD has checked this bill: only the MD can allow the edit">Unlock edit</button>':gms.length?'<button type="button" class="b ok" data-f="ok">Unlock edit</button>':'')+'</div></div>';
+      +(mdDone?'<button type="button" class="b ok" data-f="ok" disabled style="opacity:.45;cursor:not-allowed;" title="The MD has checked this bill: ask the MD or GM to approve the edit">Unlock edit</button>':gms.length?'<button type="button" class="b ok" data-f="ok">Unlock edit</button>':'')+'</div></div>';
     document.body.appendChild(ov);
     const f=k=>ov.querySelector('[data-f="'+k+'"]');
     const done=v=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(v);};
@@ -22103,6 +22103,8 @@ window.cancelStoreRecord=async function(kind,id,no){
     }catch(e){console.warn('[SARV] PR status sync after cancel failed:',e.message||e);}
   }
   showToast(''+escText(no)+' cancelled; stock updated');
+  await sarvRcrUse_(kind,id,'CANCEL');   // RECORD CHANGE APPROVAL: the one-time approval is used up
+  await loadReports();
   /* CANCELLED WATERMARK — the SAVED file is stamped right away, so every copy of this bill
      (Bill Check, the gates, an old link, a forwarded one) carries the mark, not only a copy
      opened from here. The cancel is already done and reported: nothing below can undo it, and
@@ -22116,8 +22118,6 @@ window.cancelStoreRecord=async function(kind,id,no){
     console.warn('[SARV] cancel watermark skipped for '+no+':',e&&e.message||e);
     showToast(escText(no)+' is cancelled. Its PDF will be marked CANCELLED when it is next opened.','warn');
   }
-  await sarvRcrUse_(kind,id,'CANCEL');   // RECORD CHANGE APPROVAL: the one-time approval is used up
-  await loadReports();
   if(typeof loadItemMaster==='function')loadItemMaster().catch(()=>{});
 };
 
@@ -22983,12 +22983,18 @@ window.downloadFilteredExcel=function(){
   const headers=['Type','Record No','Invoice No','Date','Party / Supplier','Receiver Name','Amount','Total Qty','Items',
     ...chkFlow.flatMap(s=>[s.label+' Status',s.label+' Remarks',s.label+' By',s.label+' At']),
     'Debit Status','Debit Reason','Debit Amount','Debit Raised By','Debit Verified By','Debit Verified At','Debit Proofs',
-    'Old Status','Old Status Remarks','Old Status By','Old Status At'];
+    'Old Status','Old Status Remarks','Old Status By','Old Status At',
+    /* A CANCELLED bill's Qty / Amount are the copy of what it HAD (cancel_lines), so they must never land in the
+       Amount / Total Qty columns somebody sums: those stay 0 for it, as they were before the copy was kept, and
+       what it had goes in its own columns beside the reason. */
+    'Cancelled','Cancelled Qty','Cancelled Amount','Cancel Reason'];
   const rows=sarvLastReportsFiltered.map(r=>{const st=srsOf_(r)||{},d=scsDebit_(r)||{};
-    return [r.type||'',r.no||'',r.invoice||'',r.date||'',r.party||'',r.receiver||'',r.amount||0,r.qty||0,r.items||'',
+    const cx=!!r.cancelled,cxi=cx?(sarvCancelInfo_(r.notes)||{}):{};
+    return [r.type||'',r.no||'',r.invoice||'',r.date||'',r.party||'',r.receiver||'',cx?0:(r.amount||0),cx?0:(r.qty||0),r.items||'',
       ...chkFlow.flatMap(s=>{const x=scsStep_(r,s.code)||{};return [x.status||'',x.remarks||'',x.by||'',x.at?pStamp(x.at):''];}),
       d.status||'',d.reason||'',d.amount!=null?d.amount:'',d.raisedBy||'',d.verifiedBy||'',d.verifiedAt?pStamp(d.verifiedAt):'',d.proofs||0,
-      st.status?srsLabel_(st.status):'',st.remarks||'',st.by||'',st.at?pStamp(st.at):''];});
+      st.status?srsLabel_(st.status):'',st.remarks||'',st.by||'',st.at?pStamp(st.at):'',
+      cx?'YES':'',cx?(r.qty||0):'',cx?(r.amount||0):'',cx?(cxi.reason||''):''];});
   downloadCSV('SARV_Reports_'+today()+'.csv',[headers,...rows]);
   showToast('CSV downloaded — '+rows.length+' records');
 };
@@ -26774,7 +26780,7 @@ let PR_TEAL=[13,92,83];
     // included) is always fresh.
     return {blob,path,url:pdfPublicUrlFor_(path),name};
   }
- async function indexPdfArtifact(kind,recordId,recordNo,variant,artifact){
+ async function indexPdfArtifact(kind,recordId,recordNo,variant,artifact,opts){
    if(!SB_READY||!artifact)return;
    let missing=[];
    try{
@@ -26789,7 +26795,10 @@ let PR_TEAL=[13,92,83];
       path is enough: the file is already uploaded, so finishing the job later is
       just re-writing the two database rows. */
    pdfLinkQueueAdd_({kind,recordId:recordId||null,recordNo,variant,path:artifact.path,url:artifact.url||'',missing});
-   showToast('The PDF for '+recordNo+' was created, but its database link ('+missing.join(' + ')+') hasn\'t been saved yet; it will be retried automatically.','warn');
+   /* quiet: the caller made no NEW PDF (the CANCELLED mark rewrites a file that was already
+      there), so "the PDF was created" would only confuse. The retry queue still holds it. */
+   if(!(opts&&opts.quiet))
+     showToast('The PDF for '+recordNo+' was created, but its database link ('+missing.join(' + ')+') hasn\'t been saved yet; it will be retried automatically.','warn');
  }
  /* ══ PDF OUTBOX: SHOWN AT ONCE, UPLOADED WHENEVER THE NETWORK ALLOWS ══
     A Store entry's PDFs used to be built, uploaded, indexed and read back one
@@ -27256,7 +27265,10 @@ let PR_TEAL=[13,92,83];
    const i=info||{};
    const l1=latin('CANCELLED'+(i.at?' on '+i.at:'')+(i.by?' by '+i.by:'')
      +(i.approvedBy?('   Approved by '+i.approvedBy+(i.role?' ('+i.role+')':'')+(i.reqNo?', request #'+i.reqNo:'')):''));
-   const l2=i.reason?latin('Reason: '+i.reason):'';
+   /* a reason written only in Hindi leaves nothing Helvetica can print, so the line would read
+      a bare 'Reason:' — say instead where the whole reason is. */
+   const rsn=i.reason?latin(i.reason).replace(/s+/g,' ').trim():'';
+   const l2=i.reason?('Reason: '+(rsn||'(in Hindi - see the cancel remark on the record)')):'';
    const fit=(txt,size,max)=>{                                   // cut with … rather than run off the paper
      if(!txt)return '';
      let s=txt;
@@ -27296,9 +27308,9 @@ let PR_TEAL=[13,92,83];
          const blob=await res.blob();
          const out=await sarvCancelWatermark_(blob,info);
          if(out===blob){done++;continue;}                          // it already carries the mark: nothing to write
-         const art=await uploadPdfArtifact(out,String(kind||'').toUpperCase(),no,row.variant,'',{quiet:true});
+         const art=await uploadPdfArtifact(out,String(kind||'').toUpperCase(),no,row.variant,String(row.path||'').split('/').pop()||'',{quiet:true});
          if(!art||!art.url)continue;                               // the file could not be written: leave the old one
-         await indexPdfArtifact(String(kind||'').toUpperCase(),id,no,row.variant,art);
+         await indexPdfArtifact(String(kind||'').toUpperCase(),id,no,row.variant,art,{quiet:true});
          done++;
        }catch(e){console.warn('[SARV] cancel watermark skipped for '+no+'/'+row.variant+':',e.message||e);}
      }
@@ -27313,6 +27325,7 @@ let PR_TEAL=[13,92,83];
     run at the time — is marked the next time its PDF is opened from the ERP. Once per record per
     page visit (SARV_CANCEL_LATE); after that cancel_pdf_at on the record stops it for good. */
  const SARV_CANCEL_LATE=new Set();
+ const SARV_CANCEL_WAIT_MS=2500;   // how long the Preview waits for a late mark before it opens anyway
  async function sarvCancelStampLate_(kind,id,no,rec){
    try{
      if(!rec||rec.cancel_pdf_at||!isStoreRecordCancelled_(rec.notes))return 0;
@@ -27322,6 +27335,20 @@ let PR_TEAL=[13,92,83];
      const info=sarvCancelInfo_(rec.notes);
      if(!info)return 0;                                          // a stamp this code cannot read: leave the file as it is
      return await sarvStampCancelFiles_(kind,id,no,info);
+   }catch(e){console.warn('[SARV] late cancel watermark skipped for '+no+':',e&&e.message||e);return 0;}
+ }
+ /* The same late mark, but the screen never waits long for it: the Preview gives the stamping
+    a short head start (so the usual, quick case shows the marked copy at once) and then opens
+    with what is stored. A stamping that takes longer finishes in the background and its mark is
+    there the next time the bill is opened. */
+ async function sarvCancelStampSoon_(kind,id,no,rec,ms){
+   try{
+     const job=Promise.resolve(sarvCancelStampLate_(kind,id,no,rec)).catch(e=>{
+       console.warn('[SARV] late cancel watermark skipped for '+no+':',e&&e.message||e);return 0;});
+     let t;const wait=new Promise(r=>{t=setTimeout(()=>r(0),Math.max(0,+ms||0));});
+     const out=await Promise.race([job,wait]);
+     clearTimeout(t);
+     return out;
    }catch(e){console.warn('[SARV] late cancel watermark skipped for '+no+':',e&&e.message||e);return 0;}
  }
  /* ── CSV → Excel (.xlsx) with a PRINT-ONLY header / footer ─────────────
@@ -38563,7 +38590,7 @@ window.srvOpen=async function(key){
   if(seq!==SRV.seq)return;
   /* CANCELLED WATERMARK, late: mark the saved file BEFORE the sources read it, so the slides,
      the Download buttons of this viewer and every later reader of that file all show the mark. */
-  await sarvCancelStampLate_(r.kind,r.id,r.no,SRV.rec);
+  await sarvCancelStampSoon_(r.kind,r.id,r.no,SRV.rec,SRV_CANCEL_WAIT_MS);
   if(seq!==SRV.seq)return;
   const ctx={r,rec:SRV.rec,invUnloadPages:[],invIssuePages:[]};
   /* BILL first: it may hand the Unloader pages of the Original Invoice to
@@ -39055,9 +39082,24 @@ async function srvSrcAccount_(r){
   if(d.missing)return {slides:[],empty:'The Accountant Copy is not set up yet. Admin: run sql/STORE_ACCOUNT_COPY_MIGRATION.sql.'};
   const a=d.row||{};
   if(!a.currentUrl)return {slides:[],empty:a.hasBase?'Not generated yet: it is made when the GM checks this bill in the Bill Check app.':'No Accountant Copy base was saved for this record (an entry from before this step).'};
-  const doc=await srvPdfDoc_(a.currentUrl),slides=[];
+  /* A CANCELLED bill: the stored Accountant Copy belongs to the Bill Check pipeline (the checkers'
+     signatures are stamped into that very file), so it is never rewritten from here. It is marked
+     on the way OUT instead: the pages shown, and any copy printed or saved from this Preview,
+     carry the CANCELLED mark, while the stored file stays as the pipeline left it. */
+  let accUrl=a.currentUrl,accCx=null;
+  if(isStoreRecordCancelled_(r.notes)){
+    accCx=sarvCancelInfo_(r.notes);
+    if(accCx)try{
+      const res=await fetch(a.currentUrl);
+      if(res&&res.ok){
+        const marked=await sarvCancelWatermark_(await res.blob(),accCx);
+        if(marked)accUrl=URL.createObjectURL(marked);
+      }
+    }catch(e){console.warn('[SARV] Accountant Copy mark skipped for '+r.no+':',e&&e.message||e);}
+  }
+  const doc=await srvPdfDoc_(accUrl),slides=[];
   const who=Object.keys(a.stamps||{}).map(k=>k+' '+((a.stamps[k]||{}).by||'')).join(', ');
-  for(let p=1;p<=doc.numPages;p++)slides.push({type:'pdf',doc,page:p,open:a.currentUrl,caption:'Accountant Copy'+(who?' · signed: '+who:'')+(doc.numPages>1?' · page '+p+' of '+doc.numPages:'')});
+  for(let p=1;p<=doc.numPages;p++)slides.push({type:'pdf',doc,page:p,open:accUrl,caption:'Accountant Copy'+(accCx?' · CANCELLED':'')+(who?' · signed: '+who:'')+(doc.numPages>1?' · page '+p+' of '+doc.numPages:'')});
   return {slides};
 }
 async function srvSrcBill_(r,ctx){
@@ -39136,8 +39178,8 @@ async function srvSrcCancelLines_(r,ctx){
   const cell=(h,al)=>'<td style="'+td+'text-align:'+(al||'left')+'">'+h+'</td>';
   const num=v=>Number(v)>0?e(String(Number(v).toFixed(2))):'-';
   const rows=lines.map((l,i)=>'<tr>'+cell(String(i+1))
-    +cell('<b>'+e(l.name||'Item')+'</b>'+(l.desc?'<br><small style="color:#94a3b8">'+e(l.desc)+'</small>':'')
-      +(l.machine||l.lot?'<br><small style="color:#94a3b8">'+e([l.machine,l.lot].filter(Boolean).join(' · '))+'</small>':''))
+    +cell('<b>'+e(l.name||'Item')+'</b>'+(l.desc||l.narration?'<br><small style="color:#94a3b8">'+e(l.narration||l.desc)+'</small>':'')
+      +(l.machine||l.machineName||l.lot?'<br><small style="color:#94a3b8">'+e([l.machineName,l.machine,l.lot].filter(Boolean).join(' · '))+'</small>':''))
     +cell(e(String(l.qty))+' '+e(l.uom),'right')+cell(Number(l.weight)>0?e(String(l.weight)):'-','right')
     +cell(num(l.rate),'right')+cell(num(l.amount),'right')+'</tr>').join('');
   const tQty=lines.reduce((t,l)=>t+l.qty,0),tAmt=lines.reduce((t,l)=>t+l.amount,0);
