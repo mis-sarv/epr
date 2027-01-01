@@ -61,6 +61,13 @@
   .tab.on{background:#0f172a;color:#fff;border-color:#0f172a}
   .tab.on b{background:#334155;color:#fff}
   .tab.act b{background:#f59e0b;color:#fff}
+  /* Admin only: All requests / My requests only */
+  .scope{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:0 0 10px;background:#fff}
+  .scope button{border:0;background:#fff;padding:8px 14px;font-size:12px;font-weight:800;color:#475569;cursor:pointer}
+  .scope button.on{background:var(--pri);color:#fff}
+  #moreBar{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:14px 0 0;font-size:12px;font-weight:700;color:#64748b}
+  #moreBar button{border:1px solid var(--line);background:#fff;color:#0f172a;border-radius:999px;padding:9px 18px;font-size:13px;font-weight:800;cursor:pointer}
+  #moreBar button:disabled{opacity:.55;cursor:default}
   .search{position:relative;margin-bottom:12px}
   .search input{width:100%;border:1px solid var(--line);background:#fff;border-radius:10px;padding:11px 12px 11px 38px;font-size:14px;font-weight:600;outline:none}
   .search input:focus{border-color:#94a3b8}
@@ -294,12 +301,14 @@
 
 <div class="wrap">
   <div id="banner"></div>
+  <div class="scope" id="scopeBar" style="display:none"></div>
   <div class="tabs" id="tabs"></div>
   <div class="search">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-    <input id="q" type="text" autocomplete="off" placeholder="Search PR no., item, PO no., vendor, purchaser" oninput="renderList()">
+    <input id="q" type="text" autocomplete="off" placeholder="Search PR no., item, PO no., vendor, purchaser" oninput="onSearch_()">
   </div>
   <div id="list"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+  <div id="moreBar"></div>
 </div>
 
 <!-- One PR, in full -->
@@ -529,6 +538,10 @@ const ERR = {
   // One Field Boy item (mr_fb_item_change)
   NO_FBI_MIGRATION: 'Changing a Field Boy item is not set up on the server yet. Admin: run <code>sql/MR_FB_ITEM_EDIT_MIGRATION.sql</code> in the Supabase SQL Editor.',
   LINE_APPROVED: 'This item is already approved, so it cannot be changed.',
+  NOT_ALLOWED: 'Only the Admin can do this.',
+  NOTHING_PENDING: 'Nothing is left to stop: everything asked for this item has already been bought or received.',
+  ROUND_SENT: 'A purchase of this item is waiting for the requester\'s approval. Let it be approved or sent back first, then stop the rest.',
+  NOTHING_BOUGHT_YET: 'Nothing has been bought of this item yet. Use Delete to take it off the request, or change its qty.',
   LAST_LINE: 'This is the only item of the request, so it cannot be deleted.',
   REASON_REQUIRED: 'Please write a reason of at least 3 letters.',
   QTY_INVALID: 'Qty must be more than 0.',
@@ -565,6 +578,7 @@ async function rpc(fn, args, again) {
 }
 function errText(res) {
   if (String(res.error).startsWith('NOT_READY')) return 'This request is not fully received yet, so it cannot be confirmed. Please refresh.';
+  if (String(res.error).startsWith('QTY_BELOW_PURCHASED:')) return 'The Field Boy has already bought ' + esc(String(res.error).split(':')[1]) + ' of this item; the qty cannot be less than that.';
   if (String(res.error).startsWith('QTY_BELOW_RECEIVED:')) return 'The Store has already received ' + esc(String(res.error).split(':')[1]) + ' of this item; the qty cannot be less than that.';
   const m = /^([A-Z_]+):(\d+)$/.exec(String(res.error || ''));
   if (m && ERR_ITEM[m[1]]) return 'Item ' + m[2] + ': ' + ERR_ITEM[m[1]] + '.';
@@ -718,22 +732,24 @@ const TABS = [
   { k: 'done', t: 'Completed' }, { k: 'rejected', t: 'Rejected' }, { k: 'all', t: 'All' }
 ];
 function renderTabs() {
-  const n = k => k === 'items' ? sirOpenCount() : k === 'all' ? DATA.length : DATA.filter(p => (STATE[p.state] || {}).tab === k).length;
+  const n = k => k === 'items' ? sirOpenCount() : k === 'all' ? (SCOPE === 'ALL' && SC_TOTAL > DATA.length ? SC_TOTAL : DATA.length) : DATA.filter(p => (STATE[p.state] || {}).tab === k).length;
   $('tabs').innerHTML = TABS.filter(x => x.k !== 'items' || SIR_ON).map(x => `<button class="tab ${TAB === x.k ? 'on' : ''} ${x.k === 'action' && n('action') ? 'act' : ''}" onclick="setTab('${x.k}')">${x.t}<b>${n(x.k)}</b></button>`).join('');
 }
-function setTab(k) { TAB = k; try { sessionStorage.setItem('mr_tab', k); } catch (e) {} renderTabs(); renderList(); }
+function setTab(k) { TAB = k; TAB_USER = true; try { sessionStorage.setItem('mr_tab', k); } catch (e) {} renderTabs(); renderList(); }
 function matches(pr, q) {
   if (!q) return true;
-  const hay = [pr.reqNo, pr.department, pr.purpose, pr.notes, pr.purchaser, ...(pr.items || []).map(i => i.item + ' ' + (i.desc || '') + ' ' + (i.spec || '')),
+  const hay = [pr.reqNo, pr.department, pr.purpose, pr.notes, pr.purchaser, pr.requestedBy, pr.ownerEmp, (pr.behalfOf || {}).name, ...(pr.items || []).map(i => i.item + ' ' + (i.desc || '') + ' ' + (i.spec || '')),
                ...(pr.pos || []).map(p => p.poNo + ' ' + (p.vendor || ''))].join(' ').toUpperCase();
   return q.split(/\s+/).every(w => hay.includes(w));
 }
 function renderList() {
-  const q = $('q').value.trim().toUpperCase();
+  renderMore_();
+  // a server search has already filtered the rows: a second, narrower filter here could hide what it found
+  const q = (SCOPE === 'ALL' && $('q').value.trim() === SEARCH_Q && SEARCH_Q) ? '' : $('q').value.trim().toUpperCase();
   if (TAB === 'items') { if (SIR_ON) return sirRender(q); TAB = 'action'; }
   const list = DATA.filter(p => (TAB === 'all' || (STATE[p.state] || {}).tab === TAB) && matches(p, q));
   if (!list.length) {
-    const why = q ? 'Nothing matches your search.' : ({ action: 'Nothing needs your action right now.', progress: 'No request is in progress.', done: 'No completed requests yet.', rejected: 'No rejected requests.', all: 'You have not raised any Purchase Requirement yet.' })[TAB];
+    const why = q ? 'Nothing matches your search.' : ({ action: 'Nothing needs your action right now.', progress: 'No request is in progress.', done: 'No completed requests yet.', rejected: 'No rejected requests.', all: SCOPE === 'ALL' ? 'No request found.' : 'You have not raised any Purchase Requirement yet.' })[TAB];
     $('list').innerHTML = `<div class="empty">${why}${!q && !DATA.length ? '<div style="margin-top:14px"><button class="btn pri sm" onclick="' + (SIR_ON && !canNewPr() ? 'sirOpen()' : 'openPrForm()') + '">Raise a new request</button></div>' : ''}</div>`; return;
   }
   $('list').innerHTML = list.map(pr => {
@@ -744,7 +760,7 @@ function renderList() {
       ? `<div class="eta ${e.d < new Date(new Date().toDateString()) ? 'late' : ''}">Expected by ${fDate(e.d)}${e.revised ? ` · vendor revised ${e.revised}×` : ''}${e.d < new Date(new Date().toDateString()) ? ' · overdue' : ''}</div>` : '';
     const fb = isFb(pr) || String(pr.purchaser || '').trim().toUpperCase() === 'FIELD BOY';
     return `<div class="card ${act ? 'act' : ''} ${fb ? 'fb' : ''}" onclick="openDetail('${esc(pr.reqNo)}')">
-      <div class="row"><div class="grow"><div class="prno">${esc(shortNo(pr.reqNo, 'PR'))} <span class="muted" style="font-size:11px;font-weight:600">${esc(pr.reqNo)}</span>${fb ? '<span class="fbtag">Field Boy</span>' : ''}${pr.behalf ? '<span class="fbtag">For ' + esc((pr.behalfOf || {}).name || '-') + '</span>' : ''}</div>
+      <div class="row"><div class="grow"><div class="prno">${esc(shortNo(pr.reqNo, 'PR'))} <span class="muted" style="font-size:11px;font-weight:600">${esc(pr.reqNo)}</span>${fb ? '<span class="fbtag">Field Boy</span>' : ''}${pr.behalf ? '<span class="fbtag">For ' + esc((pr.behalfOf || {}).name || '-') + '</span>' : ''}${pr.adminView ? '<span class="fbtag">For ' + esc((pr.behalfOf || {}).name || '-') + (pr.ownerEmp ? ' · ' + esc(pr.ownerEmp) : '') + '</span>' : ''}</div>
       <div class="meta">${esc(fD(pr.requestDate || pr.createdAt))}${pr.department ? ' · ' + esc(pr.department) : ''}${(pr.pos || []).length ? ' · ' + (pr.pos || []).map(p => esc(shortNo(p.poNo, 'PO'))).join(', ') : ''}</div></div>
       <span style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="chip ${st.chip}">${esc(lab)}</span>${pr.canEdit ? `<button class="cedit" onclick="event.stopPropagation();openPrForm('${esc(pr.reqNo)}')">${pr.state === 'REJECTED' ? 'Edit &amp; resend' : 'Edit PR'}</button>` : ''}</span></div>
       <div class="items">${itemsSummary(pr)}</div>
@@ -763,7 +779,7 @@ function openDetail(reqNo) {
   $('dTitle').textContent = shortNo(pr.reqNo, 'PR') + '  ·  ' + pr.reqNo;
   $('dSub').textContent = [fD(pr.requestDate || pr.createdAt), pr.department, pr.priority].filter(Boolean).join(' · ');
   $('dChip').innerHTML = `<span class="chip ${st.chip}">${esc(st.label)}</span>`;
-  $('dBody').innerHTML = behalfNote(pr) + actionBox(pr) + editBox(pr) + `<div class="sec"><h3>Progress</h3><div style="padding:4px 12px 12px">${progHtml(pr)}</div></div>`
+  $('dBody').innerHTML = (pr.adminView ? adminNote(pr) : behalfNote(pr)) + actionBox(pr) + editBox(pr) + `<div class="sec"><h3>Progress</h3><div style="padding:4px 12px 12px">${progHtml(pr)}</div></div>`
     + itemsSec(pr) + `<div class="sec"><h3><span>Tracking</span><span class="muted" style="text-transform:none;letter-spacing:0">newest at the bottom</span></h3><ul class="tl">${timeline(pr)}</ul></div>` + infoSec(pr);
   $('panel').classList.add('open'); $('panel').scrollTop = 0;
   try { history.replaceState(null, '', '#' + encodeURIComponent(reqNo)); } catch (e) {}
@@ -864,43 +880,53 @@ function fbItemsSec(pr) {
    A qty change on an item waiting for approval sends it back to the Field Boy. */
 let FBI = null;   // {req, line, act}
 function fbItemEditable(pr) {
-  return isFb(pr) && !pr.behalf && !pr.field.legacyDone && !pr.field.confirm && !(pr.confirmations || []).length
+  return isFb(pr) && (!pr.behalf || isAdminMe_()) && !pr.field.legacyDone && !pr.field.confirm && !(pr.confirmations || []).length
     && !['FB_DONE', 'CONFIRMED', 'ISSUE', 'REJECTED'].includes(pr.state);
 }
 function openFbItem(id, act) {
-  const pr = DATA.find(p => p.reqNo === OPEN), l = pr && fbLines(pr).find(x => x.id === id);
-  if (!l || !fbItemEditable(pr) || l.status === 'APPROVED') return message('Cannot be changed', ERR.LINE_APPROVED, true);
-  FBI = { req: pr.reqNo, line: l, act };
-  const del = act === 'DELETE';
-  $('fiTitle').textContent = del ? 'Delete this item?' : 'Change the qty';
-  $('fiSub').innerHTML = `<b>${esc(l.item || '-')}</b> · now ${nfmt(l.qty)} ${esc(l.uom || '')} · ${esc(pr.reqNo)}`;
-  $('fiQtyBox').style.display = del ? 'none' : '';
-  $('fiQty').value = del ? '' : String(num(l.qty));
+  const pr = DATA.find(p => p.reqNo === OPEN), adm = isAdminMe_();
+  const rl = pr && pr.fbr && (pr.fbr.lines || []).find(x => x.lineId === id);
+  let l = pr && fbLines(pr).find(x => x.id === id);
+  if (!l && rl) l = { id: rl.lineId, item: rl.itemName, qty: rl.ordered, uom: rl.uom, status: 'APPROVED' };   // a rounds line: the mirror may lag
+  // A rounds line the mirror calls APPROVED can still have qty to buy: the Admin may act on it, the requester may not.
+  const moreToBuy = !!rl && num(rl.ordered) > Math.max(num(rl.purchased), num(rl.received));
+  if (!l || !pr || !fbItemEditable(pr) || (l.status === 'APPROVED' && !(adm && rl && moreToBuy))) return message('Cannot be changed', ERR.LINE_APPROVED, true);
+  if (act === 'CLOSE' && !adm) return message('Cannot be changed', ERR.NOT_ALLOWED, true);
+  const bought = rl ? Math.max(num(rl.purchased), num(rl.received)) : 0;
+  FBI = { req: pr.reqNo, line: Object.assign({}, l, { qty: rl ? rl.ordered : l.qty }), act, bought };
+  const del = act === 'DELETE', close = act === 'CLOSE', whose = pr.adminView || pr.behalf ? ' · for ' + esc((pr.behalfOf || {}).name || 'the requester') : '';
+  $('fiTitle').textContent = del ? 'Delete this item?' : close ? 'Stop buying the rest?' : 'Change the qty';
+  $('fiSub').innerHTML = '<b>' + esc(l.item || '-') + '</b> · now ' + nfmt(FBI.line.qty) + ' ' + esc(l.uom || '') + ' · ' + esc(pr.reqNo) + whose;
+  $('fiQtyBox').style.display = (del || close) ? 'none' : '';
+  $('fiQty').value = (del || close) ? '' : String(num(FBI.line.qty));
   $('fiUom').textContent = l.uom || '';
-  $('fiRemLbl').innerHTML = del ? 'Reason <i>*</i>' : 'Remarks (optional)';
+  $('fiRemLbl').innerHTML = (del || close) ? 'Reason <i>*</i>' : 'Remarks (optional)';
   $('fiRem').value = ''; $('fiErr').textContent = '';
   $('fiNote').innerHTML = del ? 'The item is taken off this request. The Field Boy sees it in the request\'s history.'
-    : (l.status === 'SENT' ? 'This item is waiting for your approval. After the change it goes back to the Field Boy, who sends it again.' : 'The Field Boy buys the new qty.');
-  $('fiGo').textContent = del ? 'Delete item' : 'Save qty';
+    : close ? 'The Field Boy has bought <b>' + nfmt(bought) + ' ' + esc(l.uom || '') + '</b> of <b>' + nfmt(FBI.line.qty) + '</b>. The request for this item becomes <b>' + nfmt(bought) + '</b>: the remaining <b>' + nfmt(num(FBI.line.qty) - bought) + '</b> is cancelled and any open purchase round is closed. It is recorded as done by you' + (whose ? ' for the requester' : '') + '.'
+    : (l.status === 'SENT' ? 'This item is waiting for the requester\'s approval. After the change it goes back to the Field Boy, who sends it again.'
+      : (bought > 0 ? 'Already bought <b>' + nfmt(bought) + '</b>: the qty cannot go below that. ' : '') + 'The Field Boy buys the new qty.');
+  $('fiGo').textContent = del ? 'Delete item' : close ? 'Stop the rest' : 'Save qty';
   $('fiGo').className = 'btn pri';
-  if (del) $('fiGo').style.background = 'var(--bad)'; else $('fiGo').style.background = '';
+  $('fiGo').style.background = (del || close) ? 'var(--bad)' : '';
   openSheet('fbItemSheet');
-  setTimeout(() => (del ? $('fiRem') : $('fiQty')).focus(), 50);
+  setTimeout(() => ((del || close) ? $('fiRem') : $('fiQty')).focus(), 50);
 }
 function fbItemNext() {
   if (!FBI) return;
-  const del = FBI.act === 'DELETE', rem = $('fiRem').value.trim();
-  if (del && rem.length < 3) return $('fiErr').textContent = 'Please write why this item is not needed.';
-  if (!del) {
+  const del = FBI.act === 'DELETE', close = FBI.act === 'CLOSE', rem = $('fiRem').value.trim();
+  if ((del || close) && rem.length < 3) return $('fiErr').textContent = del ? 'Please write why this item is not needed.' : 'Please write why the rest is not needed.';
+  if (!del && !close) {
     const q = num($('fiQty').value);
     if (!(q > 0)) return $('fiErr').textContent = 'Qty must be more than 0.';
     if (q === num(FBI.line.qty)) return $('fiErr').textContent = 'The qty is the same as now.';
+    if (FBI.bought > 0 && q < FBI.bought) return $('fiErr').textContent = 'The Field Boy has already bought ' + nfmt(FBI.bought) + ', so the qty cannot be less than that.';
     FBI.qty = q;
   }
   FBI.rem = rem;
   closeSheet('fbItemSheet');
   PIN_MODE = 'fbitem';
-  $('pinSub').textContent = (del ? 'Delete ' + (FBI.line.item || 'this item') : 'Change ' + (FBI.line.item || 'this item') + ' to ' + nfmt(FBI.qty) + ' ' + (FBI.line.uom || ''))
+  $('pinSub').textContent = (FBI.act === 'CLOSE' ? 'Stop buying the rest of ' + (FBI.line.item || 'this item') : del ? 'Delete ' + (FBI.line.item || 'this item') : 'Change ' + (FBI.line.item || 'this item') + ' to ' + nfmt(FBI.qty) + ' ' + (FBI.line.uom || ''))
     + '. Your own login PIN signs this change.';
   $('pinIn').value = ''; $('pinErr').textContent = ''; openSheet('pinSheet'); setTimeout(() => $('pinIn').focus(), 50);
 }
@@ -920,7 +946,8 @@ async function submitFbItem() {
   closeSheet('pinSheet');
   const reqNo = FBI.req, d = res.data; FBI = null;
   await load(false); if (DATA.some(p => p.reqNo === reqNo)) openDetail(reqNo);
-  message('Saved', d.action === 'DELETE' ? `<b>${esc(d.item)}</b> is taken off the request.`
+  message('Saved', d.action === 'CLOSE' ? `<b>${esc(d.item)}</b>: the rest is stopped. The request for it is now <b>${nfmt(d.to)}</b> (was ${nfmt(d.from)}).`
+    : d.action === 'DELETE' ? `<b>${esc(d.item)}</b> is taken off the request.`
     : `<b>${esc(d.item)}</b>: qty changed from ${nfmt(d.from)} to <b>${nfmt(d.to)}</b>.${d.backToFieldBoy ? ' It has gone back to the Field Boy to send again.' : ''}`, false);
 }
 // Tracking line of a Field Boy PR: raised, each send, each decision, store entries, confirm.
@@ -936,6 +963,8 @@ function fbTimeline(pr) {
     // One item taken off / its qty changed (by you here, or from the ERP's PO desk).
     else if (h.ev === 'CANCELLED') add(h.at, 'bad', (h.wholePr ? 'PR cancelled (only item): ' : 'Item cancelled: ') + esc((h.items || []).join(', ')), 'by ' + esc(h.by || ''), (h.qty != null ? nfmt(h.qty) + ' ' + esc(h.uom || '') : '') + q(h.remarks));
     else if (h.ev === 'DELETED') add(h.at, 'bad', 'Item deleted: ' + esc((h.items || []).join(', ')), 'by ' + esc(h.by || ''), (h.qty != null ? nfmt(h.qty) + ' ' + esc(h.uom || '') : '') + q(h.remarks));
+    else if (h.ev === 'CLOSED') add(h.at, 'bad', 'Rest stopped: ' + esc((h.items || []).join(', ')), 'by ' + esc(h.by || 'Admin') + (h.forRequester ? ' for ' + esc(h.forRequester) : ''),
+      `${nfmt(h.from)} → <b>${nfmt(h.to)}</b> ${esc(h.uom || '')}` + q(h.remarks));
     else if (h.ev === 'QTY') add(h.at, 'me', 'Qty changed: ' + esc((h.items || []).join(', ')), 'by ' + esc(h.by || 'you'),
       `${nfmt(h.from)} → <b>${nfmt(h.to)}</b> ${esc(h.uom || '')}${h.wasSent ? ' · <span class="muted">sent back to the Field Boy to send again</span>' : ''}` + q(h.remarks));
   });
@@ -1057,6 +1086,7 @@ function fbrMrItems_(pr) {
     const refs = (pr.fbr.ref || {})[l.lineId] || [], can = !l.locked && !['FB_DONE', 'CONFIRMED', 'ISSUE', 'REJECTED'].includes(pr.state);
     const rounds = (pr.fbr.rounds || []).filter(r => r.lineId === l.lineId);
     return `<div class="fbr-mi"><div class="fbr-mi-h"><b>${esc(l.itemName || '-')}</b><span class="muted">Asked ${nfmt(l.ordered)} ${esc(l.uom || '')} · Bought ${nfmt(l.purchased)} · Received ${nfmt(l.received)} · Pending ${nfmt(l.pending)}</span></div>
+      ${fbrAdminBtns_(pr, l)}
       <div class="fbr-mi-ref"><span class="muted" style="font-size:11.5px;font-weight:700">Your reference photos</span>
         ${refs.map(p => `<span class="fbr-rf"><img src="${esc(p.url)}" alt="" onclick="window.open(this.src,'_blank')">${can ? `<button title="Delete" data-fbr-ref-del="${esc(p.id)}" onclick="fbrMrRefDel_('${esc(p.id)}')">✕</button>` : ''}</span>`).join('')}
         ${can && refs.length < 3 ? `<button class="cedit" data-fbr-ref-add="${esc(l.lineId)}" onclick="fbrMrPick_('${esc(l.lineId)}')">+ Reference photo</button>` : ''}
@@ -1070,6 +1100,16 @@ function fbrMrItems_(pr) {
         + '</tbody></table></div>' : ''}</div>`;
   }).join('');
   return `<div class="sec"><h3>Items</h3>${rows || '<div class="muted" style="padding:12px">No items listed.</div>'}</div>`;
+}
+// Admin only: ✎ Qty, ⛔ Stop the rest (when something is still to be bought), ✕ Delete. The server checks every rule again.
+function fbrAdminBtns_(pr, l) {
+  if (!isAdminMe_() || !fbItemEditable(pr)) return '';
+  const bought = Math.max(num(l.purchased), num(l.received)), more = num(l.ordered) > bought, many = ((pr.fbr && pr.fbr.lines) || []).length > 1, id = esc(l.lineId);
+  return '<div style="display:flex;gap:6px;margin:6px 0 2px;flex-wrap:wrap" data-admin-item="' + id + '">'
+    + '<button class="cedit" data-fbi="QTY" onclick="openFbItem(\'' + id + '\',\'QTY\')">✎ Qty</button>'
+    + (more && bought > 0 ? '<button class="cedit" data-fbi="CLOSE" style="border-color:#fde68a;background:#fffbeb;color:#92400e" onclick="openFbItem(\'' + id + '\',\'CLOSE\')">⛔ Stop the rest</button>' : '')
+    + (many ? '<button class="cedit" data-fbi="DELETE" style="border-color:#fecaca;background:#fef2f2;color:#b91c1c" onclick="openFbItem(\'' + id + '\',\'DELETE\')">✕ Delete</button>' : '')
+    + '</div>';
 }
 function fbrMrPick_(lineId) {
   const inp = document.createElement('input');
@@ -1125,6 +1165,12 @@ function fbrMrStage_(pr) {
 
 // What the user can (or cannot yet) do, said plainly at the top.
 function actionBox(pr) {
+  if (pr.adminView) {
+    const st = STATE[pr.state] || { label: pr.state || '' };
+    if (isFb(pr) && pr.fbr) { const c = fbrMrCount_(pr), w = (pr.fbr.rounds || []).filter(r => r.status === 'SENT').length;
+      return '<div class="note n-blue"><b>' + esc(st.label) + '.</b> ' + c.approved + '/' + c.total + ' items fully bought and approved' + (w ? ', <b>' + w + ' purchase(s) waiting for the requester’s approval</b>' : '') + '.</div>'; }
+    return '<div class="note n-blue"><b>' + esc(st.label) + '.</b></div>';
+  }
   // Field Boy PR: its own boxes, except Confirm receipt (READY / ISSUE / CONFIRMED), which is the shared one below.
   if (isFb(pr) && !['REJECTED', 'READY', 'ISSUE', 'CONFIRMED'].includes(pr.state)) return pr.fbr ? fbrMrBox_(pr) : fbActionBox(pr);
   const live = (pr.pos || []).filter(LIVE);
@@ -1761,7 +1807,12 @@ async function loadBehalf(auto) {
 const behalfNote = pr => pr && pr.behalf
   ? `<div class="note n-warn"><b>Aap ${esc((pr.behalfOf || {}).name || 'requester')}${(pr.behalfOf || {}).empCode ? ' (' + esc(pr.behalfOf.empCode) + ')' : ''} ki taraf se kar rahe hain.</b> Unka app login nahi hai. Photo dekh kar hi approve karein; record me aapka naam aur unka naam dono likhe jayenge.</div>`
   : '';
-// auto = the 5-second data sync: silent, and the list is redrawn only when something changed
+/* ADMIN VIEW (All requests): somebody else's request, shown to the Admin. Look and change a Field Boy item, but never sign for
+   the requester: Approve / Send back / Confirm receipt stay theirs. */
+const adminNote = pr => pr && pr.adminView
+  ? '<div class="note n-blue"><b>Admin view: ' + esc((pr.behalfOf || {}).name || 'requester') + ((pr.behalfOf || {}).empCode ? ' (' + esc(pr.behalfOf.empCode) + ')' : '') + '’s request.</b>'
+    + (isFb(pr) ? ' You can change the qty of an item, stop the rest of it, or delete it, under <b>Items</b> below. It is recorded as done by you.' : ' You can see everything here; only the requester confirms receipt.') + '</div>'
+  : '';
 /* SPEED (2026-12-22): mr_my_requests builds every PR with its POs / receipts on the server (about 8 ms a PR, 1.5 - 4 s for
    a requester with 200 PRs, and the page asked every 5 s). So: (1) the three reads run TOGETHER, (2) the last answer is
    kept on this phone (CACHE) and drawn at once while the fresh one is read, (3) a first visit with no cache asks for the
@@ -1782,35 +1833,153 @@ function cacheLoad_() {
   } catch (e) { return null; }
 }
 let PARTIAL = false;   // the list on screen is the first page only
-async function load(showSkel, auto, limit) {
+/* ── THE SLOW OPEN (01-01-2027, sql/MY_REQUESTS_ADMIN_SPEED_MIGRATION.sql) ────────────────────────────
+   mr_behalf_list (Store Incharge / Admin) took 7.5 - 9.4 s on the server and anon stops a query at 3 s, so the page sat
+   ~7 s on "loading" (3 s, a retry after 1.2 s, 3 s again) for nothing, and the behalf rows never showed. The comment here
+   said "cheap (1 ms)": it was not. The server is fixed by the SQL (0.5 s); the page no longer waits for it either: the
+   own list is drawn first and the behalf rows join when they arrive (behalfLate_). */
+const mergeBehalf_ = own => { const mine = new Set(own.map(p => p.reqNo)); return own.concat(BEHALF.filter(p => !mine.has(p.reqNo))); };
+let OWN = [], BEHALF_SIG = '[]', BEHALF_BUSY = false, TAB_USER = false;
+function behalfLate_(auto) {
+  if (BEHALF_BUSY || SCOPE !== 'MINE') return;
+  BEHALF_BUSY = true;
+  loadBehalf(auto).then(async b => {
+    if (SCOPE !== 'MINE') return;
+    const sig = JSON.stringify(b);
+    if (sig === BEHALF_SIG) return;
+    BEHALF_SIG = sig;
+    await fbrMrLoad_(b);                        // the rounds of the behalf Field Boy PRs
+    if (SCOPE !== 'MINE') return;
+    DATA = mergeBehalf_(OWN);
+    // the tab was chosen by the page (not by the user) before these rows existed: "Needs your action" wins, as it always did
+    if (!TAB_USER && DATA.some(p => (STATE[p.state] || {}).tab === 'action')) TAB = 'action';
+    renderTabs(); renderList();
+  }).catch(() => { }).finally(() => { BEHALF_BUSY = false; });
+}
+
+/* ── ADMIN: All requests / My requests only ──────────────────────────────────────────────────────────
+   The Admin sees every requester's PR (mr_my_requests p_scope 'ALL'), one PAGE at a time (a PR costs ~10 ms to build and
+   anon stops at 3 s), searched on the server (p_q) before anything is built. Kept per device. A server without the SQL,
+   or a login that is no longer an Admin, falls back to the own list and says so. */
+let SCOPE = 'MINE', SC_TOTAL = 0, SC_NEXT = 0, SEARCH_Q = '', SC_NOTE = '', SC_TIMER = 0;
+const userKey_ = () => String((USER && (USER.id || USER.emp_code || USER.name)) || '');
+const scopeKey_ = () => 'mr_scope_v1:' + userKey_();
+function scopePref_() { try { return localStorage.getItem(scopeKey_()) || ''; } catch (e) { return ''; } }
+function scopeSave_(v) { try { if (v) localStorage.setItem(scopeKey_(), v); else localStorage.removeItem(scopeKey_()); } catch (e) { } }
+const isAdminMe_ = () => !!(ME && ME.isAdmin);
+function renderScope_() {
+  const box = $('scopeBar'); if (!box) return;
+  if (!isAdminMe_()) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = '';
+  box.innerHTML = '<button class="' + (SCOPE === 'ALL' ? 'on' : '') + '" data-scope="ALL" onclick="scopeSet_(\'ALL\')">All requests</button>'
+    + '<button class="' + (SCOPE === 'MINE' ? 'on' : '') + '" data-scope="MINE" onclick="scopeSet_(\'MINE\')">My requests only</button>';
+}
+function renderMore_() {
+  const box = $('moreBar'); if (!box) return;
+  if (SCOPE !== 'ALL' || TAB === 'items' || (!DATA.length && !SC_TOTAL)) { box.innerHTML = ''; return; }
+  const left = Math.max(0, SC_TOTAL - SC_NEXT);
+  box.innerHTML = '<span>Showing ' + DATA.length + ' of ' + SC_TOTAL + ' request' + (SC_TOTAL === 1 ? '' : 's') + (SEARCH_Q ? ' for “' + esc(SEARCH_Q) + '”' : '') + '</span>'
+    + (left > 0 ? '<button id="moreBtn" onclick="loadMore_()">Load more (' + left + ' left)</button>' : '');
+}
+function scopeSet_(sc) {
+  if (sc === SCOPE || !isAdminMe_()) return;
+  SCOPE = sc; scopeSave_(sc); SEARCH_Q = ''; $('q').value = ''; LOAD_SIG = ''; SC_NOTE = '';
+  try { sessionStorage.setItem('mr_tab', sc === 'ALL' ? 'all' : ''); } catch (e) { }
+  TAB_USER = false; TAB = sc === 'ALL' ? 'all' : 'action';   // 'action' is decided again by load('boot') when it has nothing
+  load('boot');
+}
+function scopeBack_(why, showSkel) {
+  SCOPE = 'MINE'; SEARCH_Q = ''; LOAD_SIG = '';
+  scopeSave_(why === 'NO_MIGRATION' ? '' : 'MINE');
+  SC_NOTE = why === 'NO_MIGRATION'
+    ? '<div class="note n-warn">The <b>All requests</b> view is not switched on in the database yet: the Admin must run <b>sql/MY_REQUESTS_ADMIN_SPEED_MIGRATION.sql</b>. Showing your own requests.</div>' : '';
+  try { sessionStorage.setItem('mr_tab', ''); } catch (e) { }
+  return load(showSkel ? 'boot' : false, false);
+}
+function onSearch_() {
+  renderList();
+  if (SCOPE !== 'ALL') return;
+  clearTimeout(SC_TIMER);
+  SC_TIMER = setTimeout(() => { const q = $('q').value.trim(); if (q !== SEARCH_Q) { SEARCH_Q = q; loadAll_(false, false); } }, 400);
+}
+async function fetchOne_(reqNo) {
+  const r = await rpc('mr_my_requests', { p_scope: 'ALL', p_limit: 5, p_offset: 0, p_q: reqNo });
+  return r.ok ? ((r.data.requests || []).find(p => p.reqNo === reqNo) || null) : null;
+}
+async function loadAll_(showSkel, auto) {
+  PARTIAL = false;
   if (showSkel) $('list').innerHTML = '<div class="skel"></div><div class="skel"></div>';
-  const [res, behalf0] = await Promise.all([
+  const args = { p_scope: 'ALL', p_limit: FIRST_PAGE, p_offset: 0 };
+  if (SEARCH_Q) args.p_q = SEARCH_Q;
+  const [res] = await Promise.all([rpc('mr_my_requests', args), sirLoad_()]);
+  if (SCOPE !== 'ALL') return;                 // the switch was pressed meanwhile
+  if (!res.ok) {
+    if (auto) return;                          // a failed background read keeps the list on screen
+    if (res.error === 'NOT_ALLOWED' || res.error === 'NO_MIGRATION') return scopeBack_(res.error, !!showSkel);
+    sirButtons_(); $('banner').innerHTML = '<div class="note n-bad">' + errText(res) + '</div>'; $('list').innerHTML = ''; $('tabs').innerHTML = ''; $('moreBar').innerHTML = ''; return;
+  }
+  const me = res.data.me || {};
+  if (!me.isAdmin) return scopeBack_('NOT_ALLOWED', !!showSkel);
+  let rows = res.data.requests || [];
+  // the request open on screen must survive a reload, even when it is on a later page
+  if (OPEN && !rows.some(p => p.reqNo === OPEN)) { const one = await fetchOne_(OPEN); if (one) rows = rows.concat([one]); }
+  const fbrSig = await fbrMrLoad_(rows);
+  const sig = JSON.stringify([res.data, fbrSig, SIR, SIR_ON, SEARCH_Q]);
+  if (auto && sig === LOAD_SIG) return;
+  LOAD_SIG = sig;
+  ME = me; SC_TOTAL = res.data.total || 0;
+  // the timer re-reads only the newest page and keeps the rows the Admin has already paged down to
+  DATA = auto ? rows.concat(DATA.filter(p => !rows.some(r => r.reqNo === p.reqNo))) : rows;
+  if (!auto) SC_NEXT = (res.data.requests || []).length;
+  FBDEC = { req: null, d: {} };
+  $('banner').innerHTML = '';
+  $('who').textContent = (me.name || '') + ' · ' + (me.empCode || '');
+  if (showSkel === 'boot') { let k = null; try { k = sessionStorage.getItem('mr_tab'); } catch (e) { } TAB = k || 'all'; TAB_USER = !!k; }
+  sirButtons_(); renderScope_(); renderTabs(); renderList();
+}
+async function loadMore_() {
+  const b = $('moreBtn'); if (b) { b.disabled = true; b.textContent = 'Loading…'; }
+  const args = { p_scope: 'ALL', p_limit: FIRST_PAGE, p_offset: SC_NEXT };
+  if (SEARCH_Q) args.p_q = SEARCH_Q;
+  const res = await rpc('mr_my_requests', args);
+  if (SCOPE !== 'ALL') return;
+  if (!res.ok) { renderMore_(); return message('Not loaded', errText(res), true); }
+  const got = res.data.requests || [], rows = got.filter(p => !DATA.some(d => d.reqNo === p.reqNo));
+  await fbrMrLoad_(rows);
+  DATA = DATA.concat(rows); SC_NEXT += got.length; SC_TOTAL = res.data.total || SC_TOTAL;
+  renderTabs(); renderList();
+}
+
+// auto = the 5-second data sync: silent, and the list is redrawn only when something changed
+async function load(showSkel, auto, limit) {
+  if (SCOPE === 'ALL') return loadAll_(showSkel, auto);
+  if (showSkel) $('list').innerHTML = '<div class="skel"></div><div class="skel"></div>';
+  const [res] = await Promise.all([
     rpc('mr_my_requests', limit ? { p_limit: limit } : undefined),
-    loadBehalf(auto),                  // cheap (1 ms): read beside the own list, ignored below when the own list fails
     sirLoad_()                         // STORE ITEM REQUESTS: own sends (Item Requests tab)
   ]);
+  if (SCOPE !== 'MINE') return;        // the All / My switch was pressed meanwhile
   if (auto && !res.ok) return;   // a failed background read keeps the list on screen
-  const behalf = res.ok ? behalf0 : [];
-  if (!res.ok) { sirButtons_(); $('banner').innerHTML = `<div class="note n-bad">${errText(res)}</div>`; $('list').innerHTML = ''; $('tabs').innerHTML = ''; return; }
-  const own = res.data.requests || [], mine = new Set(own.map(p => p.reqNo));
-  const all = own.concat(behalf.filter(p => !mine.has(p.reqNo)));
-  const fbrSig = await fbrMrLoad_(all);   // FIELD BOY ROUNDS: the rounds of the Field Boy PRs, on each PR as pr.fbr
-  const sig = JSON.stringify([res.data, behalf, fbrSig, SIR, SIR_ON]);
+  if (!res.ok) { sirButtons_(); $('banner').innerHTML = '<div class="note n-bad">' + errText(res) + '</div>'; $('list').innerHTML = ''; $('tabs').innerHTML = ''; $('moreBar').innerHTML = ''; return; }
+  const own = res.data.requests || [];
+  OWN = own;
+  const fbrSig = await fbrMrLoad_(mergeBehalf_(own));   // FIELD BOY ROUNDS: the rounds of the Field Boy PRs, on each PR as pr.fbr
+  const sig = JSON.stringify([res.data, fbrSig, SIR, SIR_ON]);   // the behalf rows have their own late read (behalfLate_)
   PARTIAL = !!limit && own.length >= limit;
-  if ((auto || CACHE_SHOWN) && sig === LOAD_SIG) { CACHE_SHOWN = false; if (!PARTIAL) cacheSave_(); return; }
+  if ((auto || CACHE_SHOWN) && sig === LOAD_SIG) { CACHE_SHOWN = false; if (!PARTIAL) cacheSave_(); behalfLate_(auto); return; }
   CACHE_SHOWN = false;
   LOAD_SIG = sig;
-  $('banner').innerHTML = '';
-  DATA = all;
+  $('banner').innerHTML = SC_NOTE;
+  DATA = mergeBehalf_(own);
   confOverlay_();   // a confirmation still being saved stays "Confirmed"
   ME = res.data.me || null;
   FBDEC = { req: null, d: {} };   // fresh data, fresh choices (an item may have changed meanwhile)
   $('who').textContent = (res.data.me.name || '') + ' · ' + (res.data.me.empCode || '');
   // Open on the tab that has something; "Needs your action" first.
-  if (showSkel === 'boot') { let k = null; try { k = sessionStorage.getItem('mr_tab'); } catch (e) {} TAB = k || (DATA.some(p => (STATE[p.state] || {}).tab === 'action') ? 'action' : 'progress'); }
-  sirButtons_();
-  renderTabs(); renderList();
+  if (showSkel === 'boot') { let k = null; try { k = sessionStorage.getItem('mr_tab'); } catch (e) {} TAB = k || (DATA.some(p => (STATE[p.state] || {}).tab === 'action') ? 'action' : 'progress'); TAB_USER = !!k; }
+  sirButtons_(); renderScope_(); renderTabs(); renderList();
   if (!PARTIAL) cacheSave_();
+  behalfLate_(auto);
 }
 let CACHE_SHOWN = false, BG_FULL = false;
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { ['msgSheet', 'pinSheet', 'confirmSheet', 'fbItemSheet'].forEach(closeSheet); } });
@@ -1820,20 +1989,38 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') { ['msgSheet
   try {
     $('who').textContent = USER.name || '';
     const h = decodeURIComponent(location.hash.slice(1));
-    const openHash = () => { if (h && !OPEN && DATA.some(p => p.reqNo === h)) openDetail(h); };
-    const c = cacheLoad_();
-    if (c) {   // what was on screen last time, drawn at once; the fresh read below replaces it only if something changed
-      DATA = c.data; ME = c.me; SIR = c.sir || []; SIR_ON = c.sirOn; LOAD_SIG = c.sig || ''; CACHE_SHOWN = true;
-      $('who').textContent = (ME.name || '') + ' · ' + (ME.empCode || '');
-      let k = null; try { k = sessionStorage.getItem('mr_tab'); } catch (e) { }
-      TAB = k || (DATA.some(p => (STATE[p.state] || {}).tab === 'action') ? 'action' : 'progress');
-      sirButtons_(); renderTabs(); renderList(); openHash();
-      await load(false, false);
+    // a request named in the link may sit on a later page of the Admin's list: ask for that one alone
+    const openHash = async () => {
+      if (!h || OPEN) return;
+      if (!DATA.some(p => p.reqNo === h) && SCOPE === 'ALL') { const one = await fetchOne_(h); if (one && !DATA.some(p => p.reqNo === h)) { await fbrMrLoad_([one]); DATA.push(one); renderTabs(); renderList(); } }
+      if (DATA.some(p => p.reqNo === h)) openDetail(h);
+    };
+    const pref = scopePref_();   // 'ALL' / 'MINE' = the Admin's own choice on this device, '' = never chosen
+    if (pref === 'ALL') {        // the Admin left it on All requests: no device cache (it holds only their own list)
+      SCOPE = 'ALL';
+      await load('boot');
     } else {
-      await load('boot', false, FIRST_PAGE);   // newest PRs first: a heavy requester sees something in well under a second
+      const c = cacheLoad_();
+      if (c) {   // what was on screen last time, drawn at once; the fresh read below replaces it only if something changed
+        OWN = c.data.filter(p => !p.behalf); BEHALF = c.data.filter(p => p.behalf); BEHALF_SIG = JSON.stringify(BEHALF);
+        DATA = c.data; ME = c.me; SIR = c.sir || []; SIR_ON = c.sirOn; LOAD_SIG = c.sig || ''; CACHE_SHOWN = true;
+        $('who').textContent = (ME.name || '') + ' · ' + (ME.empCode || '');
+        let k = null; try { k = sessionStorage.getItem('mr_tab'); } catch (e) { }
+        TAB = k || (DATA.some(p => (STATE[p.state] || {}).tab === 'action') ? 'action' : 'progress'); TAB_USER = !!k;
+        sirButtons_(); renderScope_(); renderTabs(); renderList(); openHash();
+        await load(false, false);
+      } else {
+        await load('boot', false, FIRST_PAGE);   // newest PRs first: a heavy requester sees something in well under a second
+      }
+      // an Admin who has never chosen gets All requests; the first read above is what told us who they are
+      if (pref === '' && isAdminMe_() && SCOPE === 'MINE') {
+        scopeSave_('ALL'); SCOPE = 'ALL'; LOAD_SIG = ''; PARTIAL = false;
+        try { sessionStorage.setItem('mr_tab', ''); } catch (e) { }
+        await load('boot');
+      }
     }
-    openHash();
-    if (PARTIAL) { BG_FULL = true; load(false, true).then(openHash).catch(() => { }).finally(() => { BG_FULL = false; }); }   // the rest, in the background
+    await openHash();
+    if (PARTIAL && SCOPE === 'MINE') { BG_FULL = true; load(false, true).then(openHash).catch(() => { }).finally(() => { BG_FULL = false; }); }   // the rest, in the background
   } finally { if (window.sarvSsoPrebootDone) window.sarvSsoPrebootDone(); }
   /* Data sync every 5 s. Never while a request / the PR form / a sheet is open or a box has the cursor:
      load() clears the Field Boy choices (FBDEC) and redraws the list, which would undo what is being done. */
