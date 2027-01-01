@@ -924,6 +924,16 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
    by any open ERP (sarvOwrWorker_). Not for an ISSUE, an edit of a saved Outward, a Transfer or a repeat entry (that one goes
    to the Admin first, DUPLICATE APPROVAL). No SQL = saved at Submit as before (said in a toast). */
 var sarvOwr={noMig:false,replaces:null,busy:false};
+/* STOCK CONDITION (2027-01-01, ../sql/OUTWARD_STOCK_GM_MIGRATION.sql): every Stock item needs stock on hand for an Outward too (it was only
+   the Issue). A NEW Outward that is short is not simply refused: it goes to a GM for approval (the same road as a Non-Returnable
+   one), with the shortage shown to him. sarvOwrShort = the short items of THIS Submit ([{name,stock,want}]) or null. The server works the
+   shortage out itself and lets only a GM-approved save go through short; an Issue, an edit and a Transfer stay hard-blocked. */
+var sarvOwrShort=null;
+// what a stock shortfall does to THIS Submit: 'OK' (nothing short) | 'GM' (a NEW Outward that is not a repeat entry: a GM decides) | 'BLOCK'
+function sarvOwrStockRoute_(entryType,editing,dupHit,noMig,short){
+  if(!short||!short.length)return 'OK';
+  return (String(entryType||'OUTWARD').toUpperCase()==='OUTWARD'&&!editing&&!dupHit&&!noMig)?'GM':'BLOCK';
+}
 const OWR_ERR={APPROVER_NOT_GM:'The chosen person is not an active GM any more.',TOO_MANY_PHOTOS:'At most 20 photos can be sent.',PHOTO_INVALID:'One of the photos is too big or not a photo. Remove it and attach it again.',
   NO_SESSION:'Your login has ended: log in again.',NOT_ALLOWED:'You are not allowed to do that.',WRONG_PIN:'Incorrect PIN',TOO_MANY_ATTEMPTS:'Too many wrong PINs. Wait 15 minutes.',
   NOT_APPROVED:'It is not approved (any more).',NOT_REJECTED:'It is not rejected any more.',NOT_CONFIRMABLE:'Nothing to confirm on it now.'};
@@ -942,21 +952,23 @@ async function owrRpc_(fn,args){
 function sarvOwrNeeded_(){
   if(sarvEditingOutwardId)return false;
   if(String(pVal('outEntryTypeSelect')||'OUTWARD').toUpperCase()!=='OUTWARD')return false;
+  if(sarvOwrShort&&sarvOwrShort.length)return true;   // short of stock: the GM decides
   return /^\s*non[\s-]*returnable\s*$/i.test(pVal('outNatureOfDispatch')||'');
 }
 // the GM picker: {id,name} | 'NOMIG' (no SQL: save as before) | null (cancelled / nobody to choose)
-async function sarvOwrChooseGm_(){
+async function sarvOwrChooseGm_(short){
+  const sh=(short&&short.length)?short:null;
   let list;
   try{list=(await owrRpc_('owr_approvers',{})).rows||[];}
   catch(e){
     if(e.code==='NO_MIGRATION'){showToast('GM approval for Non-Returnable is not set up on the server (../sql/OUTWARD_GM_APPROVAL_MIGRATION.sql): saved at once as before.','warn');return 'NOMIG';}
     showToast('The GM list could not be read ('+escText(e.message||e)+'). Nothing was saved.','error');return null;
   }
-  if(!list.length){alert('A NON-RETURNABLE Outward needs a GM\'s approval, but no active login has the GM role.\n\nAsk the Admin (Admin Panel › Users / Employee Roles). Nothing was saved.');return null;}
+  if(!list.length){alert((sh?'This Outward takes a Stock item below zero, so':'A NON-RETURNABLE Outward')+' needs a GM\'s approval, but no active login has the GM role.\n\nAsk the Admin (Admin Panel › Users / Employee Roles). Nothing was saved.');return null;}
   return await new Promise(resolve=>{
     const ov=document.createElement('div');ov.className='sarv-ov';
     ov.innerHTML='<div class="card" style="max-width:440px;"><div class="hd">Send for GM approval</div><div class="bd">'
-      +'<div style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.45;">A <b>Non-Returnable</b> Outward is saved only after a GM approves it. It goes now under a temporary <b>Token No.</b>; the GM can change the items, reject, approve (you then do the Final Submit from the <b>Gate Entry Board</b>) or submit it at once.</div>'
+      +'<div style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.45;">'+(sh?('<b>Stock is short</b>: '+sh.map(x=>escText(x.name)+' (stock '+nNum_(x.stock)+', going out '+nNum_(x.want)+')').join('; ')+'. An Outward that takes a Stock item below zero is saved only after a GM approves it.'):'A <b>Non-Returnable</b> Outward is saved only after a GM approves it.')+' It goes now under a temporary <b>Token No.</b>; the GM can change the items, reject, approve (you then do the Final Submit from the <b>Gate Entry Board</b>) or submit it at once.</div>'
       +'<div class="err" data-f="err"></div>'
       +'<div class="fg"><label>Whom to approve <span class="req">*</span></label><select data-f="gm"><option value="">-- Choose the GM --</option>'
       +list.map(u=>'<option value="'+escText(u.id)+'">'+escText(u.name)+(u.emp?' ('+escText(u.emp)+')':'')+(u.designation?' · '+escText(u.designation):'')+'</option>').join('')+'</select></div>'
@@ -29025,14 +29037,22 @@ let PR_TEAL=[13,92,83];
    // they are excluded from the stock check — otherwise the entry would be
    // counted against itself and every re-save would look short.
    const outEditId=sarvEditingOutwardId, outEditNo=sarvEditingOutwardNo;
-   // Entry Type OUTWARD is allowed to go out whatever the balance — even if it
-   // takes the item's Bal Qty negative. Only ISSUE is held to stock on hand.
-   if(pVal('outEntryTypeSelect')!=='OUTWARD')try{
+   /* STOCK CONDITION: a Stock item needs stock on hand for an OUTWARD as well as an ISSUE (Non-Stock items are skipped inside
+      outwardStockShortfalls). An ISSUE, an edit of a saved Outward and a repeat entry that is short are stopped here. A NEW Outward
+      that is short may still go, with a GM's approval: it is marked here and sent to the GM below (sarvOwrShort). */
+   sarvOwrShort=null;
+   try{
      const short=await outwardStockShortfalls(rows,outEditId);
-     if(short.length){
-       showOutStockWarning(short);
-       showToast(''+short.map(s=>escText(s.name)+': STOCK QTY '+nNum_(s.stock)+' &lt; OUT QTY '+nNum_(s.want)).join('<br>')+'<br><b>PLEASE INWARD FIRST</b>','error');
-       return;
+     const route=sarvOwrStockRoute_(pVal('outEntryTypeSelect'),outEditId,sarvDupHit,sarvOwr.noMig,short);
+     if(route!=='OK'){
+       if(route==='GM'){
+         sarvOwrShort=short;
+         showOutStockWarning(null);
+       }else{
+         showOutStockWarning(short);
+         showToast(''+short.map(s=>escText(s.name)+': STOCK QTY '+nNum_(s.stock)+' &lt; OUT QTY '+nNum_(s.want)).join('<br>')+'<br><b>PLEASE INWARD FIRST</b>','error');
+         return;
+       }
      }
    }catch(e){
      // A stock lookup that can't run must not silently allow the dispatch.
@@ -29065,8 +29085,16 @@ let PR_TEAL=[13,92,83];
    // OUTWARD · GM APPROVAL: a NEW Non-Returnable Outward goes to the GM chosen here (a repeat entry goes to the Admin first)
    let owrGm=null;
    if(!issSup&&!sarvDupHit&&sarvOwrNeeded_()){
-     owrGm=await sarvOwrChooseGm_();
-     if(owrGm==='NOMIG')owrGm=null;else if(!owrGm)return;
+     owrGm=await sarvOwrChooseGm_(sarvOwrShort);
+     if(owrGm==='NOMIG'){
+       // no GM approval on the server: a short Outward cannot be saved (the stock rule has no other door)
+       if(sarvOwrShort&&sarvOwrShort.length){
+         showOutStockWarning(sarvOwrShort);
+         showToast(sarvOwrShort.map(s=>escText(s.name)+': STOCK QTY '+nNum_(s.stock)+' &lt; OUT QTY '+nNum_(s.want)).join('<br>')+'<br><b>PLEASE INWARD FIRST</b>','error');
+         return;
+       }
+       owrGm=null;
+     }else if(!owrGm)return;
    }
    // The submitter's own PIN, every time — it is also what signs the PDF. Cancel = nothing saved.
    const outSign=await sarvSubmitPinGate_(outEditId?('Update '+outEditNo):issSup?'Send Issue for approval':owrGm?('Send to '+owrGm.name+' for approval'):('Submit '+(pVal('outEntryTypeSelect')||'Outward')));
@@ -42507,6 +42535,7 @@ function gbOwrItems_(store,out){
   (GB.owr||[]).forEach(r=>{
     const st=r.status, lines=[r.items||'',(r.nature||'')+(r.receiver?' · Receiver '+r.receiver:''),'Sent by '+(r.requestedBy||'-')+' · '+inwGateDmyT_(r.requestedAt)+(r.revNo?' · revised '+r.revNo+'x':'')];
     const ed=gbOwrEdits_(r);if(ed)lines.push(ed);
+    if(st!=='SAVED'&&Array.isArray(r.shortStock)&&r.shortStock.length)lines.push('SHORT STOCK: '+r.shortStock.map(x=>x.name+' (stock '+nNum_(x.stock)+', going out '+nNum_(x.want)+')').join('; ')+' · needs the GM');
     let pill='',cls='wait',btns='';
     if(st==='PENDING'){pill='Waiting for GM '+(r.approver||'-');if(r.error)lines.push('Last try not saved: '+r.error);}
     else if(st==='REJECTED'){pill='Rejected by '+(r.decidedBy||'-')+': '+(r.reason||'');cls='bad';

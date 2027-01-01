@@ -147,12 +147,20 @@
   });
 
   function openList() { if (locked()) return; if (!SHEET || SHEET.kind !== 'list') openSheet('list'); renderList(); refresh(); }
+  /* STOCK SHORT (sql/OUTWARD_STOCK_GM_MIGRATION.sql): the items of this request that take a Stock item below zero, as the server worked
+     them out. The GM sees it before approving: his approval is what lets the Outward go out short. */
+  function shortList(r) { return (r && r.shortStock && r.shortStock.length) ? r.shortStock : []; }
+  function shortHtml(r) {
+    var l = shortList(r); if (!l.length) return '';
+    return '<div class="lv-group">' + kv('Stock is short', '<span style="color:#dc2626;font-weight:700">' + l.map(function (x) { return esc(x.name) + ': stock ' + esc(num(x.stock)) + ', going out ' + esc(num(x.want)); }).join('<br>') + '</span>')
+      + kv('Your approval', 'lets this Outward go out although the stock is short. Lower the Qty below to what is in stock, or Reject it.') + '</div>';
+  }
   function rowHtml(r) {
     var st = STATUS[r.status] || [r.status, 'gr'];
     return '<button class="lv-row" data-id="' + esc(r.id) + '"><span class="lv-av' + (r.status === 'REJECTED' ? ' r' : '') + '">O</span>'
       + '<span class="lv-tx"><b>' + esc(r.tokenNo) + ' · ' + esc(r.party || '-') + '</b><small>' + esc((r.requestedBy || '-') + ' · ' + (r.store || '') + ' · ' + when(r.requestedAt)) + '</small>'
       + '<small class="l2">' + esc(r.items || '') + '</small><span class="lv-chips"><span class="lv-chip ' + st[1] + '">' + esc(st[0]) + (r.docNo ? ' ' + esc(r.docNo) : '') + '</span>'
-      + (r.revNo ? '<span class="lv-chip">Revised ' + esc(r.revNo) + '</span>' : '') + (r.edits ? '<span class="lv-chip">Edited</span>' : '') + '</span></span>'
+      + (shortList(r).length ? '<span class="lv-chip" style="background:#fee2e2;color:#b91c1c">Short stock</span>' : '') + (r.revNo ? '<span class="lv-chip">Revised ' + esc(r.revNo) + '</span>' : '') + (r.edits ? '<span class="lv-chip">Edited</span>' : '') + '</span></span>'
       + '<span class="lv-chev">' + IC.chev + '</span></button>';
   }
   function renderList() {
@@ -202,6 +210,7 @@
     var photos = (DET.photos || []).filter(function (p) { return p && p.dataUrl; });
     var h = '<div class="ls-nav"><button class="ls-back lv-back">' + IC.back + ' Requests</button></div>'
       + '<div class="ls-title">' + esc(r.tokenNo) + '</div><p class="ls-sub">Token No. · ' + esc(r.store) + ' · asked by <b>' + esc(r.requestedBy || '-') + '</b> · ' + esc(when(r.requestedAt)) + ' · <b>' + esc(st[0]) + '</b></p>'
+      + shortHtml(r)
       + (r.error ? '<div class="lv-group">' + kv('Last try', '<span style="color:#dc2626">' + esc(saveWhy(r.error)) + '</span>') + '</div>' : '')
       + '<div class="lv-group">' + kv('Party', esc(h0.party_name || r.party || '')) + kv('Location', esc(h0.location || '')) + kv('Nature of Dispatch', esc(h0.nature_of_dispatch || ''))
       + kv('Date', esc(h0.outward_date || r.date || '')) + kv('Receiver', esc([h0.receiver_name, h0.receiver_emp_code].filter(Boolean).join(' · '))) + kv('Department', esc(h0.receiver_department || ''))

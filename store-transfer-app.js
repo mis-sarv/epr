@@ -357,7 +357,7 @@
       var have = pNum(ST.stock[r.it.id]) + pNum((d.own || {})[r.it.id]), all = d.rows.reduce(function (a, x) { return a + (x.it.id === r.it.id ? pNum(x.qty) : 0); }, 0), after = have - all;
       return '<button type="button" class="item" data-edit="' + i + '"><span class="qty">' + esc(nNum_(r.qty)) + ' ' + esc(r.it.uom || '') + '</span><b>' + esc(r.it.name) + '</b>'
         + '<div class="sub">' + esc(itemSub2(r.it)) + (r.fab ? ' · Lot ' + esc(r.lot) : '') + (!r.fab && r.mach ? ' · Machine ' + esc(mchLab(r.mach)) : '') + (r.wt > 0 ? ' · Wt ' + esc(nNum_(r.wt)) + ' ' + esc(r.wu) : '') + '</div>'
-        + (ST.stockOk ? '<div class="stk">Stock in ' + esc(lab(from)) + ': <b>' + esc(nNum_(have)) + '</b> → after this entry: <b class="' + (after < 0 ? 'neg' : '') + '">' + esc(nNum_(+after.toFixed(4))) + '</b></div>' : '') + '</button>';
+        + (ST.stockOk ? '<div class="stk">Stock in ' + esc(lab(from)) + ': <b>' + esc(nNum_(have)) + '</b> → after this entry: <b class="' + (after < 0 && sarvItemStocked_(r.it) ? 'neg' : '') + '">' + esc(nNum_(+after.toFixed(4))) + '</b></div>' : '') + '</button>';
     }).join('');
     var g = d.gate, gateCard = g
       ? '<div class="sec">Gate Out entry</div><div class="grp"><div class="item"><b>' + esc(g.no) + '</b> · ' + esc(g.party || '') + '<div class="sub">' + esc([g.items ? g.items + (g.qty ? ' (Qty ' + g.qty + ')' : '') : '', g.vehicle ? 'Vehicle ' + g.vehicle : '', g.driver ? 'Driver ' + g.driver : '', g.person ? 'Person ' + g.person : ''].filter(Boolean).join(' · ')) + '</div>'
@@ -383,7 +383,7 @@
       + '<div class="sec">Remarks</div><div class="grp"><label class="row stack"><textarea class="v" id="fRem" rows="2" placeholder="Optional">' + esc(d.rem) + '</textarea></label></div>'
       + '<div class="err" id="err"></div>'
       + '<button type="button" class="btn" data-submit="1" id="subBtn">' + (ed ? 'Update ' + esc(d.editNo) : 'Submit Transfer') + '</button>'
-      + '<div class="sec f" style="margin-top:10px">The number above is the Store Gate Pass No. the gates use. ' + esc(lab(to)) + ' receives it afterwards from the Receive tab. No stock condition: the figures are shown for information.</div>';
+      + '<div class="sec f" style="margin-top:10px">The number above is the Store Gate Pass No. the gates use. ' + esc(lab(to)) + ' receives it afterwards from the Receive tab. A Stock item cannot be sent for more than the stock in ' + esc(lab(from)) + ' (a Non-Stock item has no stock check).</div>';
     if ($('gateOff')) $('gateOff').addEventListener('click', function () { d.gate = null; paintSend(); });
     if ($('edOff')) $('edOff').addEventListener('click', function () { if (!confirm('Stop editing ' + d.editNo + '? Nothing is changed.')) return; ST.d = newDraft(); go('send', true); });
     $('fInv').addEventListener('input', function () { d.inv = $('fInv').value.toUpperCase(); d.invAuto = false; });
@@ -602,7 +602,7 @@
       var it = cur.it, have = it ? pNum(ST.stock[it.id]) : 0, q = pNum(cur.qty);
       rec.body.innerHTML = '<div class="grp" style="margin-top:8px">'
         + '<button type="button" class="row req" id="iPick"><span class="l">Item</span><span class="v ' + (it ? 'set' : '') + '">' + (it ? esc(it.name) : 'Choose') + '</span><span class="chev">›</span></button>'
-        + (it ? '<div class="row stack"><div class="hint">' + esc(itemSub2(it)) + '</div>' + (ST.stockOk ? '<div class="stk">Stock in ' + esc(lab(ST.store)) + ': <b>' + esc(nNum_(have)) + '</b> ' + esc(it.uom || '') + (q > 0 ? ' → after this entry: <b class="' + (have - q < 0 ? 'neg' : '') + '">' + esc(nNum_(+(have - q).toFixed(4))) + '</b>' : '') + '</div>' : '') + '</div>' : '')
+        + (it ? '<div class="row stack"><div class="hint">' + esc(itemSub2(it)) + '</div>' + (ST.stockOk ? '<div class="stk">Stock in ' + esc(lab(ST.store)) + ': <b>' + esc(nNum_(have)) + '</b> ' + esc(it.uom || '') + (q > 0 ? ' → after this entry: <b class="' + (have - q < 0 && sarvItemStocked_(it) ? 'neg' : '') + '">' + esc(nNum_(+(have - q).toFixed(4))) + '</b>' : '') + '</div>' : '') + '</div>' : '')
         + (cur.fab ? '<label class="row req"><span class="l">Lot No.</span><input class="v" id="iLot" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="Required" value="' + esc(cur.lot) + '"></label>' : '')
         + (it && !cur.fab ? '<button type="button" class="row" id="iMach"><span class="l">Machine No.</span><span class="v ' + (cur.mach ? 'set' : '') + '">' + (cur.mach ? esc(mchLab(cur.mach)) : 'Optional') + '</span><span class="chev">›</span></button>' : '')
         + '<label class="row req"><span class="l">Qty' + (it && it.uom ? ' (' + esc(it.uom) + ')' : '') + '</span><input class="v" id="iQty" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="' + esc(cur.qty) + '"></label>'
@@ -626,7 +626,7 @@
       [].forEach.call(rec.body.querySelectorAll('[data-wu]'), function (b) { b.addEventListener('click', function () { cur.wu = b.getAttribute('data-wu'); [].forEach.call(rec.body.querySelectorAll('[data-wu]'), function (x) { x.classList.toggle('on', x === b); }); }); });
       var del = rec.body.querySelector('#iDel'); if (del) del.addEventListener('click', function () { d.rows.splice(idx, 1); closeSheet(rec); paintSend(); });
     }
-    function draw2(rec) { var it = cur.it, have = pNum(ST.stock[it.id]), q = pNum(cur.qty), s = rec.body.querySelector('.stk'); if (s) s.innerHTML = 'Stock in ' + esc(lab(ST.store)) + ': <b>' + esc(nNum_(have)) + '</b> ' + esc(it.uom || '') + (q > 0 ? ' → after this entry: <b class="' + (have - q < 0 ? 'neg' : '') + '">' + esc(nNum_(+(have - q).toFixed(4))) + '</b>' : ''); }
+    function draw2(rec) { var it = cur.it, have = pNum(ST.stock[it.id]), q = pNum(cur.qty), s = rec.body.querySelector('.stk'); if (s) s.innerHTML = 'Stock in ' + esc(lab(ST.store)) + ': <b>' + esc(nNum_(have)) + '</b> ' + esc(it.uom || '') + (q > 0 ? ' → after this entry: <b class="' + (have - q < 0 && sarvItemStocked_(it) ? 'neg' : '') + '">' + esc(nNum_(+(have - q).toFixed(4))) + '</b>' : ''); }
     var rec = openSheet(idx >= 0 ? 'Edit item' : 'Add item', '', {
       right: 'Done', onOk: function (r) {
         var ie = r.body.querySelector('#iErr'), say = function (m) { ie.textContent = m; ie.classList.add('on'); };
@@ -668,6 +668,16 @@
     var emp = d.emp;
     if (!emp) return showErr('Choose the Receiver / Sent by from the Employee list (compulsory).');
     if (!SB_READY) return showErr('Please configure the Supabase URL/key.');
+    /* STOCK CONDITION (2027-01-01): a Stock item cannot go out for more than the stock of the sending store (an item that is
+       already below zero cannot go out at all until an Inward lifts it); a Non-Stock item has no check. The server checks again
+       (store_outward_save, sql/OUTWARD_STOCK_GM_MIGRATION.sql): this only says it before the PIN. */
+    if (ST.stockOk) {
+      var need = {}, its = {};
+      want.forEach(function (x) { need[x.it.id] = (need[x.it.id] || 0) + x.qty; its[x.it.id] = x.it; });
+      var shortL = Object.keys(need).filter(function (id) { return sarvItemStocked_(its[id]) && need[id] > pNum(ST.stock[id]) + pNum((d.own || {})[id]) + 0.000001; })
+        .map(function (id) { return its[id].name + ' (stock ' + nNum_(+(pNum(ST.stock[id]) + pNum((d.own || {})[id])).toFixed(4)) + ', you are sending ' + nNum_(need[id]) + ')'; });
+      if (shortL.length) return showErr('Not enough stock in ' + lab(from) + ': ' + shortL.join('; ') + '. A Stock item cannot be sent for more than the stock: Inward it first (or, if it is not a stock item, make it Non-Stock in the Item Master).');
+    }
     if (!ed && await sarvSaveLostCheck_(KEY_OUT)) return;
     setBusy(true);
     try {
