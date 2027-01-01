@@ -2699,6 +2699,9 @@
                 </div>
 
                 <button class="btn btn-success" id="submitBtn">Submit Inward</button>
+                <!-- SAVE DRAFT (inwDrfSave_ in store-core.js, sql/INWARD_DRAFT_MIGRATION.sql): the whole form kept under a token IDR-n against the gate entry; Fetch Data of that gate entry offers it back -->
+                <button type="button" class="btn" id="inwDrfBtn" onclick="inwDrfSave_()" style="width:100%;margin-top:8px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-weight:800;">Save Draft</button>
+                <div id="inwDrfStrip" style="display:none;margin-top:6px;padding:6px 10px;border-radius:8px;background:#fffbeb;color:#92400e;font-size:11.5px;border:1px solid #fcd34d;"></div>
                 <!-- DEBIT NOTE (inwDebitOpen_ in store-core.js, sql/INWARD_DEBIT_NOTE_MIGRATION.sql): the Store's debit against the supplier, made with this entry -->
                 <button type="button" class="btn" id="inwDebitBtn" onclick="inwDebitOpen_()" style="width:100%;margin-top:8px;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;font-weight:800;">Debit Note</button>
                 <div id="inwDebitSum" style="display:none;margin-top:6px;padding:6px 10px;border-radius:8px;background:#fef2f2;color:#991b1b;font-size:11.5px;font-weight:700;"></div>
@@ -4393,7 +4396,7 @@
 <script src="fabric-fields.js?v=20261218h"></script>
 <script src="brand-fields.js?v=20261218a"></script>
 <script src="packing-slip-style.js?v=20261224a"></script>
-<script src="store-core.js?v=20270101b"></script>
+<script src="store-core.js?v=20270101d"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase

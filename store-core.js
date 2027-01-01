@@ -6398,7 +6398,7 @@ async function inwDraftLoad_(id,given){
   if(!d)return showToast('This approved draft was not found in the list. Press Refresh.','warn');
   // MD and Unloader approvals live in different tables, and their ids can clash.
   const src=d._src||'MD', ulOk=!!d._ulOk;
-  const who=src==='INP'?'Store Inward No.':src==='UL'?'Unloader-verified':'MD-approved';
+  const who=src==='INP'?'Store Inward No.':src==='IDR'?'Saved draft':src==='UL'?'Unloader-verified':'MD-approved';
   /* Re-read it before anything is loaded. "Any time later" can be days later:
      in the meantime the same draft may have been booked at another desk, or the
      MD may have changed their mind. */
@@ -6510,11 +6510,11 @@ async function inwDraftLoad_(id,given){
     const sp=docStripParts_(r);if(!sp)return;
     if(Math.abs(pNum(sp.already)-pNum(it.already))>0.001)drift.push(it.name||'-');
   });
-  if(drift.length)
+  if(drift.length&&src!=='IDR')
     showToast('More material has arrived for these items since the approval; Already / Excess on the strip have changed '
       +'dikhega: '+escText([...new Set(drift)].slice(0,3).join(', '))+(drift.length>3?' …':'')
       +'<br>The MD\'s approval is for that Qty / Weight / Rate and still stands.','warn');
-  if(src!=='INP'){
+  if(src!=='INP'&&src!=='IDR'){
     showToast(who+' draft <b>'+escText(sarvInwDraftActive.requestNo)+'</b> loaded into the form; '
       +'Qty / Weight / Rate are locked. Add Remarks and Photos and Submit whenever you are ready.');
     byId('inwDraftLockStrip')?.scrollIntoView({behavior:'smooth',block:'center'});
@@ -29502,6 +29502,7 @@ async function saveRequirementWithPdf(){
       approval itself is untouched and stays in the list. */
    sarvInwDraftActive=null;
    sarvInwPendActive=null;sarvInwPendNew=null;   // and the Store Inward No. loaded on it (STORE INWARD NO.)
+   sarvInwDrf=null;if(typeof inwDrfPaint_==='function')inwDrfPaint_();   // and the saved draft loaded on it (INWARD · SAVE DRAFT)
    sarvInwChallanNew=null;sarvInwChallanBill=null;sarvInwChallanLoaded=null;   // and its challan (CHALLAN ENTRY)
    sarvInwFocNew=null;sarvInwFocLoaded=null;sarvInwFocKeep=false;sarvInwZeroChoice='';   // and its FOC (FOC ENTRY)
    sarvInwDebit=null;sarvInwDebitLoaded=null;if(typeof inwDebitPaint_==='function')inwDebitPaint_();   // and its Debit Note
@@ -38618,7 +38619,7 @@ window.srvOpen=async function(key){
   if(seq!==SRV.seq)return;
   /* CANCELLED WATERMARK, late: mark the saved file BEFORE the sources read it, so the slides,
      the Download buttons of this viewer and every later reader of that file all show the mark. */
-  await sarvCancelStampSoon_(r.kind,r.id,r.no,SRV.rec,SRV_CANCEL_WAIT_MS);
+  await sarvCancelStampSoon_(r.kind,r.id,r.no,SRV.rec,SARV_CANCEL_WAIT_MS);
   if(seq!==SRV.seq)return;
   const ctx={r,rec:SRV.rec,invUnloadPages:[],invIssuePages:[]};
   /* BILL first: it may hand the Unloader pages of the Original Invoice to
@@ -40334,6 +40335,13 @@ async function inwGateLoad_(force){
         else if(p.data&&p.data.success===false){S.inpNoMig=false;S.inpErr=String(p.data.error||'NOT_ALLOWED');S.inp=[];}
         else{S.inpNoMig=false;S.inpErr='';S.inp=(p.data&&p.data.rows)||[];}
       }catch(e){S.inpErr=e.message||String(e);S.inp=S.inp||[];}
+      // SAVE DRAFT: the open drafts of this store (no function yet = none)
+      try{
+        const dr=await SB.rpc('idr_list',{p_token:tok,p_store:store});
+        if(dr.error){S.drfNoMig=dr.error.code==='PGRST202'||dr.error.code==='42883'||/idr_list|inward_drafts|schema cache/i.test(dr.error.message||'');S.drf=[];}
+        else if(dr.data&&dr.data.success===false){S.drf=[];}
+        else{S.drfNoMig=false;S.drf=(dr.data&&dr.data.rows)||[];}
+      }catch(e){S.drf=S.drf||[];}
       // CHALLAN ENTRY: this store's Inwards booked against a challan whose bill is not in yet
       try{
         let q=SB.from('inward_entries').select('id,document_no,entry_type,nature_of_inward,supplier_name,invoice_no,invoice_date,receiving_date,notes,gate_entry_no,po_number,challan_info,created_at')
@@ -40403,7 +40411,7 @@ function inwGateRender_(){
     '<option value="'+escText(r.no)+'"'+(inwGateReady_(r)?' data-iosdd-cls="ok" style="background:#dcfce7;color:#166534;font-weight:700;"':'')+'>'+escText(r.no)+(r.kind==='VISITOR'?' · '+escText(inwVisLabel_(r))+' visitor '+escText(r.visitor||'-')+' of':'')
       +(inwGateIsHyd_(r)?' · Hydra / JCB'+(r.work?' ('+escText(r.work)+')':'')+' from':'')
       +(inwGateIsSmp_(r)?' · Sample / Other ('+escText(r.returnType==='RETURNABLE'?'Returnable':'Non-Returnable')+')'+(r.item?' '+escText(r.item):'')+' from':'')+' · '+escText(r.party||'-')+(r.refNo?' · '+escText((r.refType||'Ref')+' '+r.refNo):'')
-      +(r.vehicle&&r.vehicle!=='N/A'?' · '+escText(r.vehicle):'')+' · '+escText(inwGateDmyT_(r.inTime))+' · '+escText(inwGateStepTxt_(r))+'</option>').join('')+(grp?'</optgroup>':'');
+      +(r.vehicle&&r.vehicle!=='N/A'?' · '+escText(r.vehicle):'')+' · '+escText(inwGateDmyT_(r.inTime))+' · '+escText(inwGateStepTxt_(r))+inwDrfTag_(r.no)+'</option>').join('')+(grp?'</optgroup>':'');
   if(cur&&(opts.some(r=>r.no===cur)||ulOpts.some(r=>INW_UL_PFX+r.no===cur)||inp.some(p=>INP_PFX+p.id===cur)||chl.some(r=>CHL_PFX+r.id===cur)))sel.value=cur;
   else if(cur&&S.want===cur&&mine){sel.insertAdjacentHTML('beforeend','<option value="'+escText(cur)+'">'+escText(cur)+' (this record)</option>');sel.value=cur;}
   inwGateInfo_();
@@ -40620,13 +40628,17 @@ async function inwGateFetch_(){
   // asked before anything is awaited (ios-dialog.js replays this click on OK)
   const label=sel.options[sel.selectedIndex]?.textContent||raw;
   if(inwFormHasData_()&&!confirm('Fetch Data clears everything already filled in this form (supplier, invoice, items, PO / PR, photos, remarks) and then fills it from:\n\n'+label+'\n\nContinue?'))return;
+  // SAVE DRAFT: a draft saved against this gate entry is offered first (null = fetch fresh, false = stop)
+  let drf=null;
+  if(!special){drf=await inwDrfOffer_(raw);if(drf===false)return;}
   const pin=sarvInwardTypePinned, nat=byId('inwNatureOfInward'), natV=nat?nat.value:'';
   sarvInwardTypePinned=true;   // the Entry Type (and its number series) stays through the clear
   try{clearInwardForm();}finally{sarvInwardTypePinned=pin;}
   // so does the Nature of Inward (the clear sets Purchase; a Return form must stay one, its Repair entries depend on it)
   if(nat&&natV&&nat.value!==natV){nat.value=natV;nat.dispatchEvent(new Event('change'));}
   if(sel)sel.value=raw;
-  await inwGatePicked_();
+  if(drf){if(!(await inwDrfLoad_(drf,raw)))await inwGatePicked_();}
+  else await inwGatePicked_();
   sarvInwGateFetched=byId('inwGateEntryNo')?.value||'';   // what it ends on (a Store Inward No. load may change it)
   inwGateFetchBtn_();
 }
@@ -42112,6 +42124,7 @@ const GB_COLS=[
   {k:'RET', t:'Pending Return',        c:'#ea580c', hint:'Repair Returns from the gate (Nature = Return)'},
   {k:'UL',  t:'Unloading bill',        c:'#0891b2', hint:'Payable unloading, booked as Inward NB'},
   {k:'INP', t:'Store Inward No.',      c:'#2563eb', hint:'Submitted, waiting / approved'},
+  {k:'DRF', t:'Drafts · Saved',        c:'#d97706', hint:'Forms saved with Save Draft, each with its token. Continue = Fetch Data of that gate entry loads the draft back'},
   {k:'OWR', t:'Outward · GM approval', c:'#b45309', hint:'Non-Returnable Outwards sent to the GM: Edit Revised / Final Submit / Confirm'},
   {k:'OA',  t:'Out · Approved at the gate',c:'#0d9488', hint:'Approved gate Out entries: make the Store Outward'},
   {k:'TR',  t:'Transfers · arriving',c:'#0284c7', hint:'Store Inter-Transfers the OTHER store sent to this store, not received yet (each with its pipeline)'},
@@ -42168,6 +42181,7 @@ function gbCss_(){
    +'#gbOv .gb-cx:hover{background:#fef2f2;}#gbOv .gb-restore{border-color:#cbd5e1;color:#334155;}#gbOv .gb-restore:hover{background:#f1f5f9;}'
    +'#gbOv .gb-why{margin-top:6px;padding:6px 8px;border-radius:6px;background:#f1f5f9;color:#334155;font-size:11.5px;font-weight:600;word-break:break-word;}'
    +'#gbOv .gb-empty{font-size:12px;color:#94a3b8;text-align:center;padding:18px 6px;}'
+   +'#gbOv .gb-card.gb-drf{background:#fffbeb;box-shadow:0 0 0 2px #f59e0b,0 1px 2px rgba(15,23,42,.06);}#gbOv .gb-card.gb-drf .gb-tag{background:#fde68a;color:#92400e;}'
    +'@media (max-width:640px){#gbOv .gb-col{flex-basis:84vw;}#gbOv .gb-hd{padding:10px 12px;}#gbOv .gb-cols{padding:10px 12px 14px;}}';
   document.head.appendChild(s);
 }
@@ -42188,6 +42202,7 @@ function gbEnsure_(){
     // .gb-owr FIRST: the Outward · GM approval buttons also carry .gb-fetch (for its look), and the generic Fetch below
     // swallowed their click (gbFetch_(null) = nothing happened: Final Submit / Edit Revised did not respond, 2026-12-24)
     const ow=e.target.closest('.gb-owr');if(ow)return gbOwrAct_(ow.getAttribute('data-act'),ow.getAttribute('data-id'));
+    const dx=e.target.closest('.gb-drfx');if(dx)return inwDrfDiscard_(dx.getAttribute('data-id'));
     const b=e.target.closest('.gb-fetch');if(b)return gbFetch_(b.getAttribute('data-v'));
     const tp=e.target.closest('.gb-trph');if(tp)return gbTrPhotos_(tp.getAttribute('data-v'));
     const fo=e.target.closest('.gb-foc');if(fo)return gbAdjustFoc_(fo.getAttribute('data-id'));
@@ -42257,7 +42272,7 @@ async function gbLoad_(force,manual){
     await gbLoadOwr_();  // OUTWARD · GM APPROVAL: the Non-Returnable Outwards sent to the GM
     await gbLoadTr_();   // STORE INTER-TRANSFERS whose workflow is not complete
     GB.items=gbItems_();
-    const sig=GB.items.map(i=>i.col+'|'+i.val+'|'+i.pill+'|'+i.fetchable+'|'+(i.btns||'').length).join('~');
+    const sig=GB.items.map(i=>i.col+'|'+i.val+'|'+i.pill+'|'+i.fetchable+'|'+(i.btns||'').length+'|'+(i.tag||'')+'|'+(i.btn||'')).join('~');
     if(force||sig!==GB.sig){GB.sig=sig;gbRender_();}
     if(manual)showToast('Gate entries read again');
   }catch(e){byId('gbMsg').innerHTML=msg('color:#991b1b;',escText(e.message||e));}
@@ -42323,8 +42338,14 @@ function gbItems_(){
   gbOaItems_(store,out);
   gbTrItems_(store,out);
   gbOwrItems_(store,out);
+  gbDrfItems_(store,out);   // SAVE DRAFT: the drafts column + the mark on the gate cards
   if(sarvNbOff_())for(let i=out.length-1;i>=0;i--){const o=out[i];if(o.nb||(o.kind==='CX'&&/(^|-)NB-/i.test(o.no||''))||(o.kind==='CXP'&&/NB/.test((o.lines||[])[0]||'')))out.splice(i,1);}   // NB SWITCH: the NB cards (Inward NB, NB challan / Store Inward No., Unloading bill) are not offered while the Inward (NB) screen is hidden
   out.forEach(i=>{
+    if(i.kind==='DRF'){   // a draft card follows its gate card
+      const g=out.find(x=>x.kind==='GATE'&&x.val===i.gate);
+      i.allowed=!!(g&&g.allowed);i.fetchable=!!(g&&g.fetchable);i.why=g?(g.fetchable?'':g.why):'';
+      i.hay=[i.no,i.title,i.lines.join(' '),i.pill,i.tag,'draft'];return;
+    }
     if(i.kind==='OA'||i.kind==='TR'||i.kind==='OWR')return;   // set by gbOaItems_ / gbTrItems_ / gbOwrItems_
     if(i.kind==='CX'||i.kind==='CXP'){i.allowed=false;i.fetchable=false;i.why='';i.hay=[i.no,i.title,i.lines.join(' '),i.remarks,'cancelled'];return;}   // CX = gate entry (Restore), CXP = Store Inward No. (no restore)
     i.allowed=i.nb?canNb:canIn;
@@ -42349,7 +42370,7 @@ function gbTrPipeHtml_(steps){
   }).join('')+'</div>';
 }
 function gbCard_(i,c){
-  return '<div class="gb-card" style="--c:'+c+';">'
+  return '<div class="gb-card'+(i.drf||i.kind==='DRF'?' gb-drf':'')+'" style="--c:'+c+';">'
     +'<div><span class="no">'+escText(i.no)+'</span>'+(i.tag?'<span class="gb-tag">'+escText(i.tag)+'</span>':'')+'</div>'
     +'<div class="pt">'+escText(i.title)+'</div>'
     +i.lines.map(l=>'<div class="ln">'+escText(l)+'</div>').join('')
@@ -43516,6 +43537,7 @@ async function gbFetchGate_(it){
 function gbFetch_(val){
   const it=GB.items.find(i=>i.val===val);
   if(!it||!it.fetchable)return;
+  if(it.kind==='DRF'){const g=GB.items.find(i=>i.kind==='GATE'&&i.val===it.gate);return g?gbFetch_(g.val):undefined;}   // a draft card: Fetch Data of its gate entry (which offers the draft)
   if(it.kind==='OA')return gbFetchOa_(it);   // OUT THROUGH APPROVAL BASIS: the Material Outward form
   if(it.kind==='TR')return gbFetchTr_(it);   // STORE INTER-TRANSFER: its Receive / Track tab
   if(it.kind==='GATE'&&it.uid&&!sarvEditingInwardId)return gbFetchGate_(it);   // a gate entry: check its photos, then Entry Type and Nature, one popup after another (FETCH DATA WIZARD)
@@ -46460,3 +46482,143 @@ async function sarvInwInactiveGate_(rows){
   return true;
 }
 window.sarvInwInactiveGate_=sarvInwInactiveGate_;
+
+/* ═══════════════════════════════════════════════════════════════════════
+   INWARD · SAVE DRAFT   (2027-01-01, sql/INWARD_DRAFT_MIGRATION.sql)
+   Gate Entry Board › Fetch Data › the Store fills the form › "Save Draft" (under Submit Inward) keeps the WHOLE form
+   (items, qty, weight, rate, PO / PR, invoice, remarks, freight, Return expenses, Debit Note, Pay To) under a token
+   IDR-0001 against THAT gate entry (one open draft per store + gate entry; saving again updates it). The next Fetch Data
+   of the same gate entry offers to load the draft back (after the photo check / Entry Type / Nature wizard, whose checked
+   gate photos are used as usual: photos and the Yarn Unloading No. are NOT kept in a draft). The Gate Entry Board shows
+   the draft in its own column (Drafts · Saved) and marks the gate card (highlight + "DRAFT IDR-n"); the Gate Entry No.
+   list says "· DRAFT IDR-n". An Inward saved against the gate entry books the draft (server trigger), Discard closes it
+   (reason, kept). No migration = the button says which file to run, nothing else changes.
+   ═══════════════════════════════════════════════════════════════════════ */
+var sarvInwDrf=null;   // {id, token, rev, by, at, gate}: the saved draft loaded on the form
+function inwDrfNoMig_(e){return !!e&&(e.code==='PGRST202'||e.code==='42883'||/idr_save|idr_get|idr_list|idr_cancel|inward_drafts|schema cache/i.test(e.message||''));}
+function inwDrfOf_(no){return (sarvInwGate.drf||[]).find(d=>d.gateEntryNo===no)||null;}
+function inwDrfTag_(no){const d=inwDrfOf_(no);return d?' · DRAFT '+escText(d.token):'';}
+function inwDrfWhen_(d){return (typeof inwGateDmyT_==='function'?inwGateDmyT_(d.updatedAt||d.at):String(d.updatedAt||d.at||''));}
+// the Save Draft button: only on a NEW entry; reads "Update Draft" while a saved draft is on the form
+function inwDrfBtnSync_(){
+  const b=byId('inwDrfBtn');if(!b)return;
+  b.style.display=sarvEditingInwardId?'none':'';
+  b.textContent=sarvInwDrf?'Update Draft '+sarvInwDrf.token:'Save Draft';
+}
+if(typeof setInterval==='function')setInterval(inwDrfBtnSync_,1500);
+function inwDrfPaint_(){
+  inwDrfBtnSync_();
+  const b=byId('inwDrfStrip');if(!b)return;
+  const d=sarvInwDrf;
+  if(!d){b.style.display='none';b.innerHTML='';return;}
+  b.style.display='block';
+  b.innerHTML='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><b>DRAFT '+escText(d.token)+'</b>'
+    +'<span>rev '+escText(String(d.rev||1))+' · saved by '+escText(d.by||'-')+' · '+escText(d.when||'')+'</span>'
+    +'<button type="button" onclick="inwDrfDiscard_('+Number(d.id)+')" style="margin-left:auto;background:#fee2e2;border:1px solid #fca5a5;color:#b91c1c;border-radius:5px;padding:3px 10px;font-size:10px;font-weight:800;cursor:pointer;">Discard draft</button></div>'
+    +'<div style="margin-top:3px;font-weight:600;">Loaded from the draft. Submit saves the Inward (the draft is then closed); Update Draft keeps it for later. Photos are not kept in a draft.</div>';
+}
+// SAVE DRAFT button
+async function inwDrfSave_(){
+  if(sarvEditingInwardId)return showToast('Save Draft is for a new entry; this record is open for edit.','warn');
+  if(sarvInwPendActive||sarvInwDraftActive)return showToast('This entry is already saved under its Store Inward No. / approval; finish it with Submit.','warn');
+  const raw=String(byId('inwGateEntryNo')?.value||'').trim();
+  if(!raw||[INP_PFX,CHL_PFX,INW_UL_PFX].some(p=>raw.indexOf(p)===0))
+    return showToast('Save Draft keeps the form against a gate entry: choose a Gate Entry No. (Fetch Data) first.','warn');
+  const gate=inwGateVal_();
+  if(!gate)return showToast('Choose a Gate Entry No. first.','warn');
+  const rows=(rowDataInward()||[]).filter(r=>String(r.name||'').trim());
+  if(!rows.length)return showToast('Fill at least one item row before saving a draft.','warn');
+  const poNos=inwardPoRefList_(rows), prNos=inwardPrRefList_(rows);
+  let ov=[];try{ov=inwardDocOverrides(rows)||[];}catch(e){ov=[];}
+  const payload=Object.assign(inwardApprovalPayload_(rows,ov,poNos,prNos),{extra:inwardDraftExtra_(),gateEntryNo:gate});
+  const row={store:sarvStore,entryType:pVal('entryTypeSelect')||'INWARD',gateEntryNo:gate,supplier:pVal('supplierName')||'',
+    invoiceNo:pVal('invoiceNumber')||'',invoiceDate:pVal('invoiceDate')||'',po:poNos.join(', '),pr:prNos.join(', '),payload};
+  const btn=byId('inwDrfBtn');if(btn)btn.disabled=true;
+  try{
+    const d=await inpRpc_('idr_save',{p_row:row});
+    const x=d.row||{};
+    showToast('Draft <b>'+escText(x.token||'')+'</b> '+(d.updated?'updated (rev '+escText(String(x.rev||''))+')':'saved')+' against gate entry <b>'+escText(gate)
+      +'</b>. Fetch Data of that gate entry loads it back. Photos are not kept in a draft.');
+    sarvInwDrf=null;
+    clearInwardForm();
+    sarvInwGate.at=0;try{await inwGateRefresh_(true);}catch(e){}
+    if(typeof GB==='object'&&GB&&byId('gbOv')&&byId('gbOv').style.display!=='none')gbLoad_(true);
+  }catch(e){
+    if(inwDrfNoMig_(e))showToast('Save Draft needs <code>sql/INWARD_DRAFT_MIGRATION.sql</code> (Admin): run it in the Supabase SQL Editor.','warn');
+    else showToast(e.code==='ALREADY_BOOKED'?'An Inward is already booked against gate entry '+escText(gate)+': a draft for it is not needed.'
+      :e.code==='NO_ITEMS'?'Fill at least one item row before saving a draft.'
+      :e.code==='TOO_BIG'?'The form is too big for a draft.'
+      :e.code==='NO_SESSION'?'Your session has ended: log in again.'
+      :'The draft was not saved: '+escText(e.message||e),'error');
+  }finally{if(btn)btn.disabled=false;}
+}
+// Fetch Data: a draft saved against this gate entry is offered first. Returns the draft row to load, null = fetch fresh, false = stop.
+async function inwDrfOffer_(raw){
+  if(sarvInwGate.drfNoMig||sarvEditingInwardId)return null;
+  let d=null;
+  try{const r=await inpRpc_('idr_get',{p_store:sarvStore,p_gate:raw});d=r.row||null;}catch(e){return null;}
+  if(!d)return null;
+  const et=pVal('entryTypeSelect')||'INWARD';
+  if(String(d.entryType||'INWARD')!==et){
+    showToast('Draft <b>'+escText(d.token)+'</b> of this gate entry was saved as <b>'+escText(d.entryType)+'</b>; open the form as that type to load it. Fetching fresh.','warn');
+    return null;
+  }
+  const msg='Draft '+d.token+' is saved for gate entry '+raw+'.\n\n'+(d.supplier||'-')+(d.invoiceNo?' · Invoice '+d.invoiceNo:'')+' · '+d.itemCount+' item(s)\nSaved by '+(d.by||'-')+' · '+inwDrfWhen_(d)+(d.rev>1?' · rev '+d.rev:'')
+    +'\n\nLoad the draft into the form, or fetch fresh from the gate entry? (The draft stays saved either way.)';
+  let a='';
+  if(window.IosDialog&&typeof IosDialog.choose==='function')
+    a=await IosDialog.choose(msg,[{label:'Load draft '+d.token,value:'load',bold:true},{label:'Fetch fresh',value:'fresh'},{label:'Cancel',value:'cancel',cancel:true}]);
+  else a=window.confirm(msg+'\n\nOK = load the draft, Cancel = fetch fresh')?'load':'fresh';
+  if(a==='load')return d;
+  if(a==='fresh')return null;
+  return false;
+}
+// the draft back on the form, then its gate entry re-picked (photos of the delivery, the Unloader's photos, the checked gate photos)
+async function inwDrfLoad_(d,gate){
+  const dd={id:'IDR'+d.id,_src:'IDR',_unlocked:true,request_no:d.token,signature:'',payload:d.payload||{},
+    supplier_name:d.supplier||'',invoice_no:d.invoiceNo||'',invoice_date:d.invoiceDate||'',entry_type:d.entryType||'INWARD',
+    po_numbers:d.po||'',req_numbers:d.pr||'',status:'Approved'};
+  const ok=await inwDraftLoad_(null,dd);
+  if(ok!==true){showToast('The draft could not be loaded; the form is filled from the gate entry instead.','warn');return false;}
+  sarvInwDrf={id:d.id,token:d.token,rev:d.rev||1,by:d.by||'',when:inwDrfWhen_(d),gate};
+  const sel=byId('inwGateEntryNo');
+  sarvInwGate.want=gate;
+  inwGateRender_();if(sel)sel.value=gate;
+  const gr=(sarvInwGate.list||[]).find(x=>x.no===gate)||null;
+  if(gr)sarvInwGateFill={no:gr.no,party:gr.party||'',refType:gr.refType||''};
+  inwGateUlApply_(gr);inwGatePhotosLoad_(gr);
+  renderPoNumberPanel();inwGateInfo_();inwDrfPaint_();
+  showToast('Draft <b>'+escText(d.token)+'</b> loaded into the form (rev '+escText(String(d.rev||1))+'). Add the Original Invoice photo and Submit, or Update Draft to keep it for later.');
+  return true;
+}
+// Discard (reason compulsory, kept in the draft's log)
+async function inwDrfDiscard_(id){
+  id=Number(id);
+  const d=(sarvInwGate.drf||[]).find(x=>Number(x.id)===id)||(sarvInwDrf&&Number(sarvInwDrf.id)===id?sarvInwDrf:null);
+  const tok=d?(d.token):('#'+id);
+  const reason=await sarvAskText_({title:'Discard draft '+tok,message:'The saved form is closed and not offered again. A new draft can be saved for the gate entry.',
+    label:'Why is it discarded?',placeholder:'Reason (compulsory)',okText:'Discard draft',required:true,minLen:3});
+  if(reason==null)return;
+  try{
+    await inpRpc_('idr_cancel',{p_id:id,p_reason:String(reason).trim()});
+    showToast('Draft '+escText(tok)+' discarded');
+    if(sarvInwDrf&&Number(sarvInwDrf.id)===id){sarvInwDrf=null;inwDrfPaint_();}
+    sarvInwGate.at=0;try{await inwGateRefresh_(true);}catch(e){}
+    if(typeof GB==='object'&&GB&&byId('gbOv')&&byId('gbOv').style.display!=='none')gbLoad_(true);
+  }catch(e){showToast(e.code==='NOT_OPEN'?'The draft is not open any more ('+escText((e.data&&e.data.status)||'')+')':'Not discarded: '+escText(e.message||e),'error');}
+}
+// Gate Entry Board: the draft cards + the mark on the gate card
+function gbDrfItems_(store,out){
+  (sarvInwGate.drf||[]).forEach(d=>{
+    const g=out.find(x=>x.kind==='GATE'&&x.val===d.gateEntryNo);
+    const nb=String(d.entryType||'').toUpperCase()==='INWARD NB';
+    const saved='Draft '+d.token+' · '+d.itemCount+' item(s) · saved by '+(d.by||'-')+' · '+inwDrfWhen_(d)+(d.rev>1?' · rev '+d.rev:'');
+    if(g){g.drf=d;g.tag=(g.tag?g.tag+' · ':'')+'DRAFT '+d.token;g.lines.unshift(saved);g.btn='Continue draft ▸';}
+    out.push({kind:'DRF',col:'DRF',val:'drf:'+d.id,gate:d.gateEntryNo,nb,nature:null,no:d.token,title:d.supplier||'-',
+      lines:['Gate entry '+d.gateEntryNo+(nb?' · Inward NB':''),
+        (d.invoiceNo?'Invoice '+d.invoiceNo+(d.invoiceDate?' · '+d.invoiceDate:''):''),
+        d.po?'PO '+d.po:(d.pr?'PR '+d.pr:''),saved].filter(Boolean),
+      pill:g?'Saved draft · Continue = Fetch Data':'Its gate entry is not waiting any more',pillCls:g?'wait':'bad',tag:nb?'NB':'',btn:'Continue draft ▸',
+      btns:'<button type="button" class="gb-foc gb-drfx" data-id="'+escText(String(d.id))+'" title="Close this draft (reason compulsory)">Discard</button>'});
+  });
+}
