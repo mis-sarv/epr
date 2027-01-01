@@ -4333,16 +4333,97 @@ function sarvRepairStatusInit_(){
     sarvRepairStatusChips_();renderRepairTrackerTable();
   });
 }
+/* REPAIR TRACKER PARTY + ITEMS FILTERS (2027-01-02): two checklists with the same behaviour: tick one or several values; a row stays when it has ANY ticked
+   Party Name / ANY ticked item (both filters together = both must hold). Each checklist shows every value of the tracker with HOW MANY outward entries (rows)
+   carry it; the counts follow the Status + Search filters AND the other checklist, so the number is the rows you would get. A value with 0 rows is greyed and
+   listed last. Items go by the name each line was saved with (the name the table shows). A new checklist = one SARV_RT_MF entry + its wrap in index.html. */
+const SARV_RT_MF={
+  party:{Id:'Party',all:'All parties',one:'party',many:'parties',ph:'Search party ...',vals:r=>[r.o.party_name]},
+  item:{Id:'Item',all:'All items',one:'item',many:'items',ph:'Search item ...',vals:r=>r.itemNames}
+};
+var sarvRtSel={party:new Set(),item:new Set()};   // ticked keys (upper-case, trimmed)
+var sarvRtQ={party:'',item:''};                   // the search boxes of the checklists
+const sarvRtKey_=n=>String(n||'').trim().toUpperCase();
+function sarvRepairBaseRows_(skip){   // Status + Search + the ticks of every checklist except `skip`
+  const q=(byId('repairSearchQuery')?.value||'').toLowerCase().trim(), statusSel=sarvRepairStatusSel_();
+  return sarvRepairTrackerRows.filter(r=>{
+    if(statusSel.length&&!statusSel.includes(r.status))return false;
+    if(q&&!sarvSearchMatch([r.o.document_no,r.o.party_name,...r.itemNames,...(r.curNames||[])],q))return false;
+    for(const k in SARV_RT_MF){if(k===skip||!sarvRtSel[k].size)continue;if(!SARV_RT_MF[k].vals(r).some(n=>sarvRtSel[k].has(sarvRtKey_(n))))return false;}
+    return true;
+  });
+}
+function sarvRepairMfUniverse_(k){   // [key, name] A-Z
+  const m=new Map();sarvRepairTrackerRows.forEach(r=>SARV_RT_MF[k].vals(r).forEach(n=>{const x=sarvRtKey_(n);if(x&&!m.has(x))m.set(x,String(n).trim());}));
+  return [...m.entries()].sort((a,b)=>a[1].localeCompare(b[1],undefined,{numeric:true,sensitivity:'base'}));
+}
+function sarvRepairMfBtn_(k){
+  const c=SARV_RT_MF[k],b=byId('repair'+c.Id+'Btn');if(!b)return;
+  const n=sarvRtSel[k].size, names=sarvRepairMfUniverse_(k).filter(x=>sarvRtSel[k].has(x[0])).map(x=>x[1]);
+  b.textContent=(n?n+' '+(n>1?c.many:c.one)+' ticked':c.all)+' \u25BE';
+  b.title=n?names.join(', '):'Filter by '+c.one+' (tick one or several)';
+  b.style.background=n?'#2563eb':'#fff';b.style.color=n?'#fff':'#334155';b.style.borderColor=n?'#2563eb':'#cbd5e1';
+}
+function sarvRepairMfPanel_(k,full){
+  const c=SARV_RT_MF[k],I=c.Id,pn=byId('repair'+I+'Panel');if(!pn||pn.style.display==='none')return;
+  if(full||!byId('repair'+I+'Q')){
+    pn.innerHTML='<input type="search" id="repair'+I+'Q" placeholder="'+c.ph+'" autocomplete="off" data-native-dd="1" style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;margin-bottom:6px;" value="'+escText(sarvRtQ[k])+'">'
+      +'<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;font-size:11.5px;"><span id="repair'+I+'Cnt" style="color:#64748b;font-weight:700;flex:1;"></span>'
+      +'<button type="button" data-rtma="'+k+'" class="btn" style="padding:3px 8px;font-size:11px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;">Tick all shown</button>'
+      +'<button type="button" data-rtmc="'+k+'" class="btn" style="padding:3px 8px;font-size:11px;background:#fff;color:#b91c1c;border:1px solid #fca5a5;">Clear</button></div>'
+      +'<div id="repair'+I+'List" style="max-height:320px;overflow:auto;"></div>';
+  }
+  const cnt={};sarvRepairBaseRows_(k).forEach(r=>{const seen=new Set();c.vals(r).forEach(n=>{const x=sarvRtKey_(n);if(x&&!seen.has(x)){seen.add(x);cnt[x]=(cnt[x]||0)+1;}});});
+  const all=sarvRepairMfUniverse_(k), q=sarvRtQ[k];
+  // DEPENDENT: while another checklist has ticks, only the values that have rows together with them are offered (a ticked one always stays, to untick it)
+  const dep=Object.keys(SARV_RT_MF).some(o=>o!==k&&sarvRtSel[o].size);
+  const shown=all.filter(x=>(!q||sarvSearchMatch([x[1]],q))&&(!dep||(cnt[x[0]]||0)>0||sarvRtSel[k].has(x[0])));
+  shown.sort((a,b)=>((cnt[b[0]]||0)>0)-((cnt[a[0]]||0)>0));   // values with rows first (A-Z kept inside each group)
+  byId('repair'+I+'List').innerHTML=shown.length?shown.map(x=>{
+    const n=cnt[x[0]]||0, on=sarvRtSel[k].has(x[0]);
+    return '<label style="display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:12.5px;'+(n?'':'opacity:.55;')+(on?'background:#eff6ff;':'')+'">'
+      +'<input type="checkbox" data-rtk="'+k+'" data-rtv="'+escText(x[0])+'"'+(on?' checked':'')+' style="flex:0 0 auto;">'
+      +'<span style="flex:1;min-width:0;overflow-wrap:anywhere;">'+escText(x[1])+'</span>'
+      +'<b style="flex:0 0 auto;min-width:26px;text-align:center;padding:1px 7px;border-radius:999px;font-size:11px;background:'+(n?'#e0f2fe':'#f1f5f9')+';color:'+(n?'#0369a1':'#94a3b8')+';" title="'+n+' outward entr'+(n===1?'y':'ies')+'">'+n+'</b></label>';
+  }).join(''):'<div style="padding:14px;text-align:center;color:#94a3b8;font-size:12px;">No '+c.one+' matches</div>';
+  const t=byId('repair'+I+'Cnt');if(t)t.textContent=(dep?shown.length+' of '+all.length+' '+c.many+' (for the ticked '+Object.keys(SARV_RT_MF).filter(o=>o!==k&&sarvRtSel[o].size).map(o=>SARV_RT_MF[o].many).join(' / ')+')':all.length+' '+(all.length===1?c.one:c.many))+' · '+sarvRtSel[k].size+' ticked';
+}
+function sarvRepairMfChanged_(){Object.keys(SARV_RT_MF).forEach(k=>{sarvRepairMfBtn_(k);sarvRepairMfPanel_(k);});renderRepairTrackerTable();}
+function sarvRepairMfInit_(){
+  Object.keys(SARV_RT_MF).forEach(k=>{
+    const I=SARV_RT_MF[k].Id,btn=byId('repair'+I+'Btn'),pn=byId('repair'+I+'Panel');if(!btn||!pn||btn.dataset.bound)return;
+    btn.dataset.bound='1';sarvRepairMfBtn_(k);
+    const close=()=>{pn.style.display='none';};
+    btn.addEventListener('click',e=>{
+      e.preventDefault();e.stopPropagation();
+      const open=pn.style.display==='none';
+      Object.keys(SARV_RT_MF).forEach(o=>{const p=byId('repair'+SARV_RT_MF[o].Id+'Panel');if(p&&o!==k)p.style.display='none';});   // one list open at a time
+      pn.style.display=open?'block':'none';
+      if(open){sarvRtQ[k]='';sarvRepairMfPanel_(k,true);byId('repair'+I+'Q')?.focus();}
+    });
+    pn.addEventListener('click',e=>{
+      e.stopPropagation();
+      const cb=e.target.closest('[data-rtk]');
+      if(cb){const v=cb.getAttribute('data-rtv');if(cb.checked)sarvRtSel[k].add(v);else sarvRtSel[k].delete(v);sarvRepairMfChanged_();return;}
+      if(e.target.closest('[data-rtmc]')){sarvRtSel[k]=new Set();sarvRepairMfChanged_();return;}
+      if(e.target.closest('[data-rtma]')){   // tick every value shown that has rows now
+        const has=new Set();sarvRepairBaseRows_(k).forEach(r=>SARV_RT_MF[k].vals(r).forEach(n=>has.add(sarvRtKey_(n))));
+        sarvRepairMfUniverse_(k).filter(x=>!sarvRtQ[k]||sarvSearchMatch([x[1]],sarvRtQ[k])).forEach(x=>{if(has.has(x[0]))sarvRtSel[k].add(x[0]);});
+        sarvRepairMfChanged_();
+      }
+    });
+    pn.addEventListener('input',e=>{if(e.target.id==='repair'+I+'Q'){sarvRtQ[k]=e.target.value;sarvRepairMfPanel_(k);}});
+    document.addEventListener('click',e=>{if(pn.style.display!=='none'&&!e.target.closest('#repair'+I+'Wrap'))close();});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pn.style.display!=='none'){close();btn.focus();}},true);
+  });
+}
 window.renderRepairTrackerTable=function(){
   const tb=byId('repairTrackerBody'),statusText=byId('repairStatusText');
   if(!tb)return;
-  const q=(byId('repairSearchQuery')?.value||'').toLowerCase().trim();
-  const statusSel=sarvRepairStatusSel_();   // ticked statuses; empty = all
-  const rows=sarvRepairTrackerRows.filter(r=>{
-    if(statusSel.length&&!statusSel.includes(r.status))return false;
-    if(q&&!sarvSearchMatch([r.o.document_no,r.o.party_name,...r.itemNames,...(r.curNames||[])],q))return false;
-    return true;
-  });
+  // a ticked value that is no longer in the data (after a Refresh) is dropped, so it can never hide every row
+  Object.keys(SARV_RT_MF).forEach(k=>{if(sarvRtSel[k].size){const u=new Set(sarvRepairMfUniverse_(k).map(x=>x[0]));sarvRtSel[k]=new Set([...sarvRtSel[k]].filter(x=>u.has(x)));}sarvRepairMfBtn_(k);});
+  const rows=sarvRepairBaseRows_();
+  Object.keys(SARV_RT_MF).forEach(k=>sarvRepairMfPanel_(k));
   const total=sarvRepairTrackerRows.length;
   const set=(id,v)=>{const e=byId(id);if(e)e.textContent=v};
   set('rtTotalEntries',total);
@@ -4358,7 +4439,7 @@ window.renderRepairTrackerTable=function(){
     return;
   }
   if(!rows.length){
-    tb.innerHTML='<tr><td colspan="13" style="text-align:center;padding:24px;color:#94a3b8;">No entries match this search / status filter.</td></tr>';
+    tb.innerHTML='<tr><td colspan="13" style="text-align:center;padding:24px;color:#94a3b8;">No entries match this search / status / party / item filter.</td></tr>';
     return;
   }
   const statusBadge=s=>{
@@ -7498,6 +7579,7 @@ function bindOriginalControls(){
   add('repairRefreshBtn',()=>loadRepairTracker().catch(dbError));
   const repairSearch=byId('repairSearchQuery');if(repairSearch&&!repairSearch.dataset.bound){repairSearch.addEventListener('input',renderRepairTrackerTable);repairSearch.dataset.bound='1'}
   sarvRepairStatusInit_();   // Status chips (several can be ticked)
+  sarvRepairMfInit_();       // Party Name + Items checklists (several can be ticked)
   // ── PO Number checkbox dropdown ──────────────────────────
   const poBtn=byId('poNumberBtn');
   if(poBtn&&!poBtn.dataset.poBound){
@@ -9256,6 +9338,7 @@ const SARV_TABS=[
   {key:'PK_TAB_TEMPOBILL',label:'Tempo-Bill',hint:'Tempo-Bill per Dharam Kanta trip. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_LABOUR',label:'Labour',hint:'Loading Contractor labour sheets. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_BAGISSUE',label:'Bag Issue',hint:'Issue bags (Item Master Description = BAG) from Store 2 to machine Dispatch 1, no Issue Supervisor; Bag-Stock at Dispatch 1. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
+  {key:'PK_TAB_RACKSTOCK',label:'Rack Stock',hint:'Warehouse stock per floor / rack / day for one Quality (minus racks in red) + rack to rack transfer. Default: Packing Incharge, Admin, MD',def:'ALL',pk:['ADMIN','MD','PACKING_INCHARGE']},
   {key:'PK_TAB_SETTINGS',label:'Settings',hint:'Packing Settings (the MD sees it view only; saves are Admin-only on the server). Default: Admin, MD',def:'ALL',pk:['ADMIN','MD']},
   /* fms.html's rights inside the FMS View. Server-checked (fms_perms_ in
      sql/FMS_MIGRATION.sql); defaults MUST match fms_perm_default_() there.
@@ -44816,7 +44899,16 @@ async function rexAddToAmounts_(list){
    Every expense row of the store's Return Inwards: Rows (one per expense) or Item-wise (one per Repair Outward + item:
    New / Repair / total). Filters: dates (Inward date), Type, Outward No., Item, search, cancelled bills. CSV / Excel / PDF
    of what is on screen. Opened from the tracker's figure = filtered to that outward. */
-var REX={rows:[],outInfo:{},busy:false,view:'ROWS',f:{from:'',to:'',type:'ALL',out:'ALL',item:'ALL',q:'',cancelled:false},at:null};
+var REX={rows:[],outInfo:{},busy:false,view:'ROWS',f:{from:'',to:'',type:'ALL',out:'ALL',q:'',cancelled:false},at:null,sel:{party:new Set(),item:new Set()},mq:{party:'',item:''},open:''};
+/* PARTY + ITEMS CHECKLISTS (2027-01-02, the same as the Repair Tracker's): tick one or several; a row stays when it has ANY ticked party / ANY ticked item (both = both).
+   Each list shows the number of expense rows per value; the counts follow every other filter (dates, Type, Outward, search, cancelled, the other checklist) and while the
+   other checklist has ticks only the values that exist together with them are offered. Party = the party the outward was sent to (else the repairer on the bill). */
+const REX_MF={
+  party:{Id:'Party',all:'All parties',one:'party',many:'parties',ph:'Search party ...',vals:r=>[rexPartyOf_(r)]},
+  item:{Id:'Item',all:'All items',one:'item',many:'items',ph:'Search item ...',vals:r=>[r.item_name]}
+};
+const rexKey_=n=>String(n||'').trim().toUpperCase();
+function rexPartyOf_(r){return String(((REX.outInfo||{})[String(r.outward_no||'').trim().toUpperCase()]||{}).party||r.supplier_name||'').trim();}
 function rexCss_(){
   if(byId('rexCss'))return;
   sbgCss_();
@@ -44844,6 +44936,13 @@ window.sarvOpenRepairExpenses=async function(outNo){
     document.body.appendChild(ov);
     ov.addEventListener('click',e=>{
       if(e.target===ov)return rexClose_();
+      const mt=e.target.closest('[data-rmt]');
+      if(mt){const k=mt.dataset.rmt;REX.open=REX.open===k?'':k;if(REX.open)REX.mq[k]='';rexMfSync_(true);if(REX.open)byId('rex'+REX_MF[k].Id+'Q')?.focus();return;}
+      const mc=e.target.closest('[data-rmc]');if(mc){REX.sel[mc.dataset.rmc]=new Set();rexMfSync_();return;}
+      const ma=e.target.closest('[data-rma]');
+      if(ma){const k=ma.dataset.rma,has=new Set();REX.rows.filter(r=>rexPass_(r,k)).forEach(r=>REX_MF[k].vals(r).forEach(n=>has.add(rexKey_(n))));
+        rexMfUniverse_(k).filter(x=>!REX.mq[k]||sarvSearchMatch([x[1]],REX.mq[k])).forEach(x=>{if(has.has(x[0]))REX.sel[k].add(x[0]);});rexMfSync_();return;}
+      if(REX.open&&!e.target.closest('.rexmf-wrap')){REX.open='';rexMfSync_(true);}
       const b=e.target.closest('[data-rex]');if(!b)return;
       const a=b.dataset.rex;
       if(a==='close')rexClose_();else if(a==='refresh')rexLoad_();else if(a==='view'){REX.view=REX.view==='ROWS'?'ITEM':'ROWS';rexPaint_();}
@@ -44852,15 +44951,20 @@ window.sarvOpenRepairExpenses=async function(outNo){
     });
     ov.addEventListener('change',e=>{
       const t=e.target,f=REX.f;
+      if(t.dataset&&t.dataset.rmk){const k=t.dataset.rmk,v=t.dataset.rmv;if(t.checked)REX.sel[k].add(v);else REX.sel[k].delete(v);rexMfSync_();return;}
       if(t.id==='rexFrom')f.from=t.value;else if(t.id==='rexTo')f.to=t.value;else if(t.id==='rexOut')f.out=t.value;
-      else if(t.id==='rexItem')f.item=t.value;else if(t.id==='rexCan')f.cancelled=t.checked;else return;
+      else if(t.id==='rexCan')f.cancelled=t.checked;else return;
       rexPaint_();
     });
-    ov.addEventListener('input',e=>{if(e.target.id==='rexQ'){REX.f.q=e.target.value;rexPaintRows_();}});
-    ov.addEventListener('keydown',e=>{if(e.key==='Escape')rexClose_();});
+    ov.addEventListener('input',e=>{
+      if(e.target.id==='rexQ'){REX.f.q=e.target.value;rexPaintRows_();}
+      else if(e.target.dataset&&e.target.dataset.rmq){REX.mq[e.target.dataset.rmq]=e.target.value;rexMfPanel_(e.target.dataset.rmq);}
+    });
+    ov.addEventListener('keydown',e=>{if(e.key==='Escape'){if(REX.open){REX.open='';rexMfSync_(true);e.stopPropagation();return;}rexClose_();}});
   }
   ov.style.display='flex';
-  REX.f={from:'',to:'',type:'ALL',out:outNo?String(outNo):'ALL',item:'ALL',q:'',cancelled:false};
+  REX.f={from:'',to:'',type:'ALL',out:outNo?String(outNo):'ALL',q:'',cancelled:false};
+  REX.sel={party:new Set(),item:new Set()};REX.mq={party:'',item:''};REX.open='';
   if(outNo)REX.view='ROWS';
   await rexLoad_();
 };
@@ -44882,6 +44986,7 @@ async function rexLoad_(){
       if(!q.error)(q.data||[]).forEach(o=>{info[String(o.document_no||'').trim().toUpperCase()]={date:o.outward_date||'',party:o.party_name||''};});
     }
     REX.rows=rows;REX.outInfo=info;REX.at=new Date();
+    Object.keys(REX_MF).forEach(k=>{if(REX.sel[k].size){const u=new Set(rexMfUniverse_(k).map(x=>x[0]));REX.sel[k]=new Set([...REX.sel[k]].filter(x=>u.has(x)));}});   // a ticked value that left the data is dropped
   }catch(e){
     REX.rows=[];
     const m=String((e&&e.message)||e),noTab=/inward_repair_expenses|relation|schema cache|does not exist|42P01|PGRST20/i.test(m+' '+((e&&e.code)||''));
@@ -44901,7 +45006,7 @@ function rexPass_(r,skip){
   if(f.to&&String(r.receiving_date||'')>f.to)return false;
   if(skip!=='type'&&f.type!=='ALL'&&r.expense_type!==f.type)return false;
   if(f.out!=='ALL'&&rexOutOf_(r).toUpperCase()!==f.out.toUpperCase())return false;
-  if(f.item!=='ALL'&&String(r.item_name||'')!==f.item)return false;
+  for(const k in REX_MF){if(k===skip||!REX.sel[k].size)continue;if(!REX_MF[k].vals(r).some(n=>REX.sel[k].has(rexKey_(n))))return false;}
   if(f.q&&!sarvSearchMatch([r.document_no,r.supplier_name,r.invoice_no,r.outward_no,r.item_name,r.expense_type,r.description,r.make],f.q))return false;
   return true;
 }
@@ -44918,9 +45023,55 @@ function rexPaint_(){
     +'<label class="rex-lbl">From <input type="date" class="rex-d" id="rexFrom" value="'+escText(f.from)+'"></label>'
     +'<label class="rex-lbl">To <input type="date" class="rex-d" id="rexTo" value="'+escText(f.to)+'"></label>'
     +'<select class="rex-sel" id="rexOut" title="Repair Outward No.">'+opt(outs,f.out,'All Repair Outwards')+'</select>'
-    +'<select class="rex-sel" id="rexItem" title="Repaired item">'+opt(uniq(all.map(r=>r.item_name)),f.item,'All items')+'</select>'
+    +Object.keys(REX_MF).map(k=>'<span class="rexmf-wrap" style="position:relative;display:inline-block;"><button type="button" class="rex-sel" data-rmt="'+k+'" id="rex'+REX_MF[k].Id+'Btn" style="cursor:pointer;font-weight:700;"></button>'
+      +'<div id="rex'+REX_MF[k].Id+'Panel" style="display:none;position:absolute;top:100%;left:0;z-index:60;margin-top:4px;width:340px;max-width:88vw;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.18);padding:8px;"></div></span>').join('')
     +'<input class="rex-q" id="rexQ" type="search" placeholder="Search bill no., repairer, item, description..." value="'+escText(f.q)+'" data-no-caps>'
     +'<label class="rex-lbl" title="Show the rows of cancelled bills too"><input type="checkbox" id="rexCan"'+(f.cancelled?' checked':'')+'> Cancelled bills</label>';
+  rexMfSync_(true);
+  rexPaintRows_();
+}
+function rexMfUniverse_(k){   // [key, name] A-Z
+  const m=new Map();REX.rows.forEach(r=>REX_MF[k].vals(r).forEach(n=>{const x=rexKey_(n);if(x&&!m.has(x))m.set(x,String(n).trim());}));
+  return [...m.entries()].sort((a,b)=>a[1].localeCompare(b[1],undefined,{numeric:true,sensitivity:'base'}));
+}
+function rexMfPanel_(k,full){
+  const c=REX_MF[k],I=c.Id,pn=byId('rex'+I+'Panel');if(!pn||pn.style.display==='none')return;
+  if(full||!byId('rex'+I+'Q')){
+    pn.innerHTML='<input type="search" id="rex'+I+'Q" data-rmq="'+k+'" placeholder="'+c.ph+'" autocomplete="off" data-native-dd="1" data-no-caps style="width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;margin-bottom:6px;" value="'+escText(REX.mq[k])+'">'
+      +'<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;font-size:11.5px;"><span id="rex'+I+'Cnt" style="color:#64748b;font-weight:700;flex:1;"></span>'
+      +'<button type="button" data-rma="'+k+'" class="rex-btn" style="padding:3px 8px;font-size:11px;">Tick all shown</button>'
+      +'<button type="button" data-rmc="'+k+'" class="rex-btn" style="padding:3px 8px;font-size:11px;color:#b91c1c;">Clear</button></div>'
+      +'<div id="rex'+I+'List" style="max-height:320px;overflow:auto;"></div>';
+  }
+  const cnt={};REX.rows.filter(r=>rexPass_(r,k)).forEach(r=>{const seen=new Set();c.vals(r).forEach(n=>{const x=rexKey_(n);if(x&&!seen.has(x)){seen.add(x);cnt[x]=(cnt[x]||0)+1;}});});
+  const all=rexMfUniverse_(k), q=REX.mq[k];
+  const other=Object.keys(REX_MF).filter(o=>o!==k&&REX.sel[o].size);   // DEPENDENT: only the values that exist with the other ticks (a ticked one stays)
+  const shown=all.filter(x=>(!q||sarvSearchMatch([x[1]],q))&&(!other.length||(cnt[x[0]]||0)>0||REX.sel[k].has(x[0])));
+  shown.sort((a,b)=>((cnt[b[0]]||0)>0)-((cnt[a[0]]||0)>0));
+  byId('rex'+I+'List').innerHTML=shown.length?shown.map(x=>{
+    const n=cnt[x[0]]||0,on=REX.sel[k].has(x[0]);
+    return '<label style="display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:12.5px;'+(n?'':'opacity:.55;')+(on?'background:#fff7ed;':'')+'">'
+      +'<input type="checkbox" data-rmk="'+k+'" data-rmv="'+escText(x[0])+'"'+(on?' checked':'')+' style="flex:0 0 auto;">'
+      +'<span style="flex:1;min-width:0;overflow-wrap:anywhere;">'+escText(x[1])+'</span>'
+      +'<b style="flex:0 0 auto;min-width:26px;text-align:center;padding:1px 7px;border-radius:999px;font-size:11px;background:'+(n?'#ffedd5':'#f1f5f9')+';color:'+(n?'#9a3412':'#94a3b8')+';" title="'+n+' expense row'+(n===1?'':'s')+'">'+n+'</b></label>';
+  }).join(''):'<div style="padding:14px;text-align:center;color:#94a3b8;font-size:12px;">No '+c.one+' matches</div>';
+  const t=byId('rex'+I+'Cnt');if(t)t.textContent=(other.length?shown.length+' of '+all.length+' '+c.many+' (for the ticked '+other.map(o=>REX_MF[o].many).join(' / ')+')':all.length+' '+(all.length===1?c.one:c.many))+' · '+REX.sel[k].size+' ticked';
+}
+// buttons, open panel, chip counts and the table after any change of a checklist (the bar itself is not redrawn, so an open panel keeps its place)
+function rexMfSync_(openOnly){
+  const all=REX.rows;
+  Object.keys(REX_MF).forEach(k=>{
+    const c=REX_MF[k],b=byId('rex'+c.Id+'Btn'),pn=byId('rex'+c.Id+'Panel');if(!b||!pn)return;
+    const n=REX.sel[k].size;
+    b.textContent=(n?n+' '+(n>1?c.many:c.one)+' ticked':c.all)+' \u25BE';
+    b.title=n?rexMfUniverse_(k).filter(x=>REX.sel[k].has(x[0])).map(x=>x[1]).join(', '):'Filter by '+c.one+' (tick one or several)';
+    b.style.background=n?'#9a3412':'#fff';b.style.color=n?'#fff':'#334155';b.style.borderColor=n?'#9a3412':'#cbd5e1';
+    pn.style.display=REX.open===k?'block':'none';
+    if(REX.open===k)rexMfPanel_(k,openOnly===true);
+  });
+  if(openOnly===true)return;
+  const cnt=kk=>all.filter(r=>rexPass_(r,'type')&&(kk==='ALL'||r.expense_type===kk)).length;
+  document.querySelectorAll('#rexBar [data-rex="type"]').forEach(b=>{const k=b.dataset.v;b.textContent=(k==='ALL'?'All':k==='NEW'?'New':'Repair')+' · '+cnt(k);});
   rexPaintRows_();
 }
 function rexM_(v){return pNum(v).toFixed(2);}

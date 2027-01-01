@@ -476,7 +476,7 @@
     /* Barcode Scan tab: with the Rack Barcode Convention card hidden, the scan form uses the whole row (desktop) */
     @media (min-width: 1024px) { body:not(.view-mobile) #scanFormCol.scan-wide { grid-column: span 12 / span 12; } }
   </style>
-<link rel="stylesheet" href="tw/wharehouse_stk.css?v=dd3b7673" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
+<link rel="stylesheet" href="tw/wharehouse_stk.css?v=18be6cf5" data-tw><script src="tw-guard.js?v=bf855758" defer data-tw-guard></script>
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
 
@@ -942,6 +942,7 @@
             <p id="scanQtyCalc" class="text-[11px] font-semibold text-slate-500 -mt-2"></p>
             <!-- Rack Transfer / Stock Out: more than the source rack's balance of the item = "Not in Stock", the entry cannot be submitted -->
             <p id="scanStockWarn" class="hidden" style="color:#dc2626;font-weight:700;font-size:12px;margin-top:-4px;" role="alert"></p>
+            <p id="scanHoldWarn" class="hidden" style="color:#b45309;font-weight:700;font-size:12px;margin-top:-4px;" role="status"></p>
 
             <!-- Lot No. of the goods put into the rack: Stock In (+) only (wh_moves.lot_no, sql/WAREHOUSE_LOT_NO_MIGRATION.sql) -->
             <div id="scanLotWrapper">
@@ -1910,7 +1911,7 @@
         state.racks = (d.racks || []).map((r) => (rmap[r.code] = {
           code: r.code, name: r.name || '', floor: r.floor, rackNumber: r.rackNumber, zone: r.zone || '', capacity: Number(r.capacity) || DEFAULT_RACK_CAPACITY, items: {}
         }));
-        (d.stock || []).forEach((s) => { const r = rmap[s.rack], it = byId[s.itemId]; if (r && it && s.pcs > 0) r.items[it.sku] = (r.items[it.sku] || 0) + Number(s.pcs); });
+        (d.stock || []).forEach((s) => { const r = rmap[s.rack], it = byId[s.itemId]; if (r && it && s.pcs !== 0) r.items[it.sku] = (r.items[it.sku] || 0) + Number(s.pcs); });
         state.logs = (d.moves || []).map(mapMove);
         const st = d.settings || {}, def = createDefaultDashboardConfig();
         state.dashboardConfig = Object.assign(def, st.dashboardConfig || {});
@@ -1957,6 +1958,7 @@
         try {
           const d = await rpc('wh_load');
           applyServer(d);
+          await loadHolds();
           lsSet(CACHE_KEY, { at: new Date().toISOString(), data: d });
           srv.offline = false; srv.nomig = false; srv.loaded = true; srv.at = new Date().toISOString();
           if (manual) showNotification('Stock read again from the server.', 'info');
@@ -2040,7 +2042,57 @@
 
       // a rack's load in PACKS (each item's pcs / its Std PCS); capacity is in packs too
       function getRackTotalUnits(rack) {
-        return Object.entries(rack.items || {}).reduce((sum, [sku, pcs]) => sum + Number(pcs || 0) / stdOf(sku), 0);
+        return Object.entries(rack.items || {}).reduce((sum, [sku, pcs]) => sum + Math.max(0, Number(pcs || 0)) / stdOf(sku), 0);
+      }
+      /* MINUS STOCK (2027-01-02, sql/PACKING_RACK_AUTO_OUT_MIGRATION.sql): a packing slip takes its packs out of the rack by itself and the Admin's switch may let it take more than the rack
+         holds, so a rack can be below zero. Such an item is listed in red ("-5 pk"); the rack's load / capacity count the positive stock only; it is put right with a rack transfer
+         (Packing › Rack Stock tab, or Rack Transfer here from a rack that has the packs). */
+      function getRackNegUnits(rack) {
+        return Object.entries(rack.items || {}).reduce((sum, [sku, pcs]) => sum + Math.min(0, Number(pcs || 0)) / stdOf(sku), 0);
+      }
+      function qtyTextS(sku, pcs) { return Number(pcs) < 0 ? '-' + qtyText(sku, -Number(pcs)) : qtyText(sku, pcs); }
+
+      /* HELD BY PACKING (2027-01-02, sql/PACKING_FROM_RACK_MIGRATION.sql, wh_rack_holds): a Packing Slip that is being filled (an auto-saved draft) or a Quick Pack
+         assigned draft that has chosen a rack holds one pack per Sr. row on it. The rack balances here are shown MINUS those packs (Free), with the held packs and the users
+         named, live (read with every 15 s read). The stock itself is not changed: a held pack is still in the rack until the Out is saved, so Rack Transfer / Stock Out only
+         warn when they would take held packs. */
+      const HOLDS = { list: [], by: {}, at: null, ok: false };
+      function applyHolds(list) {
+        const idSku = {}; state.catalog.forEach((c) => { idSku[c.id] = c.sku; });
+        HOLDS.list = Array.isArray(list) ? list : []; HOLDS.by = {};
+        HOLDS.list.forEach((h) => {
+          const sku = idSku[h.item]; if (!sku || !h.rack) return;
+          const rk = HOLDS.by[h.rack] || (HOLDS.by[h.rack] = {}), o = rk[sku] || (rk[sku] = { pcs: 0, users: [] });
+          o.pcs += Number(h.pcs) || 0;
+          const u = String(h.user || '').trim(); if (u && o.users.indexOf(u) < 0) o.users.push(u);
+        });
+      }
+      async function loadHolds() {
+        try { const r = await rpc('wh_rack_holds'); applyHolds(r && r.holds); HOLDS.ok = true; HOLDS.at = new Date().toISOString(); }
+        catch (e) { if (e && e.missing) { applyHolds([]); HOLDS.ok = false; } /* offline / other error: the last holds stay */ }
+      }
+      // held pcs of one item in one rack (never more than the rack holds), and who holds them
+      function heldOf(rackCode, sku, stock) {
+        const o = HOLDS.by[rackCode] && HOLDS.by[rackCode][sku];
+        if (!o) return { pcs: 0, users: [] };
+        const have = stock == null ? Infinity : Math.max(0, Number(stock) || 0);
+        return { pcs: Math.min(o.pcs, have), users: o.users };
+      }
+      function rackHeldUnits(rack) {
+        return Object.entries(rack.items || {}).reduce((sum, [sku, pcs]) => sum + heldOf(rack.code, sku, pcs).pcs / stdOf(sku), 0);
+      }
+      // "7 / 800 pk" → "6 / 800 pk · 1 held" while packs are held
+      function loadText(rack, units) {
+        const hu = rackHeldUnits(rack);
+        const ng = getRackNegUnits(rack), tail = ng < 0 ? ' · ' + fmtPk(ng) + ' pk minus' : '';
+        return (hu > 0 ? fmtPk(units - hu) + ' free / ' + rack.capacity + ' pk (-' + fmtPk(hu) + ' held by Packing)' : fmtPk(units) + ' / ' + rack.capacity + ' pk') + tail;
+      }
+      // the item badge of a rack: the free quantity, and the held one under it
+      function heldBadge(rackCode, sku, qty) {
+        if (Number(qty) < 0) return '<span style="color:#dc2626">' + escapeHtml(qtyTextS(sku, qty)) + ' minus</span>';
+        const h = heldOf(rackCode, sku, qty);
+        if (!h.pcs) return escapeHtml(qtyText(sku, qty));
+        return escapeHtml(qtyText(sku, qty - h.pcs)) + ' free<span class="block text-[10px] font-semibold" style="color:#b45309">-' + escapeHtml(qtyText(sku, h.pcs)) + ' held by ' + escapeHtml(h.users.join(', ') || 'Packing') + '</span>';
       }
 
       function getRackByCode(code) {
@@ -2245,7 +2297,7 @@
         const units = getRackTotalUnits(rack);
         const pct = rack.capacity > 0 ? Math.min(100, Math.round((units / rack.capacity) * 100)) : 0;
         const lowRatio = getLowThresholdRatio();
-        const activeEntries = Object.entries(rack.items || {}).filter(([, qty]) => qty > 0);
+        const activeEntries = Object.entries(rack.items || {}).filter(([, qty]) => qty !== 0);
 
         document.getElementById('mobileModalRackCode').textContent = rack.code;
         const nameEl = document.getElementById('mobileModalRackName');
@@ -2256,7 +2308,7 @@
           nameEl.classList.add('hidden');
         }
         document.getElementById('mobileModalZone').textContent = `${floorInfo.name} • ${rack.zone}`;
-        document.getElementById('mobileModalLoad').textContent = `${fmtPk(units)} / ${rack.capacity} pk`;
+        document.getElementById('mobileModalLoad').textContent = loadText(rack, units);
         document.getElementById('mobileModalItemCount').textContent = `${activeEntries.length} SKU${activeEntries.length === 1 ? '' : 's'}`;
 
         const pillEl = document.getElementById('mobileModalStatusPill');
@@ -2298,7 +2350,7 @@
                   ${customTags ? `<p class="text-[10px] text-slate-400 truncate">${escapeHtml(customTags)}</p>` : ''}
                 </div>
                 <span class="text-xs font-bold px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-slate-900 shrink-0 shadow-sm" title="${qty} pcs · Std PCS ${stdOf(sku)}">
-                  ${escapeHtml(qtyText(sku, qty))}
+                  ${heldBadge(rack.code, sku, qty)}
                 </span>
               </div>`;
           }).join('');
@@ -2421,7 +2473,7 @@
         grid.innerHTML = floorRacks.map((rack) => {
           const units = getRackTotalUnits(rack);
           const isSelected = rack.code === state.selectedRackCode;
-          const skuCount = Object.values(rack.items || {}).filter((qty) => qty > 0).length;
+          const skuCount = Object.values(rack.items || {}).filter((qty) => qty !== 0).length;
 
           let dotClass = 'bg-slate-300';
           let statusText = 'Empty';
@@ -2432,6 +2484,8 @@
             dotClass = 'bg-emerald-500';
             statusText = 'Active';
           }
+          const negU = getRackNegUnits(rack);
+          if (negU < 0) { dotClass = 'bg-red-500'; statusText = 'Minus'; }
 
           return `
             <button type="button" data-rack-code="${escapeHtml(rack.code)}" class="rack-tile text-left p-3 rounded-xl border transition ${
@@ -2447,7 +2501,8 @@
                 </span>
               </div>
               ${rack.name ? `<p class="text-[10px] font-semibold text-brand-700 truncate mt-0.5">${escapeHtml(rack.name)}</p>` : ''}
-              <p class="text-sm sm:text-base font-bold text-slate-800 mt-1">${fmtPk(units)} <span class="text-[11px] font-normal text-slate-500">/ ${rack.capacity} pk</span></p>
+              ${rackHeldUnits(rack) > 0 ? `<p class="text-sm sm:text-base font-bold text-slate-800 mt-1">${fmtPk(units - rackHeldUnits(rack))} <span class="text-[11px] font-normal text-slate-500">free / ${rack.capacity} pk</span></p><p class="text-[11px] font-semibold truncate" style="color:#b45309">-${fmtPk(rackHeldUnits(rack))} held by Packing</p>` : `<p class="text-sm sm:text-base font-bold text-slate-800 mt-1">${fmtPk(units)} <span class="text-[11px] font-normal text-slate-500">/ ${rack.capacity} pk</span></p>`}
+              ${getRackNegUnits(rack) < 0 ? `<p class="text-[11px] font-bold truncate" style="color:#dc2626">${fmtPk(getRackNegUnits(rack))} pk minus</p>` : ''}
               <p class="text-[11px] text-slate-500 mt-0.5 truncate">${skuCount > 0 ? `${skuCount} SKU${skuCount > 1 ? 's' : ''}` : 'No items'}</p>
             </button>`;
         }).join('');
@@ -2460,7 +2515,7 @@
         const units = getRackTotalUnits(rack);
         const pct = rack.capacity > 0 ? Math.min(100, Math.round((units / rack.capacity) * 100)) : 0;
         const lowRatio = getLowThresholdRatio();
-        const activeEntries = Object.entries(rack.items || {}).filter(([, qty]) => qty > 0);
+        const activeEntries = Object.entries(rack.items || {}).filter(([, qty]) => qty !== 0);
 
         document.getElementById('inspectorRackCode').textContent = rack.code;
         const nameEl = document.getElementById('inspectorRackName');
@@ -2471,7 +2526,7 @@
           nameEl.classList.add('hidden');
         }
         document.getElementById('inspectorZone').textContent = `${floorInfo.name} • ${rack.zone}`;
-        document.getElementById('inspectorLoad').textContent = `${fmtPk(units)} / ${rack.capacity} pk`;
+        document.getElementById('inspectorLoad').textContent = loadText(rack, units);
         document.getElementById('inspectorItemCount').textContent = `${activeEntries.length} SKU${activeEntries.length === 1 ? '' : 's'}`;
 
         const bar = document.getElementById('inspectorProgressBar');
@@ -2498,7 +2553,7 @@
                   ${customTags ? `<p class="text-[10px] text-slate-400 truncate">${escapeHtml(customTags)}</p>` : ''}
                 </div>
                 <span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 shrink-0" title="${qty} pcs · Std PCS ${stdOf(sku)}">
-                  ${escapeHtml(qtyText(sku, qty))}
+                  ${heldBadge(rack.code, sku, qty)}
                 </span>
               </div>`;
           }).join('');
@@ -2590,6 +2645,19 @@
         const p = scanStockProblem();
         el.classList.toggle('hidden', !p);
         el.textContent = p ? `Not in Stock — ${p.rack} has only ${qtyText(p.sku, p.bal)} (${p.bal} pcs) of ${p.sku}; you entered ${p.pcs} pcs.` : '';
+        // Transfer / Out that would take packs a Packing Slip holds: a warning only (the stock is there), the Out itself is not stopped
+        const hw = document.getElementById('scanHoldWarn');
+        if (hw) {
+          let t = '';
+          if (!p && state.scanMode !== 'IN') {
+            const q = scanQty(), rack = getRackByCode(document.getElementById('scanRackSelect').value);
+            if (rack && q.sku && q.pcs > 0) {
+              const bal = Number(rack.items && rack.items[q.sku]) || 0, h = heldOf(rack.code, q.sku, bal);
+              if (h.pcs && q.pcs > bal - h.pcs) t = 'Packing Slips in progress hold ' + qtyText(q.sku, h.pcs) + ' of ' + q.sku + ' in ' + rack.code + ' (' + (h.users.join(', ') || 'Packing') + '): only ' + qtyText(q.sku, bal - h.pcs) + ' is free. This would take held packs.';
+            }
+          }
+          hw.classList.toggle('hidden', !t); hw.textContent = t;
+        }
         const btn = document.getElementById('btnSubmitScan');
         if (btn && !srv.saving) { btn.disabled = !!p; btn.classList.toggle('opacity-60', !!p); }
       }
@@ -2877,7 +2945,7 @@
         const rackRows = [];
         state.racks.forEach((rack) => {
           const flName = getFloorInfo(rack.floor).name;
-          const entries = Object.entries(rack.items || {}).filter(([, q]) => q > 0);
+          const entries = Object.entries(rack.items || {}).filter(([, q]) => q !== 0);
           if (entries.length === 0) {
             rackRows.push({
               Floor: flName, RackCode: rack.code, RackName: rack.name || '', Zone: rack.zone,
@@ -3782,7 +3850,7 @@
             // this item's new balance in the racks of the move, then the move on top of the log
             const touched = [args.p_from, args.p_to].filter(Boolean);
             touched.forEach((code) => { const r = getRackByCode(code); if (r) delete r.items[info.sku]; });
-            (d.stock || []).forEach((s) => { const r = getRackByCode(s.rack); if (r && s.pcs > 0) r.items[info.sku] = Number(s.pcs); });
+            (d.stock || []).forEach((s) => { const r = getRackByCode(s.rack); if (r && s.pcs !== 0) r.items[info.sku] = Number(s.pcs); });
             if (d.move && !d.already) state.logs.unshift(mapMove(d.move));
             const show = mode === 'IN' ? primaryCode : (mode === 'TRANSFER' ? destCode : primaryCode);
             const rk = getRackByCode(show); if (rk) { state.selectedRackCode = show; state.activeFloor = rk.floor; }

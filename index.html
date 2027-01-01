@@ -922,6 +922,15 @@
                     <!-- Status filter: tick one or more (none ticked = all). #repairStatusFilter holds the ticked ones as PENDING,PARTIAL (ALL = no filter); chips are drawn by sarvRepairStatusChips_ (store-core.js) -->
                     <div id="repairStatusChips" role="group" aria-label="Status" style="display:flex; gap:4px; align-items:center; flex-shrink:0; flex-wrap:wrap;"></div>
                     <input type="hidden" id="repairStatusFilter" value="ALL">
+                    <!-- Party Name + Items filters: checklists (search box, tick one or several, rows per value); drawn by sarvRepairMfInit_ / sarvRepairMfPanel_ (store-core.js) -->
+                    <div id="repairPartyWrap" style="position:relative; flex-shrink:0;" data-native-dd="1">
+                        <button type="button" id="repairPartyBtn" class="btn" aria-haspopup="true" style="background:#fff; color:#334155; border:1px solid #cbd5e1; font-weight:700;">All parties &#9662;</button>
+                        <div id="repairPartyPanel" style="display:none; position:absolute; top:100%; left:0; z-index:60; margin-top:4px; width:340px; max-width:92vw; background:#fff; border:1px solid #cbd5e1; border-radius:10px; box-shadow:0 10px 30px rgba(15,23,42,.18); padding:8px;"></div>
+                    </div>
+                    <div id="repairItemWrap" style="position:relative; flex-shrink:0;" data-native-dd="1">
+                        <button type="button" id="repairItemBtn" class="btn" aria-haspopup="true" style="background:#fff; color:#334155; border:1px solid #cbd5e1; font-weight:700;">All items &#9662;</button>
+                        <div id="repairItemPanel" style="display:none; position:absolute; top:100%; left:0; z-index:60; margin-top:4px; width:340px; max-width:92vw; background:#fff; border:1px solid #cbd5e1; border-radius:10px; box-shadow:0 10px 30px rgba(15,23,42,.18); padding:8px;"></div>
+                    </div>
                     <button class="btn btn-primary" id="repairRefreshBtn" style="flex-shrink:0;">Refresh</button>
                     <button class="btn" onclick="exportTableCSV('repairTrackerBody','SARV_Repair_Tracker_'+today()+'.csv',0)" style="background:#16a34a; color:#fff; flex-shrink:0; border:none;">Download CSV</button>
                     <!-- RETURN EXPENSE ROWS (store-core.js): every expense booked on a Return Inward, item-wise -->
@@ -4396,7 +4405,7 @@
 <script src="fabric-fields.js?v=20261218h"></script>
 <script src="brand-fields.js?v=20261218a"></script>
 <script src="packing-slip-style.js?v=20261224a"></script>
-<script src="store-core.js?v=20270101d"></script>
+<script src="store-core.js?v=20270102c"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase

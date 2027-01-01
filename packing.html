@@ -944,6 +944,7 @@
             <button id="tempoBillNavBtn" type="button" onclick="showTempoBillPanel()" style="display:none;">Tempo-Bill</button>
             <button id="labourNavBtn" type="button" onclick="showLabourPanel()" style="display:none;">Labour</button>
             <button id="bagNavBtn" type="button" onclick="showBagIssuePanel()" style="display:none;">Bag Issue</button>
+            <button id="rackNavBtn" type="button" onclick="showRackStockPanel()" style="display:none;">Rack Stock</button>
             <button id="settingsNavBtn" type="button" onclick="showSettingsPanel()" style="display:none;">Settings</button>
         <button type="button" id="formNavBtn" style="display:none;" onclick="showPackingForm()">Packing</button>
         <button type="button" class="logout-btn" onclick="handleLogout()">Logout</button>
@@ -1724,6 +1725,7 @@
             Who shifted / loaded is picked on the slip row (Loading Contractor names) and paid in the Labour tab › Slip Labour Expense.
             A saved slip keeps the rate of the day it was saved; a change here applies to slips saved from now on.
         </p>
+        <div id="rk-cfg-box" style="margin:0 0 12px;"></div>
         <div id="sl-rates-banner"></div>
         <div id="sl-rates-list" style="overflow-x:auto;"><p style="text-align:center;color:var(--text-muted);">Loading...</p></div>
         <div class="fr-actions">
@@ -1998,6 +2000,27 @@
 
 <!-- BAG ISSUE panel (sql/PACKING_BAG_ISSUE_MIGRATION.sql): Store 2 Issue of bags to machine DISPATCH 1, no Issue Supervisor;
      Bag-Stock = issued to Dispatch 1 from pk_bag_from_() minus dispatched in Packing slips (Item Type PVC BAG). -->
+<div class="container" id="rack-stock-panel" style="display:none;">
+    <div class="card">
+        <div class="card-title">Rack Stock · Warehouse stock floor / rack wise, day by day</div>
+        <p style="font-size:12px;color:var(--text-muted);margin:0 0 10px;">
+            Choose a <b>Quality</b>: every floor and rack of the Warehouse Stock app against the days (stock at the end of each day). A packing slip takes <b>1 pack per Sr. row</b> out of its rack by itself;
+            when the Admin's rack switch is OFF a slip may take more than the rack holds, so a rack can show <b style="color:#b91c1c;">minus</b> (red). Put it right with <b>Fix</b> / <b>Transfer in</b>: a rack to rack transfer from a rack that holds the packs (Admin / MD / Packing Incharge).
+        </p>
+        <div id="rs-minus"></div>
+        <div class="rs-ctl">
+            <div class="form-group" style="min-width:240px;flex:1;"><label>Quality</label><div class="rs-ddw"><input type="text" id="rs-q" data-native-dd autocomplete="off" placeholder="All Qualities / search a Quality" onchange="pkRsQChange(this)" oninput="pkRsDdOpen_(true)"><div id="rs-dd" class="rs-dd" style="display:none;"></div></div></div>
+            <div class="form-group"><label>From</label><input type="date" id="rs-from" onchange="pkRsDates_(document.getElementById('rs-from'), document.getElementById('rs-to'))"></div>
+            <div class="form-group"><label>To</label><input type="date" id="rs-to" onchange="pkRsDates_(document.getElementById('rs-from'), document.getElementById('rs-to'))"></div>
+            <div style="display:flex;gap:6px;align-items:center;padding-bottom:6px;"><button type="button" class="rs-chip" data-d="7" onclick="pkRsDays_(7)">7 days</button><button type="button" class="rs-chip" data-d="15" onclick="pkRsDays_(15)">15 days</button><button type="button" class="rs-chip" data-d="31" onclick="pkRsDays_(31)">31 days</button></div>
+            <label style="display:flex;gap:6px;align-items:center;font-size:12px;font-weight:700;padding-bottom:8px;"><input type="checkbox" id="rs-showall" onchange="pkRsShowAll_(this)" style="width:auto;"> All racks</label>
+            <label style="display:flex;gap:6px;align-items:center;font-size:12px;font-weight:700;padding-bottom:8px;"><input type="checkbox" id="rs-all" onchange="pkRsAllToggle_(this)" style="width:auto;"> Every Quality (also with no stock)</label>
+            <button type="button" class="btn-secondary" style="margin-bottom:4px;" onclick="pkRsLoadItems_(); pkRsLoadLedger_(false)">Refresh</button>
+        </div>
+        <div id="rs-sum"></div>
+        <div id="rs-body"></div>
+    </div>
+</div>
 <div class="container" id="bag-issue-panel" style="display:none;">
     <div class="card">
         <div class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -3101,7 +3124,7 @@ async function dispatchPost(payload) {
                     // rates and amount are filled by the server, never sent.
                     return { type: item.type, quality: item.brand, orderId: item.orderId || null, qty: Number(sub.qty)||0, weight: Number(sub.weight)||0,
                              dispatchFrom: sub.from || item.dispatchFrom || '',
-                             toPlace: sub.to || '', shiftBy: sub.shiftBy || '', loadBy: sub.loadBy || '' };
+                             toPlace: sub.to || '', shiftBy: sub.shiftBy || '', loadBy: sub.loadBy || '', fromRack: sub.rack || '' };
                 });
             });
             console.log('savePackingSlip: sending', items.length, 'items to RPC | editMode:', _editMode);
@@ -7210,7 +7233,7 @@ function addItem() {
                 <tr class="item-green-header">
                     <td style="width:30px;text-align:center;">Sr.</td>
                     <td style="text-align:center;">FROM <span style="color:#fecaca;">*</span></td>
-                    <td style="text-align:center;">TO</td>
+                    <td style="text-align:center;"><span class="th-to">TO</span><span class="th-rk">RACK · BALANCE</span></td>
                     <td style="text-align:center;">Qty</td>
                     <td style="text-align:center;">Weight (Kg)</td>
                     <td style="text-align:center;">SHIFT BY</td>
@@ -7258,12 +7281,18 @@ function addSubRow(blockIdx, qty, wt, from, lab) {
     const tbody   = document.getElementById('sub-body-' + blockIdx);
     const srNum   = tbody.querySelectorAll('.sub-row').length + 1;
     // TO / SHIFT BY / LOAD BY not given → same as the row above, like FROM
+    var rackIn = (lab && lab.rack != null) ? String(lab.rack) : null;   // FROM RACK: given (draft / edit) or copied from the row above when its FROM is the same
     lab = slRowLabour_(tbody, lab);
     // FROM not given → same as the row above (a new row continues the last FROM)
     if (from === undefined || from === null) {
         var _prevRows = tbody.querySelectorAll('.sub-row');
         var _prevFrom = _prevRows.length ? _prevRows[_prevRows.length - 1].querySelector('.sub-from') : null;
         from = _prevFrom ? _prevFrom.value : '';
+    }
+    if (rackIn === null) {
+        var _pr2 = tbody.querySelectorAll('.sub-row'), _pl = _pr2.length ? _pr2[_pr2.length - 1] : null;
+        var _pf = _pl ? _pl.querySelector('.sub-from') : null, _pk = _pl ? _pl.querySelector('.sub-rack') : null;
+        rackIn = (_pf && _pk && _pf.value && _pf.value === from) ? _pk.value : '';
     }
     subRowCounter++;
     const rowId   = 'row-' + blockIdx + '-' + subRowCounter; // unique even when many rows are added in the same tick (draft load)
@@ -7285,10 +7314,11 @@ function addSubRow(blockIdx, qty, wt, from, lab) {
     tr.innerHTML = `
         <td class="sr-cell">${srNum}</td>
         <td class="from-cell">
-            <select class="sub-from" required onchange="onRowFromChange(this)">${dispatchFromOptionsHtml(from)}</select>
+            <select class="sub-from" required onchange="onRowFromChange(this)"${(typeof PK_RK !== 'undefined' && PK_RK.on) ? ' data-native-dd="1" title="Tap to choose the Floor and the Rack"' : ''}>${dispatchFromOptionsHtml(from)}</select>
         </td>
-        <td class="from-cell">
+        <td class="from-cell rk-td">
             <select class="sub-to" data-sl="to" required disabled title="TO is fixed: ${SL_ROW_TO_FIXED}">${slOptionsHtml('to', SL_ROW_TO_FIXED)}</select>
+            <span class="sub-rk-txt"></span><input type="hidden" class="sub-rack" value="${escapeHtmlAttr(rackIn)}">
         </td>
         <td>
             <input type="number" class="sub-qty" min="0" placeholder="0"
@@ -7321,6 +7351,7 @@ function addSubRow(blockIdx, qty, wt, from, lab) {
     `;
 
     tbody.appendChild(tr);
+    try { pkRkKick_(); } catch (e) { }
     renumberSubRows(blockIdx);
     updateItemTotal(blockIdx);   // also works out every row's labour AMOUNT
     calculateTotals();
@@ -7338,7 +7369,7 @@ function addSubRow(blockIdx, qty, wt, from, lab) {
 
 function dispatchFromOptionsHtml(selected) {
     var sel = String(selected || '').trim().toUpperCase();
-    var opts = DISPATCH_FROM_OPTIONS.slice();
+    var opts = (typeof PK_RK !== 'undefined' && PK_RK.on) ? pkRkFloorLabels_() : DISPATCH_FROM_OPTIONS.slice();   // FROM RACK: the Warehouse Stock floors
     if (sel && opts.indexOf(sel) < 0) opts.push(sel); // value saved earlier that is no longer in the list
     return '<option value="">— From —</option>' + opts.map(function(v) {
         return '<option value="' + escapeHtmlAttr(v) + '"' + (v === sel ? ' selected' : '') + '>' + escapeHtmlAttr(v) + '</option>';
@@ -9289,6 +9320,7 @@ async function apsRelease_(id) {
 // TOTALS
 // ══════════════════════════════════════
 function updateItemTotal(blockIdx) {
+    try { pkRkSoon_(); } catch (e) { }   // FROM RACK: the balance follows every Qty
     const tbody = document.getElementById('sub-body-' + blockIdx);
     if (!tbody) return;
     let sumQty = 0, sumWt = 0;
@@ -9307,6 +9339,7 @@ function updateItemTotal(blockIdx) {
 }
 
 function calculateTotals() {
+    try { pkRkSoon_(); } catch (e) { }
     let grandQty = 0, grandWt = 0;
     const summaryMap = {};
 
@@ -9430,6 +9463,7 @@ function validateItems() {
     }
     // Shift By / Load By picked but no rate for that Item Type: saved with
     // amount 0 for that part (the Labour tab lists such rows), so ask first.
+    if (!pkRkFinishCheck_()) return false;   // FROM RACK: the Admin's switch
     var slMiss = slMissingRateRows_();
     if (slMiss.length && !confirm('No labour rate in Settings › Labour Rates for:\n\n' + slMiss.slice(0, 12).join('\n') +
             (slMiss.length > 12 ? '\n... and ' + (slMiss.length - 12) + ' more' : '') +
@@ -10188,7 +10222,8 @@ function buildFormPayload() {
                 from:   fromSel ? fromSel.value : '',
                 to:      slv('.sub-to'),       // labour columns (SLIP LABOUR)
                 shiftBy: slv('.sub-shift'),
-                loadBy:  slv('.sub-load')
+                loadBy:  slv('.sub-load'),
+                rack:    slv('.sub-rack')      // FROM RACK (the warehouse rack this row is taken from)
             });
         });
         var orderId = block.querySelector('.item-order-id') ? block.querySelector('.item-order-id').value : '';
@@ -10301,7 +10336,7 @@ function populateFormFromDraft(data, draftId, draftType) {
 
         (item.subRows || []).forEach(function(sub) {
             addSubRow(idx, sub.qty || null, sub.weight || null, sub.from || item.dispatchFrom || '',
-                      { to: sub.to, shiftBy: sub.shiftBy, loadBy: sub.loadBy });
+                      { to: sub.to, shiftBy: sub.shiftBy, loadBy: sub.loadBy, rack: sub.rack || '' });
             // Force-enable weight field and set value (lock may have disabled it)
             var rows = tbody.querySelectorAll('.sub-row');
             var lastRow = rows[rows.length - 1];
@@ -10411,6 +10446,7 @@ function populateFormFromDraft(data, draftId, draftType) {
                     var fromSel = rows[ri].querySelector('.sub-from');
                     var fromVal = sub.from || item.dispatchFrom || '';
                     if (fromSel && fromVal) { fromSel.innerHTML = dispatchFromOptionsHtml(fromVal); fromSel.value = fromVal; }
+                    var rkEl = rows[ri].querySelector('.sub-rack'); if (rkEl) rkEl.value = sub.rack || '';
                     [['.sub-to', sub.to], ['.sub-shift', sub.shiftBy], ['.sub-load', sub.loadBy]].forEach(function(p) {
                         var el = rows[ri].querySelector(p[0]);
                         if (el && p[1]) el.innerHTML = slRowOptionsHtml(el, p[1]);   // "selected" picks it, any case
@@ -11640,7 +11676,7 @@ async function loadSlipForEdit(packingType, slipNo) {
             var key = r.item_type + '|||' + r.quality + '|||' + (r.order_id||'');
             if (!grouped[key]) grouped[key] = { type: r.item_type, brand: r.quality, orderId: r.order_id||'', subRows: [], dispatchFrom: slipRow.dispatch_from||'', privateMarka: pkExtraMarka_(slipRow, pkExtraKey_(r.item_type, r.quality, r.order_id||'')) };
             grouped[key].subRows.push({ qty: r.pcs, weight: r.weight, from: r.dispatch_from || slipRow.dispatch_from || '',
-                                        to: r.to_place || '', shiftBy: r.shift_by || '', loadBy: r.load_by || '' });
+                                        to: r.to_place || '', shiftBy: r.shift_by || '', loadBy: r.load_by || '', rack: r.dispatch_rack || '' });
         });
 
         var formData = {
@@ -13708,6 +13744,7 @@ function pkSkuLoad_(force) {
             PK_SKU.err = m;
         } finally { PK_SKU.busy = null; }
         document.querySelectorAll('#ord-quality-rows .quality-row').forEach(pkSkuRowPaint_);
+        try { pkWhPaintAll_(); } catch (e2) { }   // Quick Pack › Warehouse Stock cells
     })();
     return PK_SKU.busy;
 }
@@ -13725,6 +13762,795 @@ function pkSkuRowPaint_(row) {
     span.innerHTML = '<span title="Warehouse stock (Warehouse Stock app)' + (x && x.racks ? ': ' + escapeHtmlAttr(x.racks.join(', ')) : '') + '" style="display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:999px;'
         + (x ? 'background:#dcfce7;color:#166534;">Stock: ' + escapeHtmlJs(pkSkuStockTxt_(x)) : 'background:#f1f5f9;color:#64748b;">Stock: 0') + '</span>';
 }
+/* PACKING SLIP › FROM = WAREHOUSE FLOOR + RACK (2027-01-02, sql/PACKING_FROM_RACK_MIGRATION.sql)
+   The FROM of a Sr. row is a floor / godown of the Warehouse Stock app (wh_floors: "F1 (FLOOR 1)", "GF (GROUND FLOOR)" ...; a new floor there is in the list by itself)
+   and a press on it opens a popup: floor, then its racks with the BALANCE PACKS of this row's Quality (warehouse stock of that rack, counted in the pack of the row's Item Type,
+   less what the other Sr. rows of this slip already take from the same rack). One rack per row (copied to the rows below, like FROM). The TO column (always GROUND FLOOR, a hidden
+   select that labour rates / save still read) is replaced by "Rack · Balance" live; a row that takes more packs than its rack holds is red. The Admin's switch in Settings
+   (packing.rack_config) makes Finish refuse such a slip; OFF = red only. Saved slips are never touched (dispatch_rack empty on old rows, labour rates frozen on the row),
+   the warehouse stock is not reduced by a slip (only the Warehouse app's Out does that). Server without the SQL = the old dropdown (Dropdown Master list) as before. */
+var PK_RK = { holds: [], lastDrafts: null, on: false, state: '', err: '', at: 0, busy: null, floors: [], racks: [], byFloor: {}, stock: {}, std: {}, block: false, blockBy: '', ov: null, t: 0 };
+function pkRkLoad_(force) {
+    if (PK_RK.busy) return PK_RK.busy;
+    if (PK_RK.state === 'nomig' && !force) return Promise.resolve();
+    if (!force && PK_RK.state === 'error' && Date.now() - (PK_RK.tryAt || 0) < 15000) return Promise.resolve();   // a failing read is not repeated for every row
+    PK_RK.tryAt = Date.now();
+    if (!force && PK_RK.state === 'ok' && Date.now() - PK_RK.at < 60000) return Promise.resolve();
+    PK_RK.busy = (async function () {
+        try {
+            var r = await sarvPublic().rpc('pk_wh_rack_stock', { p_token: pkDkToken_() });
+            if (r.error) throw r.error;
+            var d = r.data || {};
+            if (d.success === false) throw new Error(d.error || 'FAILED');
+            PK_RK.floors = d.floors || []; PK_RK.racks = d.racks || [];
+            PK_RK.byFloor = {};
+            PK_RK.racks.forEach(function (x) { (PK_RK.byFloor[x.floor] = PK_RK.byFloor[x.floor] || []).push(x); });
+            PK_RK.stock = {}; PK_RK.std = {};
+            (d.stock || []).forEach(function (x) {
+                var k = String(x.q || '') + '|' + x.rack;
+                PK_RK.stock[k] = (PK_RK.stock[k] || 0) + (Number(x.pcs) || 0);
+                PK_RK.std[x.q] = Math.max(1, Number(x.std) || 1);
+            });
+            PK_RK.block = d.block === true; PK_RK.blockBy = d.blockBy || '';
+            PK_RK.holds = Array.isArray(d.holds) ? d.holds : [];   // racks chosen by slips still in progress (draft_slips), see pkRkHeld_
+            PK_RK.at = Date.now(); PK_RK.state = 'ok'; PK_RK.err = '';
+        } catch (e) {
+            var m = String((e && (e.message || e.details)) || e);
+            PK_RK.err = m;
+            if (/pk_wh_rack_stock|schema cache|PGRST202|42883|Could not find the function/i.test(m)) { PK_RK.state = 'nomig'; PK_RK.floors = []; }
+            else if (!PK_RK.floors.length) PK_RK.state = 'error';   // a lost answer after an ok read keeps the last data
+        } finally { PK_RK.busy = null; }
+        pkRkApply_();
+    })();
+    return PK_RK.busy;
+}
+// the floor names of the Warehouse Stock app = the FROM list; the older names stay selectable where a saved row holds one
+function pkRkFloorLabels_() { return PK_RK.floors.map(function (f) { return f.label; }); }
+function pkRkFloorOf_(label) {
+    var k = String(label || '').trim().toUpperCase();
+    for (var i = 0; i < PK_RK.floors.length; i++) if (String(PK_RK.floors[i].label).toUpperCase() === k) return PK_RK.floors[i];
+    return null;
+}
+function pkRkApply_() {
+    var on = PK_RK.floors.length > 0, changed = on !== PK_RK.on;
+    PK_RK.on = on;
+    document.body.classList.toggle('pk-rack-on', on);
+    if (changed) {
+        document.querySelectorAll('select.sub-from').forEach(function (s) {
+            var cur = s.value; s.innerHTML = dispatchFromOptionsHtml(cur); s.value = cur;
+            if (on) { s.setAttribute('data-native-dd', '1'); s.title = 'Tap to choose the Floor and the Rack'; }
+            else { s.removeAttribute('data-native-dd'); s.title = ''; }
+        });
+    }
+    try { pkRkCfgPaint_(); } catch (e) { }
+    pkRkPaintRows_();
+    try { if (PK_RK.lastDrafts) renderAssignedDrafts(PK_RK.lastDrafts); } catch (e) { }   // Quick Pack › Assigned Drafts: the highlight follows the holds
+}
+function pkRkSoon_() {
+    if (!PK_RK.on || PK_RK.t) return;
+    PK_RK.t = setTimeout(function () { PK_RK.t = 0; try { pkRkPaintRows_(); } catch (e) { } }, 30);
+}
+/* RACKS HELD BY OTHERS (2027-01-02): a slip that is being filled is auto-saved as a draft, and every Sr. row of a draft that names a rack holds ONE PACK of that rack
+   (sql: packing.rack_holds_: OWN drafts for 8 hours after their last save, Quick Pack ASSIGNED drafts until used / deleted). Every balance here is the rack's stock MINUS what the
+   drafts of the OTHER slips hold, so two people never see the same packs as free. The draft of THIS form (currentDraftId) is left out: its own rows are counted from the form. */
+function pkRkHeld_(q, rack) {
+    var own = String((typeof currentDraftId !== 'undefined' && currentDraftId) || ''), pcs = 0, who = [];
+    (PK_RK.holds || []).forEach(function (h) {
+        if (h.q !== q || h.rack !== rack || String(h.draft) === own) return;
+        pcs += Number(h.pcs) || 0;
+        var u = String(h.user || '').trim(); if (u && who.indexOf(u) < 0) who.push(u);
+    });
+    return { pcs: pcs, who: who };
+}
+function pkRkPer_(q, type) {
+    if (skIsPieceType_(type)) return 1;
+    return Math.max(1, PK_RK.std[q] || 1) * getQtyMultiplier(type);
+}
+// every Sr. row of the form in form order, with what the balance maths needs
+function pkRkRows_() {
+    var out = [];
+    document.querySelectorAll('.item-block').forEach(function (block, bi) {
+        var ts = block.querySelector('.item-type'), bs = block.querySelector('.item-brand');
+        var type = ts ? String(ts.value || '').trim() : '', q = bs ? String(bs.value || '').trim().toUpperCase() : '';
+        var piece = skIsPieceType_(type), per = pkRkPer_(q, type);
+        block.querySelectorAll('.sub-row').forEach(function (row, ri) {
+            var rk = row.querySelector('.sub-rack'), qe = row.querySelector('.sub-qty');
+            out.push({ row: row, block: block, item: bi + 1, sr: ri + 1, q: q, type: type, piece: piece, per: per,
+                       rack: rk ? String(rk.value || '') : '', qty: qe ? (Number(qe.value) || 0) : 0 });
+        });
+    });
+    return out;
+}
+// paints "Rack · Balance" in every row, marks the rows that take more than their rack holds, returns those rows
+function pkRkPaintRows_() {
+    var over = [];
+    if (!PK_RK.on) { document.querySelectorAll('.sub-row.rk-over').forEach(function (r) { r.classList.remove('rk-over'); }); return over; }
+    var cum = {}, e = escapeHtmlJs;
+    pkRkRows_().forEach(function (x) {
+        var txt = x.row.querySelector('.sub-rk-txt'); if (!txt) return;
+        x.row.classList.remove('rk-over');
+        if (!x.rack) { txt.innerHTML = '<span class="rk-no">no rack chosen</span>'; txt.title = 'Press FROM to choose the rack (optional)'; return; }
+        if (!x.q) { txt.innerHTML = '<b>' + e(x.rack) + '</b><span class="rk-no">choose the Quality first</span>'; txt.title = ''; return; }
+        if (x.piece) { txt.innerHTML = '<b>' + e(x.rack) + '</b><span class="rk-no">pieces: not counted</span>'; txt.title = 'Piece items (PVC BAG / LOOSE BAG / LOOSE PCS ...) are not counted rack-wise'; return; }
+        var key = x.q + '|' + x.rack, held = pkRkHeld_(x.q, x.rack), have = Math.max(0, (PK_RK.stock[key] || 0) - held.pcs), before = cum[key] || 0;
+        cum[key] = before + x.per;   // ONE Sr. row = ONE pack (its Qty is the pcs inside the pack, never counted here)
+        var left = Math.floor((have - before) / x.per + 1e-9), isOver = before + x.per > have + 1e-9;
+        var shown = Math.max(0, left);
+        txt.innerHTML = '<b>' + e(x.rack) + '</b><span class="rk-bal' + (isOver ? ' bad' : '') + '">' + shown + ' pack' + (shown === 1 ? '' : 's') + '</span>'
+            + (held.pcs ? '<span class="rk-hold">-' + Math.ceil(held.pcs / x.per) + ' held by ' + e(held.who.join(', ')) + '</span>' : '');
+        txt.title = 'Rack ' + x.rack + ' holds ' + (PK_RK.stock[key] || 0) + ' pcs of ' + x.q + ' (' + x.per + ' pcs per pack)'
+            + (held.pcs ? ', less ' + held.pcs + ' pcs held by slips in progress of ' + held.who.join(', ') : '')
+            + (before ? '; the Sr. rows above already take ' + Math.round(before / x.per) + ' pack(s)' : '')
+            + (isOver ? '\nThis Sr. row is one more pack than the rack holds (' + shown + ' were left for it)' : '');
+        if (isOver) { x.row.classList.add('rk-over'); over.push({ item: x.item, sr: x.sr, rack: x.rack, rows: Math.round(before / x.per) + 1, total: Math.floor(have / x.per + 1e-9), bal: shown, q: x.q, row: x.row }); }
+    });
+    return over;
+}
+// press on FROM → popup (capture phase: before the browser's / ios-dropdown's own list)
+function pkRkHit_(e) {
+    if (!PK_RK.on) return null;
+    var t = e.target && e.target.closest ? e.target.closest('select.sub-from') : null;
+    return (t && !t.disabled) ? t : null;
+}
+['pointerdown', 'mousedown'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) { if (pkRkHit_(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+});
+var pkRkTouch_ = null;   // a finger that scrolls the page over the FROM box must not open the popup: only a tap does
+document.addEventListener('touchstart', function (e) {
+    var p = e.touches && e.touches[0]; pkRkTouch_ = p ? { x: p.clientX, y: p.clientY, t: Date.now() } : null;
+}, { capture: true, passive: true });
+document.addEventListener('touchend', function (e) {
+    var t = pkRkHit_(e); if (!t) return;
+    var p = e.changedTouches && e.changedTouches[0], d = pkRkTouch_;
+    if (d && p && (Math.abs(p.clientX - d.x) > 10 || Math.abs(p.clientY - d.y) > 10 || Date.now() - d.t > 700)) return;   // a scroll / long press: leave it
+    e.preventDefault(); e.stopPropagation(); pkRkOpen(t);
+}, { capture: true, passive: false });
+document.addEventListener('click', function (e) {
+    var t = pkRkHit_(e); if (!t) return;
+    e.preventDefault(); e.stopPropagation(); pkRkOpen(t);
+}, true);
+document.addEventListener('keydown', function (e) {
+    var t = pkRkHit_(e); if (!t) return;
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'F4') { e.preventDefault(); e.stopPropagation(); pkRkOpen(t); }
+}, true);
+document.addEventListener('change', function (e) {
+    var t = e.target; if (t && t.matches && t.matches('.item-brand, .item-type')) pkRkSoon_();
+}, true);
+function pkRkCss_() {
+    if (document.getElementById('pkRkCss')) return;
+    var st = document.createElement('style'); st.id = 'pkRkCss';
+    st.textContent = '.th-rk{display:none}body.pk-rack-on .th-to{display:none}body.pk-rack-on .th-rk{display:inline}'
+        + '.sub-rk-txt{display:none;font-size:11px;line-height:1.25;font-weight:700;text-align:center;color:#334155;min-width:92px}'
+        + 'body.pk-rack-on .sub-row td.rk-td select.sub-to{display:none}body.pk-rack-on .sub-row td.rk-td .sub-rk-txt{display:block}'
+        + '.sub-rk-txt b{display:block;color:#1e3a8a}.sub-rk-txt .rk-no{display:block;color:#94a3b8;font-weight:600}.sub-rk-txt .rk-bal{display:block;color:#166534}.sub-rk-txt .rk-bal.bad{color:#b91c1c}.sub-rk-txt .rk-hold{display:block;color:#b45309;font-weight:600;font-size:10px}'
+        + '#pk-rk-ov .rk-c .hold{color:#b45309;font-weight:700;font-size:11px}.ad-hold td{background:#fef3c7!important}.ad-hold td:first-child{border-left:4px solid #f59e0b}'
+        + '.sub-row.rk-over td{background:#fee2e2!important}.sub-row.rk-over .sub-qty{border:2px solid #dc2626!important;color:#b91c1c;font-weight:800}'
+        + 'body.pk-rack-on select.sub-from{cursor:pointer}'
+        + '#pk-rk-ov{position:fixed;inset:0;z-index:3600;background:rgba(15,23,42,.5);display:flex;align-items:flex-end;justify-content:center}'
+        + '@media(min-width:760px){#pk-rk-ov{align-items:center}}'
+        + '#pk-rk-ov .rk-sh{background:#fff;width:100%;max-width:760px;max-height:92vh;display:flex;flex-direction:column;border-radius:16px 16px 0 0;overflow:hidden}'
+        + '@media(min-width:760px){#pk-rk-ov .rk-sh{border-radius:16px;max-height:86vh}}'
+        + '#pk-rk-ov .rk-hd{display:flex;align-items:flex-start;gap:8px;padding:12px 14px;border-bottom:1px solid #e2e8f0}#pk-rk-ov .rk-hd div{flex:1}#pk-rk-ov .rk-hd b{font-size:15px;display:block}#pk-rk-ov .rk-hd small{color:#64748b;font-size:12px}'
+        + '#pk-rk-ov .rk-x{border:0;background:#e2e8f0;border-radius:8px;padding:6px 11px;font-weight:800;cursor:pointer}'
+        + '#pk-rk-ov .rk-bd{overflow:auto;padding:12px 14px;flex:1}'
+        + '#pk-rk-ov .rk-fl{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}'
+        + '#pk-rk-ov .rk-f{border:1.5px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:8px 12px;cursor:pointer;font:inherit;text-align:left;color:#0f172a}'
+        + '#pk-rk-ov .rk-f b{display:block;font-size:13px}#pk-rk-ov .rk-f span{font-size:11.5px;color:#475569;font-weight:700}#pk-rk-ov .rk-f.on{border-color:#2563eb;background:#eff6ff}#pk-rk-ov .rk-f.zero span{color:#94a3b8}'
+        + '#pk-rk-ov .rk-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}'
+        + '#pk-rk-ov .rk-c{border:1.5px solid #e2e8f0;background:#fff;border-radius:12px;padding:10px;cursor:pointer;font:inherit;text-align:left;color:#0f172a}'
+        + '#pk-rk-ov .rk-c:hover{border-color:#0ea5e9;background:#f0f9ff}#pk-rk-ov .rk-c b{display:block;font-size:14px}#pk-rk-ov .rk-c small{display:block;color:#64748b;font-size:11px;min-height:13px}'
+        + '#pk-rk-ov .rk-c .bal{display:block;margin-top:4px;font-size:13px;font-weight:800;color:#166534}#pk-rk-ov .rk-c.zero .bal{color:#94a3b8}#pk-rk-ov .rk-c.cur{border-color:#2563eb;box-shadow:0 0 0 2px #bfdbfe}'
+        + '#pk-rk-ov .rk-ft{display:flex;gap:8px;align-items:center;padding:10px 14px;border-top:1px solid #e2e8f0;background:#f8fafc;flex-wrap:wrap}#pk-rk-ov .rk-ft small{flex:1;color:#64748b;font-size:11.5px;min-width:200px}'
+        + '#pk-rk-ov .rk-btn{padding:9px 14px;border:0;border-radius:9px;font-weight:800;font-size:13px;cursor:pointer;background:#e2e8f0;color:#0f172a}';
+    document.head.appendChild(st);
+}
+function pkRkOpen(sel) {
+    if (!PK_RK.on || PK_RK.ov) return;
+    var row = sel.closest('.sub-row'), block = sel.closest('.item-block'); if (!row || !block) return;
+    pkRkCss_();
+    var ts = block.querySelector('.item-type'), bs = block.querySelector('.item-brand');
+    var type = ts ? String(ts.value || '').trim() : '', q = bs ? String(bs.value || '').trim().toUpperCase() : '';
+    var st = { row: row, block: block, sel: sel, q: q, type: type, piece: skIsPieceType_(type), per: pkRkPer_(q, type), floor: '' };
+    var curFl = pkRkFloorOf_(sel.value), curRack = (row.querySelector('.sub-rack') || {}).value || '';
+    st.curRack = curRack;
+    if (curFl) st.floor = curFl.prefix;
+    else {   // the floor that holds the most of this Quality, else the first
+        var best = -1;
+        PK_RK.floors.forEach(function (f) {
+            var tot = 0; (PK_RK.byFloor[f.prefix] || []).forEach(function (r) { tot += PK_RK.stock[q + '|' + r.code] || 0; });
+            if (tot > best) { best = tot; st.floor = f.prefix; }
+        });
+    }
+    var ov = document.createElement('div'); ov.id = 'pk-rk-ov';
+    ov.innerHTML = '<div class="rk-sh"><div class="rk-hd"><div><b id="rk-t"></b><small id="rk-s"></small></div><button type="button" class="rk-x" id="rk-cl">✕</button></div>'
+        + '<div class="rk-bd"><div class="rk-fl" id="rk-fl"></div><div class="rk-g" id="rk-g"></div></div>'
+        + '<div class="rk-ft"><small>Balance = the Warehouse Stock of this Quality in the rack, in packs of this Item Type, less what the other Sr. rows of this slip already take. A saved slip does not reduce the warehouse stock.</small>'
+        + '<button type="button" class="rk-btn" id="rk-fo">Floor only (no rack)</button><button type="button" class="rk-btn" id="rk-cn">Cancel</button></div></div>';
+    document.body.appendChild(ov);
+    st.ov = ov; PK_RK.ov = st;
+    ov.addEventListener('click', function (e) { if (e.target === ov) pkRkClose_(); });
+    ov.querySelector('#rk-cl').onclick = ov.querySelector('#rk-cn').onclick = pkRkClose_;
+    ov.querySelector('#rk-fo').onclick = function () { pkRkPick_(''); };
+    st.keyFn = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pkRkClose_(); } };
+    document.addEventListener('keydown', st.keyFn, true);
+    pkRkPop_();
+    pkRkLoad_(true).then(function () { if (PK_RK.ov === st) pkRkPop_(); });   // fresh figures (and the racks other slips hold) behind the popup
+}
+function pkRkClose_() {
+    var st = PK_RK.ov; if (!st) return;
+    document.removeEventListener('keydown', st.keyFn, true);
+    if (st.ov && st.ov.parentNode) st.ov.parentNode.removeChild(st.ov);
+    PK_RK.ov = null;
+}
+// what the OTHER rows of the slip already take from each rack, in pcs (this Quality)
+function pkRkUsedOthers_(st) {
+    var used = {};
+    pkRkRows_().forEach(function (x) {
+        if (x.row === st.row || !x.rack || x.q !== st.q || x.piece) return;
+        used[x.rack] = (used[x.rack] || 0) + x.per;
+    });
+    return used;
+}
+function pkRkPop_() {
+    var st = PK_RK.ov; if (!st) return;
+    var e = escapeHtmlJs, used = pkRkUsedOthers_(st), ov = st.ov;
+    ov.querySelector('#rk-t').textContent = 'FROM · ' + (st.q || 'choose the Quality first') + (st.type ? ' · ' + st.type : '');
+    ov.querySelector('#rk-s').textContent = st.piece ? 'Piece item: racks are not counted, choose the floor (and a rack if you like).' : 'Choose the floor, then the rack. Balance is in ' + (st.type || 'pack') + ' packs (' + st.per + ' pcs each).';
+    var balOf = function (r) {
+        var have = PK_RK.stock[st.q + '|' + r.code] || 0, hd = pkRkHeld_(st.q, r.code), pcs = Math.max(0, have - hd.pcs - (used[r.code] || 0));
+        return st.piece ? pcs : Math.floor(pcs / st.per + 1e-9);
+    };
+    // a floor / rack with Balance 0 is not offered (the rack already chosen on this row stays, so it can be seen / kept); piece items and a row with no Quality yet list everything
+    var has = !!(st.q && !st.piece), curFl = pkRkFloorOf_((st.sel || {}).value);
+    var floorTot = function (f) { var t = 0; (PK_RK.byFloor[f.prefix] || []).forEach(function (r) { t += balOf(r); }); return t; };
+    var floors = PK_RK.floors.filter(function (f) { return !has || floorTot(f) > 0 || (curFl && curFl.prefix === f.prefix && st.curRack); });
+    var none = has && !floors.length;   // no rack holds this Quality: the floors stay, for "Floor only"
+    if (none) floors = PK_RK.floors;
+    if (!floors.some(function (f) { return f.prefix === st.floor; }) && floors.length) st.floor = floors[0].prefix;
+    ov.querySelector('#rk-fl').innerHTML = floors.map(function (f) {
+        var tot = floorTot(f);
+        return '<button type="button" class="rk-f' + (f.prefix === st.floor ? ' on' : '') + (has && !tot ? ' zero' : '') + '" data-f="' + e(f.prefix) + '"><b>' + e(f.label) + '</b><span>'
+            + (has ? tot + ' pack' + (tot === 1 ? '' : 's') : ((PK_RK.byFloor[f.prefix] || []).length + ' racks')) + '</span></button>';
+    }).join('');
+    var racks = (PK_RK.byFloor[st.floor] || []).filter(function (r) { return !has || balOf(r) > 0 || r.code === st.curRack; });
+    ov.querySelector('#rk-g').innerHTML = racks.length ? racks.map(function (r) {
+        var b = balOf(r), hd = pkRkHeld_(st.q, r.code);
+        return '<button type="button" class="rk-c' + (has && !b ? ' zero' : '') + (r.code === st.curRack ? ' cur' : '') + '" data-r="' + e(r.code) + '"><b>' + e(r.code) + '</b><small>' + e(r.name || '') + '</small>'
+            + '<span class="bal">' + (has ? 'Balance ' + b + ' pack' + (b === 1 ? '' : 's') : '—') + '</span>'
+            + (has && hd.pcs ? '<small class="hold">-' + Math.ceil(hd.pcs / st.per) + ' held by ' + e(hd.who.join(', ')) + '</small>' : '') + '</button>';
+    }).join('') : '<div style="color:#64748b;font-size:13px;padding:10px">' + (has ? 'No rack has any balance of ' + e(st.q) + (none ? ' on any floor' : ' on this floor') + '. Use "Floor only (no rack)".' : 'No rack is set up for this floor in the Warehouse Stock app. Use "Floor only (no rack)".') + '</div>';
+    ov.querySelectorAll('.rk-f').forEach(function (b) { b.onclick = function () { st.floor = b.getAttribute('data-f'); pkRkPop_(); }; });
+    ov.querySelectorAll('.rk-c').forEach(function (b) { b.onclick = function () { pkRkPick_(b.getAttribute('data-r')); }; });
+}
+// the chosen floor + rack go into this row and every row below it in the same item (each can be changed on its own afterwards)
+function pkRkPick_(rack) {
+    var st = PK_RK.ov; if (!st) return;
+    var fl = null; PK_RK.floors.forEach(function (f) { if (f.prefix === st.floor) fl = f; });
+    if (!fl) { pkRkClose_(); return; }
+    var rows = Array.from(st.row.parentNode.querySelectorAll('.sub-row')), at = rows.indexOf(st.row);
+    for (var i = at; i < rows.length; i++) {
+        var s = rows[i].querySelector('.sub-from'), h = rows[i].querySelector('.sub-rack');
+        if (!s || s.disabled) continue;
+        s.innerHTML = dispatchFromOptionsHtml(fl.label); s.value = fl.label;
+        if (h) h.value = rack || '';
+    }
+    pkRkClose_();
+    var idx = Number(st.block.dataset.idx);
+    if (!isNaN(idx)) updateItemTotal(idx);   // the labour rate goes by FROM, the balance by the rack
+    pkRkPaintRows_();
+}
+// Finish: rows that take more than their rack holds (the Admin's switch decides whether that stops the slip)
+function pkRkOverRows_() { return PK_RK.on ? pkRkPaintRows_() : []; }
+function pkRkFinishCheck_() {
+    if (!PK_RK.on || !PK_RK.block) return true;
+    if (typeof _editMode !== 'undefined' && _editMode) return true;   // an edited slip may hold stock that has moved since
+    var over = pkRkOverRows_(); if (!over.length) return true;
+    alert('More Sr. rows (1 row = 1 pack) than the rack holds:\n\n' + over.slice(0, 10).map(function (o) {
+        return 'Item ' + o.item + ', Sr ' + o.sr + ' · rack ' + o.rack + ': pack no. ' + o.rows + ' from this rack, the rack holds only ' + o.total;
+    }).join('\n') + (over.length > 10 ? '\n... and ' + (over.length - 10) + ' more' : '')
+        + '\n\nChange the rack or remove a Sr. row (the Admin set Settings › Rack balance to stop such a slip).');
+    try { over[0].row.scrollIntoView({ block: 'center' }); var q = over[0].row.querySelector('.sub-qty'); if (q) q.focus(); } catch (e) { }
+    return false;
+}
+// Settings › the Admin's switch
+function pkRkCfgPaint_() {
+    var box = document.getElementById('rk-cfg-box'); if (!box) return;
+    var e = escapeHtmlJs, adm = !!(session && String(session.role || '').toUpperCase() === 'ADMIN');
+    if (PK_RK.state === 'nomig') { box.innerHTML = '<div style="font-size:12px;color:#b91c1c;font-weight:700;">Run sql/PACKING_FROM_RACK_MIGRATION.sql (Admin) to use the Warehouse floors / racks in the slip. Until then the old From list is used.</div>'; return; }
+    box.innerHTML = '<label style="display:inline-flex;gap:8px;align-items:center;padding:7px 10px;border:1.5px solid ' + (PK_RK.block ? '#f59e0b' : '#cbd5e1') + ';border-radius:9px;background:' + (PK_RK.block ? '#fffbeb' : '#fff') + ';cursor:pointer;font-size:12.5px;font-weight:800;color:#0f172a;">'
+        + '<input type="checkbox" id="rk-cfg-blk"' + (PK_RK.block ? ' checked' : '') + (adm ? '' : ' disabled') + ' onchange="pkRkCfgSet_(this)" style="width:17px;height:17px;">'
+        + 'Stop a Packing Slip whose Sr. rows take more packs than the rack balance <span style="font-weight:600;color:#64748b;">(Admin)</span></label>'
+        + '<div style="font-size:11px;color:#64748b;margin-top:3px;">' + (PK_RK.block ? 'ON: Finish refuses such a slip (the rows are red).' : 'OFF: such rows are only shown in red; the slip can still be saved.')
+        + (PK_RK.blockBy ? ' · last changed by ' + e(PK_RK.blockBy) : '') + '</div>';
+}
+async function pkRkCfgSet_(cb) {
+    var on = !!cb.checked;
+    if (!confirm(on ? 'Stop a Packing Slip when a Sr. row takes more packs than its rack balance?' : 'Only show such rows in red (the slip can be saved)?')) { cb.checked = !on; return; }
+    cb.disabled = true;
+    try {
+        var r = await supabaseClient.rpc('rack_block_save', { p_on: on });
+        if (r.error) throw r.error;
+        if (!r.data || !r.data.success) throw new Error((r.data && r.data.error) || 'Not saved');
+        await pkRkLoad_(true);
+    } catch (e) { cb.checked = !on; cb.disabled = false; alert('Not saved: ' + (e.message || e)); }
+}
+setInterval(function () {   // other people's slips hold racks all the time: read again every 20 s while the form / Quick Pack is on screen
+    if (document.hidden) return;
+    var f = document.getElementById('slip-form'), q = document.getElementById('pack-orders-panel');
+    if ((f && f.offsetParent !== null) || (q && q.offsetParent !== null)) pkRkLoad_(true); else pkRkLoad_(false);
+}, 20000);
+
+// the FROM list of Settings › Labour Rates: the floors + the older names (rows saved with them keep their rate rows)
+function pkRkFromAll_() {
+    var out = PK_RK.on ? pkRkFloorLabels_() : [];
+    DISPATCH_FROM_OPTIONS.forEach(function (v) { if (out.indexOf(v) < 0) out.push(v); });
+    return out;
+}
+// first read when the first Sr. row is built
+function pkRkKick_() { if (!PK_RK.busy && !PK_RK.at && PK_RK.state !== 'nomig') pkRkLoad_(false); }
+pkRkCss_();
+
+/* RACK STOCK TAB (2027-01-02, sql/PACKING_RACK_AUTO_OUT_MIGRATION.sql): for ONE Quality, every floor / rack of the Warehouse Stock app against the DAYS (columns) = the stock at the END of each day,
+   worked out from the rack's stock now, walking back over the warehouse moves (packing.rack_ledger: wh_moves of the Quality since the first date). A packing slip takes its packs out of
+   its rack by itself (trigger), so a rack can go below zero when the Admin's switch lets a slip take more than the rack holds: such a cell is RED (-5 = 5 packs short). Put right
+   with a rack-to-rack TRANSFER straight from here (packing.rack_transfer: Admin / MD / Packing Incharge; the source must hold the packs, the destination may be minus or positive).
+   Cells show whole packs (+ loose pcs as "+3p"); the small line under a cell is that day's net move. */
+var PK_RS = { minus: null, ddOn: false, onlyNeg: false, items: [], all: false, item: null, led: null, from: '', to: '', busy: null, showAll: false, err: '', nomig: false, timer: null, xfer: null };
+/* ALL QUALITIES + MINUS ON ANY DAY (2027-01-02, sql/PACKING_RACK_STOCK_ALL_MIGRATION.sql): the Quality list has "ALL QUALITIES" and, on TOP in red, the Qualities whose stock was below zero on
+   some rack at the end of some day of the chosen dates (packing.rack_minus_days; the ones below zero right now are added from rack_items). ALL QUALITIES = one row per rack + Quality. */
+var PK_RS_ALL = 'ALL';
+async function pkRsLoadMinus_() {
+    try {
+        var r = await supabaseClient.rpc('rack_minus_days', { p_from: PK_RS.from, p_to: PK_RS.to });
+        if (r.error) throw r.error;
+        PK_RS.minus = (r.data && r.data.success !== false) ? (r.data.items || []) : null;
+    } catch (e) { PK_RS.minus = null; }   // SQL not run yet: only the racks below zero NOW are flagged
+    pkRsPaintCtl_();
+}
+// every Quality that was (or is) in minus: the window's ones first, then the ones below zero now; most racks / lowest figure first
+function pkRsMinusList_() {
+    var out = [], seen = {};
+    (PK_RS.minus || []).forEach(function (m) { seen[m.id] = 1; out.push({ id: m.id, quality: m.quality, std: m.std, racks: m.racks, days: m.days, min: m.min, first: m.first, firstRack: m.firstRack, now: false }); });
+    PK_RS.items.forEach(function (i) { if (i.negRacks > 0 && !seen[i.id]) out.push({ id: i.id, quality: i.quality, std: i.std, racks: i.negRacks, days: 0, min: i.negPcs, first: '', firstRack: '', now: true }); });
+    PK_RS.items.forEach(function (i) { var o = out.find(function (x) { return x.id === i.id; }); if (o && i.negRacks > 0) o.now = true; });
+    out.sort(function (a, b) { return (b.racks - a.racks) || (a.min - b.min) || String(a.quality).localeCompare(String(b.quality)); });
+    return out;
+}
+function pkRsMinusTxt_(m) {
+    return 'MINUS · ' + m.racks + ' rack' + (m.racks === 1 ? '' : 's') + (m.days ? ' · ' + m.days + ' day' + (m.days === 1 ? '' : 's') : '') + ' · lowest ' + pkRsPk_(m.min, m.std) + ' pk' + (m.first ? ' · from ' + pkRsDmy_(m.first) + (m.firstRack ? ' ' + m.firstRack : '') : '') + (m.now ? ' · NOW' : '');
+}
+function pkRsDdHtml_(txt) {
+    var e = escapeHtmlJs, t = String(txt || '').trim().toLowerCase(), h = '';
+    var hit = function (s) { return !t || String(s).toLowerCase().indexOf(t) >= 0; };
+    var ml = pkRsMinusList_().filter(function (m) { return hit(m.quality); }), mid = {};
+    pkRsMinusList_().forEach(function (m) { mid[m.id] = 1; });
+    if (ml.length) {
+        h += '<div class="rs-dd-h neg">MINUS STOCK · ' + ml.length + ' Quality' + (ml.length === 1 ? '' : ' list') + '</div>';
+        ml.forEach(function (m) { h += '<div class="rs-dd-r neg" data-id="' + m.id + '"><b>' + e(m.quality) + '</b><small>' + e(pkRsMinusTxt_(m)) + '</small></div>'; });
+    }
+    if (hit('all qualities') || !t) h += '<div class="rs-dd-r all" data-id="' + PK_RS_ALL + '"><b>ALL QUALITIES</b><small>every Quality on every rack, one row per rack + Quality</small></div>';
+    var rest = PK_RS.items.filter(function (i) { return !mid[i.id] && hit(i.quality); });
+    if (rest.length) {
+        h += '<div class="rs-dd-h">QUALITIES · ' + rest.length + '</div>';
+        rest.forEach(function (i) { h += '<div class="rs-dd-r" data-id="' + i.id + '"><b>' + e(i.quality) + '</b><small>' + e(pkRsPk_(i.pcs, i.std)) + ' pk · ' + i.racks + ' rack' + (i.racks === 1 ? '' : 's') + '</small></div>'; });
+    }
+    return h || '<div class="rs-dd-h">No Quality matches</div>';
+}
+function pkRsDdOpen_(filter) {
+    var dd = document.getElementById('rs-dd'), q = document.getElementById('rs-q'); if (!dd || !q) return;
+    dd.innerHTML = pkRsDdHtml_(filter ? q.value : ''); dd.style.display = 'block'; PK_RS.ddOn = true;
+}
+function pkRsDdClose_() { var dd = document.getElementById('rs-dd'); if (dd) dd.style.display = 'none'; PK_RS.ddOn = false; }
+function pkRsDdPick_(id) {
+    var q = document.getElementById('rs-q'), lab = '';
+    if (id === PK_RS_ALL) lab = 'ALL QUALITIES';
+    else { var it = PK_RS.items.find(function (i) { return String(i.id) === String(id); }) || pkRsMinusList_().find(function (i) { return String(i.id) === String(id); }); lab = it ? it.quality : ''; }
+    pkRsDdClose_();
+    if (q) { if (lab) q.value = lab; q.blur(); }   // the box still has the cursor after a click in the list: show the choice AT ONCE, not when the report arrives
+    if (id === PK_RS_ALL) pkRsPickAll_(); else pkRsPick_(Number(id));
+}
+function pkRsDdWire_() {
+    var dd = document.getElementById('rs-dd'), q = document.getElementById('rs-q'); if (!dd || dd.__w) return; dd.__w = 1;
+    dd.addEventListener('mousedown', function (ev) { var r = ev.target.closest('.rs-dd-r'); ev.preventDefault(); if (r) pkRsDdPick_(r.getAttribute('data-id')); });
+    q.addEventListener('focus', function () { q.select(); pkRsDdOpen_(false); });
+    q.addEventListener('click', function () { if (!PK_RS.ddOn) pkRsDdOpen_(false); });
+    q.addEventListener('keydown', function (ev) {
+        var rows = Array.prototype.slice.call(dd.querySelectorAll('.rs-dd-r')), cur = dd.querySelector('.rs-dd-r.on'), i = rows.indexOf(cur);
+        if (ev.key === 'Escape') { pkRsDdClose_(); return; }
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+            ev.preventDefault(); if (!PK_RS.ddOn) pkRsDdOpen_(true); rows = Array.prototype.slice.call(dd.querySelectorAll('.rs-dd-r'));
+            i = ev.key === 'ArrowDown' ? Math.min(rows.length - 1, i + 1) : Math.max(0, i - 1);
+            rows.forEach(function (r) { r.classList.remove('on'); }); if (rows[i]) { rows[i].classList.add('on'); rows[i].scrollIntoView({ block: 'nearest' }); }
+        } else if (ev.key === 'Enter') { ev.preventDefault(); var t = cur || rows[0]; if (t) pkRsDdPick_(t.getAttribute('data-id')); }
+    });
+    q.addEventListener('blur', function () { setTimeout(pkRsDdClose_, 120); });
+}
+function pkRsPickAll_() { PK_RS.item = PK_RS_ALL; PK_RS.led = null; pkRsSave_(); pkRsPaintCtl_(); pkRsLoadLedger_(false); }
+// a row of the ALL view: open that Quality, then the transfer popup
+async function pkRsFix_(id, rack) {
+    if (!pkRsCan_()) return;
+    PK_RS.item = Number(id); PK_RS.led = null; pkRsSave_(); pkRsPaintCtl_();
+    if (PK_RS.busy) { try { await PK_RS.busy; } catch (e) { } }
+    await pkRsLoadLedger_(false);
+    if (PK_RS.led && !PK_RS.led.all) pkRsXfer(rack);
+}
+function pkRsOnlyNeg_(cb) { PK_RS.onlyNeg = !!cb.checked; pkRsPaint_(); }
+function pkRsCell_(pcs, k, day, isNow, std) {
+    var n = day ? (k.net[day] || 0) : 0, cl = pcs < 0 ? 'neg' : (pcs === 0 ? 'zero' : '');
+    var tip = day && k.det[day] ? k.det[day].map(function (x) { return (x.v > 0 ? 'IN ' : 'OUT ') + pkRsPkLong_(Math.abs(x.v), std) + ' · ' + x.m.type + (x.m.remarks ? ' · ' + x.m.remarks : '') + (x.m.by ? ' · ' + x.m.by : ''); }).join('\n') : '';
+    return '<td class="' + cl + (isNow ? ' now' : '') + '" title="' + escapeHtmlAttr(pkRsPkLong_(pcs, std) + (tip ? '\n' + tip : '')) + '">' + pkRsPk_(pcs, std)
+        + (n ? '<small class="' + (n > 0 ? 'p' : 'm') + '">' + (n > 0 ? '+' : '') + pkRsPk_(n, std) + '</small>' : '') + '</td>';
+}
+// ALL QUALITIES: floor → rack → one row per Quality, days as columns
+function pkRsPaintAll_() {
+    var body = document.getElementById('rs-body'), sum = document.getElementById('rs-sum'), led = PK_RS.led, e = escapeHtmlJs, can = pkRsCan_(), today = pkRsIst_();
+    var byItem = {};
+    (led.items || []).forEach(function (i) { byItem[i.id] = { it: i, now: [], moves: [] }; });
+    (led.now || []).forEach(function (x) { if (byItem[x.item]) byItem[x.item].now.push({ rack: x.rack, pcs: x.pcs }); });
+    (led.moves || []).forEach(function (m) { if (byItem[m.item]) byItem[m.item].moves.push(m); });
+    var days = null, rows = [], negRows = 0, negQ = {};
+    Object.keys(byItem).forEach(function (id) {
+        var b = byItem[id], c = pkRsCompute_({ now: b.now, moves: b.moves, racks: led.racks }, PK_RS.from, PK_RS.to); days = days || c.days;
+        (led.racks || []).forEach(function (r) {
+            var k = c.racks[r.code]; if (!k) return;
+            var used = k.now !== 0 || k.open !== 0 || c.days.some(function (d) { return k.close[d] !== 0 || k.net[d]; }); if (!used) return;
+            var neg = k.now < 0 || k.open < 0 || c.days.some(function (d) { return k.close[d] < 0; });
+            if (neg) { negRows++; negQ[id] = 1; }
+            rows.push({ r: r, it: b.it, k: k, neg: neg });
+        });
+    });
+    days = days || pkRsCompute_({ now: [], moves: [], racks: [] }, PK_RS.from, PK_RS.to).days;
+    var fo = {}; (led.racks || []).forEach(function (r, i) { fo[r.code] = i; });
+    rows.sort(function (a, b) { return (fo[a.r.code] - fo[b.r.code]) || String(a.it.quality).localeCompare(String(b.it.quality)); });
+    var shown = PK_RS.onlyNeg ? rows.filter(function (x) { return x.neg; }) : rows;
+    if (sum) sum.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 8px;font-size:13px;"><b>ALL QUALITIES</b><span style="color:#64748b;">' + rows.length + ' rack + Quality rows · ' + Object.keys(byItem).length + ' Qualities</span>'
+        + (negRows ? '<span style="color:#b91c1c;font-weight:800;">' + negRows + ' row' + (negRows === 1 ? '' : 's') + ' in MINUS on some day (' + Object.keys(negQ).length + ' Qualit' + (Object.keys(negQ).length === 1 ? 'y' : 'ies') + ')</span>' : '<span style="color:#166534;font-weight:700;">nothing below zero in these dates</span>')
+        + '<label style="display:flex;gap:6px;align-items:center;font-weight:700;"><input type="checkbox" id="rs-onlyneg"' + (PK_RS.onlyNeg ? ' checked' : '') + ' onchange="pkRsOnlyNeg_(this)" style="width:auto;"> Only rows that were in minus</label></div>';
+    if (!shown.length) { body.innerHTML = '<p style="color:var(--text-muted);text-align:center;">' + (PK_RS.onlyNeg ? 'No rack was below zero in these dates.' : 'No stock and no move on any rack in these dates.') + '</p>'; return; }
+    var html = '<div class="rs-wrap"><table class="rs"><thead><tr><th class="rk">Floor · Rack</th><th>Quality</th><th>Opening</th>' + days.map(function (d) { return '<th>' + pkRsDmy_(d) + (d === today ? '<br>today' : '') + '</th>'; }).join('') + '<th>Now</th>' + (can ? '<th></th>' : '') + '</tr></thead><tbody>';
+    var fl = null, rk = null;
+    shown.forEach(function (x) {
+        if (fl !== x.r.floor) { fl = x.r.floor; rk = null; var lab = ((led.floors || []).find(function (f) { return f.prefix === fl; }) || {}).label || fl; html += '<tr class="fl"><td class="rk">' + e(lab) + '</td><td colspan="' + (days.length + 2 + (can ? 2 : 1)) + '"></td></tr>'; }
+        var k = x.k, std = x.it.std, first = rk !== x.r.code; rk = x.r.code;
+        html += '<tr' + (x.neg ? ' class="rs-negrow"' : '') + '><td class="rk">' + (first ? e(x.r.code) + (x.r.name ? ' <small style="display:inline;color:#64748b;font-weight:600;">' + e(x.r.name) + '</small>' : '') : '') + '</td>'
+            + '<td style="text-align:left;font-weight:700;">' + e(x.it.quality) + '<small>' + e(x.it.sku) + ' · ' + std + ' pcs / pack</small></td>'
+            + pkRsCell_(k.open, k, null, false, std) + days.map(function (d) { return pkRsCell_(k.close[d], k, d, false, std); }).join('') + pkRsCell_(k.now, k, null, true, std)
+            + (can ? '<td><button type="button" class="rs-x' + (x.neg ? ' neg' : '') + '" onclick="pkRsFix_(' + x.it.id + ',\'' + e(x.r.code) + '\')">' + (x.neg ? 'Fix ▸' : 'Transfer in ▸') + '</button></td>' : '') + '</tr>';
+    });
+    body.innerHTML = html + '</tbody></table></div><div style="font-size:11px;color:#64748b;margin-top:6px;">One row per rack and Quality (each in packs of its own Std PCS). Each cell = the stock at the END of that day; red = below zero; the small line = that day\'s net move. Fix / Transfer in opens that Quality with the transfer popup.</div>';
+}
+function pkRsCan_() { var r = String((session && session.role) || '').toUpperCase(); return r === 'ADMIN' || r === 'MD' || r === 'PACKING_INCHARGE'; }
+function pkRsIst_(d) { return (d || new Date()).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); }
+function pkRsAdd_(ymd, n) { var d = new Date(ymd + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function pkRsDmy_(ymd) { var p = String(ymd).split('-'); return p[2] + '/' + p[1]; }
+// 17 pcs of a 6-pcs pack = "2+5p"; negative keeps the sign
+function pkRsPk_(pcs, std) {
+    pcs = Number(pcs) || 0; std = Math.max(1, Number(std) || 1);
+    if (!pcs) return '0';
+    var a = Math.abs(pcs), p = Math.floor(a / std), l = a - p * std;
+    return (pcs < 0 ? '-' : '') + (p ? String(p) : '') + (l ? (p ? '+' : '') + l + 'p' : '');
+}
+function pkRsPkLong_(pcs, std) {
+    pcs = Number(pcs) || 0; std = Math.max(1, Number(std) || 1);
+    var a = Math.abs(pcs), p = Math.floor(a / std), l = a - p * std;
+    return (pcs < 0 ? '-' : '') + (p ? p + ' pack' + (p === 1 ? '' : 's') : '') + (p && l ? ' + ' : '') + (l ? l + ' pcs' : '') + (!a ? '0' : '') + ' (' + pcs + ' pcs)';
+}
+// days x racks → closing stock per rack per day, the opening (before the first day), the day's moves
+function pkRsCompute_(led, from, to) {
+    var now = {}, net = {}, det = {}, days = [], d;
+    (led.now || []).forEach(function (x) { now[x.rack] = Number(x.pcs) || 0; });
+    var add = function (rack, day, v, m) {
+        var o = net[rack] || (net[rack] = {}); o[day] = (o[day] || 0) + v;
+        var l = det[rack] || (det[rack] = {}); (l[day] = l[day] || []).push({ v: v, m: m });
+    };
+    (led.moves || []).forEach(function (m) {
+        var day = pkRsIst_(new Date(m.at)), p = Number(m.pcs) || 0;
+        if (m.to) add(m.to, day, p, m);
+        if (m.from) add(m.from, day, -p, m);
+    });
+    for (d = from; d <= to; d = pkRsAdd_(d, 1)) days.push(d);
+    var racks = {};
+    (led.racks || []).forEach(function (r) {
+        var cur = now[r.code] || 0, o = net[r.code] || {}, close = {}, i;
+        Object.keys(o).forEach(function (k) { if (k > to) cur -= o[k]; });   // days after the last column
+        for (i = days.length - 1; i >= 0; i--) { close[days[i]] = cur; cur -= (o[days[i]] || 0); }
+        racks[r.code] = { now: now[r.code] || 0, open: cur, close: close, net: o, det: det[r.code] || {} };
+    });
+    return { days: days, racks: racks };
+}
+function pkRsCss_() {
+    if (document.getElementById('pkRsCss')) return;
+    var st = document.createElement('style'); st.id = 'pkRsCss';
+    st.textContent = '#rack-stock-panel .rs-ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:10px}#rack-stock-panel .rs-ctl .form-group{margin:0}'
+        + '#rack-stock-panel .rs-chip{padding:5px 11px;border:1.5px solid #cbd5e1;background:#fff;border-radius:999px;font-weight:800;font-size:12px;cursor:pointer}#rack-stock-panel .rs-chip.on{background:#1e3a8a;color:#fff;border-color:#1e3a8a}'
+        + '#rack-stock-panel .rs-chip.neg{border-color:#fca5a5;background:#fef2f2;color:#b91c1c}'
+        + '#rack-stock-panel .rs-ddw{position:relative}#rack-stock-panel .rs-dd{position:absolute;left:0;right:0;top:100%;z-index:60;max-height:340px;overflow:auto;background:#fff;border:1.5px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 24px rgba(15,23,42,.18);margin-top:2px;min-width:320px}'
+        + '#rack-stock-panel .rs-dd-h{padding:5px 10px;font-size:10.5px;font-weight:900;letter-spacing:.05em;color:#475569;background:#f1f5f9;position:sticky;top:0}#rack-stock-panel .rs-dd-h.neg{background:#dc2626;color:#fff}'
+        + '#rack-stock-panel .rs-dd-r{padding:7px 10px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:13px}#rack-stock-panel .rs-dd-r small{display:block;font-size:11px;color:#64748b;font-weight:600}#rack-stock-panel .rs-dd-r:hover,#rack-stock-panel .rs-dd-r.on{background:#eff6ff}'
+        + '#rack-stock-panel .rs-dd-r.neg{background:#fef2f2;border-left:4px solid #dc2626}#rack-stock-panel .rs-dd-r.neg b{color:#b91c1c}#rack-stock-panel .rs-dd-r.neg small{color:#b91c1c}#rack-stock-panel .rs-dd-r.neg:hover,#rack-stock-panel .rs-dd-r.neg.on{background:#fee2e2}'
+        + '#rack-stock-panel .rs-dd-r.all{background:#eef2ff;border-left:4px solid #1e3a8a}#rack-stock-panel .rs-dd-r.all b{color:#1e3a8a}#rack-stock-panel tr.rs-negrow td.rk{box-shadow:inset 3px 0 0 #dc2626}'
+        + '#rack-stock-panel .rs-wrap{overflow:auto;max-height:70vh;border:1px solid #e2e8f0;border-radius:10px}'
+        + '#rack-stock-panel table.rs{border-collapse:separate;border-spacing:0;font-size:12px;min-width:100%}'
+        + '#rack-stock-panel table.rs th{position:sticky;top:0;background:#1e3a8a;color:#fff;padding:6px 8px;font-size:11px;white-space:nowrap;z-index:2}'
+        + '#rack-stock-panel table.rs td{padding:5px 8px;border-bottom:1px solid #f1f5f9;text-align:center;white-space:nowrap;background:#fff}'
+        + '#rack-stock-panel table.rs td.rk{position:sticky;left:0;text-align:left;font-weight:800;background:#f8fafc;z-index:1;border-right:2px solid #e2e8f0}'
+        + '#rack-stock-panel table.rs th.rk{left:0;z-index:3;text-align:left}'
+        + '#rack-stock-panel table.rs tr.fl td{background:#e0e7ff;font-weight:800;color:#1e3a8a;text-align:center}#rack-stock-panel table.rs tr.fl td.rk{text-align:left}'
+        + '#rack-stock-panel td.neg{background:#fee2e2;color:#b91c1c;font-weight:900}#rack-stock-panel td.zero{color:#cbd5e1}'
+        + '#rack-stock-panel td.now{border-left:2px solid #e2e8f0;font-weight:800}#rack-stock-panel td small{display:block;font-size:9.5px;font-weight:700;color:#64748b;line-height:1.1}'
+        + '#rack-stock-panel td small.p{color:#166534}#rack-stock-panel td small.m{color:#b45309}'
+        + '#rack-stock-panel .rs-x{border:0;border-radius:7px;padding:4px 10px;font-weight:800;font-size:11px;cursor:pointer;background:#e0e7ff;color:#1e3a8a}#rack-stock-panel .rs-x.neg{background:#dc2626;color:#fff}'
+        + '#pk-rs-ov{position:fixed;inset:0;z-index:3700;background:rgba(15,23,42,.5);display:flex;align-items:flex-end;justify-content:center}@media(min-width:760px){#pk-rs-ov{align-items:center}}'
+        + '#pk-rs-ov .sh{background:#fff;width:100%;max-width:640px;max-height:92vh;display:flex;flex-direction:column;border-radius:16px 16px 0 0;overflow:hidden}@media(min-width:760px){#pk-rs-ov .sh{border-radius:16px}}'
+        + '#pk-rs-ov .hd{display:flex;gap:8px;align-items:flex-start;padding:12px 14px;border-bottom:1px solid #e2e8f0}#pk-rs-ov .hd div{flex:1}#pk-rs-ov .hd b{font-size:15px;display:block}#pk-rs-ov .hd small{color:#64748b;font-size:12px}'
+        + '#pk-rs-ov .bd{overflow:auto;padding:12px 14px;flex:1}#pk-rs-ov .ft{display:flex;gap:8px;padding:10px 14px;border-top:1px solid #e2e8f0;background:#f8fafc;justify-content:flex-end}'
+        + '#pk-rs-ov .b{padding:9px 16px;border:0;border-radius:9px;font-weight:800;font-size:13px;cursor:pointer;background:#e2e8f0;color:#0f172a}#pk-rs-ov .b.go{background:#166534;color:#fff}#pk-rs-ov .b:disabled{opacity:.45;cursor:not-allowed}'
+        + '#pk-rs-ov label.src{display:flex;gap:10px;align-items:center;border:1.5px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer}#pk-rs-ov label.src.on{border-color:#2563eb;background:#eff6ff}'
+        + '#pk-rs-ov .row{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}#pk-rs-ov .row>div{flex:1;min-width:150px}#pk-rs-ov input,#pk-rs-ov select{width:100%;padding:8px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px}';
+    document.head.appendChild(st);
+}
+async function showRackStockPanel() {
+    if (!pkTabOn_('PK_TAB_RACKSTOCK')) { alert('Rack Stock is not switched ON for you. Ask the Admin.'); return; }
+    hideAllPanels();
+    document.getElementById('rack-stock-panel').style.display = 'block';
+    updateNavButtons('rack-stock-panel');
+    if (slipSyncInterval) { clearInterval(slipSyncInterval); slipSyncInterval = null; }
+    stopAutoSaveDraft();
+    pkRsCss_(); pkRsDdWire_();
+    var sv = {}; try { sv = JSON.parse(localStorage.getItem('pk_rs_v1') || '{}') || {}; } catch (e) { }
+    if (!PK_RS.to) {
+        PK_RS.to = pkRsIst_(); PK_RS.from = pkRsAdd_(PK_RS.to, -(Math.max(1, Math.min(31, Number(sv.days) || 7)) - 1));
+        PK_RS.showAll = sv.showAll === true; PK_RS.item = sv.item || null;
+    }
+    pkRsPaintCtl_();
+    await pkRsLoadItems_();
+    if (PK_RS.item) await pkRsLoadLedger_(false);
+    if (!PK_RS.timer) PK_RS.timer = setInterval(function () {   // other people's slips / transfers move the stock: read again every 30 s while the tab is open
+        var p = document.getElementById('rack-stock-panel');
+        if (p && p.offsetParent !== null && !document.hidden && !PK_RS.xfer && PK_RS.item) { pkRsLoadLedger_(true); pkRsLoadMinus_(); }
+    }, 30000);
+}
+function pkRsSave_() { try { localStorage.setItem('pk_rs_v1', JSON.stringify({ item: PK_RS.item, showAll: PK_RS.showAll, days: Math.round((new Date(PK_RS.to) - new Date(PK_RS.from)) / 86400000) + 1 })); } catch (e) { } }
+function pkRsErr_(e) {
+    var m = String((e && (e.message || e.details)) || e || '');
+    if (/rack_ledger_all|rack_minus_days/i.test(m)) { PK_RS.nomig = true; return 'Run sql/PACKING_RACK_STOCK_ALL_MIGRATION.sql (Admin) to see All Qualities.'; }
+    if (/rack_items|rack_ledger|rack_transfer|schema cache|PGRST202|42883|Could not find the function/i.test(m)) { PK_RS.nomig = true; return 'Run sql/PACKING_RACK_AUTO_OUT_MIGRATION.sql (Admin) to use this tab.'; }
+    return m;
+}
+async function pkRsLoadItems_() {
+    try {
+        var r = await supabaseClient.rpc('rack_items', { p_all: PK_RS.all });
+        if (r.error) throw r.error;
+        if (!r.data || r.data.success === false) throw new Error((r.data && r.data.error) || 'NOT_ALLOWED');
+        PK_RS.items = r.data.items || []; PK_RS.err = ''; PK_RS.nomig = false;
+    } catch (e) { PK_RS.err = pkRsErr_(e); }
+    pkRsPaintCtl_(); pkRsPaint_();
+    if (!PK_RS.err) await pkRsLoadMinus_();
+}
+async function pkRsLoadLedger_(quiet) {
+    if (!PK_RS.item || PK_RS.busy) return;
+    var id = PK_RS.item, all = id === PK_RS_ALL;
+    PK_RS.busy = (async function () {
+        try {
+            var r = all ? await supabaseClient.rpc('rack_ledger_all', { p_from: PK_RS.from, p_to: PK_RS.to }) : await supabaseClient.rpc('rack_ledger', { p_item: id, p_from: PK_RS.from, p_to: PK_RS.to });
+            if (r.error) throw r.error;
+            if (!r.data || r.data.success === false) throw new Error((r.data && r.data.error === 'TOO_MANY') ? 'Too many warehouse moves in these dates (' + r.data.count + '): choose fewer days.' : ((r.data && r.data.error) || 'FAILED'));
+            if (PK_RS.item === id) { PK_RS.led = all ? Object.assign({ all: true }, r.data) : r.data; PK_RS.err = ''; }
+        } catch (e) { if (!quiet) PK_RS.err = pkRsErr_(e); }
+        finally { PK_RS.busy = null; }
+        pkRsPaint_();
+    })();
+    if (!quiet) { PK_RS.led = null; pkRsPaint_(); }
+    return PK_RS.busy;
+}
+function pkRsPaintCtl_() {
+    var e = escapeHtmlJs, q = document.getElementById('rs-q');
+    var cur = PK_RS.items.find(function (i) { return i.id === PK_RS.item; });
+    if (q && document.activeElement !== q) q.value = PK_RS.item === PK_RS_ALL ? 'ALL QUALITIES' : (cur ? cur.quality : '');
+    var all = document.getElementById('rs-all'); if (all) all.checked = PK_RS.all;
+    var sa = document.getElementById('rs-showall'); if (sa) sa.checked = PK_RS.showAll;
+    var f = document.getElementById('rs-from'), t = document.getElementById('rs-to');
+    if (f && f.value !== PK_RS.from) f.value = PK_RS.from; if (t && t.value !== PK_RS.to) t.value = PK_RS.to;
+    var n = Math.round((new Date(PK_RS.to) - new Date(PK_RS.from)) / 86400000) + 1;
+    document.querySelectorAll('#rack-stock-panel .rs-chip[data-d]').forEach(function (b) { b.classList.toggle('on', Number(b.getAttribute('data-d')) === n && PK_RS.to === pkRsIst_()); });
+    var mi = pkRsMinusList_();
+    var box = document.getElementById('rs-minus');
+    if (box) box.innerHTML = mi.length ? '<div style="margin:0 0 10px;padding:8px 10px;border-radius:9px;background:#fef2f2;border:1px solid #fca5a5;font-size:12px;"><b style="color:#b91c1c;">Qualities with MINUS stock on a rack in these dates (' + mi.length + '):</b> '
+        + mi.slice(0, 40).map(function (i) { return '<button type="button" class="rs-chip neg" title="' + escapeHtmlAttr(pkRsMinusTxt_(i)) + '" onclick="pkRsPick_(' + i.id + ')">' + e(i.quality) + ' · ' + i.racks + ' rack' + (i.racks === 1 ? '' : 's') + ' · ' + pkRsPk_(i.min, i.std) + '</button>'; }).join(' ') + '</div>' : '';
+    if (PK_RS.ddOn) pkRsDdOpen_(false);
+}
+function pkRsQChange(inp) {
+    var v = String(inp.value || '').trim().toUpperCase();
+    if (v === 'ALL QUALITIES') { if (PK_RS.item !== PK_RS_ALL) pkRsPickAll_(); return; }
+    var it = PK_RS.items.find(function (i) { return String(i.quality).toUpperCase() === v; });
+    if (it && it.id !== PK_RS.item) pkRsPick_(it.id);
+}
+function pkRsPick_(id) { PK_RS.item = id; PK_RS.led = null; pkRsSave_(); pkRsPaintCtl_(); pkRsLoadLedger_(false); }
+function pkRsDates_(fromEl, toEl) {
+    var f = fromEl ? fromEl.value : '', t = toEl ? toEl.value : '';
+    if (!f || !t) return;
+    if (t < f) { var x = f; f = t; t = x; }
+    if (pkRsAdd_(f, 30) < t) f = pkRsAdd_(t, -30);   // at most 31 day columns
+    PK_RS.from = f; PK_RS.to = t; pkRsSave_(); pkRsPaintCtl_(); pkRsLoadLedger_(false); pkRsLoadMinus_();
+}
+function pkRsDays_(n) { PK_RS.to = pkRsIst_(); PK_RS.from = pkRsAdd_(PK_RS.to, -(n - 1)); pkRsSave_(); pkRsPaintCtl_(); pkRsLoadLedger_(false); pkRsLoadMinus_(); }
+function pkRsAllToggle_(cb) { PK_RS.all = !!cb.checked; pkRsLoadItems_(); }
+function pkRsShowAll_(cb) { PK_RS.showAll = !!cb.checked; pkRsSave_(); pkRsPaint_(); }
+function pkRsPaint_() {
+    var body = document.getElementById('rs-body'), sum = document.getElementById('rs-sum'); if (!body) return;
+    var e = escapeHtmlJs;
+    if (!PK_RS.to || !PK_RS.from) { PK_RS.to = pkRsIst_(); PK_RS.from = pkRsAdd_(PK_RS.to, -6); }
+    if (PK_RS.err) { body.innerHTML = '<p style="color:#b91c1c;font-weight:700;">' + e(PK_RS.err) + '</p>'; if (sum) sum.innerHTML = ''; return; }
+    if (!PK_RS.item) { body.innerHTML = '<p style="color:var(--text-muted);text-align:center;">Choose a Quality to see its stock on every rack, day by day.</p>'; if (sum) sum.innerHTML = ''; return; }
+    var led = PK_RS.led;
+    if (!led) { body.innerHTML = '<p style="color:var(--text-muted);text-align:center;">Loading...</p>'; if (sum) sum.innerHTML = ''; return; }
+    if (PK_RS.item === PK_RS_ALL) { if (led.all) pkRsPaintAll_(); return; }
+    if (led.all) return;
+    var std = led.item.std, c = pkRsCompute_(led, PK_RS.from, PK_RS.to), can = pkRsCan_(), today = pkRsIst_();
+    var list = [], negN = 0, tot = 0;
+    (led.racks || []).forEach(function (r) {
+        var k = c.racks[r.code]; if (!k) return;
+        var used = k.now !== 0 || k.open !== 0 || c.days.some(function (d) { return k.close[d] !== 0 || k.net[d]; });
+        if (k.now < 0) negN++; tot += k.now;
+        if (used || PK_RS.showAll) list.push({ r: r, k: k });
+    });
+    if (sum) sum.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:0 0 8px;font-size:13px;"><b>' + e(led.item.quality) + '</b><span style="color:#64748b;">' + e(led.item.sku) + ' · ' + std + ' pcs per pack</span>'
+        + '<span>Stock now: <b>' + e(pkRsPkLong_(tot, std)) + '</b></span>' + (negN ? '<span style="color:#b91c1c;font-weight:800;">' + negN + ' rack' + (negN === 1 ? '' : 's') + ' in MINUS</span>' : '<span style="color:#166534;font-weight:700;">no rack below zero</span>') + '</div>';
+    if (!list.length) { body.innerHTML = '<p style="color:var(--text-muted);text-align:center;">This Quality has no stock and no move on any rack in these dates.</p>'; return; }
+    var cell = function (pcs, k, day, isNow) {
+        var n = day ? (k.net[day] || 0) : 0, cl = pcs < 0 ? 'neg' : (pcs === 0 ? 'zero' : '');
+        var tip = day && k.det[day] ? k.det[day].map(function (x) { return (x.v > 0 ? 'IN ' : 'OUT ') + pkRsPkLong_(Math.abs(x.v), std) + ' · ' + x.m.type + (x.m.remarks ? ' · ' + x.m.remarks : '') + (x.m.by ? ' · ' + x.m.by : ''); }).join('\n') : '';
+        return '<td class="' + cl + (isNow ? ' now' : '') + '" title="' + escapeHtmlAttr(pkRsPkLong_(pcs, std) + (tip ? '\n' + tip : '')) + '">' + pkRsPk_(pcs, std)
+            + (n ? '<small class="' + (n > 0 ? 'p' : 'm') + '">' + (n > 0 ? '+' : '') + pkRsPk_(n, std) + '</small>' : '') + '</td>';
+    };
+    var html = '<div class="rs-wrap"><table class="rs"><thead><tr><th class="rk">Floor · Rack</th><th>Opening</th>'
+        + c.days.map(function (d) { return '<th>' + pkRsDmy_(d) + (d === today ? '<br>today' : '') + '</th>'; }).join('') + '<th>Now</th>' + (can ? '<th></th>' : '') + '</tr></thead><tbody>';
+    var fl = null;
+    list.forEach(function (x) {
+        if (fl !== x.r.floor) {
+            fl = x.r.floor;
+            var rs = list.filter(function (y) { return y.r.floor === fl; }), lab = ((led.floors || []).find(function (f) { return f.prefix === fl; }) || {}).label || fl;
+            var sumAt = function (f) { return rs.reduce(function (s, y) { return s + f(y.k); }, 0); };
+            html += '<tr class="fl"><td class="rk">' + e(lab) + '</td><td>' + pkRsPk_(sumAt(function (k) { return k.open; }), std) + '</td>'
+                + c.days.map(function (d) { return '<td>' + pkRsPk_(sumAt(function (k) { return k.close[d]; }), std) + '</td>'; }).join('') + '<td>' + pkRsPk_(sumAt(function (k) { return k.now; }), std) + '</td>' + (can ? '<td></td>' : '') + '</tr>';
+        }
+        var k = x.k, ng = k.now < 0;
+        html += '<tr><td class="rk">' + e(x.r.code) + (x.r.name ? ' <small style="display:inline;color:#64748b;font-weight:600;">' + e(x.r.name) + '</small>' : '') + '</td>'
+            + cell(k.open, k, null, false) + c.days.map(function (d) { return cell(k.close[d], k, d, false); }).join('') + cell(k.now, k, null, true)
+            + (can ? '<td><button type="button" class="rs-x' + (ng ? ' neg' : '') + '" onclick="pkRsXfer(\'' + e(x.r.code) + '\')">' + (ng ? 'Fix ▸' : 'Transfer in ▸') + '</button></td>' : '') + '</tr>';
+    });
+    html += '</tbody></table></div><div style="font-size:11px;color:#64748b;margin-top:6px;">Each cell = the stock at the END of that day in whole packs (+ loose pcs as "3+2p"); the small line = that day\'s net move (slips, Out, In, transfers); red = below zero. Hover a cell for the moves. '
+        + 'A packing slip takes 1 pack per Sr. row from its rack at once (BALE = 2 packs of pcs).</div>';
+    body.innerHTML = html;
+}
+// TRANSFER into a rack (minus or not) from a rack that holds the packs
+function pkRsXfer(dest) {
+    var led = PK_RS.led; if (!led || !pkRsCan_()) return;
+    pkRsCss_();
+    var std = led.item.std, now = {}; (led.now || []).forEach(function (x) { now[x.rack] = Number(x.pcs) || 0; });
+    var st = { dest: dest, src: '', packs: 1, now: now, std: std };
+    PK_RS.xfer = st;
+    var ov = document.createElement('div'); ov.id = 'pk-rs-ov';
+    ov.innerHTML = '<div class="sh"><div class="hd"><div><b id="rs-t"></b><small id="rs-s"></small></div><button type="button" class="b" id="rs-cl">✕</button></div>'
+        + '<div class="bd"><div class="row"><div><label style="font-size:11px;font-weight:800;color:#475569;">INTO RACK</label><select id="rs-dest"></select></div>'
+        + '<div><label style="font-size:11px;font-weight:800;color:#475569;">PACKS TO MOVE</label><input type="number" id="rs-n" min="1" step="1"></div></div>'
+        + '<div style="font-size:11px;font-weight:800;color:#475569;margin:6px 0;">FROM RACK (only racks that hold packs)</div><div id="rs-src"></div>'
+        + '<div class="row"><div style="flex:2"><label style="font-size:11px;font-weight:800;color:#475569;">REMARKS (optional)</label><input type="text" id="rs-rm" maxlength="200" placeholder="e.g. to cover slip PS-3400"></div></div>'
+        + '<div id="rs-msg" style="font-size:12px;font-weight:700;color:#b91c1c;min-height:16px;"></div></div>'
+        + '<div class="ft"><button type="button" class="b" id="rs-cn">Cancel</button><button type="button" class="b go" id="rs-go" disabled>Transfer</button></div></div>';
+    document.body.appendChild(ov); st.ov = ov;
+    ov.addEventListener('click', function (e) { if (e.target === ov) pkRsXClose_(); });
+    ov.querySelector('#rs-cl').onclick = ov.querySelector('#rs-cn').onclick = pkRsXClose_;
+    st.keyFn = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pkRsXClose_(); } };
+    document.addEventListener('keydown', st.keyFn, true);
+    ov.querySelector('#rs-dest').onchange = function () { st.dest = this.value; st.src = ''; pkRsXPaint_(true); };
+    ov.querySelector('#rs-n').oninput = function () { st.packs = Math.floor(Number(this.value) || 0); pkRsXPaint_(false); };
+    ov.querySelector('#rs-go').onclick = pkRsXGo_;
+    pkRsXPaint_(true);
+}
+function pkRsXClose_() {
+    var st = PK_RS.xfer; if (!st) return;
+    document.removeEventListener('keydown', st.keyFn, true);
+    if (st.ov && st.ov.parentNode) st.ov.parentNode.removeChild(st.ov);
+    PK_RS.xfer = null;
+}
+function pkRsXPaint_(reset) {
+    var st = PK_RS.xfer, led = PK_RS.led; if (!st || !led) return;
+    var e = escapeHtmlJs, ov = st.ov, std = st.std, dNow = st.now[st.dest] || 0;
+    ov.querySelector('#rs-t').textContent = 'Transfer · ' + led.item.quality;
+    ov.querySelector('#rs-s').textContent = 'Into ' + st.dest + ' (now ' + pkRsPkLong_(dNow, std) + ')';
+    var sel = ov.querySelector('#rs-dest');
+    if (reset || !sel.options.length) {
+        sel.innerHTML = (led.floors || []).map(function (f) {
+            var rs = (led.racks || []).filter(function (r) { return r.floor === f.prefix; });
+            return rs.length ? '<optgroup label="' + escapeHtmlAttr(f.label) + '">' + rs.map(function (r) { return '<option value="' + escapeHtmlAttr(r.code) + '">' + e(r.code) + ' · now ' + e(pkRsPk_(st.now[r.code] || 0, std)) + ' pk</option>'; }).join('') + '</optgroup>' : '';
+        }).join('');
+        sel.value = st.dest;
+    }
+    var srcs = (led.racks || []).filter(function (r) { return r.code !== st.dest && (st.now[r.code] || 0) >= std; })
+        .sort(function (a, b) { return (st.now[b.code] || 0) - (st.now[a.code] || 0); });
+    if (reset) {   // the packs to move: what the destination is short of (whole packs), else 1
+        st.packs = dNow < 0 ? Math.ceil(-dNow / std) : 1;
+        if (!st.src && srcs.length) { st.src = srcs[0].code; var mx = Math.floor((st.now[st.src] || 0) / std); if (st.packs > mx) st.packs = mx; }
+    }
+    ov.querySelector('#rs-n').value = st.packs || '';
+    ov.querySelector('#rs-src').innerHTML = srcs.length ? srcs.map(function (r) {
+        var b = st.now[r.code] || 0;
+        return '<label class="src' + (r.code === st.src ? ' on' : '') + '"><input type="radio" name="rs-src" value="' + escapeHtmlAttr(r.code) + '"' + (r.code === st.src ? ' checked' : '') + ' style="width:auto"> <b>' + e(r.code) + '</b><span style="margin-left:auto;font-weight:800;color:#166534;">' + e(pkRsPkLong_(b, std)) + '</span></label>';
+    }).join('') : '<div style="color:#b91c1c;font-size:13px;">No other rack holds a full pack of this Quality, so nothing can be transferred.</div>';
+    ov.querySelectorAll('input[name="rs-src"]').forEach(function (r) { r.onchange = function () { st.src = this.value; var mx = Math.floor((st.now[st.src] || 0) / std); if (st.packs > mx) st.packs = mx; pkRsXPaint_(false); }; });
+    var have = st.src ? Math.floor((st.now[st.src] || 0) / std) : 0, okq = st.src && st.packs >= 1 && st.packs <= have;
+    var msg = ov.querySelector('#rs-msg');
+    msg.textContent = !st.src ? '' : (st.packs > have ? 'Only ' + have + ' pack' + (have === 1 ? '' : 's') + ' in ' + st.src + '.' : '');
+    var go = ov.querySelector('#rs-go'); go.disabled = !okq;
+    go.textContent = okq ? 'Transfer ' + st.packs + ' pack' + (st.packs === 1 ? '' : 's') + ' · ' + st.src + ' → ' + st.dest : 'Transfer';
+}
+async function pkRsXGo_() {
+    var st = PK_RS.xfer, led = PK_RS.led; if (!st || !led) return;
+    var go = st.ov.querySelector('#rs-go'), msg = st.ov.querySelector('#rs-msg');
+    go.disabled = true; msg.style.color = '#334155'; msg.textContent = 'Saving...';
+    if (!st.key) st.key = 'pkrs-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);   // one key per press: a lost answer pressed again never moves twice
+    try {
+        var r = await supabaseClient.rpc('rack_transfer', { p_key: st.key, p_item: led.item.id, p_from: st.src, p_to: st.dest, p_packs: st.packs, p_remarks: st.ov.querySelector('#rs-rm').value || '' });
+        if (r.error) throw r.error;
+        var d = r.data || {};
+        if (!d.success) {
+            var er = String(d.error || 'FAILED'); st.key = null;
+            throw new Error(er === 'NOT_ENOUGH' ? st.src + ' holds only ' + Math.floor((d.have || 0) / st.std) + ' pack(s)' : er === 'OVER_CAPACITY' ? st.dest + ' would be over its capacity (' + d.capacity + ' packs)' : er === 'NOT_ALLOWED' ? 'Only Admin / MD / Packing Incharge can transfer' : er);
+        }
+        pkRsXClose_();
+        try { showToast(st.packs + ' pack(s) moved ' + st.src + ' → ' + st.dest); } catch (e) { }
+        await pkRsLoadLedger_(true); pkRsLoadItems_();
+    } catch (e) { var em = pkRsErr_(e); pkRsXPaint_(false); msg.style.color = '#b91c1c'; msg.textContent = em; }
+}
+
+/* QUICK PACK › WAREHOUSE STOCK (2027-01-02): every pending order line shows the warehouse stock of its Quality (the Warehouse Stock app: racks, counted in pcs, shown as full packs + loose pcs),
+   read once with the SKU Type Stock popup's own call (PK_SKU, pk_wh_sku_stock, 60 s cache, read again every minute while Quick Pack is open). Green = enough for the Pending
+   (packs against the Pending of a pack item; pieces against the Pending of PVC BAG / LOOSE BAG / LOOSE PCS ...), amber = less than the Pending, grey 0 = nothing in the warehouse.
+   Read only: it never changes the pack qty. No SQL = the cell says the server needs sql/PACKING_WH_SKU_STOCK_MIGRATION.sql. */
+/* ITEM TYPE MATCH (2027-01-02): the warehouse keeps PCS per Quality; the order line's ITEM TYPE decides what a pack is: BORA / BOX / ROLL ... = Std PCS of the Quality, BALE = 2 x Std PCS
+   (getQtyMultiplier, the same rule as the slip form), a piece type (PVC BAG / LOOSE BAG / LOOSE PCS / PVC ...) = single pieces. So the cell shows the stock in the order's own unit:
+   "6 packs + 5 pcs" for a BALE line where a BORA line of the same Quality shows "12 packs + 5 pcs". The Brand Master's Master Pack Type, when it is set and is another type, is said in the tooltip. */
+function pkWhFor_(x, item) {
+    var pcs = Number(x.pcs) || 0, std = Math.max(1, Number(x.std) || 1), piece = skIsPieceType_(item);
+    if (piece) return { piece: true, pcs: pcs, per: 1, packs: pcs, loose: 0 };
+    var per = std * getQtyMultiplier(item);
+    return { piece: false, pcs: pcs, per: per, packs: Math.floor(pcs / per), loose: pcs % per };
+}
+function pkWhTxt_(f) { return f.piece ? pkNum_(f.pcs, 0) + ' pcs' : pkSkuStockTxt_(f); }
+function pkWhPaintCell_(td) {
+    var q = String(td.getAttribute('data-q') || '').trim().toUpperCase();
+    td.style.fontWeight = '700';
+    if (!q) { td.textContent = '—'; td.style.color = '#94a3b8'; td.title = ''; return; }
+    if (!PK_SKU.rows) {
+        if (PK_SKU.state === 'nomig') { td.textContent = 'SQL?'; td.style.color = '#94a3b8'; td.title = 'Run sql/PACKING_WH_SKU_STOCK_MIGRATION.sql (Admin) to see the warehouse stock'; }
+        else if (PK_SKU.state === 'error') { td.textContent = '—'; td.style.color = '#94a3b8'; td.title = 'The warehouse stock could not be read: ' + (PK_SKU.err || ''); }
+        else { td.textContent = '…'; td.style.color = '#94a3b8'; td.title = ''; }
+        return;
+    }
+    var item = td.getAttribute('data-item') || '', x = PK_SKU.by[q], pend = Number(td.getAttribute('data-pending')) || 0;
+    if (!x) { td.textContent = '0'; td.style.color = '#94a3b8'; td.title = 'Nothing of this Quality in the warehouse racks (Warehouse Stock app)'; return; }
+    var f = pkWhFor_(x, item), have = f.piece ? f.pcs : f.packs;
+    td.textContent = pkWhTxt_(f);
+    td.style.color = have >= pend ? '#166534' : '#d97706';
+    var pt = String(x.packType || '').trim();
+    td.title = 'Warehouse stock as ' + (skNorm_(item) || 'this item type') + ': ' + pkWhTxt_(f) + '\n' + pkNum_(f.pcs, 0) + ' pcs in all'
+        + (f.piece ? ' (counted in single pieces for ' + skNorm_(item) + ')' : ' · ' + pkNum_(f.per, 0) + ' pcs per ' + skNorm_(item) + ' pack (Std ' + pkNum_(x.std, 0) + (getQtyMultiplier(item) > 1 ? ' x ' + getQtyMultiplier(item) : '') + ')')
+        + (x.racks && x.racks.length ? '\nRacks: ' + x.racks.join(', ') : '')
+        + (pt && skNorm_(pt) !== skNorm_(item) ? '\nBrand Master pack type of this Quality: ' + pt : '')
+        + (have < pend ? '\nLess than the Pending ' + pend + (f.piece ? ' pcs' : ' packs') : '');
+}
+function pkWhPaintAll_() { document.querySelectorAll('#po-table-container td.po-wh').forEach(pkWhPaintCell_); }
+async function pkWhFillQuickPack_() {
+    if (!document.querySelector('#po-table-container td.po-wh')) return;
+    pkWhPaintAll_();   // what is known now (the last answer, or …)
+    if (PK_SKU.state !== 'nomig') await pkSkuLoad_(false);   // reads (or waits for the read); pkSkuLoad_ repaints the cells when it ends
+    pkWhPaintAll_();
+}
+setInterval(function () {   // a fresh read every minute while the Quick Pack table is on screen
+    var p = document.getElementById('pack-orders-panel');
+    if (p && p.offsetParent !== null && !document.hidden) pkWhFillQuickPack_();
+}, 60000);
 function pkSkuCss_() {
     if (document.getElementById('pkSkuCss')) return;
     var st = document.createElement('style'); st.id = 'pkSkuCss';
@@ -15813,6 +16639,7 @@ function showSettingsPanel() {
     frLoadRatesEditor();   // Settings › Freight Rates
     lbLoadActEditor();     // Settings › Labour Rates & Columns
     slLoadRatesEditor();   // Settings › Labour Rates · Item Type wise (slip rows)
+    pkRkLoad_(true).then(function () { try { pkRkCfgPaint_(); if (_sl && _sl.edit && _sl.edit.length) slRenderRatesEditor(); } catch (e) { } });   // FROM RACK: the floors in the From list + the Admin's switch
     pkOwLoadEditor();      // Settings › Other Material Weight Labels
 }
 
@@ -21227,7 +22054,7 @@ function slRenderRatesEditor() {
         (_sl.edit.length ? _sl.edit.map(function(r, i) {
             return '<tr data-i="' + i + '"><td>' + (i + 1) + '</td>' +
                 '<td>' + slTypesCell_(r, ro) + '</td>' +
-                '<td>' + sel('from_place', DISPATCH_FROM_OPTIONS, r.from_place, 'Any') + '</td>' +
+                '<td>' + sel('from_place', pkRkFromAll_(), r.from_place, 'Any') + '</td>' +
                 '<td>' + sel('to_place', ROW_TO_OPTIONS, r.to_place, 'Any') + '</td>' +
                 '<td>' + slPersonsCell_(r, ro || SL.persOn === false) + '</td>' +
                 '<td>' + num('shift_rate', r.shift_rate) + '</td><td>' + num('load_rate', r.load_rate) + '</td>' +
@@ -21455,7 +22282,7 @@ async function lbLoadActLog() {
 function hideAllPanels() {
     ['packing-slip-form','verification-panel','order-panel',
      'vehicle-panel','pack-orders-panel','dispatch-plan-panel','my-slips-panel','pdf-repair-panel','reports-panel','settings-panel',
-     'party-master-panel','quality-master-panel','shifting-panel','freight-panel','labour-panel','tempo-bill-panel','approve-ps-panel','bag-issue-panel'
+     'party-master-panel','quality-master-panel','shifting-panel','freight-panel','labour-panel','tempo-bill-panel','approve-ps-panel','bag-issue-panel','rack-stock-panel'
     ].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -21489,13 +22316,14 @@ var PK_TABS = [
     { key: 'PK_TAB_TEMPOBILL', btn: 'tempoBillNavBtn',  panel: 'tempo-bill-panel',   show: 'showTempoBillPanel',   def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_LABOUR',    btn: 'labourNavBtn',     panel: 'labour-panel',       show: 'showLabourPanel',      def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_BAGISSUE',  btn: 'bagNavBtn',        panel: 'bag-issue-panel',    show: 'showBagIssuePanel',    def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
+    { key: 'PK_TAB_RACKSTOCK', btn: 'rackNavBtn',       panel: 'rack-stock-panel',   show: 'showRackStockPanel',   def: ['ADMIN', 'MD', 'PACKING_INCHARGE'] },
     { key: 'PK_TAB_SETTINGS',  btn: 'settingsNavBtn',   panel: 'settings-panel',     show: 'showSettingsPanel',    def: ['ADMIN', 'MD'] }   // MD: view only (SETTINGS VIEW ONLY)
 ];
 var PK_TAB_TITLES = {   // header line per open tab (keep in step with the nav button names)
     'packing-slip-form': 'PACKING SLIP', 'verification-panel': 'VERIFY', 'order-panel': 'ORDERS', 'party-master-panel': 'PARTIES',
     'quality-master-panel': 'BRAND MASTER', 'pack-orders-panel': 'QUICK PACK', 'dispatch-plan-panel': 'DISPATCH-PLAN', 'my-slips-panel': 'MY PACKING SLIPS', 'vehicle-panel': 'VEHICLES', 'shifting-panel': 'SHIFTING',
     'pdf-repair-panel': 'FIX PDFS', 'reports-panel': 'REPORTS', 'freight-panel': 'FREIGHT', 'tempo-bill-panel': 'TEMPO-BILL',
-    'labour-panel': 'LABOUR', 'bag-issue-panel': 'BAG ISSUE', 'settings-panel': 'SETTINGS'
+    'labour-panel': 'LABOUR', 'bag-issue-panel': 'BAG ISSUE', 'rack-stock-panel': 'RACK STOCK', 'settings-panel': 'SETTINGS'
 };
 function pkTabOn_(key) {
     var t = PK_TABS.find(function (x) { return x.key === key; });
@@ -21767,6 +22595,7 @@ function renderPackOrderTable() {
         '<th style="width:30px;"><input type="checkbox" class="po-check" onchange="poToggleAll(this)"></th>' +
         '<th>Order ID</th><th>Party</th><th>Sub Dealer</th><th>Shipping Party</th><th>Address</th><th>Quality</th><th>Item</th><th class="num">Pending</th>' +
         '<th class="num" title="Balance Stock of this Quality + Item (Shifting › Stock): latest stock + production − dispatch after it">Stock</th>' +
+        '<th class="num" title="Warehouse stock of this Quality (Warehouse Stock app): full packs + loose pcs in the racks">Warehouse Stock</th>' +
         '<th style="width:70px;">Pack Qty</th>' +
         '</tr></thead><tbody>' +
         pending.map(function(o, i) {
@@ -21790,6 +22619,8 @@ function renderPackOrderTable() {
                 '<td class="num" style="color:#ef4444;font-weight:700;">' + o.pendingOrder + '</td>' +
                 // Filled by skFillQuickPack_ once the balance is loaded
                 '<td class="num po-stock" data-sk="' + escapeHtmlAttr(skKey_(o.quality, o.item)) + '" data-pending="' + (Number(o.pendingOrder) || 0) + '" style="font-weight:700;color:#94a3b8;">…</td>' +
+                // Filled by pkWhFillQuickPack_ (warehouse stock of the Quality, PK_SKU)
+                '<td class="num po-wh" data-q="' + escapeHtmlAttr(o.quality) + '" data-item="' + escapeHtmlAttr(o.item) + '" data-pending="' + (Number(o.pendingOrder) || 0) + '" style="font-weight:700;color:#94a3b8;font-size:10.5px;">…</td>' +
                 '<td><input type="number" class="po-qty-input" data-idx="' + i + '" ' +
                     'value="' + o.pendingOrder + '" min="1" max="' + o.pendingOrder + '" ' +
                     'style="width:100%;font-size:11px;" ' +
@@ -21799,6 +22630,7 @@ function renderPackOrderTable() {
         '</tbody></table>';
     btn.disabled = true; // user must check at least one row
     skFillQuickPack_();
+    pkWhFillQuickPack_();
 }
 
 // ═════════════════════════════════════════════════════════════════
@@ -22714,33 +23546,86 @@ async function fetchAssignedDrafts() {
         if (handleAuthFailure(data)) return;
 
         var drafts = data.quickPackDrafts || [];
+        try { await pkRkLoad_(true); } catch (e) { }   // the racks held by the drafts (this list highlights them)
+        PK_RK.lastDrafts = drafts;
         renderAssignedDrafts(drafts);
     } catch(e) {
         container.innerHTML = '<span style="color:#ef4444;">Error loading drafts</span>';
     }
 }
 
+/* ASSIGNED DRAFTS › RACKS HELD (2027-01-02): a draft whose Sr. rows name a warehouse rack HOLDS those packs (every other slip sees the rack balance less them, and the
+   Warehouse Stock app shows them as held). Such drafts are highlighted here with the racks they hold; a slip that somebody is filling right now (an auto-saved draft of
+   any user, not assigned) that holds racks is listed below the assigned ones, so the Incharge sees who is holding what. Admin / MD / Packing Incharge can open or delete
+   a draft (a deleted draft lets its racks go). Assigned drafts never expire; a draft in progress lets go 8 hours after its last save. */
+function pkAdCanManage_() { var r = String((session && session.role) || '').toUpperCase(); return r === 'ADMIN' || r === 'MD' || r === 'PACKING_INCHARGE'; }
 function renderAssignedDrafts(drafts) {
     var container = document.getElementById('po-assigned-drafts');
-    if (!drafts.length) {
-        container.innerHTML = '<p style="color:var(--text-muted);text-align:center;">No assigned drafts yet</p>';
-        return;
-    }
-
+    if (!container) return;
+    PK_RK.lastDrafts = drafts || [];
+    var e = escapeHtmlJs, can = pkAdCanManage_();
+    var pick = function (d, a, b) { return d[a] != null && d[a] !== '' ? d[a] : (d[b] != null ? d[b] : ''); };
+    // what each draft holds: from the draft's own rows (assigned ones) else from the server's list of holds
+    var heldOf = function (d) {
+        var g = {}, id = String(pick(d, 'draftId', 'draft_id'));
+        var items = (d.form_data && Array.isArray(d.form_data.items)) ? d.form_data.items : null;
+        if (items) {
+            items.forEach(function (it) {
+                var t = String((it && it.type) || '').trim().toUpperCase();
+                if (skIsPieceType_(t)) return;
+                (Array.isArray(it && it.subRows) ? it.subRows : []).forEach(function (sr) {
+                    var rk = String((sr && sr.rack) || '').trim(); if (!rk) return;
+                    var k = rk + '|' + String((it.brand) || '').trim().toUpperCase();
+                    g[k] = (g[k] || 0) + 1;
+                });
+            });
+            return Object.keys(g).map(function (k) { var p = k.split('|'); return { rack: p[0], q: p[1], n: g[k] }; });
+        }
+        return (PK_RK.holds || []).filter(function (h) { return String(h.draft) === id; }).map(function (h) { return { rack: h.rack, q: h.q, n: h.n }; });
+    };
+    var holdTxt = function (hs) { return hs.map(function (h) { return '<b>' + e(h.rack) + '</b> x ' + h.n + ' pack' + (h.n === 1 ? '' : 's') + (h.q ? ' <span style="color:#92400e;">(' + e(h.q) + ')</span>' : ''); }).join('<br>'); };
+    var ids = {}, rows = '', progRows = '', nHeld = 0;
+    (drafts || []).forEach(function (d) {
+        var id = String(pick(d, 'draftId', 'draft_id')); ids[id] = true;
+        var hs = heldOf(d); if (hs.length) nHeld++;
+        rows += '<tr class="' + (hs.length ? 'ad-hold' : '') + '" style="border-bottom:1px solid var(--border);">' +
+            '<td style="padding:4px 6px;font-weight:700;color:var(--primary);">' + e(id) + '</td>' +
+            '<td style="padding:4px 6px;font-weight:600;">' + e(d.username || '-') + '</td>' +
+            '<td style="padding:4px 6px;">' + e(pick(d, 'partyName', 'party_name') || '-') + '</td>' +
+            '<td style="padding:4px 6px;font-size:10px;">' + e(pick(d, 'savedAt', 'created_at') || '') + '</td>' +
+            '<td style="padding:4px 6px;font-size:11px;">' + (hs.length ? '<span style="font-weight:800;color:#b45309;">Holds racks</span><br>' + holdTxt(hs) : '<span style="color:#94a3b8;">-</span>') + '</td>' +
+            '<td style="padding:4px 6px;white-space:nowrap;">' + (can ? '<button type="button" class="btn-link" style="font-size:11px;" onclick="loadDraftForEdit(\'' + e(id).split("'").join('') + '\')">Open</button> ' +
+                '<button type="button" class="btn-link" style="font-size:11px;color:#b91c1c;" onclick="deleteAssignedDraft(\'' + e(id).split("'").join('') + '\')">Delete</button>' : '') + '</td>' +
+            '</tr>';
+    });
+    // slips in progress (auto-saved drafts of any user) that hold racks and are not in the assigned list
+    var prog = {};
+    (PK_RK.holds || []).forEach(function (h) {
+        var id = String(h.draft); if (ids[id]) return;
+        var p = prog[id] || (prog[id] = { id: id, user: h.user, party: h.party, at: h.at, kind: h.kind, hs: [] });
+        p.hs.push({ rack: h.rack, q: h.q, n: h.n });
+    });
+    var pl = Object.keys(prog).map(function (k) { return prog[k]; }).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    pl.forEach(function (p) {
+        progRows += '<tr class="ad-hold" style="border-bottom:1px solid var(--border);">' +
+            '<td style="padding:4px 6px;font-weight:700;color:var(--primary);">' + e(p.id) + '</td>' +
+            '<td style="padding:4px 6px;font-weight:600;">' + e(p.user || '-') + '</td>' +
+            '<td style="padding:4px 6px;">' + e(p.party || '-') + '</td>' +
+            '<td style="padding:4px 6px;font-size:10px;">' + e(p.at ? new Date(p.at).toLocaleString('en-IN') : '') + '</td>' +
+            '<td style="padding:4px 6px;font-size:11px;"><span style="font-weight:800;color:#b45309;">In progress · holds racks</span><br>' + holdTxt(p.hs) + '</td>' +
+            '<td style="padding:4px 6px;white-space:nowrap;">' + (can ? '<button type="button" class="btn-link" style="font-size:11px;" onclick="loadDraftForEdit(' + JSON.stringify(String(p.id)).split('"').join('&quot;') + ')">Open</button> ' +
+                '<button type="button" class="btn-link" style="font-size:11px;color:#b91c1c;" onclick="deleteAssignedDraft(' + JSON.stringify(String(p.id)).split('"').join('&quot;') + ')">Delete</button>' : '') +
+            '<div style="font-size:9.5px;color:#94a3b8;">lets go 8 h after its last save</div></td></tr>';
+    });
+    rows = progRows + rows;   // slips in progress that hold racks come FIRST
+    if (!rows) { container.innerHTML = '<p style="color:var(--text-muted);text-align:center;">No assigned drafts yet</p>'; return; }
     container.innerHTML =
+        ((nHeld || pl.length) ? '<div style="margin:0 0 6px;padding:6px 9px;border-radius:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:11.5px;font-weight:700;">'
+            + (nHeld + pl.length) + ' draft' + (nHeld + pl.length === 1 ? '' : 's') + ' hold rack stock (highlighted): other slips see those racks with the packs taken off, and the Warehouse Stock app shows them as held. Deleting a draft lets its racks go.</div>' : '') +
         '<table style="width:100%;border-collapse:collapse;font-size:11px;">' +
         '<tr style="background:#f1f5f9;"><th style="padding:4px 6px;text-align:left;">Draft ID</th>' +
         '<th style="padding:4px 6px;">Assigned To</th><th style="padding:4px 6px;">Party</th>' +
-        '<th style="padding:4px 6px;">Saved</th></tr>' +
-        drafts.map(function(d) {
-            return '<tr style="border-bottom:1px solid var(--border);">' +
-                '<td style="padding:4px 6px;font-weight:700;color:var(--primary);">' + escapeHtmlJs(d.draftId) + '</td>' +
-                '<td style="padding:4px 6px;font-weight:600;">' + escapeHtmlJs(d.username || '-') + '</td>' +
-                '<td style="padding:4px 6px;">' + escapeHtmlJs(d.partyName || '-') + '</td>' +
-                '<td style="padding:4px 6px;font-size:10px;">' + escapeHtmlJs(d.savedAt || '') + '</td>' +
-                '</tr>';
-        }).join('') +
-        '</table>';
+        '<th style="padding:4px 6px;">Saved</th><th style="padding:4px 6px;text-align:left;">Racks held</th><th></th></tr>' + rows + '</table>';
 }
 
 async function loadDraftForEdit(draftId) {
