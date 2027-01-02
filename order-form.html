@@ -400,6 +400,11 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);pad
 .dpk-meta b{color:var(--navy);font-size:11.5px}
 .dpk-meta .m{color:#7C3AED;font-weight:600}
 .dpk-meta .s{color:var(--muted)}
+.dpk-tabs{display:flex;gap:8px;margin:0 0 10px}
+.dpk-tab{flex:1;padding:9px 12px;border:1.5px solid #C4B5FD;background:#fff;color:#6D28D9;border-radius:9px;font-size:13px;font-weight:700;font-family:'DM Sans',sans-serif;cursor:pointer}
+.dpk-tab.on{background:#7C3AED;color:#fff;border-color:#7C3AED}
+.dpk-tile .dpk-cnt{position:absolute;bottom:50px;right:6px;font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;background:#16A34A;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.dpk-tile.kind-ps .dpk-tag:not(.done){background:#0E7490}
 .dpk-empty{grid-column:1/-1;text-align:center;padding:30px 10px;color:var(--muted);font-size:12.5px}
 .nb-sec{font-size:11px;font-weight:800;color:var(--navy);text-transform:uppercase;letter-spacing:.5px;
   margin:16px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border)}
@@ -449,9 +454,12 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);pad
 .oh-search input{width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-family:'DM Sans',sans-serif;outline:none;background:var(--input)}
 .oh-search input:focus{border-color:var(--blue)}
 .oh-count{padding:6px 16px;font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px;flex-shrink:0;border-bottom:1px solid var(--border);background:#F8FAFC}
-.oh-body{flex:1;overflow-y:auto;padding:0}
-.oh-card{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:14px 16px;border-bottom:1px solid #EEF1F6;cursor:default;transition:background .15s}
-.oh-card:hover{background:#F0F7FF}
+.oh-body{flex:1;overflow-y:auto;padding:10px 12px;background:#F4F7FB}
+/* every order is its own bordered box (separate from the next one) */
+.oh-card{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:14px 16px;margin:0 0 12px;background:#fff;border:1.5px solid #B9C7DB;border-radius:12px;box-shadow:0 2px 6px rgba(26,60,94,.08);cursor:default;transition:background .15s,border-color .15s,box-shadow .15s}
+.oh-card:hover{background:#F0F7FF;border-color:var(--blue);box-shadow:0 4px 12px rgba(26,60,94,.14)}
+body.of-mts .oh-card{border-color:#8CC9C0}
+body.of-mts .oh-card:hover{border-color:#0F8B7F}
 .oh-card-top{display:flex;align-items:center;gap:8px;grid-column:1/-1}
 .oh-orderNo{font-family:'DM Mono',monospace;font-size:13px;font-weight:700;color:var(--navy)}
 .oh-date{font-size:11px;color:var(--muted)}
@@ -551,6 +559,12 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);pad
 .oh-type-tag{font-size:9px;font-weight:700;padding:2px 7px;border-radius:99px;letter-spacing:.3px;color:#fff}
 .oh-type-tag.mto{background:#D4870A}.oh-type-tag.mts{background:#1B8A5A}.oh-type-tag.old{background:#94A3B8}
 .oh-lot{grid-column:1/-1;margin-top:8px;border:1.5px solid #C7D7EA;border-radius:10px;background:#F6FAFF;padding:8px 10px;font-size:11.5px}
+.oh-items{margin:6px 0 2px;display:flex;flex-direction:column;gap:3px}
+.oh-items:empty{display:none}
+.oh-item{font-size:12px;font-weight:600;color:var(--navy);background:#F3F7FC;border-left:3px solid var(--blue);border-radius:4px;padding:4px 8px;line-height:1.3}
+.oh-item b{color:var(--blue);margin-right:3px}
+.oh-item small{color:var(--muted);font-weight:500;margin-left:6px;font-size:11px}
+.oh-items-muted{font-size:11px;color:var(--muted);font-style:italic}
 .oh-lot-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
 .oh-lot-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 0;border-top:1px dashed #D6E2F0}
 .oh-lot-row:first-of-type{border-top:none}
@@ -783,6 +797,22 @@ body.of-mts .pf-btn{background:#DDF3EF;color:#0B4F4A}
      the page    → Final Bill and Terms & Bank Details
      the summary → the "Trims Total (Rs)" column                            */
 #fgCompTarget{display:none}                       /* only a Make to Stock order has it */
+#fgMtsBuyer{display:none}                         /* only a Make to Stock order has it */
+/* Make to Stock: the whole Buyer Details section is hidden (the order is for our own stock, the
+   buyer is always SIHF, shown in Order Information instead), and the product photo page has no
+   Label & Tag Comment / Design Cost Comment boxes. Hidden only: every id stays on the page. */
+body.of-mts #fgMtsBuyer{display:block}
+/* Make to Stock: "Order By  Quantity (Pcs) | Roll" on each product */
+.mts-only{display:none}
+body.of-mts .mts-only{display:block}
+.ob-seg{display:inline-flex;border:1.5px solid var(--border);border-radius:9px;overflow:hidden;background:#fff}
+.ob-btn{border:none;background:#fff;padding:7px 16px;font-size:12.5px;font-weight:600;color:var(--navy);cursor:pointer;font-family:inherit}
+.ob-btn+.ob-btn{border-left:1.5px solid var(--border)}
+.ob-btn.on{background:var(--blue);color:#fff}
+input.ob-lock{background:#EEF2F7 !important;border-color:#D0DAE8 !important;cursor:not-allowed}
+body.of-mts .sl.sec-buyer,
+body.of-mts .card.sec-buyer,
+body.of-mts .mts-hide-cmt{display:none}
 .req-star{color:#C62828}
 body.of-mts #fgPayTerms,
 body.of-mts #fgDelivTerms{display:none}
@@ -968,6 +998,10 @@ body #sarvAppBack{bottom:calc(86px + env(safe-area-inset-bottom)) !important}
     <div class="g2">
       <div class="fg"><label>Order Date</label><input type="text" id="orderDate" placeholder="DD-MM-YYYY" readonly></div>
       <div class="fg"><label>Order No.</label><input type="text" id="orderNo" readonly></div>
+      <!-- MAKE TO STOCK only: the Buyer Details section is hidden for a stock order, so the
+           one buyer it has (always SIHF) is shown here. Display only: the saved value is put
+           in by collectPayload (OF_MTS_BUYER). -->
+      <div class="fg" id="fgMtsBuyer"><label>Buyer / Company Name</label><input type="text" id="mtsBuyerShow" value="SIHF" readonly></div>
       <div class="fg" id="fgPayTerms"><label>Payment Terms</label>
         <div class="combo-wrap">
           <input type="text" id="payTerms" placeholder="Select or type..." autocomplete="off"
@@ -1314,20 +1348,15 @@ body #sarvAppBack{bottom:calc(86px + env(safe-area-inset-bottom)) !important}
 <div class="modal-bg" id="dpkModal">
   <div class="modal xwide" style="max-width:1180px">
     <h3>Attach Photos from Design Master</h3>
-    <p id="dpkSub">Click photos to select them (several at once), then <b>Attach Selected</b>.</p>
+    <p id="dpkSub">Tick a <b>design</b>: a window opens with its <b>Matching</b> and <b>Photoshoot</b> photos. Select as many photos as you want (of many designs), then <b>Attach Selected</b>.</p>
     <div class="bmv-tools">
       <input type="text" id="dpkSearch" placeholder="Design No / SKU / Party / Brand / Supplier / Type / Quality…" oninput="dpkRender()" autocomplete="off">
       <input type="text" id="dpkMasterSearch" placeholder="Master Matching khojein (e.g. 5002 / COFFEE)" oninput="dpkRender()" autocomplete="off" style="max-width:280px">
-      <select id="dpkMode" class="dpk-sel" onchange="dpkRender()" title="Only each design's MASTER photo, or all matchings">
-        <option value="MASTER">Master photo only</option>
-        <option value="ALL">All matchings</option>
-      </select>
       <button type="button" class="btn-addmaster" onclick="dpkReload()" title="Database se taaza list">↻ Refresh</button>
     </div>
     <div class="dpk-filters" id="dpkFilters"></div>
     <div class="dpk-bar">
       <span class="bmv-count" id="dpkCount"></span>
-      <button type="button" class="btn-addmaster" onclick="dpkSelectVisible(true)">Select all visible</button>
       <button type="button" class="btn-addmaster" onclick="dpkSelectVisible(false)">Clear selection</button>
       <button type="button" class="btn-addmaster" onclick="dpkClearFilters()">✖ Clear filters</button>
     </div>
@@ -1335,6 +1364,29 @@ body #sarvAppBack{bottom:calc(86px + env(safe-area-inset-bottom)) !important}
     <div class="modal-btns" style="margin-top:14px;flex-direction:row;gap:9px">
       <button class="btn-close-modal" style="flex:1" onclick="dpkClose()">← Back</button>
       <button class="btn-open-pdf" style="flex:2" id="dpkAttachBtn" onclick="dpkAttach()">Attach Selected</button>
+    </div>
+  </div>
+</div>
+
+<!-- One design's photos: Matching | Photoshoot buttons, photo cards straight from Design Master.
+     Opens when a design is ticked in the picker above; the photos chosen here stay selected
+     (dpkSel_) until Attach Selected. Logic: dpkOpenDesign / dpkTab / dpkDToggle. -->
+<div class="modal-bg" id="dpkDesignModal" style="z-index:260">
+  <div class="modal xwide" style="max-width:1020px">
+    <h3 id="dpkDTitle">Design</h3>
+    <p id="dpkDSub" style="margin-bottom:8px"></p>
+    <div class="dpk-tabs">
+      <button type="button" class="dpk-tab on" id="dpkTabM" onclick="dpkTab('MATCHING')">Matching</button>
+      <button type="button" class="dpk-tab" id="dpkTabP" onclick="dpkTab('PHOTOSHOOT')">Photoshoot</button>
+    </div>
+    <div class="dpk-bar">
+      <span class="bmv-count" id="dpkDCount"></span>
+      <button type="button" class="btn-addmaster" onclick="dpkDSelectAll(true)">Select all</button>
+      <button type="button" class="btn-addmaster" onclick="dpkDSelectAll(false)">Clear</button>
+    </div>
+    <div class="dpk-grid" id="dpkDGrid"></div>
+    <div class="modal-btns" style="margin-top:14px;flex-direction:row;gap:9px">
+      <button class="btn-open-pdf" style="flex:1" onclick="dpkDClose()">✓ Done</button>
     </div>
   </div>
 </div>
@@ -2250,6 +2302,7 @@ function ofBuyerFromMaster_(r,prev){
    which ones changed. They reach the order when it is submitted. A party
    no longer in the master (renamed / deleted) keeps the saved details. */
 async function ofRefreshBuyerFromMaster_(){
+  if(ofTypeOf(document.getElementById('orderNo')?.value)==='MTS') return;   // Make to Stock: buyer is SIHF, not a Buyer Master party
   const name=String(document.getElementById('buyerName')?.value||'').trim();
   if(!name||!SB_READY) return;
   let row=null;
@@ -4647,6 +4700,7 @@ function onItemCodeSelect(id, code){
      GREY/WHITE FABRIC branch above opens or closes the weight. Locking first
      would reverse that branch's decision. */
   ofApplySpecLock_(id);
+  ofRollSync_(id);      // Make to Stock, Order By Roll: pcs per roll follow the new item's fabric / bed size / ply
   calcAll();
   toast('✓ Item '+code+' loaded');
 }
@@ -4757,6 +4811,22 @@ function addProduct(){
            It used to be the other way round (qty = packs x pcs/pack), so qty
            was never filled in automatically. See calcPackQty. -->
       <div class="shd">Order Quantity &amp; Packing Material Calculation</div>
+      <!-- MAKE TO STOCK only (.mts-only): order by Quantity (Pcs) as always, or by No. of ROLLS to print.
+           ROLL: Order Quantity Pcs = rolls x Pcs Printed per roll of the item's Fabric Master row
+           (Fabric Name + Bed Size / Ply of the Brand Master item). See ofRollSync_. -->
+      <div class="fg mts-only" id="p${id}-ob-wrap" style="margin-bottom:10px">
+        <label>Order By</label>
+        <div class="ob-seg">
+          <button type="button" class="ob-btn on" id="p${id}-ob-pcs" onclick="ofOrderBy_(${id},'PCS')">Quantity (Pcs)</button>
+          <button type="button" class="ob-btn" id="p${id}-ob-roll" onclick="ofOrderBy_(${id},'ROLL')">Roll</button>
+        </div>
+        <input type="hidden" id="p${id}-orderBy" value="PCS">
+        <div id="p${id}-rolls-wrap" style="display:none;margin-top:8px">
+          <label>Enter No. of Roll to Print</label>
+          <input type="number" id="p${id}-rolls" min="0" step="1" placeholder="0" oninput="ofRollSync_(${id})">
+          <div class="pk-hint" id="p${id}-rolls-hint"></div>
+        </div>
+      </div>
       <div class="g3">
         <div class="fg"><label>Order Quantity Pcs</label><input type="number" id="p${id}-qty" placeholder="0" min="0" oninput="calcPackQty(${id});ofSkuResplit_(${id})"></div>
 
@@ -4781,13 +4851,19 @@ function addProduct(){
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <button type="button" class="btn-addmaster" onclick="dpkOpen(${id})" title="Choose and attach photos of designs saved in Production › Design Master">Attach from Design Master</button>
         </div>
+        <!-- Designs photos: the design's own photo of every design picked above. Not in the product's photo
+             pages, not in the Lot Card hand-off: ticked = printed item-wise on the LAST page of the PDF. -->
+        <label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12px;font-weight:600;color:var(--navy);text-transform:none;letter-spacing:0;cursor:pointer">
+          <input type="checkbox" id="p${id}-printDesigns" style="width:16px;height:16px;accent-color:#7C3AED;cursor:pointer" onchange="ofDesignsChk_(${id})">
+          Print Designs photos on the last page of the PDF <span id="p${id}-printDesigns-n" style="font-weight:500;color:var(--muted)">(No)</span>
+        </label>
         <div id="p${id}-photo-gallery" class="photo-gallery"></div>
         <!-- Packing Assortment = SINGLE COLOUR: the attached photos show as a
              table instead (Sr / Photo / Design SKU / Order Qty), with the Order
              Quantity split equally across them. ofSkuSync_ / ofSkuRender_. -->
         <div id="p${id}-sku-table" class="sku-wrap" style="display:none"></div>
       </div>
-      <div class="g2" style="margin-top:11px">
+      <div class="g2 mts-hide-cmt" style="margin-top:11px">
         <div class="fg"><label>Label &amp; Tag Comment</label>
           <input type="text" id="p${id}-labelTagComment" placeholder="e.g. Buyer's own brand label to be stitched..." oninput="calcAll()">
         </div>
@@ -5135,7 +5211,7 @@ function removePhotoAt(id, section, kind, idx){
   if(kind==='new' && st.news[id]) st.news[id].splice(idx,1);
   if(kind==='existing' && st.existing[id]) st.existing[id].splice(idx,1);
   renderPhotoGallery(id,section);
-  if(section!=='emboss') ofSkuResplit_(id);
+  if(section!=='emboss'){ ofSkuResplit_(id); ofDesignsChk_(id); return; }
   calcAll();
 }
 
@@ -5155,7 +5231,10 @@ function renderPhotoGallery(id, section){
   const news=st.news[id]||[];
   const existing=st.existing[id]||[];
   let html='';
+  // SINGLE COLOUR: the Matching photos are the rows of the Design SKU table, not tiles here
+  const skuOn=section==='product' && ofIsSingleColour_(id);
   existing.forEach((p,i)=>{
+    if(skuOn && p.kind!=='PHOTOSHOOT' && (p.sku||p.designNo)) return;
     html+=`<div class="photo-tile">
       <img src="${esc(p.url)}" onerror="this.closest('.photo-tile').style.background='#F3F4F6'">
       <a class="pt-view-link" href="${esc(p.url)}" target="_blank" rel="noopener" title="View full photo"></a>
@@ -5194,7 +5273,12 @@ function onEmbossChange(id){
 // it runs before this point of the script has been evaluated.
 function ofIsSingleColourText_(v){ return /^\s*SINGLE\s*COLOU?R\s*$/i.test(String(v||'')); }
 function ofIsSingleColour_(id){ return ofIsSingleColourText_(document.getElementById('p'+id+'-design')?.value); }
-function ofSkuRows_(id){ return existingProductPhotos[id]||[]; }
+// Only Matching photos are designs of the order; Photoshoot photos are extra pictures and carry no qty.
+function ofSkuRows_(id){ return (existingProductPhotos[id]||[]).filter(p=>p.kind!=='PHOTOSHOOT'); }
+function ofSkuRemove_(id,i){
+  const p=ofSkuRows_(id)[i], arr=existingProductPhotos[id]||[], k=arr.indexOf(p);
+  if(k>=0) removePhotoAt(id,'product','existing',k);
+}
 function ofSkuOrderQty_(id){ return Math.max(0,Math.floor(Number(document.getElementById('p'+id+'-qty')?.value)||0)); }
 function ofSkuTotal_(id){ return ofSkuRows_(id).reduce((s,p)=>s+(Number(p.qty)||0),0); }
 
@@ -5227,8 +5311,10 @@ function ofSkuRender_(id){
   const on=ofIsSingleColour_(id);
   host.dataset.on=on?'1':'0';
   host.style.display=on?'':'none';
-  // Old uploaded photos (no Design Master SKU) still show in the gallery.
-  if(gal) gal.style.display=on?'none':'';
+  // The gallery stays visible (Photoshoot photos and old uploaded photos); in this mode it leaves out
+  // the Matching photos, which are rows of the table (renderPhotoGallery).
+  if(gal) gal.style.display='';
+  renderPhotoGallery(id,'product');
   if(!on){ host.innerHTML=''; return; }
   const rows=ofSkuRows_(id);
   if(!rows.length){
@@ -5241,7 +5327,7 @@ function ofSkuRender_(id){
       +'<td class="ph"><a href="'+esc(p.url)+'" target="_blank" rel="noopener" title="View full photo"><img src="'+esc(p.url)+'" onerror="this.style.visibility=\'hidden\'"></a></td>'
       +'<td class="sk"><b>'+esc(p.sku||'—')+'</b>'+(p.designNo?'<span class="s">Design '+esc(p.designNo)+'</span>':'')+'</td>'
       +'<td class="q"><input type="number" min="0" step="1" value="'+(Number(p.qty)||0)+'" oninput="ofSkuQtyTyped_('+id+','+i+',this)"></td>'
-      +'<td class="x"><button type="button" title="Remove" onclick="removePhotoAt('+id+',\'product\',\'existing\','+i+')">✕</button></td>'
+      +'<td class="x"><button type="button" title="Remove" onclick="ofSkuRemove_('+id+','+i+')">✕</button></td>'
       +'</tr>').join('')
     +'</tbody><tfoot><tr><td colspan="3" style="text-align:right">Total</td><td id="p'+id+'-sku-tot" style="text-align:right"></td><td></td></tr></tfoot></table>'
     +'<div class="sku-act"><span id="p'+id+'-sku-msg"></span><button type="button" onclick="ofSkuSplit_('+id+');ofSkuRender_('+id+')">↻ Split equally</button></div>';
@@ -5266,7 +5352,7 @@ function ofSkuCheck_(id){
 }
 // "SKU (qty), SKU (qty)" for the design_sku column; qty only for SINGLE COLOUR.
 function ofDesignSkuText_(x){
-  const list=Array.isArray(x&&x.designSkus)?x.designSkus:[];
+  const list=(Array.isArray(x&&x.designSkus)?x.designSkus:[]);   // Matching photos only (Photoshoot is not in designSkus)
   const single=ofIsSingleColourText_(x&&x.design);
   return list.filter(s=>s&&(s.sku||s.designNo))
     .map(s=>(s.sku||('D '+s.designNo))+(single?' ('+(Number(s.qty)||0)+')':'')).join(', ');
@@ -5348,11 +5434,14 @@ async function dpkOpen(id){
   dpkRender();
   setTimeout(()=>document.getElementById('dpkSearch')?.focus(),60);
 }
-function dpkClose(){ document.getElementById('dpkModal').classList.remove('open'); dpkSel_.clear(); }
+function dpkClose(){
+  document.getElementById('dpkDesignModal')?.classList.remove('open'); dpkCur_=null;
+  document.getElementById('dpkModal').classList.remove('open'); dpkSel_.clear();
+}
 async function dpkReload(){
   const grid=document.getElementById('dpkGrid');
   grid.innerHTML='<div class="dpk-empty">Refresh…</div>';
-  try{ await dpkLoad_(true); toast('↻ '+DPK_DESIGNS.length+' designs'); }
+  try{ DPK_PS=null; await dpkLoad_(true); toast('↻ '+DPK_DESIGNS.length+' designs'); }
   catch(e){ toast(''+(e.message||e)); }
   dpkRender();
 }
@@ -5393,65 +5482,171 @@ function dpkRenderFilters_(){
       +'</select></div>';
   }).join('');
 }
+/* The picker lists DESIGNS (one tile each, its MASTER photo). Ticking / clicking a design opens the
+   design window (dpkOpenDesign): two buttons, Matching | Photoshoot, with that design's photo cards
+   straight from Design Master (design_matchings / design_photoshoots). Photos chosen there go into
+   dpkSel_ (key 'm<id>' / 'p<id>'), which is kept across designs, so photos of many designs are
+   attached in one go. A design tile shows how many of its photos are selected. */
+let DPK_PS=null, DPK_PS_MISSING=false;   // design_id -> [design_photoshoots rows]
+async function dpkLoadPs_(){
+  if(DPK_PS) return DPK_PS;
+  try{
+    const rows=await fetchAllRows('design_photoshoots','*','id');
+    const map=new Map();
+    (rows||[]).forEach(r=>{ if(!map.has(r.design_id)) map.set(r.design_id,[]); map.get(r.design_id).push(r); });
+    DPK_PS=map; DPK_PS_MISSING=false;
+  }catch(e){
+    DPK_PS=new Map(); DPK_PS_MISSING=/does not exist|schema cache|Could not find the table/i.test(e.message||'');
+    console.warn('[ORDER FORM] photoshoot load failed:',e.message||e);
+  }
+  return DPK_PS;
+}
+const dpkDesignSelCount_=d=>{ let n=0; dpkSel_.forEach(t=>{ if(t.d.id===d.id) n++; }); return n; };
 function dpkRender(){
   if(!DPK_DESIGNS) return;
   // The filters are built first (reading their previous values), then the grid
   dpkRenderFilters_();
-  const mode=document.getElementById('dpkMode')?.value||'MASTER';
   const done=new Set((existingProductPhotos[dpkProd_]||[]).map(p=>p.url));
   const designs=DPK_DESIGNS.filter(d=>dpkPass_(d,null));
-  const tiles=[];
-  designs.forEach(d=>{
-    const list=mode==='ALL'?(d.matchings||[]):[dpkMasterOf_(d)].filter(Boolean);
-    list.forEach(m=>{
-      const url=dpkUrl_(m); if(!url) return;
-      tiles.push({key:'m'+m.id, url, d, m});
-    });
-  });
-  dpkTiles_=tiles.slice(0,DPK_MAX_TILES);
+  dpkTiles_=designs.slice(0,DPK_MAX_TILES);
   const grid=document.getElementById('dpkGrid');
-  grid.innerHTML=dpkTiles_.length ? dpkTiles_.map((t,i)=>{
-    const isDone=done.has(t.url), isSel=dpkSel_.has(t.key);
-    const sub=[t.d.party_name,t.d.brand_name].filter(Boolean).join(' · ');
-    return '<div class="dpk-tile'+(isSel?' sel':'')+(isDone?' done':'')+'" onclick="dpkToggle('+i+')" title="'
-        +esc([t.d.design_no,t.m.matching_sku_no,t.m.matching_name,t.d.design_type,t.d.bed_size,t.d.blanket_quality,t.d.supplier_name].filter(Boolean).join(' · '))+'">'
-      +'<img loading="lazy" src="'+esc(t.url)+'" onerror="this.style.visibility=\'hidden\'">'
-      +'<div class="dpk-chk">'+(isSel?'✓':'')+'</div>'
-      +'<div class="dpk-tag'+(isDone?' done':(t.m.matching_type==='MASTER'?'':' slave'))+'">'+(isDone?'✓ ATTACHED':esc(t.m.matching_type||''))+'</div>'
-      +'<div class="dpk-meta"><b>'+esc(t.d.design_no||'—')+'</b>'+(t.m.matching_sku_no?' <span class="s">· '+esc(t.m.matching_sku_no)+'</span>':'')
-        +'<br><span class="m">'+esc(t.m.matching_name||'')+'</span>'
+  grid.innerHTML=dpkTiles_.length ? dpkTiles_.map((d,i)=>{
+    const m=dpkMasterOf_(d), url=dpkUrl_(m), n=dpkDesignSelCount_(d);
+    const sub=[d.party_name,d.brand_name].filter(Boolean).join(' · ');
+    const attached=(d.matchings||[]).some(x=>done.has(dpkUrl_(x)));
+    return '<div class="dpk-tile'+(n?' sel':'')+'" onclick="dpkOpenDesign('+i+')" title="'
+        +esc([d.design_no,d.design_type,d.bed_size,d.blanket_quality,d.supplier_name].filter(Boolean).join(' · '))+'">'
+      +(url?'<img loading="lazy" src="'+esc(url)+'" onerror="this.style.visibility=\'hidden\'">':'<div style="height:112px;background:#F3F4F6"></div>')
+      +'<div class="dpk-chk">'+(n?'✓':'')+'</div>'
+      +(attached?'<div class="dpk-tag done">✓ ATTACHED</div>':'')
+      +(n?'<div class="dpk-cnt">'+n+' selected</div>':'')
+      +'<div class="dpk-meta"><b>'+esc(d.design_no||'—')+'</b>'
+        +'<br><span class="m">'+esc(m&&m.matching_name||'')+'</span>'
         +(sub?'<br><span class="s">'+esc(sub)+'</span>':'')+'</div>'
       +'</div>';
   }).join('') : '<div class="dpk-empty">No designs found. Change the filter / search.</div>';
-  const more=tiles.length>DPK_MAX_TILES?' · showing the first '+DPK_MAX_TILES+'; apply a filter':'';
-  document.getElementById('dpkCount').innerHTML=designs.length+' designs · '+tiles.length+' photos'+more
-    +' · <b style="color:#7C3AED">'+dpkSel_.size+' selected</b>';
+  const more=designs.length>DPK_MAX_TILES?' · showing the first '+DPK_MAX_TILES+'; apply a filter':'';
+  document.getElementById('dpkCount').innerHTML=designs.length+' designs'+more
+    +' · <b style="color:#7C3AED">'+dpkSel_.size+' photo(s) selected</b>';
   const btn=document.getElementById('dpkAttachBtn');
   if(btn){ btn.disabled=!dpkSel_.size; btn.textContent='Attach Selected'+(dpkSel_.size?' ('+dpkSel_.size+')':''); }
 }
-function dpkToggle(i){
-  const t=dpkTiles_[i]; if(!t) return;
+
+// ── the design window ──
+let dpkCur_=null;      // {d, tab}
+let dpkCards_=[];      // cards shown in the window
+async function dpkOpenDesign(i){
+  const d=dpkTiles_[i]; if(!d) return;
+  dpkCur_={d, tab:'MATCHING'};
+  document.getElementById('dpkDesignModal').classList.add('open');
+  document.getElementById('dpkDTitle').textContent='Design '+(d.design_no||'');
+  document.getElementById('dpkDSub').textContent=[d.party_name,d.brand_name,d.design_type,d.bed_size,d.blanket_quality].filter(Boolean).join(' · ');
+  dpkTab('MATCHING');
+}
+function dpkDClose(){
+  document.getElementById('dpkDesignModal').classList.remove('open');
+  dpkCur_=null; dpkRender();
+}
+async function dpkTab(tab){
+  if(!dpkCur_) return;
+  dpkCur_.tab=tab;
+  document.getElementById('dpkTabM').classList.toggle('on',tab==='MATCHING');
+  document.getElementById('dpkTabP').classList.toggle('on',tab==='PHOTOSHOOT');
+  if(tab==='PHOTOSHOOT' && !DPK_PS){
+    document.getElementById('dpkDGrid').innerHTML='<div class="dpk-empty">Loading photoshoot photos…</div>';
+    await dpkLoadPs_();
+    if(!dpkCur_ || dpkCur_.tab!==tab) return;
+  }
+  dpkDRender();
+}
+function dpkCardsOf_(d,tab){
+  if(tab==='PHOTOSHOOT'){
+    const byName=new Map((d.matchings||[]).map(m=>[dpkUp_(m.matching_name),m]));
+    return ((DPK_PS&&DPK_PS.get(d.id))||[]).slice().sort((a,b)=>(Number(a.sort_order)||0)-(Number(b.sort_order)||0)||(a.id-b.id))
+      .map(r=>({key:'p'+r.id, url:dpkUrl_(r), d, m:r, kind:'PHOTOSHOOT',
+                sku:String((byName.get(dpkUp_(r.matching_name))||{}).matching_sku_no||'').trim()}))
+      .filter(t=>t.url);
+  }
+  return (d.matchings||[]).map(m=>({key:'m'+m.id, url:dpkUrl_(m), d, m, kind:'MATCHING', sku:String(m.matching_sku_no||'').trim()})).filter(t=>t.url);
+}
+function dpkDRender(){
+  if(!dpkCur_) return;
+  const {d,tab}=dpkCur_;
+  const done=new Set((existingProductPhotos[dpkProd_]||[]).map(p=>p.url));
+  dpkCards_=dpkCardsOf_(d,tab);
+  const cnt=k=>dpkCardsOf_(d,k).filter(t=>dpkSel_.has(t.key)).length;
+  document.getElementById('dpkTabM').textContent='Matching ('+(d.matchings||[]).length+')'+(cnt('MATCHING')?' · '+cnt('MATCHING')+' ✓':'');
+  document.getElementById('dpkTabP').textContent='Photoshoot ('+(((DPK_PS&&DPK_PS.get(d.id))||[]).length)+')'+(cnt('PHOTOSHOOT')?' · '+cnt('PHOTOSHOOT')+' ✓':'');
+  const grid=document.getElementById('dpkDGrid');
+  grid.innerHTML=dpkCards_.length ? dpkCards_.map((t,i)=>{
+    const isDone=done.has(t.url), isSel=dpkSel_.has(t.key);
+    return '<div class="dpk-tile'+(isSel?' sel':'')+(isDone?' done':'')+(t.kind==='PHOTOSHOOT'?' kind-ps':'')+'" onclick="dpkDToggle('+i+')">'
+      +'<img loading="lazy" src="'+esc(t.url)+'" onerror="this.style.visibility=\'hidden\'">'
+      +'<div class="dpk-chk">'+(isSel?'✓':'')+'</div>'
+      +'<div class="dpk-tag'+(isDone?' done':(t.kind==='MATCHING'&&t.m.matching_type==='MASTER'?'':' slave'))+'">'+(isDone?'✓ ATTACHED':esc(t.kind==='MATCHING'?(t.m.matching_type||'MATCHING'):'PHOTOSHOOT'))+'</div>'
+      +'<div class="dpk-meta"><b>'+esc(d.design_no||'—')+'</b>'+(t.sku?' <span class="s">· '+esc(t.sku)+'</span>':'')
+        +'<br><span class="m">'+esc(t.m.matching_name||'')+'</span></div>'
+      +'</div>';
+  }).join('') : '<div class="dpk-empty">'+(tab==='PHOTOSHOOT'
+      ?(DPK_PS_MISSING?'Photoshoot table not found (DESIGN_PHOTOSHOOT_MIGRATION.sql has not been run).':'No photoshoot photo saved on this design in Design Master.')
+      :'No matching photo saved on this design.')+'</div>';
+  const sel=dpkCards_.filter(t=>dpkSel_.has(t.key)).length;
+  document.getElementById('dpkDCount').innerHTML=dpkCards_.length+' photo(s) · <b style="color:#7C3AED">'+sel+' selected</b> in this tab · '+dpkSel_.size+' in all';
+}
+function dpkDToggle(i){
+  const t=dpkCards_[i]; if(!t) return;
   if((existingProductPhotos[dpkProd_]||[]).some(p=>p.url===t.url)) return toast('This photo is already on this product');
   if(dpkSel_.has(t.key)) dpkSel_.delete(t.key); else dpkSel_.set(t.key,t);
-  dpkRender();
+  dpkDRender();
 }
-function dpkSelectVisible(on){
-  if(!on){ dpkSel_.clear(); return dpkRender(); }
+function dpkDSelectAll(on){
+  if(!dpkCur_) return;
   const done=new Set((existingProductPhotos[dpkProd_]||[]).map(p=>p.url));
+  if(!on){ dpkCards_.forEach(t=>dpkSel_.delete(t.key)); return dpkDRender(); }
   const room=MAX_PHOTOS_PER_PRODUCT-photoCount(dpkProd_,'product')-dpkSel_.size;
   let n=0, left=0;
-  dpkTiles_.forEach(t=>{
+  dpkCards_.forEach(t=>{
     if(done.has(t.url) || dpkSel_.has(t.key)) return;
     if(n<room){ dpkSel_.set(t.key,t); n++; } else left++;
   });
   if(left) toast('Only '+n+' more could be selected; max '+MAX_PHOTOS_PER_PRODUCT+' photos per product');
-  dpkRender();
+  dpkDRender();
+}
+function dpkSelectVisible(on){   // main window: only "Clear selection" is offered now
+  if(!on){ dpkSel_.clear(); dpkRender(); }
 }
 function dpkClearFilters(){
   DPK_COLS.forEach(c=>{ const s=document.getElementById('dpk-f-'+c.id); if(s) s.value=''; });
   document.getElementById('dpkSearch').value='';
   document.getElementById('dpkMasterSearch').value='';
   dpkRender();
+}
+/* Designs photos for the PDF's last page: one per design that has a photo on this product (its own MASTER photo).
+   Derived from the product's photos, so removing a design's last photo removes its design photo too. */
+function ofDesignPicsOf_(id){
+  const seen=new Map();
+  (existingProductPhotos[id]||[]).forEach(p=>{
+    if(!p.designUrl) return;
+    const k=String(p.designNo||p.designUrl);
+    if(!seen.has(k)) seen.set(k,{designNo:String(p.designNo||''), url:p.designUrl});
+  });
+  return [...seen.values()];
+}
+function ofDesignsChk_(id){
+  const on=!!document.getElementById('p'+id+'-printDesigns')?.checked;
+  const n=ofDesignPicsOf_(id).length;
+  const el=document.getElementById('p'+id+'-printDesigns-n');
+  if(el) el.textContent=on?('(Yes — '+n+' design photo'+(n===1?'':'s')+')'):'(No)';
+  calcAll();
+}
+/* The label written on a tile: "D 5002 · Matching" / "D 5002 · Photoshoot" (screen only, not saved) */
+/* Caption under a photo on the PDF's product photo pages: "5002 · MATCHING" / "5002 · PHOTOSHOOT" */
+function ofPhotoTag_(designNo,kind){
+  const k=kind==='PHOTOSHOOT'?'PHOTOSHOOT':(kind==='MATCHING'?'MATCHING':'');
+  return [String(designNo||'').trim(),k].filter(Boolean).join(' · ');
+}
+function ofPhotoLabel_(designNo,kind){
+  return designNo?('D '+designNo+(kind==='PHOTOSHOOT'?' · Photoshoot':(kind==='MATCHING'?' · Matching':''))):'';
 }
 function dpkAttach(){
   const id=dpkProd_;
@@ -5461,19 +5656,22 @@ function dpkAttach(){
   let added=0, skipped=0;
   dpkSel_.forEach(t=>{
     if(have.has(t.url) || photoCount(id,'product')>=MAX_PHOTOS_PER_PRODUCT){ skipped++; return; }
-    // sku / designNo are saved with the order (full_order + design_sku column),
-    // qty is filled by ofSkuResplit_ below for a SINGLE COLOUR product.
-    // The SKU is the picked SHADE's own Matching SKU No (the Design SKU No is retired).
-    existingProductPhotos[id].push({fileId:t.url, url:t.url, label:'D '+String(t.d.design_no||''),
-      sku:String(t.m.matching_sku_no||'').trim(), designNo:String(t.d.design_no||'').trim(), qty:0});
+    // sku / designNo / kind are saved with the order (full_order: designSkus for Matching, photoMeta for all),
+    // qty is filled by ofSkuResplit_ below for a SINGLE COLOUR product (Matching photos only).
+    // designUrl = the design's own (MASTER) photo: it is printed on the PDF's last page when the
+    // product's "Designs photos" box is ticked, and only while one of its photos is on the product.
+    existingProductPhotos[id].push({fileId:t.url, url:t.url, label:ofPhotoLabel_(String(t.d.design_no||''),t.kind),
+      sku:t.kind==='MATCHING'?t.sku:'', designNo:String(t.d.design_no||'').trim(), qty:0,
+      kind:t.kind, designUrl:dpkUrl_(dpkMasterOf_(t.d))});
     have.add(t.url); added++;
   });
   dpkClose();
-  renderPhotoGallery(id,'product'); ofSkuResplit_(id); calcAll();
+  renderPhotoGallery(id,'product'); ofSkuResplit_(id); ofDesignsChk_(id);
   toast(added
     ?''+added+' design photo(s) attached — '+photoCount(id,'product')+'/'+MAX_PHOTOS_PER_PRODUCT+(skipped?' ('+skipped+' skipped: duplicate / limit)':'')
     :'Nothing was attached: duplicate, or the photo limit ('+MAX_PHOTOS_PER_PRODUCT+') is reached');
 }
+
 
 // ═══════════════════ EMBOSS DESIGNS CATALOG PICKER ═════════════════════════
 // EMBOSS_DESIGNS is fetched at page load from sales_emboss_designs (see
@@ -5903,6 +6101,94 @@ function ofPacksLabel_(id,pt){
    If pcs/pack is 0 (or empty), packs is NOT touched at all: dividing by 0
    gives Infinity, and opening an old order would also wipe its saved packs
    value. */
+/* ══ MAKE TO STOCK · ORDER BY  Quantity (Pcs) | Roll ═══════════════════════
+   Pcs mode: the Order Quantity Pcs box is typed as always.
+   Roll mode: the user types "No. of Roll to Print" and Order Quantity Pcs is filled by itself:
+       pcs = No. of Roll x Pcs Printed per roll
+   where Pcs Printed per roll = the Fabric Master value of the item's fabric (Fabric Name, as in the
+   Brand Master) in the column for its Bed Size + Ply (Single / Double Bed x Single / Double / Three Ply:
+   <sb|db>_<sp|dp|tp>_pcs_printed). Example: OZONE 3200 SB DP = fabric 2.2, Single Bed · Double Ply = 42
+   pcs per roll, so 10 rolls = 420 pcs. The quantity box is locked while Roll is chosen; everything after it
+   (Bora, weight, trims, design split) runs from the filled quantity exactly as if it had been typed.
+   Saved as orderBy / rolls in the product of full_order (no column). */
+let OF_FAB_ROWS=null, OF_FAB_ROWS_P=null;
+async function ofFabRows_(){
+  if(OF_FAB_ROWS) return OF_FAB_ROWS;
+  if(!OF_FAB_ROWS_P) OF_FAB_ROWS_P=fetchMasterSafe('fabric_master','*','fabric_name')
+    .then(r=>{ OF_FAB_ROWS=(r&&r.length)?r:null; OF_FAB_ROWS_P=null; return r||[]; })
+    .catch(()=>{ OF_FAB_ROWS_P=null; return []; });
+  return OF_FAB_ROWS_P;
+}
+const OF_BED_TXT={db:'Double Bed',sb:'Single Bed'}, OF_PLY_TXT={sp:'Single Ply',dp:'Double Ply',tp:'Three Ply'};
+/* {perRoll, why, label} for the card's fabric + bed size + ply */
+async function ofPcsPerRoll_(id){
+  const val=s=>String(document.getElementById('p'+id+'-'+s)?.value||'').trim();
+  const fab=Number(val('fabric')), bedRaw=val('dbsb').toUpperCase(), plyRaw=val('ply').toUpperCase();
+  const bed=bedRaw==='DB'?'db':bedRaw==='SB'?'sb':'';
+  const ply=plyRaw==='SP'?'sp':plyRaw==='DP'?'dp':(plyRaw==='3 PLY'?'tp':'');
+  if(!val('itemCode')) return {why:'Choose the Item Code first'};
+  if(!fab) return {why:'This item has no Fabric Name in the Brand Master'};
+  if(!bed||!ply||(bed==='sb'&&ply==='tp')) return {why:'Pcs Printed is kept only for Single / Double Bed x Single / Double Ply (and Double Bed Three Ply); this item is '+(bedRaw||'-')+' / '+(plyRaw||'-')};
+  const key=bed+'_'+ply+'_pcs_printed', label=OF_BED_TXT[bed]+' · '+OF_PLY_TXT[ply];
+  const rows=(await ofFabRows_()).filter(r=>r.is_active!==false && Math.round(Number(r.fabric_name)*1000)===Math.round(fab*1000));
+  if(!rows.length) return {why:'Fabric '+val('fabric')+' is not in the Fabric Master'};
+  const hit=rows.find(r=>Number(r[key])>0);
+  if(!hit) return {why:'Fabric Master: Pcs Printed ('+label+') is empty for fabric '+val('fabric')};
+  return {perRoll:Number(hit[key]), label, fabric:val('fabric')};
+}
+function ofOrderByPaint_(id){
+  const mode=document.getElementById('p'+id+'-orderBy')?.value==='ROLL'?'ROLL':'PCS';
+  const on=(s,b)=>document.getElementById('p'+id+'-'+s)?.classList.toggle('on',b);
+  on('ob-pcs',mode==='PCS'); on('ob-roll',mode==='ROLL');
+  const w=document.getElementById('p'+id+'-rolls-wrap'); if(w) w.style.display=mode==='ROLL'?'':'none';
+  const q=document.getElementById('p'+id+'-qty');
+  if(q){ q.readOnly=(mode==='ROLL'); q.classList.toggle('ob-lock',mode==='ROLL'); }
+}
+function ofOrderBy_(id,mode){
+  const h=document.getElementById('p'+id+'-orderBy'); if(!h) return;
+  h.value=mode==='ROLL'?'ROLL':'PCS';
+  ofOrderByPaint_(id);
+  if(h.value==='ROLL'){ ofRollSync_(id); document.getElementById('p'+id+'-rolls')?.focus(); }
+  else{
+    const r=document.getElementById('p'+id+'-rolls'); if(r) r.value='';
+    const hint=document.getElementById('p'+id+'-rolls-hint'); if(hint) hint.textContent='';
+    document.getElementById('p'+id+'-qty')?.focus();
+  }
+}
+async function ofRollSync_(id){
+  const mode=()=>document.getElementById('p'+id+'-orderBy')?.value;
+  if(mode()!=='ROLL') return;
+  const q=document.getElementById('p'+id+'-qty'), hint=document.getElementById('p'+id+'-rolls-hint');
+  const rolls=Number(document.getElementById('p'+id+'-rolls')?.value)||0;
+  if(!q||q.disabled){ if(hint){ hint.className='pk-hint warn'; hint.textContent='Order By Roll is not available for a Roll pack type'; } return; }
+  const info=await ofPcsPerRoll_(id);
+  if(mode()!=='ROLL') return;           // switched back to Pcs while the Fabric Master was loading
+  const setQty=v=>{ if(String(q.value)===String(v)) return; q.value=v; q.dispatchEvent(new Event('input')); };
+  if(!info.perRoll){
+    if(hint){ hint.className='pk-hint warn'; hint.textContent=info.why; }
+    setQty(''); return;
+  }
+  const pcs=Math.round(rolls*info.perRoll);
+  setQty(rolls>0?pcs:'');
+  if(hint){
+    hint.className='pk-hint';
+    hint.textContent=info.perRoll+' pcs per roll (Fabric '+info.fabric+' · '+info.label+', Fabric Master)'
+      +(rolls>0?' → '+rolls+' × '+info.perRoll+' = '+pcs+' pcs':'');
+  }
+}
+/* A type change (Make to Order ⇄ Make to Stock): Roll ordering exists only for Make to Stock */
+function ofOrderByAll_(){
+  const mts=OF_MODE==='MTS';
+  document.querySelectorAll('.product-card').forEach(c=>{
+    const id=c.id.replace('prod-','');
+    const h=document.getElementById('p'+id+'-orderBy'); if(!h) return;
+    if(!mts && h.value==='ROLL'){
+      h.value='PCS'; const r=document.getElementById('p'+id+'-rolls'); if(r) r.value='';
+    }
+    ofOrderByPaint_(id);
+  });
+}
+
 function calcPackQty(id){
   // Roll fields show "NA" — skip auto-calc (getProd hardcodes 1 for Roll)
   const pt=document.getElementById('p'+id+'-packType')?.value||'Bora';
@@ -6114,8 +6400,15 @@ function getProd(id){
     newPhotos:productPhotos[id]||[], existingPhotos:(existingProductPhotos[id]||[]).slice(), existingPhotoFileIds:(existingProductPhotos[id]||[]).map(ep=>ep.fileId),
     newEmbossPhotos:embossPhotos[id]||[], existingEmbossPhotos:(existingEmbossPhotos[id]||[]).slice(), existingEmbossPhotoFileIds:(existingEmbossPhotos[id]||[]).map(ep=>ep.fileId),
     // Design SKU per attached Design Master photo (qty = SINGLE COLOUR split)
-    designSkus:(existingProductPhotos[id]||[]).filter(ep=>ep.sku||ep.designNo)
+    // (Matching photos only: Photoshoot photos are not designs of the order, Trims Manager / Lot Card count designSkus)
+    designSkus:(existingProductPhotos[id]||[]).filter(ep=>(ep.sku||ep.designNo) && ep.kind!=='PHOTOSHOOT')
       .map(ep=>({url:ep.url, sku:ep.sku||'', designNo:ep.designNo||'', qty:Number(ep.qty)||0})),
+    // Which Design Master photo is a Matching / Photoshoot one, and of which design (restores the tiles on Edit)
+    photoMeta:(existingProductPhotos[id]||[]).filter(ep=>ep.kind||ep.designUrl)
+      .map(ep=>({url:ep.url, kind:ep.kind||'', designNo:ep.designNo||'', designUrl:ep.designUrl||''})),
+    // Designs photos: printed item-wise on the PDF's last page only while the box is ticked
+    designPics:ofDesignPicsOf_(id),
+    printDesignPics:!!document.getElementById('p'+id+'-printDesigns')?.checked,
   };
 }
 
@@ -6228,8 +6521,8 @@ function updatePdfDoc(prods,grand){ _printDocDirty=true; }
 // On-screen photos for a product, in PDF order: emboss first (tagged), then product photos.
 function previewPhotosFor(id){
   const embossSrcs=[...(existingEmbossPhotos[id]||[]).map(ep=>ep.url),...(embossPhotos[id]||[])];
-  const prodSrcs=[...(existingProductPhotos[id]||[]).map(ep=>ep.url),...(productPhotos[id]||[])];
-  return embossSrcs.map(src=>({src,tag:'Emboss Image'})).concat(prodSrcs.map(src=>({src,tag:''})));
+  const prodSrcs=[...(existingProductPhotos[id]||[]).map(ep=>({src:ep.url,tag:ofPhotoTag_(ep.designNo,ep.kind)})),...(productPhotos[id]||[]).map(src=>({src,tag:''}))];
+  return embossSrcs.map(src=>({src,tag:'Emboss Image'})).concat(prodSrcs);
 }
 
 // Ctrl+P → the same document as the saved PDF
@@ -6260,23 +6553,27 @@ function collectPayload(){
       newPhotos:p.newPhotos||[], existingPhotos:p.existingPhotos||[], existingPhotoFileIds:p.existingPhotoFileIds||[],
       newEmbossPhotos:p.newEmbossPhotos||[], existingEmbossPhotos:p.existingEmbossPhotos||[], existingEmbossPhotoFileIds:p.existingEmbossPhotoFileIds||[],
       designSkus:p.designSkus||[],
+      photoMeta:p.photoMeta||[], designPics:p.designPics||[], printDesignPics:!!p.printDesignPics,
+      orderBy:(document.getElementById('p'+id+'-orderBy')?.value==='ROLL'?'ROLL':'PCS'),
+      rolls:(document.getElementById('p'+id+'-orderBy')?.value==='ROLL'?(Number(document.getElementById('p'+id+'-rolls')?.value)||0):0),
     });
   });
+  const isMts=ofTypeOf(document.getElementById('orderNo').value)==='MTS';   // Make to Stock: buyer is always SIHF, no agency
   return {
     orderNo:       document.getElementById('orderNo').value,
     // MTO / MTS from the Order No prefix (an old number without a prefix = MTO)
     orderType:     ofTypeOf(document.getElementById('orderNo').value),
     orderDate:     document.getElementById('orderDate').value,
-    saleChannel:   document.getElementById('saleChannel').value,
-    agencyName:    document.getElementById('agencyName').value||'',
-    agencyContact: document.getElementById('agencyContact').value||'',
-    agencyMobile:  document.getElementById('agencyMobile').value||'',
-    buyerName:     document.getElementById('buyerName').value,
-    contactPerson: document.getElementById('contactPerson').value||'',
-    buyerMobile:   document.getElementById('buyerMobile').value,
-    buyerAddress:  document.getElementById('buyerAddress').value,
-    buyerGST:      document.getElementById('buyerGST').value,
-    outOfHaryana:  document.getElementById('outOfHaryana').checked,
+    saleChannel:   isMts ? 'Direct Sale' : document.getElementById('saleChannel').value,
+    agencyName:    isMts ? '' : (document.getElementById('agencyName').value||''),
+    agencyContact: isMts ? '' : (document.getElementById('agencyContact').value||''),
+    agencyMobile:  isMts ? '' : (document.getElementById('agencyMobile').value||''),
+    buyerName:     isMts ? OF_MTS_BUYER : document.getElementById('buyerName').value,
+    contactPerson: isMts ? '' : (document.getElementById('contactPerson').value||''),
+    buyerMobile:   isMts ? '' : document.getElementById('buyerMobile').value,
+    buyerAddress:  isMts ? '' : document.getElementById('buyerAddress').value,
+    buyerGST:      isMts ? '' : document.getElementById('buyerGST').value,
+    outOfHaryana:  isMts ? false : document.getElementById('outOfHaryana').checked,
     paymentTerms:  document.getElementById('payTerms').value,
     deliveryTerms: document.getElementById('delivTerms').value,
     /* Make to Stock only: the date the stock must be ready by (YYYY-MM-DD, the
@@ -6406,8 +6703,10 @@ async function savePhotosToStorage(payload, now){
     x.photoFileIds      =product.photoFileIds;
     // Combined, in-memory only — used by buildOrderHtml() to render the PDF's single
     // "Product Photos" gallery (emboss designs first, then general product photos).
+    // Product photos are captioned "<design no> · MATCHING / PHOTOSHOOT" (from photoMeta, by url)
+    const metaBy=new Map((Array.isArray(x.photoMeta)?x.photoMeta:[]).map(m=>[m.url,m]));
     x.photos=emboss.photosForPdf.map(src=>({src,tag:'Emboss Image'}))
-      .concat(product.photosForPdf.map(src=>({src,tag:''})));
+      .concat(product.photosForPdf.map(src=>{ const m=metaBy.get(src); return {src,tag:m?ofPhotoTag_(m.designNo,m.kind):''}; }));
   }
 }
 
@@ -6550,7 +6849,8 @@ function buildSheetRows(p){
 async function learnMasters(payload){
   const drops=[];
   const add=(key,val)=>{ if(val&&String(val).trim()) drops.push({key,value:String(val).trim()}); };
-  add('buyerName',payload.buyerName); add('agencyName',payload.agencyName);
+  // SIHF (the Make to Stock buyer) is not a party: it never goes into the buyer list
+  if(!ofIsMts_(payload)){ add('buyerName',payload.buyerName); add('agencyName',payload.agencyName); }
   add('deliveryTerms',payload.deliveryTerms); add('paymentTerms',payload.paymentTerms);
   payload.products.forEach(p=>{
     add('fabricCode',p.fabric); add('category',p.category); add('size',p.size); add('dbsb',p.dbsb);
@@ -6605,7 +6905,7 @@ async function handleSubmit(){
      remove. So it is checked again here. */
   // The same "empty list = master not loaded" exemption as in ofLockToList_;
   // otherwise the order couldn't be saved at all when the masters don't load.
-  if(Object.keys(BUYER_DETAILS).length && !BUYER_DETAILS[payload.buyerName.trim()]){
+  if(!ofIsMts_(payload) && Object.keys(BUYER_DETAILS).length && !BUYER_DETAILS[payload.buyerName.trim()]){
     toast('"'+payload.buyerName.trim()+'" is not among the saved buyers. Choose from the list or add it with "Add New Buyer".');
     document.getElementById('buyerName').focus(); return;
   }
@@ -6815,8 +7115,8 @@ function updateLocalDrops(payload){
     if(!DROPS[key]) DROPS[key]=[];
     if(!DROPS[key].includes(val)) DROPS[key].push(val);
   };
-  add('buyerName',    payload.buyerName);
-  add('agencyName',   payload.agencyName);
+  const mtsOrder=ofIsMts_(payload);
+  if(!mtsOrder){ add('buyerName',    payload.buyerName); add('agencyName',   payload.agencyName); }
   add('deliveryTerms',payload.deliveryTerms);
   add('paymentTerms', payload.paymentTerms);
   payload.products.forEach(p=>{
@@ -6837,7 +7137,7 @@ function updateLocalDrops(payload){
   localStorage.setItem(LS_DROPS,JSON.stringify(DROPS));
   refreshAllCombos();
   // Update local buyer/agency details for immediate auto-fill on next order
-  if(payload.buyerName && payload.buyerName.trim()){
+  if(!mtsOrder && payload.buyerName && payload.buyerName.trim()){
     BUYER_DETAILS[payload.buyerName.trim()]={
       contactPerson: payload.contactPerson||'',
       mobile: payload.buyerMobile||'',
@@ -6846,7 +7146,7 @@ function updateLocalDrops(payload){
       transportName: payload.transportName||''
     };
   }
-  if(payload.agencyName && payload.agencyName.trim()){
+  if(!mtsOrder && payload.agencyName && payload.agencyName.trim()){
     AGENCY_DETAILS[payload.agencyName.trim()]={
       contact: payload.agencyContact||'',
       mobile: payload.agencyMobile||''
@@ -7178,6 +7478,7 @@ function renderOrderList(orders){
         <span>Qty: ${totalQty}</span>
       </div>
       ${channel?'<div class="oh-meta-row"><span>'+esc(channel)+(o.agencyName?' — '+esc(o.agencyName):'')+'</span></div>':''}
+      <div class="oh-items" data-order="${esc(oNo)}">${ofItemsHtml_(OF_ITEMS[oNo])}</div>
       <div class="oh-card-bottom">
         <div class="oh-total">${gt}</div>
         <div style="display:flex;gap:6px">
@@ -7193,6 +7494,56 @@ function renderOrderList(orders){
     </div>`;
   }).join('');
   ofFillLotBoxes();
+  ofFillItems_();
+}
+
+/* ── Items of each order in the list (Order History / All Orders) ───────────
+   The list query (ofLoadOrders) does not carry the products, so each card's
+   item lines are read afterwards from full_order.products (only that one key,
+   25 orders a call) and kept in OF_ITEMS. A card shows every product as
+   "#1 ITEM CODE · qty pcs" (Make to Stock ordered by roll: "· n roll"); the
+   item codes are also added to the card's search text. */
+const OF_ITEMS={};                 // orderNo → [{code, qty, rolls}]
+let _ofItemsSeq=0;
+function ofItemsHtml_(list){
+  if(!list) return '<span class="oh-items-muted">Items…</span>';
+  if(!list.length) return '';
+  return list.map((x,i)=>'<div class="oh-item"><b>#'+(i+1)+'</b> '+esc(x.code||'—')
+    +'<small>'+(x.qty?Number(x.qty).toLocaleString('en-IN')+' pcs':'')+(x.rolls?' · '+x.rolls+' roll':'')+'</small></div>').join('');
+}
+async function ofFillItems_(){
+  const boxes=[...document.querySelectorAll('#ohBody .oh-items[data-order]')];
+  if(!boxes.length) return;
+  const paint=()=>boxes.forEach(b=>{
+    const no=b.dataset.order; if(!OF_ITEMS[no]) return;
+    b.innerHTML=ofItemsHtml_(OF_ITEMS[no]);
+    const card=b.closest('.oh-card');
+    if(card && !card.dataset.itemsIn){
+      card.dataset.itemsIn='1';
+      card.dataset.search=(card.dataset.search||'')+' '+OF_ITEMS[no].map(x=>String(x.code||'').toLowerCase()).join(' ');
+    }
+  });
+  const need=[...new Set(boxes.map(b=>b.dataset.order))].filter(n=>!OF_ITEMS[n]);
+  if(!need.length){ paint(); return; }
+  if(!SB_READY) return;
+  const seq=++_ofItemsSeq;
+  try{
+    for(let i=0;i<need.length;i+=25){
+      const part=need.slice(i,i+25);
+      const {data,error}=await SB.from('sales_orders').select('order_no,products:full_order->products').in('order_no',part);
+      if(error) throw error;
+      (data||[]).forEach(r=>{
+        OF_ITEMS[r.order_no]=(Array.isArray(r.products)?r.products:[]).map(p=>({
+          code:String(p.itemCode||'').trim(), qty:Number(p.qty)||0, rolls:p.orderBy==='ROLL'?(Number(p.rolls)||0):0 }));
+      });
+      part.forEach(n=>{ if(!OF_ITEMS[n]) OF_ITEMS[n]=[]; });
+      if(seq!==_ofItemsSeq) return;      // the list was rebuilt; that run paints its own cards
+      paint();
+    }
+  }catch(e){
+    console.warn('[ORDER FORM] items of the order list skipped:',e.message||e);
+    boxes.forEach(b=>{ if(!OF_ITEMS[b.dataset.order]) b.innerHTML=''; });
+  }
 }
 
 // ══════════════════════ EDIT ORDER (pre-fill form) ═══════════════════════
@@ -7336,12 +7687,18 @@ function applyProductToCard(id, x){
   productPhotos[id]=[];
   // Design SKU / qty come back from designSkus, matched by the photo url.
   const skuByUrl=new Map((Array.isArray(x.designSkus)?x.designSkus:[]).map(s=>[s.url,s]));
+  // Matching / Photoshoot + the design the photo belongs to come back from photoMeta (saved for every Design Master photo)
+  const metaByUrl=new Map((Array.isArray(x.photoMeta)?x.photoMeta:[]).map(m=>[m.url,m]));
   existingProductPhotos[id]=photoFileIds.map((fid,i)=>{
-    const url=photoUrls[i]||'', s=skuByUrl.get(url);
-    return s ? {fileId:fid, url, label:s.designNo?'D '+s.designNo:'', sku:s.sku||'', designNo:s.designNo||'', qty:Number(s.qty)||0}
-             : {fileId:fid, url};
+    const url=photoUrls[i]||'', s=skuByUrl.get(url), m=metaByUrl.get(url);
+    if(!s && !m) return {fileId:fid, url};
+    const designNo=(s&&s.designNo)||(m&&m.designNo)||'', kind=(m&&m.kind)||(s?'MATCHING':'');
+    return {fileId:fid, url, label:ofPhotoLabel_(designNo,kind)||(designNo?'D '+designNo:''), sku:s?(s.sku||''):'', designNo, qty:s?(Number(s.qty)||0):0,
+            kind, designUrl:(m&&m.designUrl)||''};
   });
   renderPhotoGallery(id,'product');
+  { const cb=document.getElementById('p'+id+'-printDesigns'); if(cb){ cb.checked=!!x.printDesignPics; const n=ofDesignPicsOf_(id).length;
+      const t=document.getElementById('p'+id+'-printDesigns-n'); if(t) t.textContent=cb.checked?('(Yes — '+n+' design photo'+(n===1?'':'s')+')'):'(No)'; } }
 
   const embossPhotoUrls=Array.isArray(x.embossPhotoUrls)?x.embossPhotoUrls:[];
   const embossPhotoFileIds=Array.isArray(x.embossPhotoFileIds)?x.embossPhotoFileIds:[];
@@ -7386,6 +7743,9 @@ function applyProductToCard(id, x){
      ofPacksAuto_ only restores the grey / readonly look. */
   ofPacksAuto_(id);
   setVal('totalWeight', x.totalWeight);
+  // Make to Stock: how the quantity was ordered (saved qty stays as saved; only the mode / rolls box come back)
+  { const ob=document.getElementById('p'+id+'-orderBy'); if(ob) ob.value=(x.orderBy==='ROLL')?'ROLL':'PCS';
+    setVal('rolls', x.rolls); ofOrderByPaint_(id); }
 
   // Trims — restore exact saved supplier/pcs/cost/discount, bypassing onSupp()'s auto-fill logic
   const trims=x.trims||{};
@@ -7504,6 +7864,10 @@ function ofIsMts_(p){
   p=p||{};
   return String(p.orderType||'').toUpperCase()==='MTS' || /^MTS-/i.test(String(p.orderNo||'').trim());
 }
+/* Make to Stock has ONE buyer: SIHF itself. Its Buyer Details section is hidden (CSS), the name is
+   shown in Order Information (#mtsBuyerShow) and collectPayload saves it (with the other buyer
+   fields / agency empty), so the hidden boxes can never hold or require anything. */
+const OF_MTS_BUYER='SIHF';
 /* A date box's value (YYYY-MM-DD, as date-dmy.js keeps it) written the way the
    rest of the document writes dates: DD-MM-YYYY. Anything else is returned as
    it is, so an old value typed by hand still prints. */
@@ -7564,6 +7928,7 @@ function ofSetMode(mode){
   if(t){ t.textContent=OF_MODE_LABEL[OF_MODE].toUpperCase(); t.className='hdr-tag '+OF_MODE.toLowerCase(); }
   // colour theme of the kind of order (CSS: "THEME: MAKE TO STOCK"); Make to Order keeps the original look
   document.body.classList.toggle('of-mts', OF_MODE==='MTS');
+  ofOrderByAll_();       // Order By Roll exists for Make to Stock only
   const h=document.getElementById('ofHome'); if(h) h.classList.toggle('m-mts', OF_MODE==='MTS' && document.getElementById('ofhStep2').style.display!=='none');
 }
 
@@ -7795,8 +8160,12 @@ async function ofGenerateLot(orderNo,line,btn){
        matched by url), so the lot card names the design instead of COLOR 1, 2 …;
        a photo uploaded by hand has neither. */
     const skuBy=new Map((Array.isArray(p.designSkus)?p.designSkus:[]).map(s=>[s&&s.url,s||{}]));
+    const metaBy=new Map((Array.isArray(p.photoMeta)?p.photoMeta:[]).map(m=>[m&&m.url,m||{}]));
+    /* ONLY the Matching / Photoshoot photos chosen on the product go to the Lot Card (photoUrls): the Designs
+       photos of the PDF's last page (p.designPics) are never handed over. */
     const images=[
-      ...(p.photoUrls||[]).map(url=>{ const s=skuBy.get(url)||{}; return {url,tag:'PRODUCT',sku:String(s.sku||'').trim(),designNo:String(s.designNo||'').trim()}; }),
+      ...(p.photoUrls||[]).map(url=>{ const s=skuBy.get(url)||{}, m=metaBy.get(url)||{};
+        return {url,tag:'PRODUCT',sku:String(s.sku||'').trim(),designNo:String(s.designNo||m.designNo||'').trim(),kind:String(m.kind||'')}; }),
       ...(p.embossPhotoUrls||[]).map(url=>({url,tag:'EMBOSS'}))
     ].filter(x=>/^https?:/i.test(String(x.url||'')));
     const cnt=ofDesignCounts_(p);
@@ -7831,7 +8200,10 @@ async function ofGenerateLot(orderNo,line,btn){
    0 = not known (the card then counts its own designs as before). */
 function ofDesignCounts_(p){
   const skus=(Array.isArray(p&&p.designSkus)?p.designSkus:[]).filter(s=>s&&(s.designNo||s.sku));
-  let designs=new Set(skus.map(s=>String(s.designNo||s.sku).trim().toUpperCase())).size, matchings=skus.length;
+  // designs: every design that has a Matching OR Photoshoot photo on the product; matchings: Matching photos only (designSkus)
+  const dset=new Set(skus.map(s=>String(s.designNo||s.sku).trim().toUpperCase()));
+  (Array.isArray(p&&p.photoMeta)?p.photoMeta:[]).forEach(m=>{ if(m&&m.designNo) dset.add(String(m.designNo).trim().toUpperCase()); });
+  let designs=dset.size, matchings=skus.length;
   const t=String((p&&p.design)||'');
   if(!designs){ const m=/(\d+)\s*(?:new\s+)?designs?\b/i.exec(t); if(m) designs=parseInt(m[1],10)||0; }
   if(!matchings){
@@ -8133,6 +8505,52 @@ function buildOrderHtml(p) {
     });
   });
 
+  /* ── DESIGNS PHOTOS · LAST PAGE(S) ───────────────────────────────────────
+     The product photo pages above carry only the Matching / Photoshoot photos. The Designs photos (each
+     design's own photo, p.designPics) are printed here, after all of them, item-name wise, only for
+     products whose "Print Designs photos on the last page" box is ticked. Products with the same item
+     name share one block; a design that appears twice is printed once. 10 photos to a page (5 x 2). */
+  var designPagesHtml = "";
+  (function() {
+    var byItem = [], idx = {};
+    p.products.forEach(function(x, i) {
+      var pics = Array.isArray(x.designPics) ? x.designPics.filter(function(d) { return d && (d.src || d.url); }) : [];
+      if (!x.printDesignPics || !pics.length) return;
+      var name = String(x.itemCode || x.fabric || ("Item " + (i + 1))).trim();
+      var key = name.toUpperCase();
+      if (!(key in idx)) { idx[key] = byItem.length; byItem.push({ name: name, pics: [], seen: {} }); }
+      var g = byItem[idx[key]];
+      pics.forEach(function(d) {
+        var k = String(d.url || d.src);
+        if (g.seen[k]) return;
+        g.seen[k] = 1; g.pics.push(d);
+      });
+    });
+    byItem.forEach(function(g) {
+      var pages = [];
+      for (var off = 0; off < g.pics.length; off += 10) pages.push(g.pics.slice(off, off + 10));
+      pages.forEach(function(chunk, pi) {
+        var title = "DESIGNS PHOTOS &mdash; " + esc(g.name) + (pages.length > 1 ? ('  &bull;  Page ' + (pi + 1) + ' of ' + pages.length) : '');
+        designPagesHtml +=
+          '<div style="page-break-before:always">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:4pt;margin-bottom:8pt;border-bottom:2pt solid #D4870A">' +
+              '<div style="font-size:13pt;font-weight:700;color:#1A3C5E">' + title + '</div>' +
+              '<div style="font-size:8pt;color:#555">Order No.: ' + esc(p.orderNo || "-") + '</div>' +
+            '</div>' +
+            '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6pt">' +
+              chunk.map(function(d) {
+                return '<div style="height:190pt;border:1pt solid #1A3C5E;overflow:hidden;background:#fff;display:flex;flex-direction:column">' +
+                  '<div style="height:178pt;overflow:hidden"><img src="' + (d.src || d.url) + '" style="width:100%;height:100%;object-fit:contain;display:block" /></div>' +
+                  '<div style="height:12pt;line-height:12pt;font-size:6.5pt;font-weight:700;color:#1A3C5E;text-align:center;border-top:0.5pt solid #eee">' +
+                    (d.designNo ? 'DESIGN ' + esc(d.designNo) : '') + '</div>' +
+                '</div>';
+              }).join('') +
+            '</div>' +
+          '</div>';
+      });
+    });
+  })();
+
   /* ── PACKING MATERIALS PRICING SUMMARY ───────────────────────────────────
      ONE table, built from exactly the rows the entry form's Bags & Trims
      table had for each product. It used to be a grouped table with six FIXED
@@ -8420,6 +8838,7 @@ function buildOrderHtml(p) {
   '</div>' + // end page-break-inside:avoid wrapper
 
   photoPagesHtml +
+  designPagesHtml +
 
 '</body></html>';
 
@@ -8474,6 +8893,8 @@ async function generatePdfBlob(payload){
   // Embed every photo as base64 first
   for(const x of payload.products){
     if(Array.isArray(x.photos)) for(const ph of x.photos){ ph.src=await toDataUrl(ph.src); }
+    // Designs photos of the last page (only for a product whose box is ticked)
+    if(x.printDesignPics && Array.isArray(x.designPics)) for(const d of x.designPics){ d.src=await toDataUrl(d.url); }
   }
   const html=buildOrderHtml(payload);
   const doc=new DOMParser().parseFromString(html,'text/html');

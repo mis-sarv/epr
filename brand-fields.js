@@ -98,8 +98,7 @@ const F=[
   /* The LABEL, BORE and OUTER BOX columns were removed (with a backup:
      BRAND_PACKING_CLEANUP / BRAND_OUTER_BOX_MIGRATION.sql). OUTER BOX BORA
      is now in Packing 1 / 2 (when Master Packing Type = OUTER BOX). */
-  {k:'tag',l:'TAG',g:'trims',t:'dd',dd:'erp_fbmYesNo',
-   hint:'The Tag row in Order Form › Bags & Trims. TAG 1 / 2 / 3 are separate columns.'},
+  /* The plain TAG column was taken off the form (2027-01-02, not in use): TAG 1 / 2 / 3 are the tags. The database column and its old values stay. */
   {k:'bag',l:'BAG',g:'trims',t:'dd',dd:'erp_fbmYesNo',hint:'Rate: Trims & Packing Rate › BAG'},
   {k:'inner_box',l:'INNER BOX',g:'trims',t:'dd',dd:'erp_fbmYesNo',hint:'Rate: Trims & Packing Rate › INNER BOX'},
   {k:'foam',l:'FOAM',g:'trims',t:'dd',dd:'erp_fbmYesNo',
@@ -129,6 +128,20 @@ const G=[
   {g:'trims',l:'Labels / Tags / Trims', tab:'MD_BRAND_PACKING'},
   {g:'rev',  l:'Revision', tab:'MD_REV_COLUMN'}
 ];
+/* ── LINKED STORE ITEMS (2027-01-02, sql/BRAND_TRIM_ITEMS_MIGRATION.sql) ──────────────────────────────
+   Every material of the Labels / Tags / Trims (and Outer Box Bora) answered YES gets a second box right after it:
+   the Item Master item (category PACKING MATERIAL or TRIMS) that material is on this brand. The box shows only while the
+   YES / NO box says YES (showIf) and is never compulsory (opt:1). The value is the ITEM'S ID (column <slot>_item, uuid ->
+   items.id, set null when the item is deleted), shown everywhere by the item's name (type 'item').
+   Trims & Packing Material Manager reads them: a sheet row of that material (Item Description + category) gets this item as
+   its Store Standard Name by itself. A new material = one name in ITEM_SLOTS + its <slot>_item column in the SQL. */
+const ITEM_SLOTS=['bag','inner_box','foam','micro_label','small_label','big_label','tag_1','tag_2','tag_3','dori','insert_card','barcode_sticker','outer_box_bora','outer_box_bora_2'];
+ITEM_SLOTS.forEach(slot=>{
+  const i=F.findIndex(f=>f.k===slot); if(i<0) return;
+  const base=F[i];
+  F.splice(i+1,0,{k:slot+'_item',l:base.l+' · STORE ITEM',g:base.g,t:'item',cats:['PACKING MATERIAL','TRIMS'],showIf:{k:slot,v:'YES'},opt:1,
+    hint:'Item Master item (Packing Material / Trims) this material is on this brand. The Trims & Packing Material Manager fills its Store Standard Name from it.'});
+});
 window.SARV_BR_FIELDS_DEF=F;
 window.SARV_BR_GROUPS_DEF=G;
 /* the Dropdown Master's built-in lists of the boxes above (SARV_DROPDOWNS in store-core.js: KEEP IN STEP). The ERP shows the Dropdown Master rows when a key has rows, else these;

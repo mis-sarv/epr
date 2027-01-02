@@ -367,7 +367,8 @@
       const [masters, matchings] = await Promise.all([
         fetchAllRows('design_master', '*', 'design_no'),
         fetchAllRows('design_matchings', '*', 'id'),
-        loadSattanItems()   // never throws; the shade list falls back by itself
+        loadSattanItems(),  // never throws; the shade list falls back by itself
+        loadBlanketColors() // never throws; the Matching Name list = Printing Lot › Masters › Blanket Colors
       ]);
       const index = new Map();
       (masters || []).forEach(d => { d.matchings = []; index.set(d.id, d); });
@@ -545,6 +546,36 @@
       console.warn('[DM] Item Master sattan list failed, using the old shade list:', e.message || e);
     }
   }
+  /* ── MATCHING NAME = Printing Lot › Masters › Blanket Colors (prl_colors) ──
+     (2027-01-02, the user's rule) The Matching Name of a NEW matching (Create New, Add Matching, both bulk
+     uploads, Bulk Create) and the name of a saved matching changed in the Edit popup can be one of the
+     ACTIVE "Blanket Colors" only: the list shows nothing else and any other text typed is thrown back
+     (attachPicker strict, dmShadeErr_ at every save). Matching names already saved stay as they are until
+     someone edits them. If prl_colors cannot be read or is empty, the old list is used so the form keeps
+     working (console warning). */
+  let dmColors = null;   // active colour names, in the Masters' order; null = not loaded / failed
+  async function loadBlanketColors(){
+    try {
+      const rows = await fetchAllRows('prl_colors', '*', 'sort_order');
+      const seen = new Set();
+      const list = (rows || []).filter(r => r.is_active !== false && String(r.color_name || '').trim())
+        .sort((a, b) => (num(a.sort_order) - num(b.sort_order)) || (a.id - b.id))
+        .map(r => String(r.color_name).trim()).filter(n => { const k = up(n); if (seen.has(k)) return false; seen.add(k); return true; });
+      dmColors = list.length ? list : null;
+      if (!dmColors) console.warn('[DM] prl_colors (Blanket Colors) is empty; using the old matching-name list');
+    } catch (e) {
+      dmColors = null;
+      console.warn('[DM] Blanket Colors list failed, using the old matching-name list:', e.message || e);
+    }
+  }
+  // The colour in the list's own spelling, '' when the text is not a Blanket Colour.
+  function dmShadeCanon_(name){
+    const k = up(name); if (!k) return '';
+    const hit = dmValues('shade').find(v => up(v) === k);
+    return hit || '';
+  }
+  // Error text for a Matching Name that is not in the list ('' = fine).
+  const dmShadeErr_ = name => dmShadeCanon_(name) ? '' : 'Matching Name “' + name + '” is not in Masters › Blanket Colors. Choose a colour from the list.';
   // Every matching name already on some design (for the photo pickers / name matching)
   const dmUsedShades = () => dmDesigns.reduce((a, d) => a.concat((d.matchings || []).map(m => m.matching_name)), []).filter(Boolean);
 
@@ -583,8 +614,9 @@
       case 'mono':    return dmFixed('mono');
       // Item Master's sattan items (TRIMS + DM_SATTAN_DESCS). Without them:
       // the old list = Dropdown Master shades + names already used on some design.
-      case 'shade':   return dmSattanItems ? dmSattanItems.slice()
-        : [...new Set(dmFixed('shade').concat(dmUsedShades()))];
+      case 'shade':   return dmColors ? dmColors.slice()
+        : (dmSattanItems ? dmSattanItems.slice()
+        : [...new Set(dmFixed('shade').concat(dmUsedShades()))]);
       // Shade list + every name already on a design: the photo pickers tag
       // existing matchings, some of which may be older than the item list.
       case 'shadeall': {
@@ -697,7 +729,8 @@
             '" data-i="' + i + '">' + esc(v) + '</div>').join('')
         // Free text allowed, so an empty list is not an error — it is said as
         // "this will be a new value", which is the thing worth knowing.
-        : '<div class="ss-empty">' + (term ? 'Not in the database; a new value will be created' : 'No values yet') + '</div>';
+        : '<div class="ss-empty">' + (kind === 'shade' ? 'Not in Masters › Blanket Colors: pick a colour from the list'
+            : (term ? 'Not in the database; a new value will be created' : 'No values yet')) + '</div>';
       place();
       const h = list.querySelector('.ss-opt.hl');
       if (h) h.scrollIntoView({ block: 'nearest' });
@@ -734,6 +767,19 @@
       addEventListener('resize', place);
     };
 
+    /* Matching Name boxes (kind 'shade') are LIST ONLY: a typed text that is not one of the Blanket Colors is
+       thrown back to the last good value (what the box held when it was attached, or the last pick). */
+    if (kind === 'shade') {
+      inp.dataset.strictOk = String(inp.value || '');
+      inp.addEventListener('change', () => {
+        const v = String(inp.value || '').trim();
+        if (!v) { inp.dataset.strictOk = ''; return; }
+        const c = dmShadeCanon_(v);
+        if (c) { inp.value = c; inp.dataset.strictOk = c; return; }
+        inp.value = inp.dataset.strictOk || '';
+        toast('“' + v + '” is not in Masters › Blanket Colors. Choose a colour from the list.', 'warn');
+      });
+    }
     inp.addEventListener('focus', openList);
     inp.addEventListener('click', openList);
     inp.addEventListener('input', () => { if (!open) openList(); typed = true; hl = 0; render(); });
@@ -1060,6 +1106,21 @@
     renderLive();
   }
 
+  // The Live table's cells that the Sheet edit can change, built in ONE place so a cell redrawn after a save looks the same.
+  const DM_LIVE_CELL = {
+    no:     d => '<strong>' + esc(d.design_no) + '</strong>',
+    mono:   d => monoCell(d.monopoly),
+    type:   d => '<span class="dm-badge dm-badge-type">' + esc(d.design_type || 'N/A') + '</span>',
+    party:  d => esc(d.party_name || ''),
+    brand:  d => esc(d.brand_name || ''),
+    supp:   d => d.supplier_name ? esc(d.supplier_name) : '<span class="dm-muted">—</span>',
+    unit:   d => esc(d.design_unit || ''),
+    bed:    d => esc(d.bed_size || ''),
+    qual:   d => esc(d.blanket_quality || ''),
+    frames: d => num(d.large_frame) + ' / ' + num(d.medium_frame) + ' / ' + num(d.small_frame) +
+                 ' <strong style="color:#2563eb;">[' + totalFrames(d) + ']</strong>',
+    master: d => { const m = masterOf(d); return '<span class="dm-badge dm-badge-master">' + esc(m ? m.matching_name : 'N/A') + '</span>'; }
+  };
   function renderLive(){
     const term = dmLiveTerm();
     const all = dmDesigns.filter(d => d.status === 'LIVE');
@@ -1086,23 +1147,22 @@
     }
     tb.innerHTML = rows.map(d => {
       const m = masterOf(d);
-      return '<tr>' +
+      return '<tr data-id="' + d.id + '">' +
         '<td><button type="button" class="dm-btn dm-btn-primary dm-btn-xs" onclick="dmOpenEditModal(' + d.id + ')">Edit</button> ' +
             '<button type="button" class="dm-btn dm-btn-danger dm-btn-xs" title="Discard" onclick="dmSetStatus(' + d.id + ',\'DISCARDED\')">Discard</button></td>' +
         '<td>' + thumbHtml(dmImgSrc(m), d.design_no, dmFileBase(d, m)) + '</td>' +
-        '<td><strong>' + esc(d.design_no) + '</strong></td>' +
-        '<td>' + monoCell(d.monopoly) + '</td>' +
-        '<td><span class="dm-badge dm-badge-type">' + esc(d.design_type || 'N/A') + '</span></td>' +
-        '<td>' + esc(d.party_name || '') + '</td>' +
-        '<td>' + esc(d.brand_name || '') + '</td>' +
-        '<td>' + (d.supplier_name ? esc(d.supplier_name) : '<span class="dm-muted">—</span>') + '</td>' +
-        '<td>' + esc(d.design_unit || '') + '</td>' +
-        '<td>' + esc(d.bed_size || '') + '</td>' +
-        '<td>' + esc(d.blanket_quality || '') + '</td>' +
-        '<td>' + num(d.large_frame) + ' / ' + num(d.medium_frame) + ' / ' + num(d.small_frame) +
-            ' <strong style="color:#2563eb;">[' + totalFrames(d) + ']</strong></td>' +
+        '<td>' + DM_LIVE_CELL.no(d) + '</td>' +
+        '<td>' + DM_LIVE_CELL.mono(d) + '</td>' +
+        '<td>' + DM_LIVE_CELL.type(d) + '</td>' +
+        '<td>' + DM_LIVE_CELL.party(d) + '</td>' +
+        '<td>' + DM_LIVE_CELL.brand(d) + '</td>' +
+        '<td>' + DM_LIVE_CELL.supp(d) + '</td>' +
+        '<td>' + DM_LIVE_CELL.unit(d) + '</td>' +
+        '<td>' + DM_LIVE_CELL.bed(d) + '</td>' +
+        '<td>' + DM_LIVE_CELL.qual(d) + '</td>' +
+        '<td>' + DM_LIVE_CELL.frames(d) + '</td>' +
         '<td><span class="dm-badge dm-badge-count">' + (d.matchings || []).length + ' Shades</span></td>' +
-        '<td><span class="dm-badge dm-badge-master">' + esc(m ? m.matching_name : 'N/A') + '</span></td>' +
+        '<td>' + DM_LIVE_CELL.master(d) + '</td>' +
         // Matching SKU No of each shade; the master shade's first and highlighted, its shade name on hover.
         '<td>' + (dmMatchingSkus(d).map(x =>
             '<span class="dm-msku-chip' + (x.master ? ' master' : '') + '" title="' + esc(x.name + (x.master ? ' (MASTER)' : '')) + '">' + esc(x.sku) + '</span>'
@@ -1180,6 +1240,9 @@
       toast('Design No ' + designNo + ' already exists. Use “Add Matching”.', 'warn');
       return;
     }
+    // Matching Name: a Blanket Color (Masters) only
+    { const e = dmShadeErr_(q('dmInitialMatchingName').value.trim());
+      if (e) { toast(e, 'error'); q('dmInitialMatchingName').focus(); return; } }
     /* The PSD is REQUIRED on Create New, and it must really be a .psd (the
        file box's `accept` is only a hint; any file can still be picked). */
     const psdFile = (q('dmNewPsd').files || [])[0] || null;
@@ -1242,7 +1305,7 @@
       const mIns = await SB.from('design_matchings').insert({
         design_id:       design.id,
         design_no:       designNo,
-        matching_name:   q('dmInitialMatchingName').value.trim(),
+        matching_name:   dmShadeCanon_(q('dmInitialMatchingName').value),
         blanket_quality: q('dmBlanketQuality').value.trim(),
         matching_type:   up(q('dmInitialMatchingType').value) === 'SLAVE' ? 'SLAVE' : 'MASTER',
         image_path:      img.path,
@@ -1442,14 +1505,15 @@
     if (!quality) { q('dmMatchingBlanketQuality').focus(); toast('BLANKET QUALITY is required.', 'error'); return; }
 
     // Check everything first: the batch either starts clean or not at all.
-    const items = b.rows.map(r => ({ r: r, name: batchVal(r.rid, '.bt-name'), sku: up(batchVal(r.rid, '.bt-sku')), master: batchVal(r.rid, '.bt-type') === 'MASTER' }));
+    const items = b.rows.map(r => ({ r: r, name: dmShadeCanon_(batchVal(r.rid, '.bt-name')) || batchVal(r.rid, '.bt-name'), sku: up(batchVal(r.rid, '.bt-sku')), master: batchVal(r.rid, '.bt-type') === 'MASTER' }));
     const have = new Set((d.matchings || []).map(m => up(m.matching_name)));
     const seen = new Set(), seenSku = new Set();
     let err = '';
     items.forEach(it => {
       let e = '';
       if (!it.name) e = 'Matching name required';
-      else if (have.has(up(it.name))) e = 'Already on this design';
+      else if (!dmShadeCanon_(it.name)) e = 'Not in Masters › Blanket Colors';
+      else if (have.has(up(dmShadeCanon_(it.name)))) e = 'Already on this design';
       else if (seen.has(up(it.name))) e = 'Same name twice in this list';
       else if (it.sku && seenSku.has(it.sku)) e = 'Same SKU No twice in this list';
       seen.add(up(it.name));
@@ -1718,22 +1782,97 @@
     dmDesigns.forEach(d => { if (d.status === 'LIVE') m.set(bpNorm(d.design_no), d); });
     return m;
   }
+  /* The NUMBERS of the file name pick the design, the LETTERS / SYMBOLS are the Matching Name:
+       "5001 COFFEE.jpg", "COFFEE_5001.jpg", "IMG-5001-RED.png", "5001-R-RED.jpg"  ->  Design No 5001 (the real,
+       LIVE one from the list), Matching Name COFFEE / RED.
+     1. the name as a whole, or its start, is a LIVE Design No ("100-S", "4004-104": a Design No may itself
+        hold letters / dashes);
+     2. else every run of digits anywhere in the name is tried (runs joined by "-" first, longest first, then
+        each run alone, the longest run first); the first one that is a LIVE Design No wins (a run without its
+        leading zeros also counts: 05001 -> 5001);
+     3. nothing found: the first run of digits is shown in the Design No box, in red, to be corrected.
+     Matching Name = what is left of the name after the Design No: digits dropped, "_" "-" "." and spaces
+     made one space, a lone "S" / "R" (the old -S / -R suffix) dropped. */
+  function bpRestText(s){
+    return String(s || '').split(/[\s_\-.,;:()\[\]+]+/).filter(t => t && !/^\d+$/.test(t) && t !== 'S' && t !== 'R')
+      .join(' ').replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '').trim();
+  }
+  // number part of every LIVE Design No ("198-S" -> "198", "4004/104-R" -> "4004-104"), kept per live map
+  const bpNumCache = new WeakMap();
+  function bpNumIndex(live){
+    if (bpNumCache.has(live)) return bpNumCache.get(live);
+    const idx = new Map();
+    live.forEach(d => {
+      const k = bpNorm(d.design_no).replace(/-?[A-Z]{1,2}$/, '');
+      if (!k || !/\d/.test(k) || k === bpNorm(d.design_no)) return;
+      if (!idx.has(k)) idx.set(k, []);
+      idx.get(k).push(d);
+    });
+    bpNumCache.set(live, idx);
+    return idx;
+  }
   function bpGuess(fileName, live){
     const base = String(fileName || '').replace(/\.[^.]+$/, '').replace(/\s*\(\d+\)\s*$/, '');
+    const U = up(base);
+    // 1. the whole name / its start is a Design No
     const whole = live.get(bpNorm(base));
     if (whole) return { d: whole, no: whole.design_no, rest: '' };
-    const toks = bpNorm(base).split('-').filter(Boolean).filter(t => t !== 'S' && t !== 'R');
+    const toks = bpNorm(base).split('-').filter(Boolean);
     for (let n = toks.length; n >= 1; n--) {
       const d = live.get(toks.slice(0, n).join('-'));
-      if (d) return { d: d, no: d.design_no, rest: toks.slice(n).join(' ') };
+      if (d) return { d: d, no: d.design_no, rest: bpRestText(toks.slice(n).join(' ')) };
     }
-    return { d: null, no: toks.join('-') || up(base), rest: '' };
+    // 2. digits anywhere in the name
+    const runs = [], re = /\d+/g; let m;
+    while ((m = re.exec(U))) runs.push({ t: m[0], at: m.index, end: m.index + m[0].length });
+    /* A Design No normally carries a -S / -R (or other letter) suffix: "198-S", "104-R". The number alone
+       ("198") finds it through its NUMBER part. When two designs share one number (198-S and 198-R) the
+       letter S / R written in the file name decides; without it nothing is guessed (it stays red). */
+    const byNum = bpNumIndex(live);
+    const lookup = t => {
+      const k = t.replace(/^0+(?=\d)/, '');
+      const ex = live.get(t) || live.get(k); if (ex) return ex;
+      const list = byNum.get(t) || byNum.get(k) || [];
+      if (list.length === 1) return list[0];
+      if (list.length > 1) {
+        const hint = (U.match(/(?:^|[^A-Z])([SR])(?![A-Z])/) || [])[1];
+        const hit = hint && list.filter(d => /[-\s]?([A-Z]+)$/.test(bpNorm(d.design_no)) && bpNorm(d.design_no).replace(/^.*-/, '') === hint);
+        if (hit && hit.length === 1) return hit[0];
+      }
+      return null;
+    };
+    const cand = [];
+    // runs joined only by - _ / \ or spaces ("4004-104" for the design 4004/104)
+    for (let i = 0; i < runs.length; i++) {
+      for (let j = runs.length - 1; j > i; j--) {
+        const txt = U.slice(runs[i].at, runs[j].end);
+        if (!/^\d+(?:[\s_\-\/]+\d+)+$/.test(txt)) continue;
+        cand.push({ key: bpNorm(txt), at: runs[i].at, end: runs[j].end, len: txt.length });
+      }
+    }
+    runs.forEach(r => cand.push({ key: r.t, at: r.at, end: r.end, len: r.t.length }));
+    cand.sort((x, y) => y.len - x.len || x.at - y.at);
+    for (const c of cand) {
+      const d = lookup(c.key);
+      if (d) return { d: d, no: d.design_no, rest: bpRestText(U.slice(0, c.at) + ' ' + U.slice(c.end)) };
+    }
+    // 3. not found: show the first number for the user to correct; the letters are still the Matching Name
+    return { d: null, no: (runs[0] && runs[0].t) || bpNorm(base) || U, rest: bpRestText(U) };
   }
   const bpFind = v => bpLiveMap().get(bpNorm(v)) || null;
   // A typed / guessed name in the list's own spelling (so a shade is never stored two ways).
   function bpCanon(name, list){
     const k = up(name); if (!k) return '';
     return (list || []).find(v => up(v) === k) || up(name);
+  }
+  /* Add Matching rows: the file's letters are offered as the Matching Name only when they name a Blanket
+     Color: the exact colour, or the one colour that has all of those words ("SKY" -> SKY BLUE when it is the
+     only one). Anything else leaves the box empty to be chosen from the list. */
+  function bpShadeGuess(rest){
+    const c = dmShadeCanon_(rest); if (c) return c;
+    const words = up(rest).split(/\s+/).filter(Boolean); if (!words.length) return '';
+    const hits = dmValues('shade').filter(v => { const w = up(v).split(/\s+/); return words.every(x => w.indexOf(x) >= 0); });
+    return hits.length === 1 ? hits[0] : '';
   }
   // Photoshoot dropdown of one row: that row's design's matchings first, then every shade.
   function bpPsList(tr){
@@ -1771,12 +1910,12 @@
     const tr = document.createElement('tr');
     tr.id = rid;
     const nameGuess = key === 'mtc'
-      ? (g.rest ? bpCanon(g.rest, dmValues('shadeall')) : '')
+      ? (g.rest ? bpShadeGuess(g.rest) : '')
       : (g.d ? (() => {
           const own = (g.d.matchings || []).map(m => m.matching_name).filter(Boolean);
-          if (g.rest) { const hit = own.find(n => up(n) === up(g.rest)); if (hit) return hit; }
+          if (g.rest) return bpCanon(g.rest, own.concat(dmValues('shadeall')));
           return own.length === 1 ? own[0] : '';
-        })() : '');
+        })() : (g.rest ? bpCanon(g.rest, dmValues('shadeall')) : ''));
     tr.innerHTML =
       '<td><img src="' + url + '" class="dm-thumb" style="width:58px;height:58px;cursor:zoom-in;" alt="' + esc(file.name) + '" title="' + esc(file.name) + ' · click for full screen" onclick="dmShowLightbox(this.src,this.alt)">' +
         '<div class="dm-bp-file" title="' + esc(file.name) + '">' + esc(file.name) + '</div></td>' +
@@ -1871,7 +2010,7 @@
       const row = b.rows.find(r => r.rid === tr.id);
       const it = { tr: tr, d: d, file: row && row.file, typed: bpVal(tr, '.bp-name') };
       if (key === 'mtc') {
-        it.name = bpCanon(it.typed, dmValues('shadeall'));
+        it.name = dmShadeCanon_(it.typed) || it.typed;
         it.sku = up(bpVal(tr, '.bp-sku'));
         it.master = bpVal(tr, '.bp-type') === 'MASTER';
         it.quality = bpVal(tr, '.bp-quality');
@@ -1888,6 +2027,7 @@
       if (!it.d) e = 'Design No not found';
       else if (!it.file) e = 'No photo';
       else if (!it.typed) e = 'Matching name required';
+      else if (key === 'mtc' && !dmShadeCanon_(it.typed)) e = 'Not in Masters › Blanket Colors';
       else if (key === 'mtc') {
         const nk = it.d.id + '|' + up(it.name);
         if ((it.d.matchings || []).some(m => up(m.matching_name) === up(it.name))) e = 'Already on ' + it.d.design_no;
@@ -2242,6 +2382,8 @@
     if (!no || !g('.b-party') || !g('.b-brand') || !g('.b-matching')) {
       return 'Row “' + (no || '—') + '”: Design No, Party, Brand and Matching are all required.';
     }
+    const se = dmShadeErr_(g('.b-matching'));
+    if (se) return 'Row “' + no + '”: ' + se;
     return '';
   }
   // Is this row's Design No also in another row on screen?
@@ -2291,7 +2433,7 @@
       }
       const mIns = await SB.from('design_matchings').insert({
         design_id: ins.data.id, design_no: no,
-        matching_name: g('.b-matching'), blanket_quality: g('.b-quality'),
+        matching_name: dmShadeCanon_(g('.b-matching')) || g('.b-matching'), blanket_quality: g('.b-quality'),
         matching_type: 'MASTER', image_path: img.path, image_url: img.url,
         sort_order: 0, created_by: whoAmI()
       }).select().single();
@@ -2456,8 +2598,10 @@
       const src = dmImgSrc(m);
       return '<div class="dm-mrow">' +
         '<div class="dm-mrow-left">' + thumbHtml(src, m.matching_name) +
-          '<div><b>' + esc(m.matching_name) + '</b>' +
-          '<div style="font-size:10.5px;color:#64748b;">' + esc(m.blanket_quality || d.blanket_quality || '') + '</div>' +
+          '<div><input type="text" class="dm-mname-in" value="' + esc(m.matching_name || '') + '" placeholder="Matching Name" autocomplete="off"' +
+            ' style="font-weight:700;width:100%;max-width:230px;" title="Matching Name: choose a colour from Masters › Blanket Colors. Saved when you pick it."' +
+            ' data-mid="' + m.id + '" data-did="' + d.id + '" onchange="dmSetMatchingName(' + d.id + ',' + m.id + ',this)">' +
+          '<div style="font-size:10.5px;color:#64748b;">' + esc(m.blanket_quality || d.blanket_quality || '') + (m.matching_type === 'MASTER' ? ' · MASTER MATCHING' : '') + '</div>' +
           '<input type="text" class="dm-msku-in" value="' + esc(m.matching_sku_no || '') + '" placeholder="Matching SKU No" autocomplete="off"' +
             ' title="SKU No of this matching. Saved when you leave the box." onchange="dmSetMatchingSku(' + d.id + ',' + m.id + ',this)"></div>' +
         '</div>' +
@@ -2472,6 +2616,54 @@
         '</div>' +
       '</div>';
     }).join('');
+    // the name boxes are list-only dropdowns (Blanket Colors); a name saved earlier stays until it is changed
+    box.querySelectorAll('.dm-mname-in').forEach(i => attachPicker(i, 'shade'));
+  }
+
+  /* Edit popup › a matching's NAME (the Master Matching's too): changed by picking a Blanket Color, saved at
+     once. The new name may not be on another matching of the same design; the design's photoshoot photos
+     that were tagged with the old name follow the new one. Other screens read the name live. */
+  // The save itself (throws on a problem): used by the Edit popup below and by the Live table's Sheet edit.
+  async function renameMatching_(d, m, nv){
+    const old = m.matching_name || '';
+    if ((d.matchings || []).some(x => x.id !== m.id && up(x.matching_name) === up(nv))) throw new Error('“' + nv + '” is already a matching of ' + d.design_no);
+    const r = await SB.from('design_matchings').update({ matching_name: nv }).eq('id', m.id).select('id');
+    if (r.error) throw r.error;
+    if (!r.data || !r.data.length) throw new Error('not allowed (no row changed)');
+    m.matching_name = nv;
+    // photoshoot photos tagged with the old name (ignored when that table is not there)
+    try {
+      const ps = await SB.from('design_photoshoots').update({ matching_name: nv }).eq('design_id', d.id).eq('matching_name', old);
+      if (!ps.error) (psOf(d) || []).forEach(p => { if (up(p.matching_name) === up(old)) p.matching_name = nv; });
+    } catch (e2) { /* table missing */ }
+  }
+  async function setMatchingName(designId, matchingId, input){
+    const d = dmDesigns.find(x => x.id === designId); if (!d) return;
+    const m = (d.matchings || []).find(x => x.id === matchingId); if (!m) return;
+    const old = m.matching_name || '';
+    const nv = dmShadeCanon_(input.value);
+    if (!nv) { input.value = old; return; }                 // attachPicker has said why
+    if (up(nv) === up(old) && nv === old) return;
+    if (!sbReady() || !guard('DESIGN_SAVE')) { input.value = old; return; }
+    if ((d.matchings || []).some(x => x.id !== matchingId && up(x.matching_name) === up(nv))) {
+      input.value = old; toast('“' + nv + '” is already a matching of ' + d.design_no + '.', 'warn'); return;
+    }
+    input.disabled = true;
+    setSync('Saving…', 'busy');
+    try {
+      await renameMatching_(d, m, nv);
+      input.dataset.strictOk = nv;
+      renderLive(); renderDiscarded();
+      setSync('✓ ' + dmDesigns.length + ' designs', 'ok');
+      toast((m.matching_type === 'MASTER' ? 'Master matching' : 'Matching') + ' name changed: ' + old + ' → ' + nv + '.', 'success');
+    } catch (e) {
+      console.error('[DM] matching name fail:', e);
+      input.value = old;
+      setSync('Save fail', 'err');
+      toast('Matching name save fail: ' + (e.message || e), 'error');
+    } finally {
+      input.disabled = false;
+    }
   }
 
   // Edit popup › a matching's SKU box: saved on its own as soon as it changes.
@@ -5014,6 +5206,78 @@
   window.dmImgFail                  = imgFail;
   window.dmDownloadPsd              = downloadPsd;
   window.dmSetMatchingSku           = setMatchingSku;
+  window.dmSetMatchingName          = setMatchingName;
+
+  /* ══ LIVE TABLE · SHEET EDIT (master-sheet-edit.js registers the table 'DESIGN' and calls these) ════════
+     Every cell of the Live table that is an input of the Edit popup can be changed in place, with the same kind
+     of box: a dropdown for Monopoly / Type / Unit / Bed Size / Quality / Master Matching (the Blanket Colors),
+     a search list for Party / Brand / Supplier, typed text for Design No, Frames as "Large / Medium / Small".
+     A changed cell is saved at once through the same rules as the Edit popup (unique Design No, the matchings
+     and photoshoots follow a renamed Design No, one write per cell). Photo, Shades, Matching SKU, Status, PSD and the
+     buttons stay with their own controls. */
+  window.dmSheet = {
+    can: () => can('DESIGN_SAVE'),
+    row: id => dmDesigns.find(x => String(x.id) === String(id) && x.status === 'LIVE') || null,
+    opts: kind => dmValues(kind).map(v => ({ v: String(v), l: String(v) })),
+    cell: (key, d) => (DM_LIVE_CELL[key] ? DM_LIVE_CELL[key](d) : ''),
+    get: (key, d) => {
+      if (key === 'frames') return num(d.large_frame) + ' / ' + num(d.medium_frame) + ' / ' + num(d.small_frame);
+      if (key === 'master') { const m = masterOf(d); return m ? (m.matching_name || '') : ''; }
+      return null;
+    },
+    async save(d, key, val){
+      if (!sbReady()) throw new Error('Supabase is not connected');
+      if (!guard('DESIGN_SAVE')) throw new Error('no Design Save right');
+      const txt = val == null ? '' : String(val).trim();
+      if (key === 'master') {
+        const m = masterOf(d); if (!m) throw new Error('this design has no matching');
+        const nv = dmShadeCanon_(txt);
+        if (!nv) throw new Error('Matching Name must be a colour of Masters › Blanket Colors');
+        if (nv === (m.matching_name || '')) return { cancel: 1 };
+        await renameMatching_(d, m, nv);
+        return {};
+      }
+      const patch = {};
+      if (key === 'no') {
+        const nn = up(txt);
+        if (!nn) throw new Error('DESIGN NO cannot be empty');
+        if (nn === up(d.design_no)) return { cancel: 1 };
+        if (dmDesigns.some(x => x.id !== d.id && up(x.design_no) === nn)) throw new Error('Design No ' + nn + ' belongs to another design');
+        patch.design_no = nn;
+      } else if (key === 'frames') {
+        const p = txt.replace(/[\[\]]/g, ' ').split(/[\/,\s]+/).filter(Boolean);
+        if (p.length !== 3 || p.some(x => !/^\d+$/.test(x))) throw new Error('Frames: type three whole numbers, Large / Medium / Small (e.g. 2 / 3 / 4)');
+        patch.large_frame = num(p[0]); patch.medium_frame = num(p[1]); patch.small_frame = num(p[2]);
+        if (patch.large_frame === num(d.large_frame) && patch.medium_frame === num(d.medium_frame) && patch.small_frame === num(d.small_frame)) return { cancel: 1 };
+      } else if (key === 'mono')  { patch.monopoly = up(txt) === 'YES' ? 'YES' : 'NO'; if (patch.monopoly === (d.monopoly || 'NO')) return { cancel: 1 }; }
+      else if (key === 'type')    { patch.design_type = txt || 'N/A'; if (patch.design_type === (d.design_type || 'N/A')) return { cancel: 1 }; }
+      else if (key === 'party')   { if (!txt) throw new Error('Party Name cannot be empty'); patch.party_name = txt; }
+      else if (key === 'brand')   { if (!txt) throw new Error('Brand Name cannot be empty'); patch.brand_name = txt; }
+      else if (key === 'supp')    { patch.supplier_name = txt || null; }
+      else if (key === 'unit')    { if (!txt) throw new Error('Unit cannot be empty'); patch.design_unit = txt; }
+      else if (key === 'bed')     { if (!txt) throw new Error('Bed Size cannot be empty'); patch.bed_size = txt; }
+      else if (key === 'qual')    { if (!txt) throw new Error('Blanket Quality cannot be empty'); patch.blanket_quality = txt; }
+      else throw new Error('this column cannot be changed here');
+      const fld = Object.keys(patch)[0];
+      if (!('large_frame' in patch) && key !== 'mono' && key !== 'type' && String(patch[fld] == null ? '' : patch[fld]) === String(d[fld] == null ? '' : d[fld])) return { cancel: 1 };
+      const r = await dmWriteDesign(p => SB.from('design_master').update(p).eq('id', d.id).select('id'), patch);
+      if (r.error) throw r.error;
+      if (!r.data || !r.data.length) throw new Error('not allowed (no row changed)');
+      if (key === 'no') {
+        // the matchings / photoshoots carry the Design No too (as the Edit popup does); old photos keep their old folder
+        const rm = await SB.from('design_matchings').update({ design_no: patch.design_no }).eq('design_id', d.id);
+        if (!rm.error) (d.matchings || []).forEach(m => { m.design_no = patch.design_no; });
+        try {
+          const rp = await SB.from('design_photoshoots').update({ design_no: patch.design_no }).eq('design_id', d.id);
+          if (!rp.error) psOf(d).forEach(p => { p.design_no = patch.design_no; });
+        } catch (e) {}
+      }
+      Object.assign(d, patch);
+      return {};
+    },
+    // the other screens that list designs follow once the sheet goes idle
+    refresh: () => { try { renderAll(); } catch (e) {} }
+  };
   window.dmMsClearFilters           = msClearFilters;
   window.dmMsDdOpen                 = msDdOpen;
   window.dmMsClearQty               = msClearQty;

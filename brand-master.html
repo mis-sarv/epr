@@ -17,7 +17,7 @@
 <script src="ios-ui.js?v=20261118a" defer></script>
 <script src="ios-dropdown.js?v=20261219c" defer></script>
 <script src="ios-dialog.js?v=20261120a"></script>
-<script src="brand-fields.js?v=20261218a"></script>
+<script src="brand-fields.js?v=20270102b"></script>
 <!--
   BRAND MASTER (launcher app HOME_BRAND_MASTER_APP; server sql/BRAND_MASTER_APP_MIGRATION.sql): the ERP's Brand Master as a phone app, the same engine as the Fabric Master app
   (master-app.js + master-app.css; the page only says what is different). It SHARES the ERP table brand_master and its column list (brand-fields.js).
@@ -35,7 +35,7 @@
   window.MASTER_CFG = {
     px: 'bmx', appKey: 'HOME_BRAND_MASTER_APP', title: 'Brand Master', label: 'Brand', noun: 'brand', hash: 'brand', lead: 'Find a brand, or make a new one.', searchPh: 'Search item code, fabric, category or size',
     table: 'brand_master', rpcMe: 'brand_me', rpcSave: 'brand_save', rightNew: 'BRAND_NEW', rightEdit: 'BRAND_EDIT', sql: 'BRAND_MASTER_APP_MIGRATION.sql',
-    fields: window.SARV_BR_FIELDS_DEF, groups: window.SARV_BR_GROUPS_DEF, noApp: [], identLock: ['item_code'],
+    fields: window.SARV_BR_FIELDS_DEF.filter(function (f) { return f.t !== 'item'; }), groups: window.SARV_BR_GROUPS_DEF, noApp: [], identLock: ['item_code'],
     ddDefaults: window.SARV_BR_DD_DEF,
     existsMsg: 'This Item Code already exists.', identMsg: 'Item Code, Fabric Name, Category and SKU Type are required.',
     name: r => String(r.item_code || '-'),

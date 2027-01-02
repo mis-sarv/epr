@@ -2167,7 +2167,7 @@
                         <div class="dm-sec">Bulk Upload Photos <small class="dm-muted">matchings for many designs at once</small></div>
                         <label class="dm-bp-drop" for="dmBpMtcFiles" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="dmBpDrop('mtc',event)">
                           <b>&#8682; Bulk Upload Photos</b>
-                          <span>Click or drop photos of any number of designs. The file name gives the Design No: <code>5001.jpg</code>, <code>5001-S.jpg</code>, <code>5001-R.jpg</code> &rarr; 5001 (&ldquo;-S&rdquo; / &ldquo;-R&rdquo; are ignored); <code>5001-R-RED.jpg</code> &rarr; 5001 with Matching Name RED.</span>
+                          <span>Click or drop photos of any number of designs. The <b>numbers</b> in the file name pick the Design No (matched with the saved designs), the <b>letters / symbols</b> become the Matching Name: <code>5001.jpg</code>, <code>5001-S.jpg</code> &rarr; 5001; <code>5001-R-RED.jpg</code>, <code>5001 RED.jpg</code>, <code>RED_5001.jpg</code> &rarr; 5001 with Matching Name RED (a lone &ldquo;S&rdquo; / &ldquo;R&rdquo; is ignored).</span>
                           <input type="file" id="dmBpMtcFiles" accept="image/*" multiple hidden onchange="dmBpAddFiles('mtc',this)">
                         </label>
                         <div class="dm-table-wrap" id="dmBpMtcWrap" style="display:none;">
@@ -2230,7 +2230,7 @@
                         <div class="dm-sec">Bulk Upload Photos <small class="dm-muted">photoshoot photos for many designs at once</small></div>
                         <label class="dm-bp-drop" for="dmBpPsFiles" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="dmBpDrop('ps',event)">
                           <b>&#8682; Bulk Upload Photos</b>
-                          <span>Click or drop photoshoot photos of any number of designs. The file name gives the Design No: <code>5001-S.jpg</code>, <code>5001-R (2).jpg</code> &rarr; 5001 (&ldquo;-S&rdquo; / &ldquo;-R&rdquo; are ignored). A design with one matching gets it filled in; otherwise pick the matching in the row.</span>
+                          <span>Click or drop photoshoot photos of any number of designs. The <b>numbers</b> in the file name pick the Design No (matched with the saved designs), the <b>letters / symbols</b> become the Matching Name: <code>5001 RED.jpg</code>, <code>RED_5001.jpg</code> &rarr; 5001, RED (a lone &ldquo;S&rdquo; / &ldquo;R&rdquo; is ignored). With no letters, a design with one matching gets it filled in; otherwise pick the matching in the row.</span>
                           <input type="file" id="dmBpPsFiles" accept="image/*" multiple hidden onchange="dmBpAddFiles('ps',this)">
                         </label>
                         <div class="dm-table-wrap" id="dmBpPsWrap" style="display:none;">
@@ -4403,9 +4403,9 @@
 
 <script src="series-cfg.js?v=20261223a"></script>
 <script src="fabric-fields.js?v=20261218h"></script>
-<script src="brand-fields.js?v=20261218a"></script>
+<script src="brand-fields.js?v=20270102b"></script>
 <script src="packing-slip-style.js?v=20261224a"></script>
-<script src="store-core.js?v=20270102c"></script>
+<script src="store-core.js?v=20270102f"></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
      PRODUCTION › DESIGN MASTER — styles, edit modal, datalists, logic
      The DESIGN MASTER V18.html interface, inside Store.html and on Supabase
@@ -4524,7 +4524,7 @@
 <!-- File picker for Import CSV; never shown on screen. -->
 <input type="file" id="fbm_impFile" accept=".csv,text/csv" style="display:none;" onchange="sarvFbmImportFile(this)">
 
-<script src="store-design-master.js?v=20261210a"></script>
+<script src="store-design-master.js?v=20270102a"></script>
 
 <script src="store-nav-keys.js"></script>
 <script src="store-mytasks.js?v=20261224a"></script>
@@ -4534,7 +4534,7 @@
      has to evaluate after that file. Remove this tag and the erp-shell.css
      <link> in <head> and the app is exactly the app it was before. -->
 <!-- store-intertransfer.js (the old popup) is no longer loaded: Store Inter-Transfer is the page store-transfer.html (2026-12-12) -->
-<script src="erp-shell.js?v=20261224b"></script>
+<script src="erp-shell.js?v=20270102a"></script>
 <!-- Floating "← Apps" button. The file decides by itself whether to show it (not inside an iframe, and not without a single-login session). See app-back.js. -->
 <script src="app-back.js?v=20261203a"></script>
 <!-- PR → PO Follow-up › Download Report (window.PoFuReport, opened by store-core.js sarvPoFuReportOpen_) -->
@@ -4543,7 +4543,7 @@
 <!-- Spreadsheet keys for every entry grid: Tab = next box to type, Shift+Arrow = move between boxes / rows (grid-keys.js) -->
 <script src="grid-keys.js?v=20261219a"></script>
 <!-- Admin: edit the master lists in place like a sheet, every changed cell saved by itself (master-sheet-edit.js) -->
-<script src="master-sheet-edit.js?v=20261222b"></script>
+<script src="master-sheet-edit.js?v=20270102b"></script>
 <script src="item-bulk-add.js?v=20261223b"></script>
 <script src="series-admin.js?v=20261210f"></script>
 <!-- Admin rules for every upload box (Admin Panel › Uploads). Independent of the scripts above, so it can come last. -->
@@ -4553,6 +4553,7 @@
 <!-- Every <select> / datalist list opens as an iOS-style popover (sheet on a phone). Independent of the scripts above. See ios-dropdown.js. -->
 <!-- Item Name boxes (Inward / Outward / Issue / PR): one big tick-list window. Must load BEFORE ios-dropdown.js. See item-picker.js. -->
 <script src="price-master.js?v=20261219g"></script>
+<script src="purchase-planning.js?v=20270102a"></script>
 <script src="item-picker.js?v=20261223c"></script>
 <script src="ios-dropdown.js?v=20261219c"></script>
 <script src="ios-dialog.js?v=20261120a"></script>

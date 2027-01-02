@@ -156,6 +156,9 @@
       // Moved here from Print History / Reports, with the same access row.
       { label: 'PO Details Report', action: 'openPoDetailsReport', access: 'HOME_REPORTS',
         words: 'po details ordered received pending report csv pdf' },
+      /* Every saved Trims / Packing Material sheet on the pipeline, lot by lot (purchase-planning.js). */
+      { label: 'Purchase Planning', action: 'sarvOpenPurchasePlanning', access: 'HOME_PURCHASE_PLANNING',
+        words: 'purchase planning trims packing material lot pipeline required stock bulk pr' },
       { label: 'Approval App (Mobile)', go: 'APPROVAL_APP' },
       ] },
 

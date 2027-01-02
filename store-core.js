@@ -9075,6 +9075,7 @@ const SARV_TABS=[
   {key:'HOME_ERP_APP',label:'ERP (full desktop app)',hint:'The ERP button on launcher.html; when OFF, the ERP does not open for that user at all',def:'ALL',lock:['ADMIN_PIN']},
   {key:'HOME_PR',label:'Purchase Requirement',def:'ALL'},
   {key:'HOME_PO',label:'PO Generation',def:'ALL'},
+  {key:'HOME_PURCHASE_PLANNING',label:'Purchase Planning',hint:'Purchase › Purchase Planning: every saved Trims & Packing Material sheet on the pipeline, lot by lot, with Store stock and the Required Qty for bulk PR generation (purchase-planning.js)',def:['ADMIN_PIN','USER_MD_PIN','USER_GM_PIN','PURCHASER'],lock:['ADMIN_PIN']},
   {key:'HOME_IN',label:'Material Inward',def:'ALL'},
   {key:'HOME_IN_NB',label:'Inward (NB)',def:'ALL'},
   {key:'HOME_OUT',label:'Material Outward',def:'ALL'},
@@ -10486,7 +10487,7 @@ function sarvUserAppsHtml_(u){
    the roles ticked in the form give now. */
 const SARV_ACCESS_AREAS=[
   {t:'ERP & Store',keys:['HOME_PDF_VIEWER','HOME_SCANNER_APP','HOME_ERP_APP','HOME_IN','HOME_IN_NB','HOME_OUT','HOME_ISSUE','HOME_ISSUE_RETURN','HOME_STORE_TRANSFER_S1','HOME_STORE_TRANSFER_S2','HOME_MATERIAL_ISSUE_S1','HOME_MATERIAL_ISSUE_S2','HOME_PREVIOUS_STOCK','HOME_STOCK_VIEW_S1','HOME_STOCK_VIEW_S2','HOME_STOCK_VIEW_ALL','HOME_REPORTS','HOME_TRACKER','HOME_REPAIR','HOME_MASTER']},
-  {t:'Purchase & Approvals',keys:['HOME_PR','HOME_PO','HOME_APPROVAL_APP','HOME_MY_REQUESTS']},
+  {t:'Purchase & Approvals',keys:['HOME_PR','HOME_PO','HOME_PURCHASE_PLANNING','HOME_APPROVAL_APP','HOME_MY_REQUESTS']},
   {t:'Supervisor apps',keys:['HOME_UNLOADER','HOME_ISSUER','HOME_BYPASS','HOME_BILL_CHECK','HOME_ISSUE_BILL_CHECK','HOME_YARN_UNLOADING','HOME_GATE1','HOME_GATE2']},
   {t:'Production & Manufacturing',keys:['HOME_PRODUCTION','HOME_PRINTING_LOT','HOME_TRIMS','HOME_DESIGN_FRAMES','HOME_PRINT_CHECKLIST','HOME_PRINTING_LOT_APP','HOME_FABRIC_MASTER_APP','HOME_BRAND_MASTER_APP','HOME_YARN_PLAN_APP']},
   {t:'Sales & Dispatch',keys:['HOME_ORDER_FORM','HOME_PACKING','HOME_DISPATCH_REPORT','HOME_PRICE_LIST','HOME_CATALOG_MAKER','HOME_AMAZON_BARCODE','HOME_WAREHOUSE_STOCK']},
@@ -35177,8 +35178,31 @@ function sarvFbmFmt_(f,v){
   if(f.t==='tags')return (Array.isArray(v)?v:[]).join(', ');
   if(v===null||v===undefined||v==='')return '';
   if(f.k==='fabric_name')return sarvFbmFabTxt_(v);
+  if(f.t==='item')return sarvFbmItemName_(v);
   if(f.t==='num'||f.t==='fab')return sarvFbmNumTxt_(v);
   return String(v);
+}
+/* LINKED STORE ITEM (type 'item', Brand Master › Labels / Tags / Trims): the database holds the Item Master item's ID, every screen
+   shows its NAME. The options of the form = the active items of the field's categories (f.cats). */
+const SARV_UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function sarvFbmItemById_(id){
+  const k=String(id==null?'':id).trim().toLowerCase(); if(!k)return null;
+  return (typeof sarvItemCatalog!=='undefined'&&Array.isArray(sarvItemCatalog)?sarvItemCatalog:[]).find(i=>String(i.id).toLowerCase()===k)||null;
+}
+function sarvFbmItemName_(id){
+  const it=sarvFbmItemById_(id);
+  return it?String(it.name||''):String(id||'').slice(0,8)+'…';
+}
+function sarvFbmItemOpts_(f,curId){
+  const cats=(f.cats||[]).map(c=>String(c).toUpperCase());
+  const list=(typeof sarvItemCatalog!=='undefined'&&Array.isArray(sarvItemCatalog)?sarvItemCatalog:[])
+    .filter(i=>i&&i.is_active!==false&&cats.includes(String(i.category||'').trim().toUpperCase())||(curId&&i&&String(i.id)===String(curId)));
+  const seen=new Set();
+  return list.filter(i=>!seen.has(i.id)&&seen.add(i.id)).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),undefined,{numeric:true}))
+    .map(i=>{
+      const bits=[];[i.description,i.make,i.item_size].forEach(x=>{x=String(x==null?'':x).trim();if(x&&x.toUpperCase()!=='NA'&&!bits.includes(x))bits.push(x);});
+      return {id:String(i.id),label:String(i.name||'')+(bits.length?' · '+bits.join(' · '):'')+' ('+String(i.category||'').toUpperCase()+')'};
+    });
 }
 /* Form / CSV value into the shape the database expects */
 function sarvFbmParse_(f,raw){
@@ -35189,6 +35213,15 @@ function sarvFbmParse_(f,raw){
   /* In the sheet "NA" meant "doesn't apply to this fabric". On a numeric
      column it becomes null; on text / dropdown columns NA is itself a valid
      option (SATTAN = NA), so it stays as it is there. */
+  if(f.t==='item'){
+    // the form gives the item's ID; a CSV / Excel sheet may carry its NAME: a name that is ONE item of the field's categories becomes its ID
+    if(v===''||/^na$/i.test(v))return null;
+    if(SARV_UUID_RE.test(v))return v.toLowerCase();
+    const cats=(f.cats||[]).map(c=>String(c).toUpperCase()), nm=v.toUpperCase();
+    const hit=(typeof sarvItemCatalog!=='undefined'&&Array.isArray(sarvItemCatalog)?sarvItemCatalog:[])
+      .filter(i=>i&&String(i.name||'').trim().toUpperCase()===nm&&cats.includes(String(i.category||'').trim().toUpperCase()));
+    return hit.length===1?String(hit[0].id):null;
+  }
   if(f.t==='num'||f.t==='fab'){
     if(v===''||/^na$/i.test(v))return null;
     const n=Number(v.replace(/,/g,''));
@@ -35579,9 +35612,9 @@ function sarvFbmCellHtml0_(code,r,f,g){
   const ctr=f.ctr?' fbm-ctr':'';
   if(code==='BRAND'&&f.k==='fabric_name'){
     const txt=sarvFbmFabTxt_(r.fabric_name);
-    if(!txt)return '<td data-cg="'+g+'" class="fbm-na'+ctr+'">—</td>';
+    if(!txt)return '<td data-sk="fabric_name" data-cg="'+g+'" class="fbm-na'+ctr+'">—</td>';
     const ok=!!sarvFbmFabricRow_(r.fabric_name);
-    return '<td data-cg="'+g+'"'+(ctr?' class="'+ctr.trim()+'"':'')+'><button type="button" class="fbm-link'+(ok?'':' fbm-link-bad')+'" '
+    return '<td data-sk="fabric_name" data-cg="'+g+'"'+(ctr?' class="'+ctr.trim()+'"':'')+'><button type="button" class="fbm-link'+(ok?'':' fbm-link-bad')+'" '
       +'onclick="sarvFbmGotoFabric(\''+escText(txt)+'\')" '
       +'title="'+(ok?'Open in the Fabric Master':'This fabric is not in the Fabric Master. Create it there first.')+'">'
       +escText(txt+' KG')+'</button></td>';
@@ -35787,6 +35820,8 @@ function sarvFbmShowIfOn_(f){
   if(!f.showIf)return true;
   const dep=byId('fbm_in_'+f.showIf.k);
   if(!dep)return false;
+  // the box it depends on may itself be hidden (OUTER BOX BORA only shows for an OUTER BOX master pack): then this one is not applicable either
+  const dw=byId('fbm_in_'+f.showIf.k+'_w'); if(dw&&dw.style.display==='none')return false;
   return String(dep.value||'').trim().toUpperCase()===String(f.showIf.v).toUpperCase();
 }
 window.sarvFbmShowIf_=function(){
@@ -35855,7 +35890,15 @@ function sarvFbmFieldHtml_(code,f,row){
   const lab='<label for="'+id+'">'+escText(f.short||f.l)+(f.unit?' ('+escText(f.unit)+')':'')+(f.sub?' <small style="font-weight:500;opacity:.75">'+escText(f.sub)+'</small>':'')+' <span class="fbm-req" id="'+id+'_req"'+(starOn?'':' style="display:none"')+'>★</span></label>';
   const hint=f.hint?'<small id="'+id+'_h">'+escText(f.hint)+'</small>':'<small id="'+id+'_h"></small>';
   let ctl;
-  if(f.t==='dd'||f.t==='fab'){
+  if(f.t==='item'){
+    const cur=v===null||v===undefined?'':String(v), opts=sarvFbmItemOpts_(f,cur);
+    const has=opts.some(o=>o.id===cur);
+    ctl='<select id="'+id+'">'
+      +'<option value="">— choose the Item Master item —</option>'
+      +(cur&&!has?'<option value="'+escText(cur)+'" selected>'+escText(sarvFbmItemName_(cur))+' (not in the list)</option>':'')
+      +opts.map(o=>'<option value="'+escText(o.id)+'"'+(o.id===cur?' selected':'')+'>'+escText(o.label)+'</option>').join('')
+      +'</select>';
+  }else if(f.t==='dd'||f.t==='fab'){
     const opts=f.t==='fab'?sarvFbmFabricOptions_():sarvDropdownList(f.dd);
     const cur=f.t==='fab'?sarvFbmFabTxt_(v):(v===null||v===undefined?'':String(v));
     const has=opts.some(o=>String(o)===cur);
@@ -36079,7 +36122,7 @@ async function sarvBrandReqSend_(vals){
   if(!std||std<1||std!==Math.floor(std))return {mode:'error',msg:SARV_BRQ_ERR.BAD_STD_PCS+' (needed to send a new Brand for approval)'};
   const fields={};
   Object.keys(vals).forEach(k=>{
-    if(k==='item_code'||k==='packing_pcs')return;
+    if(k==='item_code'||k==='packing_pcs'||/_item$/.test(k))return;   // the linked Store items are added by Edit after the Admin approves the brand
     const v=vals[k];
     if(v===null||v===undefined||v===''||typeof v==='object')return;
     fields[k]=String(v);
@@ -36109,6 +36152,7 @@ async function sarvBrandReqSend_(vals){
    column and the SQL to run are shown in a toast. Uses sbSaveDroppingMissingColumns_. */
 const SARV_FBM_COL_SQL=Object.assign({},...(window.SARV_FAB_NEW_COLS||[]).filter(k=>!/^db_tp_(weight|repeat|pcs_printed)$/.test(k)).map(k=>({[k]:/^(sf_|stenter_finish)/.test(k)?'FABRIC_STENTER_FINISH_MIGRATION.sql':'FABRIC_PROCESS_SETTINGS_MIGRATION.sql'})),{db_tp_weight:'FABRIC_DB_TP_MIGRATION.sql',db_tp_repeat:'FABRIC_DB_TP_MIGRATION.sql',db_tp_pcs_printed:'FABRIC_DB_TP_MIGRATION.sql',outer_box_bora:'BRAND_OUTER_BOX_MIGRATION.sql',outer_box_bora_2:'BRAND_OUTER_BOX_MIGRATION.sql',
   packing_pcs_2:'TRIMS_RATE_MASTER_MIGRATION.sql'});
+SARV_BR_FIELDS.filter(f=>f.t==='item').forEach(f=>{SARV_FBM_COL_SQL[f.k]='BRAND_TRIM_ITEMS_MIGRATION.sql';});   // the linked Store items of the Brand Master
 async function sarvFbmWrite_(cfg,attempt,payload){
   let last=payload;
   const res=await sbSaveDroppingMissingColumns_(payload,b=>{last=b;return attempt(b);},cfg.keyCols||[]);

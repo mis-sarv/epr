@@ -772,7 +772,9 @@ async function probeV2(){
    without the _2 column falls back to Packing 1 only. */
 async function loadBrands(){
   let rows;
-  try{ rows=await fetchAll(()=>SB.from('brand_master').select('item_code,master_pack_type,master_pack_type_2').order('item_code')); }
+  try{ rows=await fetchAll(()=>SB.from('brand_master').select('*').order('item_code')); }   // '*': the linked Store items (<material>_item) ride along
+  catch(e0){ rows=null; }
+  if(!rows) try{ rows=await fetchAll(()=>SB.from('brand_master').select('item_code,master_pack_type,master_pack_type_2').order('item_code')); }
   catch(e){
     try{ rows=await fetchAll(()=>SB.from('brand_master').select('item_code,master_pack_type').order('item_code')); }
     catch(x){ console.warn('[TRIMS] Brand Master not read; Master Packing Type not shown:',x.message||x); S.brandByCode=null; return; }
@@ -786,6 +788,38 @@ function masterPackTypeOf(p){
   const t1=String(b.master_pack_type||'').trim(), t2=String(b.master_pack_type_2||'').trim();
   const t=(Number(p.packNo)===2&&t2)?t2:t1;
   return /^(NA|N\/A|-)?$/i.test(t)?'':t.toUpperCase();
+}
+
+// ═══════════════════════ BRAND MASTER → STORE STANDARD NAME ════════════════
+/* Brand Master › Labels / Tags / Trims: every material answered YES can be linked to an Item Master item
+   (PACKING MATERIAL / TRIMS, column <material>_item, brand-fields.js › ITEM_SLOTS). A sheet row whose Item Description is
+   that material, and which has no Store Standard Name yet, gets the linked item of the order product's Item Code
+   (its category follows the item, as when picking it by hand). The product's packing (1 / 2) decides OUTER BOX BORA / BORA 2.
+   Only EMPTY rows are filled: a name chosen by hand, or saved on the sheet, is never changed. Returns how many rows were filled. */
+const BRAND_SLOT_BY_NAME={ MICROLABEL:'micro_label', SMALLLABEL:'small_label', BIGLABEL:'big_label', TAG:'tag', TAG1:'tag_1', TAG2:'tag_2', TAG3:'tag_3',
+  DORI:'dori', BAG:'bag', INNERBOX:'inner_box', FOAM:'foam', INSERTCARD:'insert_card', BARCODESTICKER:'barcode_sticker' };
+function brandSlotOf_(desc, packNo){
+  const k=normName(desc);
+  if(k==='OUTERBOX'||k==='OUTERBOXBORA') return Number(packNo)===2?'outer_box_bora_2':'outer_box_bora';
+  return BRAND_SLOT_BY_NAME[k]||null;
+}
+function brandItemFill_(){
+  if(!S.brandByCode||!S.itemById||READ_ONLY()) return 0;
+  const prods=!D.order?[]:(D.product?[D.product]:((D.order.full_order&&D.order.full_order.products)||[]));
+  if(!prods.length) return 0;
+  let n=0;
+  D.rows.forEach(r=>{
+    if(r.storeId) return;
+    for(const p of prods){
+      const b=S.brandByCode[String(p&&p.itemCode||'').trim().toUpperCase()]; if(!b) continue;
+      const slot=brandSlotOf_(r.desc,p&&p.packNo); if(!slot) continue;
+      const it=S.itemById[b[slot+'_item']]; if(!it||it.is_active===false) continue;
+      r.storeId=it.id; r.storeName=it.name;
+      if(CATEGORIES.includes(String(it.category||'').toUpperCase())) r.cat=String(it.category).toUpperCase();
+      n++; break;
+    }
+  });
+  return n;
 }
 
 // ═══════════════════════ ORDER → ORDER QTY ═════════════════════════════════
@@ -1690,6 +1724,8 @@ async function openOrder(orderNo, opts){
          does not blank it — and ↺ is there the moment a PR is picked. */
       D.rows.forEach(r=>{ if(!r.prNo && r.poNo) r.poManual=true; if(!r.tDateManual && r.tDate && !canAutoTDate(r)) r.tDateManual=true; });
       setDirty(false);
+      const linkedSaved=brandItemFill_();   // rows still without a Store Standard Name
+      if(linkedSaved){ setDirty(true); toast(linkedSaved+' empty Store Standard Name(s) filled from the Brand Master, press Save to keep',6000); }
       // the order / lot may have changed since it was saved: bring the automatic figures up to date
       const synced=autoSyncQty_();
       toast('Saved sheet loaded: '+sheetLabel()+(D.lots.length?' · Lot '+D.lots.join(', '):'')
@@ -1699,7 +1735,9 @@ async function openOrder(orderNo, opts){
       const fromOrder=D.order?orderTrimRows_():[];
       D.rows=fromOrder.length?fromOrder:defaultRows();
       D.rows.forEach(applyAuto);
+      const linked=brandItemFill_();
       setDirty(false);
+      if(linked) toast(linked+' Store Standard Name(s) filled from the Brand Master (Labels / Tags / Trims)',5000);
       if(D.order) toast(fromOrder.length
         ? 'New sheet: '+fromOrder.length+' item(s) from the order\'s Bags & Trims (Brand Master). + adds any other item.'
         : 'This order has no Bags & Trims saved in the Order Form; the standard list is shown',6000);

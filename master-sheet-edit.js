@@ -67,7 +67,7 @@
     if(!allowed(cfg)){if(bar)bar.style.display='none';if(ON[cfg.key])setOn(cfg,false);return;}
     if(!bar){
       bar=document.createElement('div');bar.id='sseBar_'+cfg.key;bar.className='sse-bar';
-      bar.innerHTML='<button type="button" class="sse-btn" title="Admin: edit this list in place like a spreadsheet; every changed cell is saved by itself">Sheet edit: OFF</button>'
+      bar.innerHTML='<button type="button" class="sse-btn" title="Edit this list in place like a spreadsheet; every changed cell is saved by itself">Sheet edit: OFF</button>'
         +'<span class="sse-hint">Click a cell · type or Enter to edit · Enter / Tab = save and move · Esc = cancel · Delete = empty · Ctrl+Z = undo · saved by itself</span>'
         +'<span class="sse-st"></span>';
       bar.querySelector('.sse-btn').addEventListener('click',()=>setOn(cfg,!ON[cfg.key]));
@@ -501,6 +501,10 @@
         else if(f.t==='dd'){c.t='select';c.opts=()=>sarvDropdownList(f.dd);}
         else if(f.t==='fab'){c.t='select';c.opts=()=>sarvFbmFabricOptions_().map(v=>({v:String(v),l:v+' KG'}));c.get=r=>sarvFbmFabTxt_(r[f.k]);}
         else if(f.t==='area'){c.t='area';}
+        else if(f.t==='item'){   // Brand Master › linked Store item: the cell holds the item's ID, the list shows Packing Material / Trims items by name
+          c.t='select';c.uc=false;c.opts=rec=>sarvFbmItemOpts_(f,rec&&rec[f.k]).map(o=>({v:o.id,l:o.label}));
+          c.get=r=>r[f.k]==null?'':String(r[f.k]);
+        }
         c.get=c.get||(r=>sarvFbmFmt_(f,r[f.k]));
         c.fmt=v=>{let s=sarvFbmFmt_(f,v);if(s!==''&&f.k==='fabric_name')s+=' KG';else if(s!==''&&f.unit)s+=' '+f.unit;return s===''?'—':esc(s);};
         out[f.k]=c;
@@ -519,6 +523,10 @@
         const cfg=sarvFbmCfg_(code),f=col.fld;
         if(!sarvCan(cfg.feat.ed))throw new Error('no Edit right for '+cfg.label);
         patch[f.k]=sarvFbmParse_(f,patch[f.k]==null?'':patch[f.k]);
+        // a linked Store item only belongs to a material that is YES; turning the material off takes its link away
+        if(f.t==='item'&&f.showIf&&patch[f.k]!=null&&String(rec[f.showIf.k]||'').trim().toUpperCase()!==String(f.showIf.v).toUpperCase())
+          throw new Error('Set '+f.showIf.k.replace(/_/g,' ').toUpperCase()+' to YES first, then choose its Store item');
+        if(f.t==='dd')cfg.fields.forEach(x=>{if(x.t==='item'&&x.showIf&&x.showIf.k===f.k&&String(patch[f.k]||'').trim().toUpperCase()!==String(x.showIf.v).toUpperCase()&&rec[x.k]!=null)patch[x.k]=null;});
         if(f.req&&(patch[f.k]===null||patch[f.k]===''))throw new Error(col.l+' is required');
         const changed=sarvFbmDiff_(code,rec,patch);
         if(!changed.length)return {cancel:1};
@@ -538,4 +546,33 @@
     fbmRegister('BUYER','fbm_byBody');fbmRegister('AGENCY','fbm_agBody');fbmRegister('TRIMRATE','fbm_trBody');
   }
   fbmInit();
+
+  /* ── DESIGN MASTER › LIVE tab (dmLiveTableBody, rows carry data-id = the design id; logic in store-design-master.js › dmSheet) ──
+     # | Actions | Photo | Design No | Monopoly | Type | Party | Brand | Supplier | Unit | Bed Size | Quality | Frames | Shades | Master Matching | SKU | Status | PSD
+     Allowed for whoever has the Design Master's Save right (the same right as the Edit popup), not the Admin only.
+     The boxes are the Edit popup's own: dropdowns for Monopoly / Type / Unit / Bed Size / Quality / Master Matching
+     (Blanket Colors only), search lists for Party / Brand / Supplier. */
+  const dmo=k=>()=>(window.dmSheet?dmSheet.opts(k):[]);
+  const dmc=key=>(v,rec)=>window.dmSheet?dmSheet.cell(key,rec):esc(v);
+  SarvSheet.register({
+    key:'DESIGN',body:'dmLiveTableBody',
+    allow:()=>{try{return !!(window.dmSheet&&dmSheet.can());}catch(e){return false;}},
+    rowOf:id=>window.dmSheet?dmSheet.row(id):null,
+    colOf:byIndex({2:'no',3:'mono',4:'type',5:'party',6:'brand',7:'supp',8:'unit',9:'bed',10:'qual',11:'frames',13:'master'}),
+    cols:{
+      no:{f:'no',l:'Design No',req:1,get:d=>d.design_no,fmt:dmc('no')},
+      mono:{f:'mono',l:'Monopoly',t:'select',req:1,uc:false,opts:[{v:'NO',l:'NO'},{v:'YES',l:'YES'}],get:d=>d.monopoly||'NO',fmt:dmc('mono')},
+      type:{f:'type',l:'Type',t:'select',req:1,uc:false,opts:dmo('type'),get:d=>d.design_type||'N/A',fmt:dmc('type')},
+      party:{f:'party',l:'Party',req:1,list:'dmPartyList',get:d=>d.party_name,fmt:dmc('party')},
+      brand:{f:'brand',l:'Brand',req:1,list:'dmBrandList',get:d=>d.brand_name,fmt:dmc('brand')},
+      supp:{f:'supp',l:'Supplier',list:'dmSupplierList',get:d=>d.supplier_name,fmt:dmc('supp')},
+      unit:{f:'unit',l:'Unit',t:'select',req:1,uc:false,opts:dmo('unit'),get:d=>d.design_unit,fmt:dmc('unit')},
+      bed:{f:'bed',l:'Bed Size',t:'select',req:1,uc:false,opts:dmo('bed'),get:d=>d.bed_size,fmt:dmc('bed')},
+      qual:{f:'qual',l:'Blanket Quality',t:'select',req:1,uc:false,opts:dmo('quality'),get:d=>d.blanket_quality,fmt:dmc('qual')},
+      frames:{f:'frames',l:'Frames (Large / Medium / Small)',uc:false,get:d=>dmSheet.get('frames',d),fmt:dmc('frames')},
+      master:{f:'master',l:'Master Matching',t:'select',req:1,uc:false,opts:dmo('shade'),get:d=>dmSheet.get('master',d),fmt:dmc('master')}
+    },
+    save:async(rec,patch,key)=>dmSheet.save(rec,key,patch[key]),
+    after:()=>window.dmSheet&&dmSheet.refresh()
+  });
 })();

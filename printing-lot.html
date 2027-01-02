@@ -2021,7 +2021,7 @@ async function openDesignMasterPicker(){
     for(const x of picked.values()){
       try { const r = await fetch(x.src); if(!r.ok) throw new Error('HTTP ' + r.status); const b = await r.blob();
         files.push(new File([b], 'dm.jpg', { type:b.type || 'image/jpeg' }));
-        refs.push({ title_label:x.design_no, source_ref:x.design_no + ' / ' + x.shade, source:'DESIGN_MASTER' });
+        refs.push(Object.assign({ title_label:x.design_no, source_ref:x.design_no + ' / ' + x.shade, source:'DESIGN_MASTER' }, prlShadeColor_(x.shade)));
       } catch(e){ showToast(x.design_no + ': the photo did not load', 'error'); }
     }
     ov.remove();
@@ -2947,17 +2947,22 @@ async function prlOrderImgNames_(imgs){
   if(!prod.length) return;
   const key = u => String(u || '').split('?')[0];
   let dm = null;
-  if(prod.some(x => !x.sku)){ try { dm = new Map((await dmLoad_()).map(m => [key(m.src), m])); } catch(e){ dm = null; } }
+  // Design Master is read for EVERY photo now: the photo's Matching Name is needed for the Blanket Main Color
+  try { dm = new Map((await dmLoad_()).map(m => [key(m.src), m])); } catch(e){ dm = null; }
   prod.forEach(x => { const m = dm && dm.get(key(x.url)); x._dno = up(x.designNo || (m && m.design_no) || ''); x._shade = up((m && m.shade) || ''); });
-  const cnt = {}, seen = {};
-  prod.forEach(x => { if(!x.sku && x._dno) cnt[x._dno] = (cnt[x._dno] || 0) + 1; });
   prod.forEach(x => {
-    if(x.sku){ x.name = up(x.sku); return; }
-    if(!x._dno) return;
-    if(cnt[x._dno] < 2){ x.name = x._dno; return; }
-    seen[x._dno] = (seen[x._dno] || 0) + 1;
-    x.name = x._dno + ' · ' + (x._shade || 'M' + seen[x._dno]);
+    // The design header is the Design No (or the matching SKU) ONLY: the Matching Name is not part of it any more
+    if(x.sku) x.name = up(x.sku); else if(x._dno) x.name = x._dno;
+    // The Matching Name is a Blanket Colors name (Design Master › Add Matching): it becomes the card's Blanket Main Color
+    const c = prlShadeColor_(x._shade); if(c.color_name) x.color = c;
   });
+}
+/* A Design Master Matching Name that is one of the ACTIVE Masters › Blanket Colors -> {color_name, color_hex} for the design
+   card's Blanket Main Color (its colour swatch follows); {} when the name is not a Blanket Color (an older sattan-style name). */
+function prlShadeColor_(shade){
+  const k = up(shade); if(!k) return {};
+  const c = (M.colors || []).find(x => x.is_active !== false && up(x.color_name) === k);
+  return c ? { color_name:up(c.color_name), color_hex:c.hex || '#cbd5e1' } : {};
 }
 // Choosing the order's photos: ALL are pre-selected; click the ones you don't want.
 function pickOrderImages(h){
@@ -2998,7 +3003,7 @@ function pickOrderImages(h){
         try { const r = await fetch(x.url); if(!r.ok) throw new Error('HTTP ' + r.status); const b = await r.blob();
           files.push(new File([b], 'order.jpg', { type:b.type || 'image/jpeg' }));
           // Each photo becomes this lot's own copy (bucket printing-lot); the order's file is never touched
-          refs.push(Object.assign({ source:'UPLOAD', source_ref:`ORDER ${o.orderNo} #${o.line} ${x.tag}` + (x.name ? ' · ' + x.name : '') }, x.tag === 'EMBOSS' ? { title_label:'EMBOSS' } : x.name ? { title_label:x.name } : {}));
+          refs.push(Object.assign({ source:'UPLOAD', source_ref:`ORDER ${o.orderNo} #${o.line} ${x.tag}` + (x.name ? ' · ' + x.name : '') }, x.tag === 'EMBOSS' ? { title_label:'EMBOSS' } : x.name ? { title_label:x.name } : {}, x.tag !== 'EMBOSS' && x.color ? x.color : {}));
         } catch(e){ showToast('A photo did not load: ' + (e.message || e), 'error'); }
       }
       ov.remove();
